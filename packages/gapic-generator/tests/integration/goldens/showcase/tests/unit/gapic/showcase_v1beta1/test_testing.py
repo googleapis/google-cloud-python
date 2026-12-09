@@ -5320,6 +5320,7 @@ def test_list_operations_rest(request_type):
     )
 
     request_init = {}
+    request_init["name"] = "name_value"
     request = request_type(**request_init)
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(Session, 'request') as req:

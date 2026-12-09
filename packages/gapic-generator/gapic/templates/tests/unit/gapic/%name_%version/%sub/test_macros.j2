@@ -2306,6 +2306,10 @@ def test_initialize_client_w_{{transport_name}}():
     )
 
     request_init = {{ api.mixin_http_options["{}".format(name)][0].sample_request }}
+    {% set mixin_routing_field = "resource" if name in ("SetIamPolicy", "GetIamPolicy", "TestIamPermissions") else "name" %}
+    {% if mixin_routing_field not in api.mixin_http_options["{}".format(name)][0].sample_request %}
+    request_init["{{ mixin_routing_field }}"] = "{{ mixin_routing_field }}_value"
+    {% endif %}
     request = request_type(**request_init)
     # Mock the http request call within the method and fake a response.
     with mock.patch.object({{mocked_session}}, 'request') as req:
