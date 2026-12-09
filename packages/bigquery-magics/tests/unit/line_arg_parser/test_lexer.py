@@ -14,36 +14,16 @@
 
 import pytest
 
-IPython = pytest.importorskip("IPython")
+from bigquery_magics.line_arg_parser import TokenType
+from bigquery_magics.line_arg_parser.lexer import Lexer, Token
 
 
-@pytest.fixture(scope="session")
-def lexer_class():
-    from bigquery_magics.line_arg_parser.lexer import Lexer
-
-    return Lexer
-
-
-@pytest.fixture(scope="session")
-def token_cls():
-    from bigquery_magics.line_arg_parser.lexer import Token
-
-    return Token
-
-
-@pytest.fixture(scope="session")
-def token_type():
-    from bigquery_magics.line_arg_parser import TokenType
-
-    return TokenType
-
-
-def test_empty_input(lexer_class, token_cls, token_type):
-    lexer = lexer_class("")
+def test_empty_input():
+    lexer = Lexer("")
 
     tokens = list(lexer)
 
-    assert tokens == [token_cls(token_type.EOL, lexeme="", pos=0)]
+    assert tokens == [Token(TokenType.EOL, lexeme="", pos=0)]
 
 
 @pytest.mark.parametrize(
@@ -56,33 +36,26 @@ def test_empty_input(lexer_class, token_cls, token_type):
         pytest.param(r'"trailing\\"', id="trailing_backslash_double_quoted"),
     ],
 )
-def test_py_string_tokenizes_escaped_characters(
-    lexer_class, token_cls, token_type, raw_string
-):
-    lexer = lexer_class(f"--params {{'k': {raw_string}}}")
+def test_py_string_tokenizes_escaped_characters(raw_string):
+    lexer = Lexer(f"--params {{'k': {raw_string}}}")
 
     tokens = list(lexer)
 
-    assert token_cls(token_type.PY_STRING, lexeme=raw_string, pos=15) in tokens
+    assert Token(TokenType.PY_STRING, lexeme=raw_string, pos=15) in tokens
 
 
 @pytest.mark.parametrize(
     "bad_string,expected_quote_token,expected_quote",
     [
-        pytest.param(r"'unterminated\'", "SQUOTE", "'", id="single_quoted"),
-        pytest.param(r'"unterminated\"', "DQUOTE", '"', id="double_quoted"),
+        pytest.param(r"'unterminated\'", TokenType.SQUOTE, "'", id="single_quoted"),
+        pytest.param(r'"unterminated\"', TokenType.DQUOTE, '"', id="double_quoted"),
     ],
 )
 def test_py_string_does_not_match_unterminated_escaped_quote(
-    lexer_class, token_cls, token_type, bad_string, expected_quote_token, expected_quote
+    bad_string, expected_quote_token, expected_quote
 ):
-    lexer = lexer_class(f"--params {{'k': {bad_string}}}")
+    lexer = Lexer(f"--params {{'k': {bad_string}}}")
 
     tokens = list(lexer)
 
-    assert (
-        token_cls(
-            getattr(token_type, expected_quote_token), lexeme=expected_quote, pos=15
-        )
-        in tokens
-    )
+    assert Token(expected_quote_token, lexeme=expected_quote, pos=15) in tokens
