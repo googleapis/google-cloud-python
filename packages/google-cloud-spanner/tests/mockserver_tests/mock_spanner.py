@@ -674,6 +674,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def Rollback(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return empty_pb2.Empty()
 
     def PartitionQuery(self, request, context):
