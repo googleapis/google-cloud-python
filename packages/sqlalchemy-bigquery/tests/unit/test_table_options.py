@@ -578,6 +578,22 @@ def test_table_clustering_and_partitioning_quote_column_names(faux_conn):
     )
 
 
+def test_table_clustering_uses_column_name_not_key(faux_conn):
+    # table.c is indexed by Column.key, so quoting must go through
+    # format_column to emit Column.name, matching the column list.
+    with pytest.raises(sqlite3.OperationalError):
+        setup_table(
+            faux_conn,
+            "some_table",
+            sqlalchemy.Column("user id", sqlalchemy.Text, key="user_id"),
+            bigquery_clustering_fields=["user_id"],
+        )
+
+    assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
+        "CREATE TABLE `some_table` ( `user id` STRING ) CLUSTER BY `user id`"
+    )
+
+
 def test_table_range_partitioning_quotes_column_name(faux_conn):
     with pytest.raises(sqlite3.OperationalError):
         setup_table(
