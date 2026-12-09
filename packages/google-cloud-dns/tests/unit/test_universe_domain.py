@@ -204,6 +204,7 @@ class TestDnsUniverseDomain:
         assert captured_requests == [
             f"https://custom-dns.internal:8443/dns/v1/projects/{DEFAULT_PROJECT_ID}?prettyPrint=false"
         ]
+        assert anon_client._http._default_host == f"dns.{CUSTOM_UNIVERSE}"
 
     def test_mtls_always_gating(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "always")
