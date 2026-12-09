@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import annotations
-
 from collections.abc import Iterator
 from types import MappingProxyType
 from typing import Any
@@ -35,51 +33,18 @@ DEFAULT_UNIVERSE = "googleapis.com"
 CUSTOM_UNIVERSE = "apis-tpclp.goog"
 
 
-class FakeScopedQuotaCredentials(
-    auth_credentials.Scoped, auth_credentials.CredentialsWithQuotaProject
-):
-    """Fake Credentials supporting scopes, quota project, and universe_domain."""
-
-    def __init__(
-        self,
-        universe_domain: str = DEFAULT_UNIVERSE,
-        quota_project_id: str | None = None,
-        scopes: tuple[str, ...] | None = None,
-    ) -> None:
+class _FakeCredentials(auth_credentials.Credentials):
+    def __init__(self, universe_domain: str = DEFAULT_UNIVERSE) -> None:
         super().__init__()
         self._universe_domain = universe_domain
-        self._quota_project_id = quota_project_id
-        self._scopes = scopes
         self.token = "fake-token"
 
     @property
     def universe_domain(self) -> str:
         return self._universe_domain
 
-    @property
-    def requires_scopes(self) -> bool:
-        return False
-
-    def refresh(self, request: Any) -> None:  # pragma: NO COVER
-        self.token = "fake-token"
-
-    def with_scopes(
-        self, scopes: Any, default_scopes: Any = None
-    ) -> FakeScopedQuotaCredentials:  # pragma: NO COVER
-        return FakeScopedQuotaCredentials(
-            universe_domain=self._universe_domain,
-            quota_project_id=self._quota_project_id,
-            scopes=tuple(scopes or default_scopes or ()),
-        )
-
-    def with_quota_project(
-        self, quota_project_id: str | None
-    ) -> FakeScopedQuotaCredentials:  # pragma: NO COVER
-        return FakeScopedQuotaCredentials(
-            universe_domain=self._universe_domain,
-            quota_project_id=quota_project_id,
-            scopes=self._scopes,
-        )
+    def refresh(self, request: Any) -> None:
+        raise NotImplementedError
 
 
 def _is_googleapis_host(url: str) -> bool:
@@ -120,7 +85,7 @@ class TestTranslateV2UniverseDomain:
     def test_custom_universe_routing_and_default_host(
         self, captured_requests: list[str], client_options: Any
     ) -> None:
-        creds = FakeScopedQuotaCredentials(CUSTOM_UNIVERSE)
+        creds = _FakeCredentials(CUSTOM_UNIVERSE)
         client = translate_v2.Client(
             target_language=None,
             credentials=creds,
@@ -141,7 +106,7 @@ class TestTranslateV2UniverseDomain:
         self, monkeypatch: pytest.MonkeyPatch, captured_requests: list[str]
     ) -> None:
         monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", CUSTOM_UNIVERSE)
-        adc_creds = FakeScopedQuotaCredentials(CUSTOM_UNIVERSE)
+        adc_creds = _FakeCredentials(CUSTOM_UNIVERSE)
 
         with mock.patch.object(
             google.auth,
@@ -156,21 +121,32 @@ class TestTranslateV2UniverseDomain:
             client._connection.API_BASE_URL == f"https://translation.{CUSTOM_UNIVERSE}"
         )
         assert client.get_languages() == [{"language": "en"}]
-        assert len(captured_requests) == 1
+        assert captured_requests == [
+            f"https://translation.{CUSTOM_UNIVERSE}/language/translate/v2/languages?prettyPrint=false"
+        ]
 
     def test_universe_validation_and_empty_errors(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         with pytest.raises(UniverseMismatchError):
             translate_v2.Client(
-                credentials=FakeScopedQuotaCredentials(DEFAULT_UNIVERSE),
+                credentials=_FakeCredentials(DEFAULT_UNIVERSE),
                 client_options={"universe_domain": CUSTOM_UNIVERSE},
             )
 
         with pytest.raises(UniverseMismatchError):
             translate_v2.Client(
-                credentials=FakeScopedQuotaCredentials(CUSTOM_UNIVERSE),
+                credentials=_FakeCredentials(CUSTOM_UNIVERSE),
             )
+
+        with mock.patch.object(
+            google.auth,
+            "default",
+            autospec=True,
+            return_value=(_FakeCredentials(CUSTOM_UNIVERSE), DEFAULT_PROJECT_ID),
+        ):
+            with pytest.raises(UniverseMismatchError):
+                translate_v2.Client(target_language=None)
 
         with pytest.raises(EmptyUniverseError):
             translate_v2.Client(
@@ -205,19 +181,20 @@ class TestTranslateV2UniverseDomain:
         assert captured_requests == [
             "https://custom-translation.internal:8443/language/translate/v2/languages?prettyPrint=false"
         ]
+        assert anon_client._http._default_host == f"translation.{CUSTOM_UNIVERSE}"
 
     def test_mtls_always_gating(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "always")
 
         tpc_client = translate_v2.Client(
-            credentials=FakeScopedQuotaCredentials(CUSTOM_UNIVERSE),
+            credentials=_FakeCredentials(CUSTOM_UNIVERSE),
             client_options={"universe_domain": CUSTOM_UNIVERSE},
         )
         with pytest.raises(MutualTLSChannelError):
             tpc_client._connection.get_api_base_url_for_mtls()
 
         gdu_client = translate_v2.Client(
-            credentials=FakeScopedQuotaCredentials(DEFAULT_UNIVERSE),
+            credentials=_FakeCredentials(DEFAULT_UNIVERSE),
         )
         with pytest.raises(ValueError, match="mTLS endpoint is not available"):
             gdu_client._connection.get_api_base_url_for_mtls()
