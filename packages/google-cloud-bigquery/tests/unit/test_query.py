@@ -1353,6 +1353,33 @@ class Test_ArrayQueryParameter(unittest.TestCase):
         self.assertEqual(param.array_type, "STRUCT")
         self.assertEqual(param.values, [phred, bharney])
 
+    def test_from_api_repr_w_empty_struct_array(self):
+        from google.cloud.bigquery.query import ScalarQueryParameterType
+        from google.cloud.bigquery.query import StructQueryParameterType
+
+        array_type = StructQueryParameterType(
+            ScalarQueryParameterType("STRING", name="category"),
+            StructQueryParameterType(
+                ScalarQueryParameterType("INT64", name="count"), name="totals"
+            ),
+        )
+        klass = self._get_target_class()
+        expected = self._make_one(
+            name="filters", array_type=array_type, values=[]
+        ).to_api_repr()
+
+        for omit_value in (False, True):
+            with self.subTest(omit_value=omit_value):
+                resource = dict(expected)
+                if omit_value:
+                    del resource["parameterValue"]
+
+                param = klass.from_api_repr(resource)
+
+                self.assertIsInstance(param.array_type, StructQueryParameterType)
+                self.assertEqual(param.values, [])
+                self.assertEqual(param.to_api_repr(), expected)
+
     def test_to_api_repr_w_name(self):
         EXPECTED = {
             "name": "foo",
