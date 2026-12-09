@@ -42,6 +42,7 @@ def _make_daemon(tmp_path, **kwargs):
 # to a no-op.  Tests that need to exercise the real implementation call this
 # directly as _real_cleanup_tempdir(daemon_instance).
 _real_cleanup_tempdir = AcceleratorDaemon._cleanup_tempdir
+_real_force_kill = AcceleratorDaemon._force_kill
 
 
 class TestExtraEnv:
@@ -224,6 +225,36 @@ class TestAuthSecret:
         with pytest.raises(RuntimeError, match="auth secret"):
             daemon.start()
         assert killed, "_force_kill should have been called on broken pipe"
+
+    def test_broken_pipe_includes_daemon_log_tail(self, tmp_path, monkeypatch):
+        """Log tail is captured before _cleanup_tempdir deletes daemon.log."""
+
+        class FakeStdin:
+            def write(self, data):
+                raise BrokenPipeError("broken pipe")
+
+            def flush(self):
+                pass
+
+        class FakeProc:
+            pid = 12345
+            stdin = FakeStdin()
+
+            def poll(self):
+                return 1
+
+        def fake_popen(argv, stdout=None, **kwargs):
+            if stdout is not None:
+                stdout.write(b"fatal: bad flag --foo\n")
+                stdout.flush()
+            return FakeProc()
+
+        monkeypatch.setattr(_daemon.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr(AcceleratorDaemon, "_cleanup_tempdir", _real_cleanup_tempdir)
+        daemon = _make_daemon(tmp_path)
+        with pytest.raises(RuntimeError, match="fatal: bad flag --foo"):
+            daemon.start()
+        assert daemon._tempdir is None
 
 
 class _StopStart(Exception):
@@ -473,6 +504,69 @@ class TestClose:
         ):
             d.close()
 
+        assert d._proc is None
+
+    def test_close_closes_stdin_even_when_proc_already_exited(self, tmp_path):
+        import subprocess
+
+        proc_mock = unittest.mock.Mock(spec=subprocess.Popen)
+        proc_mock.poll.return_value = 1  # already dead
+        proc_mock.stdin = unittest.mock.Mock()
+        d = _make_daemon(tmp_path)
+        d._proc = proc_mock
+
+        with unittest.mock.patch.object(d, "_cleanup_tempdir"):
+            d.close()
+
+        proc_mock.stdin.close.assert_called_once()
+        proc_mock.terminate.assert_not_called()
+        proc_mock.kill.assert_not_called()
+        assert d._proc is None
+
+    def test_is_running_safe_under_concurrent_close(self, tmp_path):
+        import subprocess
+        import threading
+
+        errors = []
+        stop = threading.Event()
+        d = _make_daemon(tmp_path)
+
+        def reader():
+            while not stop.is_set():
+                try:
+                    _ = d.is_running
+                except BaseException as exc:
+                    errors.append(exc)
+                    return
+
+        t = threading.Thread(target=reader)
+        t.start()
+        try:
+            for _ in range(200):
+                proc_mock = unittest.mock.Mock(spec=subprocess.Popen)
+                proc_mock.poll.return_value = 0
+                proc_mock.stdin = unittest.mock.Mock()
+                d._proc = proc_mock
+                d.close()
+        finally:
+            stop.set()
+            t.join(timeout=2.0)
+
+        assert not errors
+
+    def test_force_kill_closes_stdin_on_dead_proc_and_clears_ref(self, tmp_path):
+        import subprocess
+
+        proc_mock = unittest.mock.Mock(spec=subprocess.Popen)
+        proc_mock.poll.return_value = 1
+        proc_mock.stdin = unittest.mock.Mock()
+        d = _make_daemon(tmp_path)
+        d._proc = proc_mock
+
+        _real_force_kill(d)
+
+        proc_mock.stdin.close.assert_called_once()
+        proc_mock.kill.assert_not_called()
         assert d._proc is None
 
 

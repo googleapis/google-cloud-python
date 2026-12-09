@@ -240,13 +240,15 @@ class AcceleratorDaemon:
 
     @property
     def pid(self) -> int:
-        if self._proc is None:
+        proc = self._proc
+        if proc is None:
             raise RuntimeError("AcceleratorDaemon has not been started")
-        return self._proc.pid
+        return proc.pid
 
     @property
     def is_running(self) -> bool:
-        return self._proc is not None and self._proc.poll() is None
+        proc = self._proc
+        return proc is not None and proc.poll() is None
 
     @property
     def auth_secret(self) -> str:
@@ -352,13 +354,14 @@ class AcceleratorDaemon:
             self._proc.stdin.write(f"{self._auth_secret}\n".encode())
             self._proc.stdin.flush()
         except (OSError, ValueError) as exc:
+            log_tail = self._read_log_tail()
             try:
                 self._force_kill()
             finally:
                 self._cleanup_tempdir()
             raise RuntimeError(
                 "Failed to send auth secret to accelerator daemon (process died): "
-                f"{exc}"
+                f"{exc}. log: {log_tail!r}"
             ) from exc
 
         try:
@@ -376,14 +379,16 @@ class AcceleratorDaemon:
         if proc is None:
             return
         try:
+            # Always close the parent's stdin pipe FD, even if the daemon
+            # already exited, so the descriptor is not leaked.
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
             if proc.poll() is None:
-                # Step 1: close stdin → daemon's stdin-EOF watchdog triggers
-                # graceful shutdown.
-                if proc.stdin is not None:
-                    try:
-                        proc.stdin.close()
-                    except OSError:
-                        pass
+                # Step 1: stdin EOF above triggers the daemon's graceful
+                # shutdown watchdog.
                 if not self._wait_for_exit(_STDIN_GRACE_SECONDS):
                     # Step 2: SIGTERM. On Windows this is TerminateProcess, so
                     # steps 2 and 3 are the same hard kill and the daemon's one
@@ -528,32 +533,44 @@ class AcceleratorDaemon:
 
         Returns True if it has exited (or there is no child), False on timeout.
         """
-        if self._proc is None:
+        proc = self._proc
+        if proc is None:
             return True
         try:
-            self._proc.wait(timeout=timeout)
+            proc.wait(timeout=timeout)
             return True
         except subprocess.TimeoutExpired:
             return False
 
     def _force_kill(self) -> None:
-        """SIGKILL the child and reap it; a no-op if it is already gone."""
-        if self._proc is None or self._proc.poll() is not None:
+        """SIGKILL the child, close its stdin pipe, and reap it."""
+        proc = self._proc
+        if proc is None:
             return
         try:
-            self._proc.kill()
-        except (OSError, ProcessLookupError):
-            pass
-        try:
-            self._proc.wait(timeout=1.0)
-        except subprocess.TimeoutExpired:
-            pass
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                except (OSError, ProcessLookupError):
+                    pass
+                try:
+                    proc.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            self._proc = None
 
     def _cleanup_tempdir(self) -> None:
         """Remove the tempdir holding the socket and log; clear derived paths."""
-        if self._tempdir is not None and os.path.isdir(self._tempdir):
-            shutil.rmtree(self._tempdir, ignore_errors=True)
+        tempdir = self._tempdir
         self._tempdir = None
         self._uds_path = None
         self._log_path = None
         self._auth_secret = None
+        if tempdir is not None and os.path.isdir(tempdir):
+            shutil.rmtree(tempdir, ignore_errors=True)
