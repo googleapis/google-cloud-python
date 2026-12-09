@@ -46,19 +46,14 @@ __CROSS_SYNC_OUTPUT__ = "google.cloud.bigtable.data._sync_autogen._accelerator_c
 _MUTATE_ROW_METHOD = "/google.bigtable.v2.Bigtable/MutateRow"
 _READ_ROWS_METHOD = "/google.bigtable.v2.Bigtable/ReadRows"
 
-# Message caps on the UDS channel. gRPC defaults both directions to 4 MiB, a
-# limit meant for a channel that crosses a network. This one doesn't leave the
-# machine, and all the default does on this hop is turn an otherwise-fine call
-# into RESOURCE_EXHAUSTED before it ever reaches the daemon's own client. Each
-# direction is instead set to the matching service-side limit, so the UDS leg is
-# never the narrower of the two and an oversized call fails where it should --
-# at the service, with the service's own error.
-#
-# Inbound: 256 MiB, the hard limit on the combined size of all values in a
-# single row, which bounds the largest response the service can produce.
-# Outbound: 100 MB, the request size the service itself accepts.
-_MAX_RECEIVE_MESSAGE_LENGTH = 256 * 1024 * 1024
-_MAX_SEND_MESSAGE_LENGTH = 100 * 1024 * 1024
+# Lift gRPC's 4 MiB message caps on the local UDS channel to unlimited (-1),
+# matching the native Bigtable gRPC transports. A valid 256 MiB row carries
+# additional key, column, timestamp, and protobuf framing bytes when packed
+# into a single ReadRowsResponse frame, so a 256 MiB cap rejects valid rows
+# with RESOURCE_EXHAUSTED before the native client would. The daemon and
+# Bigtable service enforce the real service-side limits.
+_MAX_RECEIVE_MESSAGE_LENGTH = -1
+_MAX_SEND_MESSAGE_LENGTH = -1
 
 _CHANNEL_OPTIONS = (
     ("grpc.max_receive_message_length", _MAX_RECEIVE_MESSAGE_LENGTH),

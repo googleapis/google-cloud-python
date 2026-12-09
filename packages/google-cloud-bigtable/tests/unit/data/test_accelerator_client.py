@@ -40,14 +40,15 @@ class TestChannelOptions:
     """
 
     @_MODULES
-    def test_options_cap_each_direction_at_the_service_limit(self, module, client_name):
-        # Inbound 256 MiB: the hard limit on all values in a single row.
-        # Outbound 100 MB: the request size the service accepts.
-        assert module._MAX_RECEIVE_MESSAGE_LENGTH == 256 * 1024 * 1024
-        assert module._MAX_SEND_MESSAGE_LENGTH == 100 * 1024 * 1024
+    def test_options_lift_message_size_caps(self, module, client_name):
+        # Unlimited (-1) in both directions, matching the native Bigtable
+        # gRPC transports so a 256 MiB row plus protobuf framing never fails
+        # on the local UDS hop.
+        assert module._MAX_RECEIVE_MESSAGE_LENGTH == -1
+        assert module._MAX_SEND_MESSAGE_LENGTH == -1
         assert module._CHANNEL_OPTIONS == (
-            ("grpc.max_receive_message_length", 256 * 1024 * 1024),
-            ("grpc.max_send_message_length", 100 * 1024 * 1024),
+            ("grpc.max_receive_message_length", -1),
+            ("grpc.max_send_message_length", -1),
         )
 
     @_MODULES
