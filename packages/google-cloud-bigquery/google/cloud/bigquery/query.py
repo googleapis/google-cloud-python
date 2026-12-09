@@ -689,11 +689,18 @@ class ArrayQueryParameter(_AbstractQueryParameter):
             # The arrayType includes all the types of the fields of the STRUCT
             "parameterType": resource["parameterType"]["arrayType"]
         }
-        for array_value in resource["parameterValue"]["arrayValues"]:
+        parameter_value = resource.get("parameterValue", {})
+        for array_value in parameter_value.get("arrayValues", ()):
             struct_resource = copy.deepcopy(resource_template)
             struct_resource["parameterValue"] = array_value
             struct_value = StructQueryParameter.from_api_repr(struct_resource)
             converted.append(struct_value)
+        if not converted:
+            array_type = StructQueryParameterType.from_api_repr(
+                resource_template["parameterType"]
+            )
+            return cls(name, array_type, converted)
+
         return cls(name, "STRUCT", converted)
 
     @classmethod
