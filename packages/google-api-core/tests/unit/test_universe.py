@@ -737,6 +737,7 @@ class TestIsGoogleapisHost:
                 "https://iam.googleapis.com./v1", True, id="fqdn_trailing_dot_https"
             ),
             pytest.param("iam.googleapis.com.:443", True, id="fqdn_trailing_dot_grpc"),
+            pytest.param("iam.googleapis.com.", True, id="fqdn_trailing_dot_bare"),
             pytest.param(
                 "https://a-b.sub.googleapis.com:443/v1",
                 True,
