@@ -340,9 +340,10 @@ def _parse_target(url_or_target: str) -> _ParsedTarget | None:
             ):
                 return None
             _ = raw.port
-            if not raw.hostname:
+            host = (raw.hostname or "").removesuffix(".")
+            if not host:
                 return None
-            return _ParsedTarget(raw.scheme, "", raw.hostname, raw.query)
+            return _ParsedTarget(raw.scheme, "", host, raw.query)
 
         if raw.scheme == "google-c2p":
             if not url_or_target[len(raw.scheme) :].startswith(":///"):
@@ -364,12 +365,13 @@ def _parse_target(url_or_target: str) -> _ParsedTarget | None:
 
         inner = urlsplit(f"//{endpoint}")
         _ = inner.port
-        if "@" in authority or "@" in inner.netloc or inner.path or not inner.hostname:
+        host = (inner.hostname or "").removesuffix(".")
+        if "@" in authority or "@" in inner.netloc or inner.path or not host:
             return None
         return _ParsedTarget(
             raw.scheme if raw.scheme in ("google-c2p", "dns") else "",
             authority,
-            inner.hostname,
+            host,
             query or inner.query,
         )
     except ValueError:
@@ -397,7 +399,8 @@ def is_googleapis_host(url_or_target: str) -> bool:
             subdomain of ``googleapis.com``; False otherwise.
     """
     parsed = _parse_target(url_or_target)
-    if not parsed:
-        return False
-    host = parsed.host.removesuffix(".")
-    return bool(host and host.isascii() and _GOOGLEAPIS_HOST_PATTERN.fullmatch(host))
+    return bool(
+        parsed
+        and parsed.host.isascii()
+        and _GOOGLEAPIS_HOST_PATTERN.fullmatch(parsed.host)
+    )

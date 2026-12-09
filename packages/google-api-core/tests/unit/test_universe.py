@@ -745,6 +745,8 @@ class TestIsGoogleapisHost:
             pytest.param(
                 "https://iam.googleapis.com../v1", False, id="double_trailing_dot"
             ),
+            pytest.param(".", False, id="bare_dot"),
+            pytest.param("https://./v1", False, id="dot_only_host"),
             pytest.param("pub\nsub.googleapis.com:443", False, id="newline_in_host"),
             pytest.param(
                 "https://pub\nsub.googleapis.com/v1", False, id="newline_in_https_host"
