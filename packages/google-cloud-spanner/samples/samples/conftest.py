@@ -25,8 +25,10 @@ from google.cloud.spanner_v1 import backup, client, database, instance
 import pytest
 from test_utils import retry
 
-DEFAULT_SAMPLE_REGION = "us-central1"
+DEFAULT_SAMPLE_REGION = "regional-us-central1"
 SAMPLE_REGION_ENV_VAR = "SPANNER_SAMPLE_REGION"
+DEFAULT_SAMPLE_KMS_KEY_REGION = "us-central1"
+SAMPLE_KMS_KEY_REGION_ENV_VAR = "SPANNER_SAMPLE_KMS_KEY_REGION"
 
 INSTANCE_CREATION_TIMEOUT = 560  # seconds
 
@@ -107,25 +109,40 @@ def multi_region_instance_id():
 
 @pytest.fixture(scope="session")
 def sample_region():
-    """GCP region for single-region sample instances and CMEK keys.
+    """Instance config ID for single-region sample instances.
 
-    Configured via ``SPANNER_SAMPLE_REGION`` (defaults to
-    ``DEFAULT_SAMPLE_REGION`` when unset or empty). Resolved once per session
-    so ``instance_config`` and ``kms_key_name`` always target the same region.
+    Configured via ``SPANNER_SAMPLE_REGION`` as a full instance config ID such
+    as ``regional-us-east1`` (not a bare region). Defaults to
+    ``DEFAULT_SAMPLE_REGION`` when unset or empty. CMEK samples also require
+    ``SPANNER_SAMPLE_KMS_KEY_REGION`` set to the matching region. Resolved once
+    per session.
     """
     return os.environ.get(SAMPLE_REGION_ENV_VAR) or DEFAULT_SAMPLE_REGION
 
 
 @pytest.fixture(scope="session")
+def sample_kms_key_region():
+    """GCP region for single-region sample CMEK keys.
+
+    Configured via ``SPANNER_SAMPLE_KMS_KEY_REGION`` (defaults to
+    ``DEFAULT_SAMPLE_KMS_KEY_REGION`` when unset or empty). Must match the
+    region of ``SPANNER_SAMPLE_REGION`` (e.g. ``us-east1`` for
+    ``regional-us-east1``) because Spanner requires CMEK keys in the instance's
+    region. Resolved once per session.
+    """
+    return (
+        os.environ.get(SAMPLE_KMS_KEY_REGION_ENV_VAR) or DEFAULT_SAMPLE_KMS_KEY_REGION
+    )
+
+
+@pytest.fixture(scope="session")
 def instance_config(spanner_client, sample_region):
-    """Regional instance config derived from ``SPANNER_SAMPLE_REGION``.
+    """Instance config derived from ``SPANNER_SAMPLE_REGION``.
 
     Defaults to ``DEFAULT_SAMPLE_REGION`` when ``SPANNER_SAMPLE_REGION`` is
     unset or empty.
     """
-    return "{}/instanceConfigs/regional-{}".format(
-        spanner_client.project_name, sample_region
-    )
+    return "{}/instanceConfigs/{}".format(spanner_client.project_name, sample_region)
 
 
 @pytest.fixture(scope="session")
@@ -350,15 +367,15 @@ def bit_reverse_sequence_database(
 
 
 @pytest.fixture(scope="module")
-def kms_key_name(spanner_client, sample_region):
-    """CMEK KMS key path derived from ``SPANNER_SAMPLE_REGION``.
+def kms_key_name(spanner_client, sample_kms_key_region):
+    """CMEK KMS key path derived from ``SPANNER_SAMPLE_KMS_KEY_REGION``.
 
-    Defaults to ``DEFAULT_SAMPLE_REGION`` when ``SPANNER_SAMPLE_REGION`` is
-    unset or empty.
+    Defaults to ``DEFAULT_SAMPLE_KMS_KEY_REGION`` when
+    ``SPANNER_SAMPLE_KMS_KEY_REGION`` is unset or empty.
     """
     return "projects/{}/locations/{}/keyRings/{}/cryptoKeys/{}".format(
         spanner_client.project,
-        sample_region,
+        sample_kms_key_region,
         "spanner-test-keyring",
         "spanner-test-cmek",
     )
