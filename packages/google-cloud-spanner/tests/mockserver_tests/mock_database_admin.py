@@ -22,16 +22,23 @@ import tests.mockserver_tests.spanner_database_admin_pb2_grpc as database_admin_
 class DatabaseAdminServicer(database_admin_grpc.DatabaseAdminServicer):
     def __init__(self):
         self._requests = []
+        self._errors = []
 
     @property
     def requests(self):
         return self._requests
 
+    def add_error(self, error):
+        self._errors.append(error)
+
     def clear_requests(self):
         self._requests = []
+        self._errors = []
 
     def UpdateDatabaseDdl(self, request, context):
         self._requests.append(request)
+        if self._errors:
+            context.abort_with_status(self._errors.pop(0))
         operation = operations_pb2.Operation()
         operation.done = True
         operation.name = "projects/test-project/operations/test-operation"

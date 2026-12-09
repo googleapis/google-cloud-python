@@ -410,17 +410,20 @@ class TestCursor(unittest.TestCase):
         sql = "sql"
         transaction_helper_mock = cursor.transaction_helper = mock.Mock()
 
+        aborted_error = Aborted("Aborted")
         with mock.patch(
             "google.cloud.spanner_dbapi.parse_utils.classify_statement",
             return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
         ):
             connection.run_statement = mock.Mock(
-                side_effect=(Aborted("Aborted"), None),
+                side_effect=(aborted_error, None),
             )
             cursor.execute(sql=sql)
 
         transaction_helper_mock.add_execute_statement_for_retry.assert_called_once()
-        transaction_helper_mock.retry_transaction.assert_called_once()
+        transaction_helper_mock.retry_transaction.assert_called_once_with(
+            aborted_exception=aborted_error
+        )
 
     def test_execute_statement_aborted_with_cursor_in_retry_mode(self):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
@@ -829,7 +832,7 @@ class TestCursor(unittest.TestCase):
 
         transaction1 = mock.Mock()
         transaction1.batch_update = mock.Mock(
-            side_effect=[(mock.Mock(code=ABORTED, message=err_details), [])]
+            side_effect=[(mock.Mock(code=ABORTED, message=err_details, details=[]), [])]
         )
 
         transaction2 = self._transaction_mock()
@@ -1206,9 +1209,10 @@ class TestCursor(unittest.TestCase):
 
         connection = connect("test-instance", "test-database")
         cursor = connection.cursor()
+        aborted_error = Aborted("Aborted")
         with mock.patch(
             "google.cloud.spanner_dbapi.utils.PeekIterator.__init__",
-            side_effect=(Aborted("Aborted"), None),
+            side_effect=(aborted_error, None),
         ):
             with mock.patch(
                 "google.cloud.spanner_dbapi.transaction_helper.TransactionRetryHelper.retry_transaction"
@@ -1219,7 +1223,7 @@ class TestCursor(unittest.TestCase):
                 ):
                     cursor.execute("SELECT * FROM table_name")
 
-            retry_mock.assert_called_with()
+            retry_mock.assert_called_once_with(aborted_exception=aborted_error)
 
     @mock.patch("google.cloud.spanner_v1.Client")
     def test_fetchone_aborted_with_cursor_not_in_retry_mode(self, mock_client):
@@ -1228,14 +1232,17 @@ class TestCursor(unittest.TestCase):
         transaction_helper_mock = cursor.transaction_helper = mock.Mock()
         transaction_helper_mock._cursor_map = {cursor: mock.Mock()}
 
+        aborted_error = Aborted("Aborted")
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__next__",
-            side_effect=(Aborted("Aborted"), iter([])),
+            side_effect=(aborted_error, iter([])),
         ):
             cursor.fetchone()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_called_once()
-        transaction_helper_mock.retry_transaction.assert_called_once()
+        transaction_helper_mock.retry_transaction.assert_called_once_with(
+            aborted_exception=aborted_error
+        )
 
     @mock.patch("google.cloud.spanner_v1.Client")
     def test_fetchone_aborted_with_cursor_in_retry_mode(self, mock_client):
@@ -1261,14 +1268,17 @@ class TestCursor(unittest.TestCase):
         transaction_helper_mock = cursor.transaction_helper = mock.Mock()
         transaction_helper_mock._cursor_map = {cursor: mock.Mock()}
 
+        aborted_error = Aborted("Aborted")
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__iter__",
-            side_effect=(Aborted("Aborted"), iter([])),
+            side_effect=(aborted_error, iter([])),
         ):
             cursor.fetchall()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_called_once()
-        transaction_helper_mock.retry_transaction.assert_called_once()
+        transaction_helper_mock.retry_transaction.assert_called_once_with(
+            aborted_exception=aborted_error
+        )
 
     @mock.patch("google.cloud.spanner_v1.Client")
     def test_fetchall_aborted_with_cursor_in_retry_mode(self, mock_client):
@@ -1294,14 +1304,17 @@ class TestCursor(unittest.TestCase):
         transaction_helper_mock = cursor.transaction_helper = mock.Mock()
         transaction_helper_mock._cursor_map = {cursor: mock.Mock()}
 
+        aborted_error = Aborted("Aborted")
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__next__",
-            side_effect=(Aborted("Aborted"), iter([])),
+            side_effect=(aborted_error, iter([])),
         ):
             cursor.fetchmany()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_called_once()
-        transaction_helper_mock.retry_transaction.assert_called_once()
+        transaction_helper_mock.retry_transaction.assert_called_once_with(
+            aborted_exception=aborted_error
+        )
 
     @mock.patch("google.cloud.spanner_v1.Client")
     def test_fetchmany_aborted_with_cursor_in_retry_mode(self, mock_client):
@@ -1614,14 +1627,28 @@ class TestCursor(unittest.TestCase):
         mock_database = mock.MagicMock()
         connection = self._make_connection(self.INSTANCE, mock_database)
         cursor = self._make_one(connection)
+        aborted_error = Aborted("Aborted without replay")
         cursor._itr = mock.MagicMock()
-        cursor._itr.__next__.side_effect = Aborted("Aborted without replay")
+        cursor._itr.__next__.side_effect = aborted_error
+        replayed_transaction = mock.MagicMock()
+
+        def fake_retry(aborted_exception=None):
+            connection._spanner_transaction_started = True
+            connection._transaction = replayed_transaction
+
         cursor.transaction_helper = mock.Mock()
+        cursor.transaction_helper.retry_transaction.side_effect = fake_retry
         cursor.transaction_helper._cursor_map = {}
 
         with self.assertRaisesRegex(Aborted, "Aborted without replay"):
             cursor.fetchall()
-        cursor.transaction_helper.retry_transaction.assert_called_once_with()
+        cursor.transaction_helper.retry_transaction.assert_called_once_with(
+            aborted_exception=aborted_error
+        )
+        replayed_transaction.rollback.assert_called_once_with()
+        self.assertFalse(connection._spanner_transaction_started)
+        self.assertIsNone(connection._transaction)
+        self.assertIs(connection._aborted_transaction_error, aborted_error)
 
     def test_fetchall_multiple_aborts_in_rw_transaction_recovers(self):
         mock_database = mock.MagicMock()

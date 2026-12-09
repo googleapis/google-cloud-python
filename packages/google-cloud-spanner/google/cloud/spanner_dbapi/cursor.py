@@ -448,12 +448,14 @@ class Cursor(object):
                     )
                     self._itr = PeekIterator(self._result_set)
                     return
-                except Aborted:
+                except Aborted as exception:
                     # We are raising it so it could be handled in transaction_helper.py and is retried
                     if self._in_retry_mode:
                         raise
                     else:
-                        self.transaction_helper.retry_transaction()
+                        self.transaction_helper.retry_transaction(
+                            aborted_exception=exception
+                        )
                 except Exception as ex:
                     # In case of inline-begin failure, the transaction isn't started.
                     # We immediately retry with an explicit BeginTransaction.
@@ -649,7 +651,10 @@ class Cursor(object):
         cursor_statement_type: CursorStatementType,
         size: int = 0,
     ) -> List[Any]:
-        if not self._is_in_rw_transaction():
+        if (
+            not self._is_in_rw_transaction()
+            or not self.transaction_helper.has_recorded_cursor(self)
+        ):
             return self._fetch(cursor_statement_type, size)
 
         exception = None
@@ -660,10 +665,17 @@ class Cursor(object):
                 rows.clear()
                 try:
                     return self._fetch(cursor_statement_type, size, rows)
-                except Aborted:
-                    self.transaction_helper.retry_transaction()
+                except Aborted as aborted_exception:
+                    self.transaction_helper.retry_transaction(
+                        aborted_exception=aborted_exception
+                    )
                     retried_cursor = self.transaction_helper._cursor_map.get(self)
                     if retried_cursor is None:
+                        # Defensive guard in case a custom or mocked retry_transaction()
+                        # returns without populating _cursor_map for this cursor.
+                        self.connection._mark_transaction_aborted(
+                            aborted_exception, rollback=True
+                        )
                         raise
                     self._close_result_set()
                     self._result_set = retried_cursor._result_set

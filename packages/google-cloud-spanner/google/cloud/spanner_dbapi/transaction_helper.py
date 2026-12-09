@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from google.api_core.exceptions import Aborted
 
-from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
 from google.cloud.spanner_dbapi.checksum import (
     RETRY_ABORTED_ERROR,
     ChecksumIterator,
@@ -30,7 +29,11 @@ from google.cloud.spanner_dbapi.checksum import (
     _errors_equal_for_retry,
 )
 from google.cloud.spanner_dbapi.exceptions import RetryAborted
-from google.cloud.spanner_v1._helpers import _get_retry_delay
+from google.cloud.spanner_v1._helpers import (
+    _MAX_RETRY_DELAY_SECS,
+    _get_retry_delay,
+    _validate_default_retry_delay,
+)
 
 # TODO(#19143): Decouple TransactionRetryHelper from Cursor internals to remove
 # the circular TYPE_CHECKING dependency.
@@ -61,12 +64,8 @@ class TransactionRetryHelper:
         self._cursor_map: Dict[Cursor, Cursor] = {}
         self._retry_attempts: int = 0
 
-    def _set_connection_for_retry(self) -> None:
-        # Only reset Spanner-side transaction and batch state here. Client-side
-        # transaction state (such as whether begin() was called) must remain
-        # active across retry attempts.
-        self._connection._spanner_transaction_started = False
-        self._connection._batch_mode = BatchMode.NONE
+    def _set_connection_for_retry(self) -> Optional[bytes]:
+        return self._connection._reset_for_retry()
 
     def reset(self):
         """
@@ -197,47 +196,87 @@ class TransactionRetryHelper:
         self._last_statement_details_per_cursor[cursor] = statement_details
         self._statement_result_details_list.append(statement_details)
 
-    def retry_transaction(self, default_retry_delay: Optional[float] = None) -> None:
+    def has_recorded_cursor(self, cursor: Cursor) -> bool:
+        """Return whether ``cursor`` has statements recorded in this transaction."""
+        return cursor in self._last_statement_details_per_cursor
+
+    def retry_transaction(
+        self,
+        default_retry_delay: Optional[float] = None,
+        aborted_exception: Optional[Aborted] = None,
+    ) -> None:
         """Retry the aborted transaction.
 
         All the statements executed in the original transaction
         will be re-executed in new one. Results checksums of the
         original statements and the retried ones will be compared.
 
+        :type default_retry_delay: Optional[float]
+        :param default_retry_delay: Optional fallback backoff delay in seconds when
+            the server does not provide a valid ``RetryInfo`` duration.
+
+        :type aborted_exception: Optional[Aborted]
+        :param aborted_exception: The ``Aborted`` exception that triggered this
+            retry, if any. When supplied, its ``RetryInfo`` (or fallback backoff)
+            is honored before replaying statements.
+
         :raises: :class:`google.cloud.spanner_dbapi.exceptions.RetryAborted`
             If results checksum of the retried statement is
             not equal to the checksum of the original one.
+        :raises: :class:`google.api_core.exceptions.Aborted`
+            If internal retry attempts are exhausted.
         """
+        _validate_default_retry_delay(default_retry_delay)
+        current_aborted = aborted_exception
         while True:
-            self._check_retry_limit()
+            if self._retry_attempts >= MAX_INTERNAL_RETRIES:
+                terminal_error = self._resolve_terminal_aborted(current_aborted)
+                self._connection._mark_transaction_aborted(terminal_error)
+                raise terminal_error
+            if current_aborted is not None:
+                self._sleep_before_retry(current_aborted, default_retry_delay)
             self._retry_attempts += 1
-            self._set_connection_for_retry()
             try:
+                previous_transaction_id = self._set_connection_for_retry()
+                if previous_transaction_id:
+                    # Create the retry transaction object upfront with the aborted
+                    # transaction ID so the first replayed (or retried) statement
+                    # sends it with its inline BeginTransaction.
+                    self._connection._transaction_checkout(
+                        previous_transaction_id=previous_transaction_id
+                    )
                 self._replay_statements()
                 return
             except Aborted as exception:
-                if self._retry_attempts >= MAX_INTERNAL_RETRIES:
-                    raise
-                self._sleep_before_retry(exception, default_retry_delay)
+                current_aborted = exception
+            except Exception as exception:
+                self._connection._mark_transaction_aborted(exception, rollback=True)
+                raise
 
-    def _check_retry_limit(self) -> None:
-        if self._retry_attempts < MAX_INTERNAL_RETRIES:
-            return
+    def _resolve_terminal_aborted(
+        self, aborted_exception: Optional[Aborted] = None
+    ) -> Aborted:
+        if aborted_exception is not None:
+            return aborted_exception
         active_exception = sys.exc_info()[1]
         if isinstance(active_exception, Aborted):
-            raise active_exception
-        raise Aborted("Internal transaction retry maximum exceeded.")
+            return active_exception
+        return Aborted("Internal transaction retry maximum exceeded.")
 
     def _sleep_before_retry(
-        self, exception: Aborted, default_retry_delay: Optional[float]
+        self,
+        exception: Aborted,
+        default_retry_delay: Optional[float],
     ) -> None:
-        cause = exception.errors[0] if exception.errors else exception
         delay = _get_retry_delay(
-            cause,
-            self._retry_attempts,
+            exception,
+            self._retry_attempts + 1,
             default_retry_delay=default_retry_delay,
         )
-        if delay:
+        # DB-API retries have no overall transaction deadline, so cap even
+        # server-supplied RetryInfo and default_retry_delay durations.
+        delay = min(delay, _MAX_RETRY_DELAY_SECS)
+        if delay > 0:
             time.sleep(delay)
 
     def _replay_statements(self) -> None:
