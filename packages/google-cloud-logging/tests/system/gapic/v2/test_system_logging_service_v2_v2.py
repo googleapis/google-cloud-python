@@ -32,12 +32,17 @@ class TestSystemLoggingServiceV2(object):
         # Guard: Skip if project or credentials are missing
         # This prevents the "prerelease_deps" job from failing
         if not project_id:
-            pytest.skip("System tests require GOOGLE_CLOUD_PROJECT or PROJECT_ID")
+            pytest.skip(
+                "System tests skipped: GOOGLE_CLOUD_PROJECT or PROJECT_ID must be set."
+            )
 
         try:
             google.auth.default()
         except google.auth.exceptions.DefaultCredentialsError:
-            pytest.skip("System tests require Application Default Credentials")
+            pytest.skip(
+                "System tests skipped: "
+                "Application Default Credentials must be available."
+            )
 
         # Instantiate the client
         # Since we've confirmed the env var exists, this call is now safe
