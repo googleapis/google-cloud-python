@@ -23,7 +23,7 @@
   "packages/google-cloud-ndb+FILLER": "0.0.0",
   "packages/google-cloud-observability": "0.1.0",
   "packages/google-cloud-observability+FILLER": "0.0.0",
-  "packages/google-cloud-pubsub": "2.44.0",
+  "packages/google-cloud-pubsub": "2.44.1",
   "packages/google-cloud-pubsub+FILLER": "0.0.0",
   "packages/google-cloud-spanner": "3.72.2",
   "packages/google-cloud-spanner+FILLER": "0.0.0",
