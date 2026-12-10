@@ -307,6 +307,11 @@ class DataformTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.create_workspace_long_running: gapic_v1.method.wrap_method(
+                self.create_workspace_long_running,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_workspace: gapic_v1.method.wrap_method(
                 self.delete_workspace,
                 default_timeout=None,
@@ -359,6 +364,11 @@ class DataformTransport(abc.ABC):
             ),
             self.fetch_git_ahead_behind: gapic_v1.method.wrap_method(
                 self.fetch_git_ahead_behind,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.fetch_workspace_history: gapic_v1.method.wrap_method(
+                self.fetch_workspace_history,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -459,6 +469,11 @@ class DataformTransport(abc.ABC):
             ),
             self.create_compilation_result: gapic_v1.method.wrap_method(
                 self.create_compilation_result,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_compilation_result_long_running: gapic_v1.method.wrap_method(
+                self.create_compilation_result_long_running,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -907,6 +922,15 @@ class DataformTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def create_workspace_long_running(
+        self,
+    ) -> Callable[
+        [dataform.CreateWorkspaceRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def delete_workspace(
         self,
     ) -> Callable[
@@ -1023,6 +1047,18 @@ class DataformTransport(abc.ABC):
         Union[
             dataform.FetchGitAheadBehindResponse,
             Awaitable[dataform.FetchGitAheadBehindResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def fetch_workspace_history(
+        self,
+    ) -> Callable[
+        [dataform.FetchWorkspaceHistoryRequest],
+        Union[
+            dataform.FetchWorkspaceHistoryResponse,
+            Awaitable[dataform.FetchWorkspaceHistoryResponse],
         ],
     ]:
         raise NotImplementedError()
@@ -1228,6 +1264,15 @@ class DataformTransport(abc.ABC):
     ) -> Callable[
         [dataform.CreateCompilationResultRequest],
         Union[dataform.CompilationResult, Awaitable[dataform.CompilationResult]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_compilation_result_long_running(
+        self,
+    ) -> Callable[
+        [dataform.CreateCompilationResultRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
 

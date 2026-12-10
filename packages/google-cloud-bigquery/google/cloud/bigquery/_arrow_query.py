@@ -17,11 +17,9 @@
 from __future__ import annotations
 
 import base64
-from typing import Any, Dict, Iterator, Optional, Sequence, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional, Sequence, Tuple
 
-from google.cloud.bigquery import _versions_helpers
-from google.cloud.bigquery import enums
-from google.cloud.bigquery import exceptions
+from google.cloud.bigquery import _versions_helpers, enums, exceptions
 
 try:
     import pyarrow  # type: ignore
@@ -112,14 +110,6 @@ def serialization_options(
             else "TIMESTAMP_PRECISION_MICROS"
         ),
     }
-
-
-def reached_max_results(response: Dict[str, Any], max_results: Optional[int]) -> bool:
-    """Return True if an ``ARROW`` ``jobs.query`` response's first page
-    already holds ``max_results`` rows."""
-    return (
-        max_results is not None and int(response.get("pageRowCount", 0)) >= max_results
-    )
 
 
 def _slice_batch(
@@ -295,8 +285,8 @@ def download_arrow_from_job(
 
     # Step 2: Return early if all results were delivered in the first page
     # response, or if the first page already reached max_results. Only a
-    # pageToken says rows remain: totalRows is 0 when cached results are too
-    # large to return inline.
+    # pageToken says rows remain: BigQuery leaves out totalRows when cached
+    # results are too large to return inline.
     if (job_complete and page_token is None) or remaining == 0:
         if not yielded:
             yield _empty_batch(pa_schema, row_iterator._schema)
@@ -311,6 +301,13 @@ def download_arrow_from_job(
             raise ValueError("RowIterator client is None.")
         bqstorage_client = row_iterator.client._get_shared_bqstorage_client()
         if bqstorage_client is None:
+            # Exact `is True` check avoids truthy MagicMock attributes in unit tests.
+            if getattr(row_iterator.client, "_has_custom_api_endpoint", False) is True:
+                raise ValueError(
+                    "Cannot read multi-page Arrow results with a custom BigQuery "
+                    "api_endpoint or BIGQUERY_EMULATOR_HOST without an explicit "
+                    "bqstorage_client."
+                )
             raise ValueError(
                 "The google-cloud-bigquery-storage library is required to read Arrow results."
             )

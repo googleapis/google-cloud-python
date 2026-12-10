@@ -22232,8 +22232,13 @@ def test_bulk_insert_rest_call_success(request_type):
             "can_ip_forward": True,
             "confidential_instance_config": {
                 "confidential_instance_type": "confidential_instance_type_value",
+                "confidential_paravisor_config": {
+                    "confidential_tpm_type": "confidential_tpm_type_value",
+                    "sev_snp_irq_mode": "sev_snp_irq_mode_value",
+                },
                 "enable_confidential_compute": True,
             },
+            "deletion_protection": True,
             "description": "description_value",
             "disks": [
                 {
@@ -22416,6 +22421,7 @@ def test_bulk_insert_rest_call_success(request_type):
             "workload_identity_config": {
                 "identity": "identity_value",
                 "identity_certificate_enabled": True,
+                "identity_type": "identity_type_value",
             },
         },
         "location_policy": {
@@ -24328,6 +24334,10 @@ def test_insert_rest_call_success(request_type):
         "can_ip_forward": True,
         "confidential_instance_config": {
             "confidential_instance_type": "confidential_instance_type_value",
+            "confidential_paravisor_config": {
+                "confidential_tpm_type": "confidential_tpm_type_value",
+                "sev_snp_irq_mode": "sev_snp_irq_mode_value",
+            },
             "enable_confidential_compute": True,
         },
         "cpu_platform": "cpu_platform_value",
@@ -24577,6 +24587,7 @@ def test_insert_rest_call_success(request_type):
         "workload_identity_config": {
             "identity": "identity_value",
             "identity_certificate_enabled": True,
+            "identity_type": "identity_type_value",
         },
         "zone": "zone_value",
     }
@@ -30710,6 +30721,10 @@ def test_update_rest_call_success(request_type):
         "can_ip_forward": True,
         "confidential_instance_config": {
             "confidential_instance_type": "confidential_instance_type_value",
+            "confidential_paravisor_config": {
+                "confidential_tpm_type": "confidential_tpm_type_value",
+                "sev_snp_irq_mode": "sev_snp_irq_mode_value",
+            },
             "enable_confidential_compute": True,
         },
         "cpu_platform": "cpu_platform_value",
@@ -30959,6 +30974,7 @@ def test_update_rest_call_success(request_type):
         "workload_identity_config": {
             "identity": "identity_value",
             "identity_certificate_enabled": True,
+            "identity_type": "identity_type_value",
         },
         "zone": "zone_value",
     }

@@ -4,6 +4,37 @@
 
 [1]: https://pypi.org/project/google-cloud-discoveryengine/#history
 
+## [0.20.9](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.8...google-cloud-discoveryengine-v0.20.9) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.20.8](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.7...google-cloud-discoveryengine-v0.20.8) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.20.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.6...google-cloud-discoveryengine-v0.20.7) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [0.20.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.5...google-cloud-discoveryengine-v0.20.6) (2026-11-05)
+
+
+### Features
+
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+
 ## [0.20.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.4...google-cloud-discoveryengine-v0.20.5) (2026-10-01)
 
 

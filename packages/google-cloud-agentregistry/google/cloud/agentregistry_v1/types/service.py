@@ -88,7 +88,8 @@ class Service(proto.Message):
 
         Attributes:
             type_ (google.cloud.agentregistry_v1.types.Service.AgentSpec.Type):
-                Required. The type of the agent spec content.
+                Required. Immutable. The type of the agent
+                spec content.
             content (google.protobuf.struct_pb2.Struct):
                 Optional. The content of the Agent spec in the JSON format.
                 This payload is validated against the schema for the
@@ -129,8 +130,8 @@ class Service(proto.Message):
 
         Attributes:
             type_ (google.cloud.agentregistry_v1.types.Service.McpServerSpec.Type):
-                Required. The type of the MCP Server spec
-                content.
+                Required. Immutable. The type of the MCP
+                Server spec content.
             content (google.protobuf.struct_pb2.Struct):
                 Optional. The content of the MCP Server spec. This payload
                 is validated against the schema for the specified type. The
@@ -138,7 +139,8 @@ class Service(proto.Message):
         """
 
         class Type(proto.Enum):
-            r"""The type of the MCP Server spec.
+            r"""The type of the MCP Server spec. Additional values may be
+            added in the future.
 
             Values:
                 TYPE_UNSPECIFIED (0):
@@ -172,15 +174,16 @@ class Service(proto.Message):
 
         Attributes:
             type_ (google.cloud.agentregistry_v1.types.Service.EndpointSpec.Type):
-                Required. The type of the endpoint spec
-                content.
+                Required. Immutable. The type of the endpoint
+                spec content.
             content (google.protobuf.struct_pb2.Struct):
                 Optional. The content of the endpoint spec.
                 Reserved for future use.
         """
 
         class Type(proto.Enum):
-            r"""The type of the endpoint spec.
+            r"""The type of the endpoint spec. Additional values may be added
+            in the future.
 
             Values:
                 TYPE_UNSPECIFIED (0):

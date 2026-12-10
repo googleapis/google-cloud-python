@@ -73,6 +73,7 @@ import google.api_core.operation_async as operation_async  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+from google.cloud.apphub_v1.types import application, attributes
 from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 
@@ -80,14 +81,22 @@ from google.cloud.agentregistry_v1.services.agent_registry import pagers
 from google.cloud.agentregistry_v1.types import (
     agent,
     agentregistry_service,
+    ai_application,
     binding,
     endpoint,
+    finding,
     mcp_server,
     properties,
     service,
+    skill,
+    skill_encryption_spec,
 )
 from google.cloud.agentregistry_v1.types import binding as gca_binding
 from google.cloud.agentregistry_v1.types import service as gca_service
+from google.cloud.agentregistry_v1.types import skill as gca_skill
+from google.cloud.agentregistry_v1.types import (
+    skill_encryption_spec as gca_skill_encryption_spec,
+)
 
 from .transports.base import DEFAULT_CLIENT_INFO, AgentRegistryTransport
 from .transports.grpc import AgentRegistryGrpcTransport
@@ -131,9 +140,7 @@ class AgentRegistryClientMeta(type):
 
 
 class AgentRegistryClient(metaclass=AgentRegistryClientMeta):
-    """Service for managing Agents, Endpoints, McpServers, Services,
-    and Bindings.
-    """
+    """Service for managing Agent Registry resources."""
 
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "agentregistry.googleapis.com"
@@ -212,6 +219,28 @@ class AgentRegistryClient(metaclass=AgentRegistryClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def ai_application_path(
+        project: str,
+        location: str,
+        ai_application: str,
+    ) -> str:
+        """Returns a fully-qualified ai_application string."""
+        return "projects/{project}/locations/{location}/aiApplications/{ai_application}".format(
+            project=project,
+            location=location,
+            ai_application=ai_application,
+        )
+
+    @staticmethod
+    def parse_ai_application_path(path: str) -> Dict[str, str]:
+        """Parses a ai_application path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/aiApplications/(?P<ai_application>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def binding_path(
         project: str,
         location: str,
@@ -229,6 +258,30 @@ class AgentRegistryClient(metaclass=AgentRegistryClientMeta):
         """Parses a binding path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/bindings/(?P<binding>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def crypto_key_path(
+        project: str,
+        location: str,
+        key_ring: str,
+        crypto_key: str,
+    ) -> str:
+        """Returns a fully-qualified crypto_key string."""
+        return "projects/{project}/locations/{location}/keyRings/{key_ring}/cryptoKeys/{crypto_key}".format(
+            project=project,
+            location=location,
+            key_ring=key_ring,
+            crypto_key=crypto_key,
+        )
+
+    @staticmethod
+    def parse_crypto_key_path(path: str) -> Dict[str, str]:
+        """Parses a crypto_key path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/keyRings/(?P<key_ring>.+?)/cryptoKeys/(?P<crypto_key>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -256,6 +309,28 @@ class AgentRegistryClient(metaclass=AgentRegistryClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def finding_path(
+        project: str,
+        location: str,
+        finding: str,
+    ) -> str:
+        """Returns a fully-qualified finding string."""
+        return "projects/{project}/locations/{location}/findings/{finding}".format(
+            project=project,
+            location=location,
+            finding=finding,
+        )
+
+    @staticmethod
+    def parse_finding_path(path: str) -> Dict[str, str]:
+        """Parses a finding path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/findings/(?P<finding>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def mcp_server_path(
         project: str,
         location: str,
@@ -278,6 +353,28 @@ class AgentRegistryClient(metaclass=AgentRegistryClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def publisher_path(
+        project: str,
+        location: str,
+        publisher: str,
+    ) -> str:
+        """Returns a fully-qualified publisher string."""
+        return "projects/{project}/locations/{location}/publishers/{publisher}".format(
+            project=project,
+            location=location,
+            publisher=publisher,
+        )
+
+    @staticmethod
+    def parse_publisher_path(path: str) -> Dict[str, str]:
+        """Parses a publisher path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/publishers/(?P<publisher>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def service_path(
         project: str,
         location: str,
@@ -295,6 +392,72 @@ class AgentRegistryClient(metaclass=AgentRegistryClientMeta):
         """Parses a service path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/services/(?P<service>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def skill_path(
+        project: str,
+        location: str,
+        skill: str,
+    ) -> str:
+        """Returns a fully-qualified skill string."""
+        return "projects/{project}/locations/{location}/skills/{skill}".format(
+            project=project,
+            location=location,
+            skill=skill,
+        )
+
+    @staticmethod
+    def parse_skill_path(path: str) -> Dict[str, str]:
+        """Parses a skill path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/skills/(?P<skill>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def skill_encryption_spec_path(
+        project: str,
+        location: str,
+    ) -> str:
+        """Returns a fully-qualified skill_encryption_spec string."""
+        return "projects/{project}/locations/{location}/skillEncryptionSpec".format(
+            project=project,
+            location=location,
+        )
+
+    @staticmethod
+    def parse_skill_encryption_spec_path(path: str) -> Dict[str, str]:
+        """Parses a skill_encryption_spec path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/skillEncryptionSpec$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def skill_revision_path(
+        project: str,
+        location: str,
+        skill: str,
+        revision: str,
+    ) -> str:
+        """Returns a fully-qualified skill_revision string."""
+        return "projects/{project}/locations/{location}/skills/{skill}/revisions/{revision}".format(
+            project=project,
+            location=location,
+            skill=skill,
+            revision=revision,
+        )
+
+    @staticmethod
+    def parse_skill_revision_path(path: str) -> Dict[str, str]:
+        """Parses a skill_revision path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/skills/(?P<skill>.+?)/revisions/(?P<revision>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -3088,6 +3251,3003 @@ class AgentRegistryClient(metaclass=AgentRegistryClientMeta):
             retry=retry,
             timeout=timeout,
             metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_skill(
+        self,
+        request: Optional[Union[agentregistry_service.CreateSkillRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        skill: Optional[gca_skill.Skill] = None,
+        skill_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""=========================================================================
+        # Skills Collection APIs
+
+        Creates a Skill resource container, optionally
+        publishing the initial SkillRevision inline in a single,
+        atomic CRUD roundtrip.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_create_skill():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                skill = agentregistry_v1.Skill()
+                skill.type_ = "SIMPLE"
+                skill.target_state = "TARGET_STATE_DECOMMISSIONED"
+
+                request = agentregistry_v1.CreateSkillRequest(
+                    parent="parent_value",
+                    skill_id="skill_id_value",
+                    skill=skill,
+                )
+
+                # Make the request
+                operation = client.create_skill(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.CreateSkillRequest, dict]):
+                The request object. =========================================================================
+                # Skills Messages
+
+                Message requesting creation of a logical
+                Skill container.
+            parent (str):
+                Required. The project and location
+                location to bootstrap.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            skill (google.cloud.agentregistry_v1.types.Skill):
+                Required. Skill container body
+                config.
+
+                This corresponds to the ``skill`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            skill_id (str):
+                Required. Custom, user-defined unique container
+                identifier. Must be unique within the parent project and
+                location. This value should be 4-64 characters, and
+                valid characters are ``/[a-z][0-9]-/``.
+
+                This corresponds to the ``skill_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.agentregistry_v1.types.Skill` Represents an Executable Agent Skill or a Composite Tool Suite (Bundle).
+                   Sibling resource with Agent and McpServer under
+                   agentregistry.googleapis.com.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, skill, skill_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.CreateSkillRequest):
+            request = agentregistry_service.CreateSkillRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if skill is not None:
+                request.skill = skill
+            if skill_id is not None:
+                request.skill_id = skill_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.create_skill]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gca_skill.Skill,
+            metadata_type=agentregistry_service.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_skill(
+        self,
+        request: Optional[Union[agentregistry_service.GetSkillRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> skill.Skill:
+        r"""Fetches the active configuration and metadata of a
+        Skill.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_skill():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetSkillRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_skill(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetSkillRequest, dict]):
+                The request object. Message requesting details of a
+                Skill.
+            name (str):
+                Required. Target resource container
+                name.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.Skill:
+                Represents an Executable Agent Skill
+                or a Composite Tool Suite (Bundle).
+                Sibling resource with Agent and
+                McpServer under
+                agentregistry.googleapis.com.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.GetSkillRequest):
+            request = agentregistry_service.GetSkillRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_skill]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_skill(
+        self,
+        request: Optional[Union[agentregistry_service.UpdateSkillRequest, dict]] = None,
+        *,
+        skill: Optional[gca_skill.Skill] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates Skill metadata or overrides active
+        pointers/state using REST standard PATCH.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_update_skill():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                skill = agentregistry_v1.Skill()
+                skill.type_ = "SIMPLE"
+                skill.target_state = "TARGET_STATE_DECOMMISSIONED"
+
+                request = agentregistry_v1.UpdateSkillRequest(
+                    skill=skill,
+                )
+
+                # Make the request
+                operation = client.update_skill(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.UpdateSkillRequest, dict]):
+                The request object. Message requesting a metadata update
+                of a Skill.
+            skill (google.cloud.agentregistry_v1.types.Skill):
+                Required. Mutable Skill container
+                config fields to write.
+
+                This corresponds to the ``skill`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. Standard update target mask
+                mapping relative fields.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.agentregistry_v1.types.Skill` Represents an Executable Agent Skill or a Composite Tool Suite (Bundle).
+                   Sibling resource with Agent and McpServer under
+                   agentregistry.googleapis.com.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [skill, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.UpdateSkillRequest):
+            request = agentregistry_service.UpdateSkillRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if skill is not None:
+                request.skill = skill
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_skill]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("skill.name", request.skill.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gca_skill.Skill,
+            metadata_type=agentregistry_service.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_skill(
+        self,
+        request: Optional[Union[agentregistry_service.DeleteSkillRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Deletes a Skill container along with all its
+        revisions.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_delete_skill():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.DeleteSkillRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_skill(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.DeleteSkillRequest, dict]):
+                The request object. Message requesting deletion of a
+                Skill.
+            name (str):
+                Required. Target Skill container name
+                to remove.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.DeleteSkillRequest):
+            request = agentregistry_service.DeleteSkillRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.delete_skill]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=agentregistry_service.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_skills(
+        self,
+        request: Optional[Union[agentregistry_service.ListSkillsRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListSkillsPager:
+        r"""Lists logical Skills available in a project.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_skills():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListSkillsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_skills(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListSkillsRequest, dict]):
+                The request object. Requesting a list of Skills inside a
+                location.
+            parent (str):
+                Required. Parent value for
+                ListSkillsRequest
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListSkillsPager:
+                Response structure listing logical
+                Skills.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.ListSkillsRequest):
+            request = agentregistry_service.ListSkillsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_skills]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListSkillsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def search_skills(
+        self,
+        request: Optional[
+            Union[agentregistry_service.SearchSkillsRequest, dict]
+        ] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSkillsPager:
+        r"""Custom deep-search method to filter by frontmatter or
+        query SKILL.md text blobs.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_search_skills():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.SearchSkillsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.search_skills(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.SearchSkillsRequest, dict]):
+                The request object. Requesting a deep search of Skills.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.SearchSkillsPager:
+                Response listing searched Skills.
+
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.SearchSkillsRequest):
+            request = agentregistry_service.SearchSkillsRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.search_skills]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.SearchSkillsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_skill_revision(
+        self,
+        request: Optional[
+            Union[agentregistry_service.CreateSkillRevisionRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        skill_revision: Optional[skill.SkillRevision] = None,
+        skill_revision_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Creates a new immutable revision and triggers
+        validation pipelines.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_create_skill_revision():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                skill_revision = agentregistry_v1.SkillRevision()
+                skill_revision.gcs_source.uri = "uri_value"
+
+                request = agentregistry_v1.CreateSkillRevisionRequest(
+                    parent="parent_value",
+                    skill_revision=skill_revision,
+                )
+
+                # Make the request
+                operation = client.create_skill_revision(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.CreateSkillRevisionRequest, dict]):
+                The request object. Requesting creation of a new
+                SkillRevision snapshot.
+            parent (str):
+                Required. Parent logical container
+                name.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            skill_revision (google.cloud.agentregistry_v1.types.SkillRevision):
+                Required. Immutable SkillRevision
+                snapshot definition schema.
+
+                This corresponds to the ``skill_revision`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            skill_revision_id (str):
+                Optional. Custom, user-defined unique revision
+                identifier. Format: 4-63 characters, matching regex
+                ``^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$``
+
+                This corresponds to the ``skill_revision_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.agentregistry_v1.types.SkillRevision`
+                Represents an immutable, versioned snapshot of a Skill
+                package.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, skill_revision, skill_revision_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.CreateSkillRevisionRequest):
+            request = agentregistry_service.CreateSkillRevisionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if skill_revision is not None:
+                request.skill_revision = skill_revision
+            if skill_revision_id is not None:
+                request.skill_revision_id = skill_revision_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.create_skill_revision]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            skill.SkillRevision,
+            metadata_type=agentregistry_service.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_skill_revision(
+        self,
+        request: Optional[
+            Union[agentregistry_service.GetSkillRevisionRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> skill.SkillRevision:
+        r"""Gets details of a single immutable Revision.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_skill_revision():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetSkillRevisionRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_skill_revision(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetSkillRevisionRequest, dict]):
+                The request object. Requesting details of a Revision.
+            name (str):
+                Required. Target revision name.
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.SkillRevision:
+                Represents an immutable, versioned
+                snapshot of a Skill package.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.GetSkillRevisionRequest):
+            request = agentregistry_service.GetSkillRevisionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_skill_revision]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_skill_revision(
+        self,
+        request: Optional[
+            Union[agentregistry_service.DeleteSkillRevisionRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Deletes a specific revision (restricted to admins to
+        purge accidentally committed secrets).
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_delete_skill_revision():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.DeleteSkillRevisionRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_skill_revision(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.DeleteSkillRevisionRequest, dict]):
+                The request object. Requesting deletion of a specific
+                Revision.
+            name (str):
+                Required. Target revision name to
+                remove.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.DeleteSkillRevisionRequest):
+            request = agentregistry_service.DeleteSkillRevisionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.delete_skill_revision]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=agentregistry_service.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_skill_revisions(
+        self,
+        request: Optional[
+            Union[agentregistry_service.ListSkillRevisionsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListSkillRevisionsPager:
+        r"""Lists all revisions belonging to a parent Skill.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_skill_revisions():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListSkillRevisionsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_skill_revisions(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListSkillRevisionsRequest, dict]):
+                The request object. Requesting a list of Revisions under
+                a Skill.
+            parent (str):
+                Required. Parent logical container
+                name to query.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListSkillRevisionsPager:
+                Response listing Revisions.
+
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.ListSkillRevisionsRequest):
+            request = agentregistry_service.ListSkillRevisionsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_skill_revisions]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListSkillRevisionsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_publisher(
+        self,
+        request: Optional[
+            Union[agentregistry_service.GetPublisherRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> skill.Publisher:
+        r"""Fetches details of a specific Publisher.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_publisher():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetPublisherRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_publisher(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetPublisherRequest, dict]):
+                The request object. Requesting details of a specific
+                Publisher.
+            name (str):
+                Required. Target publisher resource name. Format:
+                ``projects/{project}/locations/{location}/publishers/{publisher}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.Publisher:
+                Represents a verified Publisher of Skills.
+                   Prepopulated publishers include
+                   publishers/cloud.google.com and
+                   publishers/workspace.google.com.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.GetPublisherRequest):
+            request = agentregistry_service.GetPublisherRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_publisher]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_publishers(
+        self,
+        request: Optional[
+            Union[agentregistry_service.ListPublishersRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListPublishersPager:
+        r"""Lists all Publishers in a location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_publishers():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListPublishersRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_publishers(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListPublishersRequest, dict]):
+                The request object. Requesting a list of Publishers.
+            parent (str):
+                Required. Parent location to query. Format:
+                ``projects/{project}/locations/{location}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListPublishersPager:
+                Response listing Publishers.
+
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.ListPublishersRequest):
+            request = agentregistry_service.ListPublishersRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_publishers]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListPublishersPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_ai_application(
+        self,
+        request: Optional[
+            Union[agentregistry_service.GetAiApplicationRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> ai_application.AiApplication:
+        r"""Gets details of a single AI Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_ai_application():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetAiApplicationRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_ai_application(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetAiApplicationRequest, dict]):
+                The request object. Message for getting an AI
+                Application.
+            name (str):
+                Required. Target AI Application resource name. Format:
+                ``projects/{project}/locations/{location}/aiApplications/{ai_application}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.AiApplication:
+                Represents an AI Application.
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.GetAiApplicationRequest):
+            request = agentregistry_service.GetAiApplicationRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_ai_application]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_ai_applications(
+        self,
+        request: Optional[
+            Union[agentregistry_service.ListAiApplicationsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListAiApplicationsPager:
+        r"""Lists AI Applications in a given project and
+        location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_ai_applications():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListAiApplicationsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_ai_applications(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListAiApplicationsRequest, dict]):
+                The request object. Message for requesting a list of
+                AiApplications.
+            parent (str):
+                Required. Parent project and location to query. Format:
+                ``projects/{project}/locations/{location}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListAiApplicationsPager:
+                Message for response to listing
+                AiApplications.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.ListAiApplicationsRequest):
+            request = agentregistry_service.ListAiApplicationsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_ai_applications]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListAiApplicationsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_ai_application_agent(
+        self,
+        request: Optional[
+            Union[agentregistry_service.GetAiApplicationAgentRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> agent.Agent:
+        r"""Gets details of a single Agent under an AI
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_ai_application_agent():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetAiApplicationAgentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_ai_application_agent(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetAiApplicationAgentRequest, dict]):
+                The request object. Message for getting an Agent under an
+                AI Application.
+            name (str):
+                Required. Name of the resource. Format:
+                ``projects/{project}/locations/{location}/aiApplications/{ai_application}/agents/{agent}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.Agent:
+                Represents an Agent.
+                "A2A" below refers to the Agent-to-Agent
+                protocol.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.GetAiApplicationAgentRequest):
+            request = agentregistry_service.GetAiApplicationAgentRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_ai_application_agent]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_ai_application_agents(
+        self,
+        request: Optional[
+            Union[agentregistry_service.ListAiApplicationAgentsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListAiApplicationAgentsPager:
+        r"""Lists Agents under an AI Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_ai_application_agents():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListAiApplicationAgentsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_ai_application_agents(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListAiApplicationAgentsRequest, dict]):
+                The request object. Message for requesting list of Agents
+                under an AI Application.
+            parent (str):
+                Required. Parent value (AI Application) for
+                ListAiApplicationAgentsRequest. Format:
+                ``projects/{project}/locations/{location}/aiApplications/{ai_application}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListAiApplicationAgentsPager:
+                Message for response to listing
+                Agents under an AI Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, agentregistry_service.ListAiApplicationAgentsRequest
+        ):
+            request = agentregistry_service.ListAiApplicationAgentsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_ai_application_agents
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListAiApplicationAgentsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_ai_application_mcp_server(
+        self,
+        request: Optional[
+            Union[agentregistry_service.GetAiApplicationMcpServerRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> mcp_server.McpServer:
+        r"""Gets details of a single McpServer under an AI
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_ai_application_mcp_server():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetAiApplicationMcpServerRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_ai_application_mcp_server(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetAiApplicationMcpServerRequest, dict]):
+                The request object. Message for getting an McpServer
+                under an AI Application.
+            name (str):
+                Required. Name of the resource. Format:
+                ``projects/{project}/locations/{location}/aiApplications/{ai_application}/mcpServers/{mcp_server}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.McpServer:
+                Represents an MCP (Model Context
+                Protocol) Server.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, agentregistry_service.GetAiApplicationMcpServerRequest
+        ):
+            request = agentregistry_service.GetAiApplicationMcpServerRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_ai_application_mcp_server
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_ai_application_mcp_servers(
+        self,
+        request: Optional[
+            Union[agentregistry_service.ListAiApplicationMcpServersRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListAiApplicationMcpServersPager:
+        r"""Lists McpServers under an AI Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_ai_application_mcp_servers():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListAiApplicationMcpServersRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_ai_application_mcp_servers(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListAiApplicationMcpServersRequest, dict]):
+                The request object. Message for requesting list of
+                McpServers under an AI Application.
+            parent (str):
+                Required. Parent value (AI Application) for
+                ListAiApplicationMcpServersRequest. Format:
+                ``projects/{project}/locations/{location}/aiApplications/{ai_application}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListAiApplicationMcpServersPager:
+                Message for response to listing
+                McpServers under an AI Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, agentregistry_service.ListAiApplicationMcpServersRequest
+        ):
+            request = agentregistry_service.ListAiApplicationMcpServersRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_ai_application_mcp_servers
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListAiApplicationMcpServersPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_finding(
+        self,
+        request: Optional[Union[agentregistry_service.GetFindingRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> finding.Finding:
+        r"""Gets details of a single Finding.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_finding():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetFindingRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_finding(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetFindingRequest, dict]):
+                The request object. Message for getting a Finding.
+            name (str):
+                Required. The name of the Finding to retrieve. Format:
+                ``projects/{project}/locations/{location}/findings/{finding}``.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.Finding:
+                Represents a security Finding.
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.GetFindingRequest):
+            request = agentregistry_service.GetFindingRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_finding]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_findings(
+        self,
+        request: Optional[
+            Union[agentregistry_service.ListFindingsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListFindingsPager:
+        r"""Lists Findings in a given project and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_findings():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListFindingsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_findings(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListFindingsRequest, dict]):
+                The request object. Message for requesting list of
+                Findings.
+            parent (str):
+                Required. Parent value for ListFindingsRequest. Format:
+                ``projects/{project}/locations/{location}``.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListFindingsPager:
+                Message for response to listing
+                Findings.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.ListFindingsRequest):
+            request = agentregistry_service.ListFindingsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_findings]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListFindingsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_ai_application_endpoint(
+        self,
+        request: Optional[
+            Union[agentregistry_service.GetAiApplicationEndpointRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> endpoint.Endpoint:
+        r"""Gets details of a single Endpoint under an AI
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_ai_application_endpoint():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetAiApplicationEndpointRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_ai_application_endpoint(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetAiApplicationEndpointRequest, dict]):
+                The request object. Message for getting an Endpoint under
+                an AI Application.
+            name (str):
+                Required. Name of the resource. Format:
+                ``projects/{project}/locations/{location}/aiApplications/{ai_application}/endpoints/{endpoint}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.Endpoint:
+                Represents an Endpoint.
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, agentregistry_service.GetAiApplicationEndpointRequest
+        ):
+            request = agentregistry_service.GetAiApplicationEndpointRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_ai_application_endpoint
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_ai_application_endpoints(
+        self,
+        request: Optional[
+            Union[agentregistry_service.ListAiApplicationEndpointsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListAiApplicationEndpointsPager:
+        r"""Lists Endpoints under an AI Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_list_ai_application_endpoints():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.ListAiApplicationEndpointsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_ai_application_endpoints(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.ListAiApplicationEndpointsRequest, dict]):
+                The request object. Message for requesting list of
+                Endpoints under an AI Application.
+            parent (str):
+                Required. Parent value (AI Application) for
+                ListAiApplicationEndpointsRequest. Format:
+                ``projects/{project}/locations/{location}/aiApplications/{ai_application}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.services.agent_registry.pagers.ListAiApplicationEndpointsPager:
+                Message for response to listing
+                Endpoints under an AI Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, agentregistry_service.ListAiApplicationEndpointsRequest
+        ):
+            request = agentregistry_service.ListAiApplicationEndpointsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_ai_application_endpoints
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListAiApplicationEndpointsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_skill_encryption_spec(
+        self,
+        request: Optional[
+            Union[agentregistry_service.GetSkillEncryptionSpecRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> skill_encryption_spec.SkillEncryptionSpec:
+        r"""=========================================================================
+        # Skill Encryption Spec Service Methods
+
+        Gets the customer-managed encryption key (CMEK)
+        configuration for Skills in a specific project and
+        location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_get_skill_encryption_spec():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                request = agentregistry_v1.GetSkillEncryptionSpecRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_skill_encryption_spec(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.GetSkillEncryptionSpecRequest, dict]):
+                The request object. Message for requesting a
+                SkillEncryptionSpec.
+            name (str):
+                Required. The name of the SkillEncryptionSpec to
+                retrieve. Format:
+                ``projects/{project}/locations/{location}/skillEncryptionSpec``.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.agentregistry_v1.types.SkillEncryptionSpec:
+                Once the SkillEncryptionSpec is
+                configured, new Skill payloads are
+                protected using the provided
+                customer-managed encryption key instead
+                of a Google-managed encryption key.
+
+                SkillEncryptionSpec cannot be set if any
+                Skills have already been created in the
+                project and location.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, agentregistry_service.GetSkillEncryptionSpecRequest):
+            request = agentregistry_service.GetSkillEncryptionSpecRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_skill_encryption_spec
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_skill_encryption_spec(
+        self,
+        request: Optional[
+            Union[agentregistry_service.UpdateSkillEncryptionSpecRequest, dict]
+        ] = None,
+        *,
+        skill_encryption_spec: Optional[
+            gca_skill_encryption_spec.SkillEncryptionSpec
+        ] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the customer-managed encryption key (CMEK) configuration
+        for Skills in a specific project and location.
+
+        This method is only allowed when no Skills exist in the target
+        project and location. If any Skill already exists in the
+        location, the request fails with ``FAILED_PRECONDITION``.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import agentregistry_v1
+
+            def sample_update_skill_encryption_spec():
+                # Create a client
+                client = agentregistry_v1.AgentRegistryClient()
+
+                # Initialize request argument(s)
+                skill_encryption_spec = agentregistry_v1.SkillEncryptionSpec()
+                skill_encryption_spec.crypto_key_name = "crypto_key_name_value"
+
+                request = agentregistry_v1.UpdateSkillEncryptionSpecRequest(
+                    skill_encryption_spec=skill_encryption_spec,
+                )
+
+                # Make the request
+                operation = client.update_skill_encryption_spec(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.agentregistry_v1.types.UpdateSkillEncryptionSpecRequest, dict]):
+                The request object. Message for updating a
+                SkillEncryptionSpec.
+            skill_encryption_spec (google.cloud.agentregistry_v1.types.SkillEncryptionSpec):
+                Required. The SkillEncryptionSpec to
+                update.
+
+                This corresponds to the ``skill_encryption_spec`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. Field mask is used to specify the fields to be
+                overwritten in the SkillEncryptionSpec resource by the
+                update. The fields specified in the update_mask are
+                relative to the resource, not the full request. A field
+                will be overwritten if it is in the mask. If the user
+                does not provide a mask then all fields present in the
+                request will be overwritten.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.agentregistry_v1.types.SkillEncryptionSpec` Once the SkillEncryptionSpec is configured, new Skill payloads are protected
+                   using the provided customer-managed encryption key
+                   instead of a Google-managed encryption key.
+
+                   SkillEncryptionSpec cannot be set if any Skills have
+                   already been created in the project and location.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [skill_encryption_spec, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, agentregistry_service.UpdateSkillEncryptionSpecRequest
+        ):
+            request = agentregistry_service.UpdateSkillEncryptionSpecRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if skill_encryption_spec is not None:
+                request.skill_encryption_spec = skill_encryption_spec
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_skill_encryption_spec
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("skill_encryption_spec.name", request.skill_encryption_spec.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gca_skill_encryption_spec.SkillEncryptionSpec,
+            metadata_type=agentregistry_service.OperationMetadata,
         )
 
         # Done; return the response.

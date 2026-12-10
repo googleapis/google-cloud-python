@@ -4,6 +4,27 @@
 
 [1]: https://pypi.org/project/google-cloud-compute/#history
 
+## [1.59.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-compute-v1.58.0...google-cloud-compute-v1.59.0) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [1.58.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-compute-v1.57.0...google-cloud-compute-v1.58.0) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [1.57.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-compute-v1.56.0...google-cloud-compute-v1.57.0) (2026-11-05)
+
+
+### Features
+
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+
 ## [1.56.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-compute-v1.55.0...google-cloud-compute-v1.56.0) (2026-10-15)
 
 

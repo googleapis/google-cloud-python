@@ -27,6 +27,8 @@ __version__ = package_version.__version__
 # Older Python versions safely ignore this variable.
 __lazy_modules__ = {
     "google.cloud.secretmanager_v1.services.secret_manager_service",
+    "google.cloud.secretmanager_v1.services.secret_operations_service",
+    "google.cloud.secretmanager_v1.types.operations_service",
     "google.cloud.secretmanager_v1.types.resources",
     "google.cloud.secretmanager_v1.types.service",
 }
@@ -36,7 +38,23 @@ from .services.secret_manager_service import (
     SecretManagerServiceAsyncClient,
     SecretManagerServiceClient,
 )
+from .services.secret_operations_service import (
+    SecretOperationsServiceAsyncClient,
+    SecretOperationsServiceClient,
+)
+from .types.operations_service import (
+    Backup,
+    CreateBackupRequest,
+    DeleteBackupRequest,
+    GetBackupRequest,
+    ListBackupsRequest,
+    ListBackupsResponse,
+    OperationMetadata,
+    RestoreBackupRequest,
+    UpdateBackupRequest,
+)
 from .types.resources import (
+    CloudSqlSingleUserCredentials,
     CustomerManagedEncryption,
     CustomerManagedEncryptionStatus,
     Replication,
@@ -69,32 +87,44 @@ from .types.service import (
 
 __all__ = (
     "SecretManagerServiceAsyncClient",
+    "SecretOperationsServiceAsyncClient",
     "AccessSecretVersionRequest",
     "AccessSecretVersionResponse",
     "AddSecretVersionRequest",
+    "Backup",
+    "CloudSqlSingleUserCredentials",
+    "CreateBackupRequest",
     "CreateSecretRequest",
     "CustomerManagedEncryption",
     "CustomerManagedEncryptionStatus",
+    "DeleteBackupRequest",
     "DeleteSecretRequest",
     "DestroySecretVersionRequest",
     "DisableSecretVersionRequest",
     "EnableManagedRotationRequest",
     "EnableSecretVersionRequest",
+    "GetBackupRequest",
     "GetSecretRequest",
     "GetSecretVersionRequest",
+    "ListBackupsRequest",
+    "ListBackupsResponse",
     "ListSecretVersionsRequest",
     "ListSecretVersionsResponse",
     "ListSecretsRequest",
     "ListSecretsResponse",
+    "OperationMetadata",
     "Replication",
     "ReplicationStatus",
+    "RestoreBackupRequest",
     "RotateSecretRequest",
     "Rotation",
     "Secret",
     "SecretManagerServiceClient",
+    "SecretOperationsServiceClient",
     "SecretPayload",
     "SecretVersion",
     "Topic",
+    "UpdateBackupRequest",
     "UpdateSecretRequest",
 )
 

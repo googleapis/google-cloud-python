@@ -167,8 +167,9 @@ class Session(object):
                 _metadata_with_leader_aware_routing(database._route_to_leader_enabled)
             )
         create_session_request = CreateSessionRequest(database=database.name)
-        if database.database_role is not None:
-            create_session_request.session.creator_role = database.database_role
+        database_role = self._database_role or database.database_role
+        if database_role:
+            create_session_request.session.creator_role = database_role
         if self._labels:
             create_session_request.session.labels = self._labels
         if self._is_multiplexed:

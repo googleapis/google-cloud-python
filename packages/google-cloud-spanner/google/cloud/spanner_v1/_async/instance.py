@@ -17,6 +17,7 @@
 __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.instance"
 import re
 import typing
+import warnings
 
 import google.api_core.operation
 from google.api_core.exceptions import InvalidArgument
@@ -35,12 +36,6 @@ from google.cloud.spanner_admin_database_v1 import (
 from google.cloud.spanner_admin_database_v1.types import backup, spanner_database_admin
 from google.cloud.spanner_admin_instance_v1 import Instance as InstancePB
 from google.cloud.spanner_v1._async.database import Database
-
-if CrossSync.is_async:
-    from google.cloud.spanner_v1._async.testing.database_test import TestDatabase
-else:
-    from google.cloud.spanner_v1.testing.database_test import TestDatabase
-
 from google.cloud.spanner_v1._helpers import _metadata_with_prefix
 from google.cloud.spanner_v1.backup import Backup
 
@@ -163,8 +158,6 @@ class Instance(object):
             self._node_count = processing_units // PROCESSING_UNITS_PER_NODE
         self.display_name = display_name or instance_id
         self.emulator_host = emulator_host
-        import warnings
-
         if experimental_host is not None:
             warnings.warn(
                 "experimental_host is deprecated. The instance type and host are now managed by the Client.",
@@ -310,6 +303,8 @@ class Instance(object):
             node_count=self._node_count,
             processing_units=self._processing_units,
             display_name=self.display_name,
+            emulator_host=self.emulator_host,
+            labels=dict(self.labels or {}),
         )
 
     @CrossSync.convert
@@ -468,7 +463,6 @@ class Instance(object):
         database_dialect=DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED,
         database_role=None,
         enable_drop_protection=False,
-        # should be only set for tests if tests want to use interceptors
         enable_interceptors_in_tests=False,
         proto_descriptors=None,
     ):
@@ -511,8 +505,8 @@ class Instance(object):
             has drop protection enabled or not.
 
         :type enable_interceptors_in_tests: boolean
-        :param enable_interceptors_in_tests: (Optional) should only be set to True
-            for tests if the tests want to use interceptors.
+        :param enable_interceptors_in_tests: (Deprecated) No-op parameter retained
+            for backwards compatibility; will be removed in a future release.
 
         :type proto_descriptors: bytes
         :param proto_descriptors: (Optional) Proto descriptors used by CREATE/ALTER PROTO BUNDLE
@@ -521,32 +515,25 @@ class Instance(object):
         :rtype: :class:`~google.cloud.spanner_v1.database.Database`
         :returns: a database owned by this instance.
         """
+        if enable_interceptors_in_tests:
+            warnings.warn(
+                "enable_interceptors_in_tests is deprecated and is now a no-op.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
 
-        if not enable_interceptors_in_tests:
-            db = Database(
-                database_id,
-                self,
-                ddl_statements=ddl_statements,
-                pool=pool,
-                logger=logger,
-                encryption_config=encryption_config,
-                database_dialect=database_dialect,
-                database_role=database_role,
-                enable_drop_protection=enable_drop_protection,
-                proto_descriptors=proto_descriptors,
-            )
-        else:
-            db = TestDatabase(
-                database_id,
-                self,
-                ddl_statements=ddl_statements,
-                pool=pool,
-                logger=logger,
-                encryption_config=encryption_config,
-                database_dialect=database_dialect,
-                database_role=database_role,
-                enable_drop_protection=enable_drop_protection,
-            )
+        db = Database(
+            database_id,
+            self,
+            ddl_statements=ddl_statements,
+            pool=pool,
+            logger=logger,
+            encryption_config=encryption_config,
+            database_dialect=database_dialect,
+            database_role=database_role,
+            enable_drop_protection=enable_drop_protection,
+            proto_descriptors=proto_descriptors,
+        )
 
         res = db._pool.bind(db)
         if res is not None:

@@ -24,7 +24,25 @@ from google.cloud.secretmanager_v1.services.secret_manager_service.async_client 
 from google.cloud.secretmanager_v1.services.secret_manager_service.client import (
     SecretManagerServiceClient,
 )
+from google.cloud.secretmanager_v1.services.secret_operations_service.async_client import (
+    SecretOperationsServiceAsyncClient,
+)
+from google.cloud.secretmanager_v1.services.secret_operations_service.client import (
+    SecretOperationsServiceClient,
+)
+from google.cloud.secretmanager_v1.types.operations_service import (
+    Backup,
+    CreateBackupRequest,
+    DeleteBackupRequest,
+    GetBackupRequest,
+    ListBackupsRequest,
+    ListBackupsResponse,
+    OperationMetadata,
+    RestoreBackupRequest,
+    UpdateBackupRequest,
+)
 from google.cloud.secretmanager_v1.types.resources import (
+    CloudSqlSingleUserCredentials,
     CustomerManagedEncryption,
     CustomerManagedEncryptionStatus,
     Replication,
@@ -58,6 +76,18 @@ from google.cloud.secretmanager_v1.types.service import (
 __all__ = (
     "SecretManagerServiceClient",
     "SecretManagerServiceAsyncClient",
+    "SecretOperationsServiceClient",
+    "SecretOperationsServiceAsyncClient",
+    "Backup",
+    "CreateBackupRequest",
+    "DeleteBackupRequest",
+    "GetBackupRequest",
+    "ListBackupsRequest",
+    "ListBackupsResponse",
+    "OperationMetadata",
+    "RestoreBackupRequest",
+    "UpdateBackupRequest",
+    "CloudSqlSingleUserCredentials",
     "CustomerManagedEncryption",
     "CustomerManagedEncryptionStatus",
     "Replication",

@@ -51,11 +51,11 @@ dependencies.
 
 Supported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^
-Python >= 3.10, <= 3.14
+Python >= 3.11, <= 3.15
 
 Unsupported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.9
+Python <= 3.10
 
 
 Mac/Linux
@@ -84,7 +84,7 @@ Installations when processing large datasets
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 When handling large datasets, you may see speed increases by also installing the
-`bqstorage` dependencies. See the instructions above about creating a virtual 
+`bqstorage` dependencies. See the instructions above about creating a virtual
 environment and then install `sqlalchemy-bigquery` using the `bqstorage` extras:
 
 .. code-block:: console
@@ -117,7 +117,7 @@ Project
 Authentication
 ^^^^^^^^^^^^^^
 
-Follow the `Google Cloud library guide <https://google-cloud-python.readthedocs.io/en/latest/core/auth.html>`_ for authentication. 
+Follow the `Google Cloud library guide <https://google-cloud-python.readthedocs.io/en/latest/core/auth.html>`_ for authentication.
 
 Alternatively, you can choose either of the following approaches:
 
@@ -131,10 +131,10 @@ Alternatively, you can choose either of the following approaches:
 * pass the credentials in ``create_engine()`` as a Python dictionary using the ``credentials_info`` parameter:
 
 .. code-block:: python
-    
+
     # provide credentials as a Python dictionary
     credentials_info = {
-        "type": "service_account", 
+        "type": "service_account",
         "project_id": "your-service-account-project-id"
     }
     engine = create_engine('bigquery://', credentials_info=credentials_info)
@@ -209,7 +209,7 @@ Note that specifying a default dataset doesn't restrict execution of queries to 
 Connection String Parameters
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-There are many situations where you can't call ``create_engine`` directly, such as when using tools like `Flask SQLAlchemy <http://flask-sqlalchemy.pocoo.org/2.3/>`_. For situations like these, or for situations where you want the ``Client`` to have a `default_query_job_config <https://googlecloudplatform.github.io/google-cloud-python/latest/bigquery/generated/google.cloud.bigquery.client.Client.html#google.cloud.bigquery.client.Client>`_, you can pass many arguments in the query of the connection string.
+There are many situations where you can't call ``create_engine`` directly, such as when using tools like `Flask SQLAlchemy <https://flask-sqlalchemy.palletsprojects.com/>`_. For situations like these, or for situations where you want the ``Client`` to have a `default_query_job_config <https://googlecloudplatform.github.io/google-cloud-python/latest/bigquery/generated/google.cloud.bigquery.client.Client.html#google.cloud.bigquery.client.Client>`_, you can pass many arguments in the query of the connection string.
 
 The ``credentials_path``, ``credentials_info``, ``credentials_base64``, ``location``, ``arraysize`` and ``list_tables_page_size`` parameters are used by this library, and the rest are used to create a `QueryJobConfig <https://googlecloudplatform.github.io/google-cloud-python/latest/bigquery/generated/google.cloud.bigquery.job.QueryJobConfig.html#google.cloud.bigquery.job.QueryJobConfig>`_
 
@@ -240,6 +240,10 @@ Here are examples of all the supported arguments. Any not present are either for
 
 In cases where you wish to include the full credentials in the connection URI you can base64 the credentials JSON file and supply the encoded string to the ``credentials_base64`` parameter.
 
+.. warning::
+
+    The ``credentials_base64`` parameter puts your service account's private key in the connection string. ``sqlalchemy-bigquery`` hides the key wherever SQLAlchemy hides the password of the engine's URL, such as in ``repr(engine)``. It can't hide the connection string itself, so a configuration file, an environment variable, a log message or any other URL parsed from that string still exposes the key. Where you can, use `Application Default Credentials <https://cloud.google.com/docs/authentication/application-default-credentials>`_ instead, or pass ``credentials_path`` or ``credentials_info`` to ``create_engine()`` as shown under Authentication.
+
 .. code-block:: python
 
     engine = create_engine(
@@ -263,7 +267,7 @@ In cases where you wish to include the full credentials in the connection URI yo
 
 To create the base64 encoded string you can use the command line tool ``base64``, or ``openssl base64``, or ``python -m base64``.
 
-Alternatively, you can use an online generator like `www.base64encode.org <https://www.base64encode.org>_` to paste your credentials JSON file to be encoded.
+Don't use a website to encode the file: the file contains your service account's private key.
 
 
 Supplying Your Own BigQuery Client
@@ -349,6 +353,22 @@ To create an integer-range partitioned table
         ),
         bigquery_require_partition_filter=True,
     )
+
+
+Casting with ``SAFE_CAST``
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+To generate a BigQuery ``SAFE_CAST`` expression (which returns ``NULL`` instead
+of raising an error when a cast fails), use ``safe_cast`` from
+``sqlalchemy_bigquery`` (or ``sqlalchemy.try_cast`` on SQLAlchemy 2.0+):
+
+.. code-block:: python
+
+    from sqlalchemy import Integer, select
+    from sqlalchemy_bigquery import safe_cast
+
+    stmt = select(safe_cast(table.c.string_col, Integer))
+
 
 
 Threading and Multiprocessing

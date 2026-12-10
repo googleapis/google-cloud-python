@@ -406,6 +406,83 @@ class TestSession(OpenTelemetryBase):
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
+    def _assert_create_with_database_role(
+        self,
+        mock_region,
+        *,
+        db_role,
+        session_role,
+        expected_creator_role,
+    ):
+        session_pb = self._make_session_pb(
+            self.SESSION_NAME, database_role=expected_creator_role
+        )
+        gax_api = self._make_spanner_api()
+        gax_api.create_session.return_value = session_pb
+        database = self._make_database(database_role=db_role)
+        database.spanner_api = gax_api
+        session = self._make_one(database, database_role=session_role)
+
+        session.create()
+
+        self.assertEqual(session.session_id, self.SESSION_ID)
+        self.assertEqual(session.database_role, session_role)
+        if expected_creator_role is not None:
+            request = CreateSessionRequest(
+                database=database.name,
+                session=SessionRequestProto(creator_role=expected_creator_role),
+            )
+        else:
+            request = CreateSessionRequest(database=database.name)
+        req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+        gax_api.create_session.assert_called_once_with(
+            request=request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                ("x-goog-spanner-route-to-leader", "true"),
+                ("x-goog-spanner-request-id", req_id),
+            ],
+        )
+
+    def test_create_w_session_database_role_only(self):
+        self._assert_create_with_database_role(
+            db_role=None,
+            session_role="session-role",
+            expected_creator_role="session-role",
+        )
+
+    def test_create_w_session_database_role_overrides_database_role(self):
+        self._assert_create_with_database_role(
+            db_role="database-role",
+            session_role="session-role",
+            expected_creator_role="session-role",
+        )
+
+    def test_create_w_database_role_fallback_when_session_role_none(self):
+        self._assert_create_with_database_role(
+            db_role=self.DATABASE_ROLE,
+            session_role=None,
+            expected_creator_role=self.DATABASE_ROLE,
+        )
+
+    def test_create_w_empty_session_role_falls_back_to_database_role(self):
+        self._assert_create_with_database_role(
+            db_role=self.DATABASE_ROLE,
+            session_role="",
+            expected_creator_role=self.DATABASE_ROLE,
+        )
+
+    def test_create_w_empty_database_role_omits_session(self):
+        self._assert_create_with_database_role(
+            db_role="",
+            session_role="",
+            expected_creator_role=None,
+        )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
     def test_create_ok(self, mock_region):
         session_pb = self._make_session_pb(self.SESSION_NAME)
         gax_api = self._make_spanner_api()

@@ -30,6 +30,8 @@ __protobuf__ = proto.module(
         "BakType",
         "AutoDnsStatus",
         "SqlMaintenanceType",
+        "CertificateType",
+        "Intent",
         "SqlBackupRunStatus",
         "SqlBackupRunType",
         "SqlBackupKind",
@@ -62,6 +64,8 @@ __protobuf__ = proto.module(
         "InstanceReference",
         "DatabaseInstance",
         "BlueGreenDeploymentInfo",
+        "WorkloadReplayConfig",
+        "WorkloadCaptureConfig",
         "DnsNameMapping",
         "GeminiInstanceConfig",
         "ReplicationCluster",
@@ -113,12 +117,14 @@ __protobuf__ = proto.module(
         "SelectedObjects",
         "OnPremisesConfiguration",
         "DiskEncryptionConfiguration",
+        "AutoReencryptConfig",
         "DiskEncryptionStatus",
         "SqlSubOperationType",
         "Operation",
         "OperationError",
         "OperationErrors",
         "PasswordValidationPolicy",
+        "SqlServerPasswordValidationPolicy",
         "OperationsListResponse",
         "ReplicaConfiguration",
         "RestoreBackupContext",
@@ -132,6 +138,9 @@ __protobuf__ = proto.module(
         "AdvancedMachineFeatures",
         "SslCert",
         "SslCertDetail",
+        "DNSEntry",
+        "CustomerManagedCertificate",
+        "CustomerManagedCertificateConfig",
         "SslCertsCreateEphemeralRequest",
         "SslCertsInsertRequest",
         "SqlInstancesRescheduleMaintenanceRequestBody",
@@ -141,6 +150,7 @@ __protobuf__ = proto.module(
         "SqlActiveDirectoryConfig",
         "SqlServerAuditConfig",
         "SqlServerEntraIdConfig",
+        "InitialUsersConfig",
         "ConnectionPoolFlags",
         "ReadPoolAutoScaleConfig",
         "ConnectionPoolConfig",
@@ -252,6 +262,53 @@ class SqlMaintenanceType(proto.Enum):
     REPLICA_INCLUDED_MAINTENANCE = 2
     INSTANCE_SELF_SERVICE_MAINTENANCE = 3
     REPLICA_INCLUDED_SELF_SERVICE_MAINTENANCE = 4
+
+
+class CertificateType(proto.Enum):
+    r"""Certificate type for customer managed certificates.
+
+    Values:
+        CERTIFICATE_TYPE_UNSPECIFIED (0):
+            Unspecified certificate type.
+        CERTIFICATE_TYPE_PEER_SERVER_CA (1):
+            The x509 PEM-encoded certificate of the CA
+            that signed the source database server's
+            certificate.
+        CERTIFICATE_TYPE_PEER_CLIENT_KEY (2):
+            The unencrypted PKCS#1 or PKCS#8 PEM-encoded
+            private key associated with the Client
+            Certificate.
+        CERTIFICATE_TYPE_PEER_CLIENT_CERTIFICATE (3):
+            The x509 PEM-encoded certificate used by the
+            client to authenticate against the source
+            database server.
+    """
+
+    CERTIFICATE_TYPE_UNSPECIFIED = 0
+    CERTIFICATE_TYPE_PEER_SERVER_CA = 1
+    CERTIFICATE_TYPE_PEER_CLIENT_KEY = 2
+    CERTIFICATE_TYPE_PEER_CLIENT_CERTIFICATE = 3
+
+
+class Intent(proto.Enum):
+    r"""Intent for the customer managed certificate configuration.
+
+    Values:
+        INTENT_UNSPECIFIED (0):
+            Unspecified intent.
+        PG_LOGICAL (1):
+            Configures customer-managed certificates for pg_logical
+            extension to achieve mTLS authentication.
+        NATIVE_REPLICATION (2):
+            Configures customer-managed certificates for
+            built-in PostgreSQL native replication to
+            achieve mTLS authentication. Supported for Cloud
+            SQL for PostgreSQL 10 and later.
+    """
+
+    INTENT_UNSPECIFIED = 0
+    PG_LOGICAL = 1
+    NATIVE_REPLICATION = 2
 
 
 class SqlBackupRunStatus(proto.Enum):
@@ -2171,6 +2228,15 @@ class DatabaseInstance(proto.Message):
             default.
 
             This field is a member of `oneof`_ ``_database_center_integration``.
+        workload_replay_config (google.cloud.sqladmin_v1beta4.types.WorkloadReplayConfig):
+            Output only. The workload replay
+            configuration for this instance. This field is
+            set only for workload replay instances.
+        workload_capture_config (google.cloud.sqladmin_v1beta4.types.WorkloadCaptureConfig):
+            Output only. The workload capture
+            configuration for this instance. This field is
+            set only when an active workload capture is
+            present on the instance.
     """
 
     class SqlInstanceState(proto.Enum):
@@ -2734,6 +2800,16 @@ class DatabaseInstance(proto.Message):
         optional=True,
         enum=DatabaseCenterIntegration,
     )
+    workload_replay_config: "WorkloadReplayConfig" = proto.Field(
+        proto.MESSAGE,
+        number=79,
+        message="WorkloadReplayConfig",
+    )
+    workload_capture_config: "WorkloadCaptureConfig" = proto.Field(
+        proto.MESSAGE,
+        number=80,
+        message="WorkloadCaptureConfig",
+    )
 
 
 class BlueGreenDeploymentInfo(proto.Message):
@@ -2850,6 +2926,266 @@ class BlueGreenDeploymentInfo(proto.Message):
         number=4,
         optional=True,
         enum=State,
+    )
+
+
+class WorkloadReplayConfig(proto.Message):
+    r"""The workload replay configuration for a Cloud SQL replay
+    instance.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        workload_id (str):
+            Output only. The ID of the captured workload
+            being replayed.
+
+            This field is a member of `oneof`_ ``_workload_id``.
+        source_instance (str):
+            Output only. The name of the source instance,
+            excluding the project ID, where the workload was
+            captured.
+
+            This field is a member of `oneof`_ ``_source_instance``.
+        replay_mode (google.cloud.sqladmin_v1beta4.types.WorkloadReplayConfig.ReplayMode):
+            Output only. The mode of the workload replay.
+
+            This field is a member of `oneof`_ ``_replay_mode``.
+        state (google.cloud.sqladmin_v1beta4.types.WorkloadReplayConfig.State):
+            Output only. The state of the workload
+            replay.
+
+            This field is a member of `oneof`_ ``_state``.
+        start_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The start time of the workload
+            replay.
+        end_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The end time of the workload
+            replay. This field is unset while the replay is
+            running.
+    """
+
+    class ReplayMode(proto.Enum):
+        r"""The mode of workload replay.
+
+        Values:
+            REPLAY_MODE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            LIVE (1):
+                Live workload replay mode.
+            OFFLINE (2):
+                Offline (delayed) workload replay mode.
+        """
+
+        REPLAY_MODE_UNSPECIFIED = 0
+        LIVE = 1
+        OFFLINE = 2
+
+    class State(proto.Enum):
+        r"""The state of the workload replay.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            RUNNING (1):
+                Workload replay is currently running.
+            COMPLETED (2):
+                Workload replay completed successfully. Cloud
+                SQL sets this state when all captured workload
+                files finish replaying or when you explicitly
+                stop the replay.
+            FAILED (3):
+                Workload replay failed.
+            TERMINATED (4):
+                Workload replay was terminated automatically.
+                Cloud SQL sets this state when it automatically
+                stops the replay because of a conflicting
+                operation.
+        """
+
+        STATE_UNSPECIFIED = 0
+        RUNNING = 1
+        COMPLETED = 2
+        FAILED = 3
+        TERMINATED = 4
+
+    workload_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+        optional=True,
+    )
+    source_instance: str = proto.Field(
+        proto.STRING,
+        number=2,
+        optional=True,
+    )
+    replay_mode: ReplayMode = proto.Field(
+        proto.ENUM,
+        number=3,
+        optional=True,
+        enum=ReplayMode,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=4,
+        optional=True,
+        enum=State,
+    )
+    start_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=timestamp_pb2.Timestamp,
+    )
+    end_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class WorkloadCaptureConfig(proto.Message):
+    r"""The workload capture configuration for a Cloud SQL primary
+    instance.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        workload_id (str):
+            Output only. The ID of the captured workload.
+
+            This field is a member of `oneof`_ ``_workload_id``.
+        capture_mode (google.cloud.sqladmin_v1beta4.types.WorkloadCaptureConfig.CaptureMode):
+            Output only. The mode of the workload
+            capture.
+
+            This field is a member of `oneof`_ ``_capture_mode``.
+        state (google.cloud.sqladmin_v1beta4.types.WorkloadCaptureConfig.State):
+            Output only. The state of the workload
+            capture.
+
+            This field is a member of `oneof`_ ``_state``.
+        start_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The start time of the workload
+            capture.
+        end_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The end time of the workload
+            capture. This field is unset while the capture
+            is running.
+        replay_instance (str):
+            Output only. The name of the replay instance,
+            excluding the project ID, if live replay is
+            enabled.
+
+            This field is a member of `oneof`_ ``_replay_instance``.
+        retention_days (int):
+            Output only. The retention period in days for
+            the captured workload.
+
+            This field is a member of `oneof`_ ``_retention_days``.
+        backup_id (str):
+            Output only. The base backup ID associated
+            with the workload capture.
+
+            This field is a member of `oneof`_ ``_backup_id``.
+        max_capture_duration (google.protobuf.duration_pb2.Duration):
+            Output only. The maximum duration for this
+            workload capture.
+    """
+
+    class CaptureMode(proto.Enum):
+        r"""The mode of workload capture.
+
+        Values:
+            CAPTURE_MODE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            CAPTURE_ONLY (1):
+                Captures the workload on the primary instance
+                without live replay.
+            CAPTURE_AND_LIVE_REPLAY (2):
+                Captures the workload and simultaneously
+                replays it on a live replay instance.
+        """
+
+        CAPTURE_MODE_UNSPECIFIED = 0
+        CAPTURE_ONLY = 1
+        CAPTURE_AND_LIVE_REPLAY = 2
+
+    class State(proto.Enum):
+        r"""The state of the workload capture.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            RUNNING (1):
+                Workload capture is currently running.
+            COMPLETED (2):
+                Workload capture completed successfully.
+                Cloud SQL sets this state when you explicitly
+                stop the capture.
+            FAILED (3):
+                Workload capture failed.
+            TERMINATED (4):
+                Workload capture was terminated
+                automatically. Cloud SQL sets this state when it
+                automatically stops the capture because of a
+                conflicting operation or because the capture
+                reached its maximum duration.
+        """
+
+        STATE_UNSPECIFIED = 0
+        RUNNING = 1
+        COMPLETED = 2
+        FAILED = 3
+        TERMINATED = 4
+
+    workload_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+        optional=True,
+    )
+    capture_mode: CaptureMode = proto.Field(
+        proto.ENUM,
+        number=2,
+        optional=True,
+        enum=CaptureMode,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=3,
+        optional=True,
+        enum=State,
+    )
+    start_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=timestamp_pb2.Timestamp,
+    )
+    end_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=timestamp_pb2.Timestamp,
+    )
+    replay_instance: str = proto.Field(
+        proto.STRING,
+        number=6,
+        optional=True,
+    )
+    retention_days: int = proto.Field(
+        proto.INT32,
+        number=7,
+        optional=True,
+    )
+    backup_id: str = proto.Field(
+        proto.STRING,
+        number=8,
+        optional=True,
+    )
+    max_capture_duration: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=13,
+        message=duration_pb2.Duration,
     )
 
 
@@ -4604,9 +4940,9 @@ class PointInTimeRestoreContext(proto.Message):
 
             This field is a member of `oneof`_ ``_target_instance``.
         private_network (str):
-            Optional. The resource link for the VPC network from which
-            the Cloud SQL instance is accessible for private IP. For
-            example, ``/projects/myProject/global/networks/default``.
+            Optional. The resource name for the VPC network that your
+            Cloud SQL instance uses for private IP connectivity. For
+            example: ``projects/myProject/global/networks/default``.
 
             This field is a member of `oneof`_ ``_private_network``.
         allocated_ip_range (str):
@@ -5195,11 +5531,10 @@ class IpConfiguration(proto.Message):
             Whether the instance is assigned a public IP
             address or not.
         private_network (str):
-            The resource link for the VPC network from which the Cloud
-            SQL instance is accessible for private IP. For example,
-            ``/projects/myProject/global/networks/default``. This
-            setting can be updated, but it cannot be removed after it is
-            set.
+            The resource name for the VPC network that your Cloud SQL
+            instance uses for private IP connectivity. For example:
+            ``projects/myProject/global/networks/default``. After you
+            set this field, you can update it, but you can't remove it.
         require_ssl (google.protobuf.wrappers_pb2.BoolValue):
             Use ``ssl_mode`` instead.
 
@@ -6123,6 +6458,12 @@ class DiskEncryptionConfiguration(proto.Message):
             are encrypted by the Cloud Storage service.
 
             This field is a member of `oneof`_ ``_cmek_source_log_encryption_enforced``.
+        auto_reencrypt_config (google.cloud.sqladmin_v1beta4.types.AutoReencryptConfig):
+            Optional. Automatic CMEK re-encryption configuration. If not
+            set on create, the server applies the default
+            (``[INSTANCE]`` for CMEK instances). If not set on update,
+            the current value is kept. Set it with an empty
+            ``resources`` list to opt out.
     """
 
     kms_key_name: str = proto.Field(
@@ -6142,6 +6483,46 @@ class DiskEncryptionConfiguration(proto.Message):
         proto.BOOL,
         number=4,
         optional=True,
+    )
+    auto_reencrypt_config: "AutoReencryptConfig" = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message="AutoReencryptConfig",
+    )
+
+
+class AutoReencryptConfig(proto.Message):
+    r"""Configuration for automatic CMEK re-encryption when the
+    primary version of the instance's Cloud KMS key rotates.
+
+    Attributes:
+        resources (MutableSequence[google.cloud.sqladmin_v1beta4.types.AutoReencryptConfig.Resource]):
+            Optional. The resources to re-encrypt
+            automatically when the key rotates. An empty
+            list disables automatic re-encryption.
+            Duplicates are rejected. Order is not
+            significant.
+    """
+
+    class Resource(proto.Enum):
+        r"""A resource type that can be automatically re-encrypted.
+
+        Values:
+            RESOURCE_UNSPECIFIED (0):
+                Must not be used. Requests that include this
+                value are rejected.
+            INSTANCE (1):
+                The instance's disks and replication-log
+                storage.
+        """
+
+        RESOURCE_UNSPECIFIED = 0
+        INSTANCE = 1
+
+    resources: MutableSequence[Resource] = proto.RepeatedField(
+        proto.ENUM,
+        number=1,
+        enum=Resource,
     )
 
 
@@ -6456,6 +6837,9 @@ class Operation(proto.Message):
                 by operation's intent.
             AGENT_SEND_MESSAGE (59):
                 Sends a message to a Cloud SQL agent.
+            RECONCILE_NETWORKING (64):
+                Reconciles network infrastructure (e.g.
+                Private Service Connect, Automated DNS Records).
         """
 
         SQL_OPERATION_TYPE_UNSPECIFIED = 0
@@ -6516,6 +6900,7 @@ class Operation(proto.Message):
         DELETE_BLUE_GREEN_DEPLOYMENT = 57
         SETUP_MIGRATION = 58
         AGENT_SEND_MESSAGE = 59
+        RECONCILE_NETWORKING = 64
 
     class SqlOperationStatus(proto.Enum):
         r"""The status of an operation.
@@ -6783,6 +7168,90 @@ class PasswordValidationPolicy(proto.Message):
         proto.MESSAGE,
         number=7,
         message=wrappers_pb2.BoolValue,
+    )
+
+
+class SqlServerPasswordValidationPolicy(proto.Message):
+    r"""Represents instance-level password validation policy
+    configurations for SQL Server local logins.
+
+    Attributes:
+        enable_password_policy (google.protobuf.wrappers_pb2.BoolValue):
+            Optional. Enables password policy enforcement for SQL Server
+            logins created via Cloud SQL APIs.
+
+            When set to ``true``, Cloud SQL enforces default password
+            policy rules when creating or altering logins via the
+            Control Plane:
+
+            - Minimum length of 8 characters (can be overridden by
+              ``password_minimum_length``).
+            - Character complexity (password must contain characters
+              from at least 3 of 4 categories: uppercase, lowercase,
+              numbers, and special characters).
+            - Password must not contain the SQL Server login name.
+
+            Setting this flag to ``true`` also allows configuring custom
+            password policy rules on the instance (such as history
+            length, minimum age, and maximum age).
+
+            Note: Password policies are already enforced by default for
+            logins created directly within SQL Server T-SQL. Setting
+            this flag to ``true`` will also enable password policy
+            enforcement for logins created via Cloud SQL APIs.
+        password_minimum_length (google.protobuf.wrappers_pb2.Int32Value):
+            Optional. Specifies the minimum number of characters
+            required for passwords on local logins. Allowed values range
+            from 8 to 14 for SQL Server 2022, and 8 to 128 for SQL
+            Server 2025. If unspecified, defaults to 8. Requires
+            ``enable_password_policy`` to be ``true``.
+        password_history_length (google.protobuf.wrappers_pb2.Int32Value):
+            Optional. Specifies the number of previously used passwords
+            that cannot be reused when creating or updating a password
+            for a local login. Allowed values range from 1 to 24. If set
+            to ``null``, password history validation is disabled for the
+            instance. Requires ``enable_password_policy`` to be
+            ``true``.
+        password_minimum_age (google.protobuf.duration_pb2.Duration):
+            Optional. Specifies the minimum duration that must pass
+            before a password can be changed for a local login. Allowed
+            values range from 1 to 999 days (must be a whole number of
+            days; sub-day values are not supported). If set to ``null``,
+            minimum age validation is disabled for the instance.
+            Requires ``enable_password_policy`` to be ``true``.
+        password_maximum_age (google.protobuf.duration_pb2.Duration):
+            Optional. Specifies the maximum duration that a password
+            remains valid before it expires for a local login. Allowed
+            values range from 1 to 999 days (must be a whole number of
+            days; sub-day values are not supported). If set to ``null``,
+            password expiration validation is disabled for the instance.
+            Requires ``enable_password_policy`` to be ``true``.
+    """
+
+    enable_password_policy: wrappers_pb2.BoolValue = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=wrappers_pb2.BoolValue,
+    )
+    password_minimum_length: wrappers_pb2.Int32Value = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=wrappers_pb2.Int32Value,
+    )
+    password_history_length: wrappers_pb2.Int32Value = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=wrappers_pb2.Int32Value,
+    )
+    password_minimum_age: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=duration_pb2.Duration,
+    )
+    password_maximum_age: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=duration_pb2.Duration,
     )
 
 
@@ -7136,9 +7605,25 @@ class Settings(proto.Message):
         insights_config (google.cloud.sqladmin_v1beta4.types.InsightsConfig):
             Insights configuration, for now relevant only
             for Postgres.
+        msdtc_enabled (bool):
+            Optional. Whether Microsoft Distributed
+            Transaction Coordinator (MSDTC) is enabled for
+            the instance. MSDTC is supported only for Cloud
+            SQL for SQL Server instances that use private
+            services access, with public IP and Private
+            Service Connect disabled.
+
+            This field is a member of `oneof`_ ``_msdtc_enabled``.
+        msdtc_rpc_auth_mode (google.cloud.sqladmin_v1beta4.types.Settings.MsdtcRpcAuthMode):
+            Optional. The RPC authentication mode for Microsoft
+            Distributed Transaction Coordinator (MSDTC). Takes effect
+            only when ``msdtc_enabled`` is ``true``.
+
+            This field is a member of `oneof`_ ``_msdtc_rpc_auth_mode``.
         password_validation_policy (google.cloud.sqladmin_v1beta4.types.PasswordValidationPolicy):
-            The local user password validation policy of
-            the instance for PostgreSQL and MySQL.
+            The local user password validation policy of the instance
+            for PostgreSQL and MySQL. For SQL Server, see
+            ``sql_server_password_validation_policy``.
         sql_server_audit_config (google.cloud.sqladmin_v1beta4.types.SqlServerAuditConfig):
             SQL Server specific audit configuration.
         edition (google.cloud.sqladmin_v1beta4.types.Settings.Edition):
@@ -7244,6 +7729,21 @@ class Settings(proto.Message):
             Optional. Configuration for Performance
             Capture, provides diagnostic metrics during high
             load situations.
+        initial_users_config (google.cloud.sqladmin_v1beta4.types.InitialUsersConfig):
+            Optional. Input only. Users to be created on
+            the instance during instance creation.
+        sql_server_password_validation_policy (google.cloud.sqladmin_v1beta4.types.SqlServerPasswordValidationPolicy):
+            Optional. Instance-level password validation
+            policy configuration for SQL Server local
+            logins.
+        connect_tunnel_access (google.cloud.sqladmin_v1beta4.types.Settings.ConnectTunnelAccess):
+            Optional. Controls whether to allow connecting to the
+            instance using the managed connect tunnel. When ``ENABLED``,
+            authorized users can connect to the instance through the
+            managed connect tunnel. When ``DISABLED`` (the default),
+            connections through the managed connect tunnel are rejected.
+
+            This field is a member of `oneof`_ ``_connect_tunnel_access``.
     """
 
     class SqlActivationPolicy(proto.Enum):
@@ -7264,6 +7764,44 @@ class Settings(proto.Message):
         ALWAYS = 1
         NEVER = 2
         ON_DEMAND = 3
+
+    class MsdtcRpcAuthMode(proto.Enum):
+        r"""RPC authentication modes for Microsoft Distributed
+        Transaction Coordinator (MSDTC).
+
+        Values:
+            MSDTC_RPC_AUTH_MODE_UNSPECIFIED (0):
+                Unspecified RPC authentication mode.
+            ALLOW_ONLY_SECURE_RPC_CALLS (1):
+                Allows only mutually authenticated RPC calls.
+                The caller and the receiver each verify the
+                other's identity, typically with Active
+                Directory machine accounts and Kerberos service
+                principal names (SPNs). This is equivalent to
+                the Mutual Authentication Required setting for
+                MSDTC on Windows.
+            FALLBACK_TO_UNSECURE_RPC_IF_NECESSARY (2):
+                Authenticates the caller to the receiver, but
+                the receiver doesn't authenticate itself back to
+                the caller. This is equivalent to the Incoming
+                Caller Authentication Required setting for MSDTC
+                on Windows.
+            TURN_OFF_RPC_SECURITY (3):
+                Turns off RPC authentication. MSDTC accepts
+                RPC calls without verifying the identity of the
+                caller, so any client that can reach the
+                instance can send MSDTC RPC calls to it. Use
+                this mode only on a trusted network, and use VPC
+                firewall rules to limit which clients can reach
+                TCP ports 135 and 51999 on the instance. This is
+                equivalent to the No Authentication Required
+                setting for MSDTC on Windows.
+        """
+
+        MSDTC_RPC_AUTH_MODE_UNSPECIFIED = 0
+        ALLOW_ONLY_SECURE_RPC_CALLS = 1
+        FALLBACK_TO_UNSECURE_RPC_IF_NECESSARY = 2
+        TURN_OFF_RPC_SECURITY = 3
 
     class Edition(proto.Enum):
         r"""The list of Cloud SQL editions available to users.
@@ -7326,6 +7864,27 @@ class Settings(proto.Message):
         DATA_API_ACCESS_UNSPECIFIED = 0
         DISALLOW_DATA_API = 1
         ALLOW_DATA_API = 2
+
+    class ConnectTunnelAccess(proto.Enum):
+        r"""Managed connect tunnel's access to the instance.
+
+        Values:
+            CONNECT_TUNNEL_ACCESS_UNSPECIFIED (0):
+                Unspecified, effectively the same as ``DISABLED``.
+            DISABLED (1):
+                Disallow connecting to the instance using the
+                managed connect tunnel.
+            ENABLED (2):
+                Allow connecting to the instance using the
+                managed connect tunnel. This allows authorized
+                users to connect to the instance through the
+                managed connect tunnel without configuring
+                network peering or authorized networks.
+        """
+
+        CONNECT_TUNNEL_ACCESS_UNSPECIFIED = 0
+        DISABLED = 1
+        ENABLED = 2
 
     settings_version: wrappers_pb2.Int64Value = proto.Field(
         proto.MESSAGE,
@@ -7445,6 +8004,17 @@ class Settings(proto.Message):
         number=25,
         message="InsightsConfig",
     )
+    msdtc_enabled: bool = proto.Field(
+        proto.BOOL,
+        number=58,
+        optional=True,
+    )
+    msdtc_rpc_auth_mode: MsdtcRpcAuthMode = proto.Field(
+        proto.ENUM,
+        number=60,
+        optional=True,
+        enum=MsdtcRpcAuthMode,
+    )
     password_validation_policy: "PasswordValidationPolicy" = proto.Field(
         proto.MESSAGE,
         number=27,
@@ -7557,6 +8127,24 @@ class Settings(proto.Message):
         proto.MESSAGE,
         number=54,
         message="PerformanceCaptureConfig",
+    )
+    initial_users_config: "InitialUsersConfig" = proto.Field(
+        proto.MESSAGE,
+        number=55,
+        message="InitialUsersConfig",
+    )
+    sql_server_password_validation_policy: "SqlServerPasswordValidationPolicy" = (
+        proto.Field(
+            proto.MESSAGE,
+            number=61,
+            message="SqlServerPasswordValidationPolicy",
+        )
+    )
+    connect_tunnel_access: ConnectTunnelAccess = proto.Field(
+        proto.ENUM,
+        number=63,
+        optional=True,
+        enum=ConnectTunnelAccess,
     )
 
 
@@ -7862,6 +8450,104 @@ class SslCertDetail(proto.Message):
     cert_private_key: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+
+
+class DNSEntry(proto.Message):
+    r"""DNS Entry for the primary instance in a replication topology.
+
+    Attributes:
+        dns (str):
+            Required. The DNS name.
+        ipv4_address (str):
+            Required. The IP address.
+    """
+
+    dns: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    ipv4_address: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class CustomerManagedCertificate(proto.Message):
+    r"""A single certificate or key in a customer managed certificate
+    bundle.
+
+    Attributes:
+        certificate_type (google.cloud.sqladmin_v1beta4.types.CertificateType):
+            Required. The certificate type.
+        content (bytes):
+            Required. Input only. The PEM-encoded
+            certificate or key content in base64 format.
+        file_path (str):
+            Output only. File path of the PEM-encoded
+            certificate or key content.
+    """
+
+    certificate_type: "CertificateType" = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum="CertificateType",
+    )
+    content: bytes = proto.Field(
+        proto.BYTES,
+        number=2,
+    )
+    file_path: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+
+
+class CustomerManagedCertificateConfig(proto.Message):
+    r"""Customer managed certificate SSL configuration.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        bundle (str):
+            Output only. The name of the customer managed
+            certificate configuration. This name will be
+            used to identify a certificate bundle.
+        intent (google.cloud.sqladmin_v1beta4.types.Intent):
+            Required. The intent for this customer
+            managed certificate configuration.
+        primary_dns_record (google.cloud.sqladmin_v1beta4.types.DNSEntry):
+            DNS name associated with the primary instance
+            in a replication topology. This is needed to
+            insert a DNS entry in a replica VM.
+
+            This field is a member of `oneof`_ ``_primary_dns_record``.
+        customer_managed_certificates (MutableSequence[google.cloud.sqladmin_v1beta4.types.CustomerManagedCertificate]):
+            Required. The server CA certificate, client
+            key and client certificate.
+    """
+
+    bundle: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    intent: "Intent" = proto.Field(
+        proto.ENUM,
+        number=2,
+        enum="Intent",
+    )
+    primary_dns_record: "DNSEntry" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        optional=True,
+        message="DNSEntry",
+    )
+    customer_managed_certificates: MutableSequence["CustomerManagedCertificate"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=4,
+            message="CustomerManagedCertificate",
+        )
     )
 
 
@@ -8182,6 +8868,98 @@ class SqlServerEntraIdConfig(proto.Message):
     )
 
 
+class InitialUsersConfig(proto.Message):
+    r"""Configuration for users created during instance creation.
+
+    Attributes:
+        initial_users (MutableSequence[google.cloud.sqladmin_v1beta4.types.InitialUsersConfig.InitialUser]):
+            Optional. List of IAM users to be created
+            during instance creation. A maximum of 5 users
+            are allowed.
+    """
+
+    class InitialUser(proto.Message):
+        r"""Configuration for an IAM user created during instance
+        creation.
+
+        Attributes:
+            name (str):
+                Required. The name of the user in the Cloud
+                SQL instance.
+            type_ (google.cloud.sqladmin_v1beta4.types.InitialUsersConfig.InitialUser.SqlUserType):
+                Required. The user type. Cannot be BUILT_IN.
+            roles (MutableSequence[str]):
+                Optional. The database roles to be assigned to the user. If
+                empty, will grant role ``cloudsqlsuperuser``.
+        """
+
+        class SqlUserType(proto.Enum):
+            r"""The user type.
+
+            Values:
+                BUILT_IN (0):
+                    The database's built-in user type. Not
+                    supported for initial user creation.
+                CLOUD_IAM_USER (1):
+                    Cloud IAM user.
+                    MySQL will truncate the @ and domain when it
+                    stores the user.
+                CLOUD_IAM_SERVICE_ACCOUNT (2):
+                    Cloud IAM service account.
+                    For PostgreSQL, omit the .gserviceaccount.com
+                    suffix. MySQL will truncate the @ and domain
+                    when it stores the user.
+                CLOUD_IAM_GROUP (3):
+                    Cloud IAM group.
+                CLOUD_IAM_GROUP_USER (4):
+                    Login for a user that belongs to the Cloud
+                    IAM group. Not supported for initial user
+                    creation.
+                CLOUD_IAM_GROUP_SERVICE_ACCOUNT (5):
+                    Login for a service account that belongs to
+                    the Cloud IAM group. Not supported for initial
+                    user creation.
+                CLOUD_IAM_WORKFORCE_IDENTITY (6):
+                    Cloud IAM workforce identity.
+                ENTRAID_USER (7):
+                    Microsoft Entra ID user. Not supported for
+                    initial user creation.
+                ACTIVE_DIRECTORY_USER (8):
+                    Active Directory user. Not supported for
+                    initial user creation.
+            """
+
+            BUILT_IN = 0
+            CLOUD_IAM_USER = 1
+            CLOUD_IAM_SERVICE_ACCOUNT = 2
+            CLOUD_IAM_GROUP = 3
+            CLOUD_IAM_GROUP_USER = 4
+            CLOUD_IAM_GROUP_SERVICE_ACCOUNT = 5
+            CLOUD_IAM_WORKFORCE_IDENTITY = 6
+            ENTRAID_USER = 7
+            ACTIVE_DIRECTORY_USER = 8
+
+        name: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        type_: "InitialUsersConfig.InitialUser.SqlUserType" = proto.Field(
+            proto.ENUM,
+            number=2,
+            enum="InitialUsersConfig.InitialUser.SqlUserType",
+        )
+        roles: MutableSequence[str] = proto.RepeatedField(
+            proto.STRING,
+            number=3,
+        )
+
+    initial_users: MutableSequence[InitialUser] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message=InitialUser,
+    )
+
+
 class ConnectionPoolFlags(proto.Message):
     r"""Connection pool flags for Cloud SQL instances managed
     connection pool configuration.
@@ -8482,6 +9260,10 @@ class StartWorkloadReplayContext(proto.Message):
             unique ID in the format ``workload-<epoch_timestamp>`` (for
             example, ``workload-1786046400``). Use this ID to start
             executing the recorded SQL queries.
+        source_instance (str):
+            Output only. The name of the source Cloud SQL instance where
+            the workload was captured, excluding the project ID (for
+            example, ``my-source-instance``).
     """
 
     replay_instance: str = proto.Field(
@@ -8491,6 +9273,10 @@ class StartWorkloadReplayContext(proto.Message):
     workload_id: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    source_instance: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 

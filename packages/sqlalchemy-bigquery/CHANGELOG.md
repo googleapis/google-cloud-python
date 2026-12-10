@@ -8,6 +8,37 @@ Older versions of this project were distributed as [pybigquery][0].
 
 [1]: https://pypi.org/project/sqlalchemy-bigquery/#history
 
+## [1.19.0](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-bigquery-v1.18.0...sqlalchemy-bigquery-v1.19.0) (2026-12-03)
+
+
+### Features
+
+* **sqlalchemy-bigquery:** support client_options in BigQueryDialect and create_bigquery_client ([#19294](https://github.com/googleapis/google-cloud-python/issues/19294)) ([09d3d54](https://github.com/googleapis/google-cloud-python/commit/09d3d543a88d73cc4a6d48cff0ea4ac97529fe6c))
+
+
+### Bug Fixes
+
+* **sqlalchemy-bigquery:** drop support for end-of-life Python 3.10 ([#19057](https://github.com/googleapis/google-cloud-python/issues/19057)) ([69b90e7](https://github.com/googleapis/google-cloud-python/commit/69b90e7acb86b11e5e462350d70d43903b22478d))
+* **sqlalchemy-bigquery:** escape backslashes in LIKE autoescape ([#19191](https://github.com/googleapis/google-cloud-python/issues/19191)) ([0f24474](https://github.com/googleapis/google-cloud-python/commit/0f244742fee58e7280ca354cef8bad7dd6f7206c))
+* **sqlalchemy-bigquery:** escape JSON subfields ([#19049](https://github.com/googleapis/google-cloud-python/issues/19049)) ([0a7171d](https://github.com/googleapis/google-cloud-python/commit/0a7171d4c6a09db27814ed0f2f580692c2dba8d6))
+* **sqlalchemy-bigquery:** harden BigQueryIdentifierPreparer escaping ([#19197](https://github.com/googleapis/google-cloud-python/issues/19197)) ([d81d838](https://github.com/googleapis/google-cloud-python/commit/d81d8381e033dd068184aba5b282e3c3b448cc82))
+* **sqlalchemy-bigquery:** hide credentials_base64 in repr(engine) ([#19198](https://github.com/googleapis/google-cloud-python/issues/19198)) ([19d885d](https://github.com/googleapis/google-cloud-python/commit/19d885d2951940b80da800fc4f230010b5c44be2))
+* **sqlalchemy-bigquery:** resolve project before create_job_config ([#19201](https://github.com/googleapis/google-cloud-python/issues/19201)) ([7439d70](https://github.com/googleapis/google-cloud-python/commit/7439d70f7030ea1bf9f1dc543a596d0478623fb4))
+
+## [1.18.0](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-bigquery-v1.17.3...sqlalchemy-bigquery-v1.18.0) (2026-11-12)
+
+
+### Features
+
+* **sqlalchemy-bigquery:** support BigQuery SAFE_CAST and SQLAlchemy 2.0 try_cast ([#18953](https://github.com/googleapis/google-cloud-python/issues/18953)) ([931968b](https://github.com/googleapis/google-cloud-python/commit/931968b1629f978175b43ae815659da26da9ac1d))
+* support Python 3.15 ([8fceef4](https://github.com/googleapis/google-cloud-python/commit/8fceef49c523bcc8989abf3b6b82bcf143332d50))
+
+
+### Bug Fixes
+
+* **sqlalchemy-bigquery:** compile func.now() to CURRENT_TIMESTAMP ([#18994](https://github.com/googleapis/google-cloud-python/issues/18994)) ([07df830](https://github.com/googleapis/google-cloud-python/commit/07df830df39418ca91937fe1cb25c19fcc3e950f))
+* **sqlalchemy-bigquery:** restore String bindparam type for GeoAlchemy2 0.21.0 ([#18985](https://github.com/googleapis/google-cloud-python/issues/18985)) ([edc4372](https://github.com/googleapis/google-cloud-python/commit/edc4372a4bb08eab6086e5b4d4bd4e80f68b06c1))
+
 ## [1.17.3](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-bigquery-v1.17.2...sqlalchemy-bigquery-v1.17.3) (2026-10-02)
 
 

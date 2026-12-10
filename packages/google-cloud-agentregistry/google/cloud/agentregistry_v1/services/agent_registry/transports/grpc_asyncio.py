@@ -36,10 +36,14 @@ from grpc.experimental import aio  # type: ignore
 from google.cloud.agentregistry_v1.types import (
     agent,
     agentregistry_service,
+    ai_application,
     binding,
     endpoint,
+    finding,
     mcp_server,
     service,
+    skill,
+    skill_encryption_spec,
 )
 
 from .base import DEFAULT_CLIENT_INFO, AgentRegistryTransport
@@ -125,8 +129,7 @@ class _LoggingClientAIOInterceptor(
 class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
     """gRPC AsyncIO backend transport for AgentRegistry.
 
-    Service for managing Agents, Endpoints, McpServers, Services,
-    and Bindings.
+    Service for managing Agent Registry resources.
 
     This class defines the same methods as the primary client, so the
     primary client can load the underlying transport implementation
@@ -906,6 +909,730 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
             )
         return self._stubs["fetch_available_bindings"]
 
+    @property
+    def create_skill(
+        self,
+    ) -> Callable[
+        [agentregistry_service.CreateSkillRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the create skill method over gRPC.
+
+        =========================================================================
+        # Skills Collection APIs
+
+        Creates a Skill resource container, optionally
+        publishing the initial SkillRevision inline in a single,
+        atomic CRUD roundtrip.
+
+        Returns:
+            Callable[[~.CreateSkillRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_skill" not in self._stubs:
+            self._stubs["create_skill"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/CreateSkill",
+                request_serializer=agentregistry_service.CreateSkillRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["create_skill"]
+
+    @property
+    def get_skill(
+        self,
+    ) -> Callable[[agentregistry_service.GetSkillRequest], Awaitable[skill.Skill]]:
+        r"""Return a callable for the get skill method over gRPC.
+
+        Fetches the active configuration and metadata of a
+        Skill.
+
+        Returns:
+            Callable[[~.GetSkillRequest],
+                    Awaitable[~.Skill]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_skill" not in self._stubs:
+            self._stubs["get_skill"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/GetSkill",
+                request_serializer=agentregistry_service.GetSkillRequest.serialize,
+                response_deserializer=skill.Skill.deserialize,
+            )
+        return self._stubs["get_skill"]
+
+    @property
+    def update_skill(
+        self,
+    ) -> Callable[
+        [agentregistry_service.UpdateSkillRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update skill method over gRPC.
+
+        Updates Skill metadata or overrides active
+        pointers/state using REST standard PATCH.
+
+        Returns:
+            Callable[[~.UpdateSkillRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_skill" not in self._stubs:
+            self._stubs["update_skill"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/UpdateSkill",
+                request_serializer=agentregistry_service.UpdateSkillRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_skill"]
+
+    @property
+    def delete_skill(
+        self,
+    ) -> Callable[
+        [agentregistry_service.DeleteSkillRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete skill method over gRPC.
+
+        Deletes a Skill container along with all its
+        revisions.
+
+        Returns:
+            Callable[[~.DeleteSkillRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_skill" not in self._stubs:
+            self._stubs["delete_skill"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/DeleteSkill",
+                request_serializer=agentregistry_service.DeleteSkillRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_skill"]
+
+    @property
+    def list_skills(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListSkillsRequest],
+        Awaitable[agentregistry_service.ListSkillsResponse],
+    ]:
+        r"""Return a callable for the list skills method over gRPC.
+
+        Lists logical Skills available in a project.
+
+        Returns:
+            Callable[[~.ListSkillsRequest],
+                    Awaitable[~.ListSkillsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_skills" not in self._stubs:
+            self._stubs["list_skills"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/ListSkills",
+                request_serializer=agentregistry_service.ListSkillsRequest.serialize,
+                response_deserializer=agentregistry_service.ListSkillsResponse.deserialize,
+            )
+        return self._stubs["list_skills"]
+
+    @property
+    def search_skills(
+        self,
+    ) -> Callable[
+        [agentregistry_service.SearchSkillsRequest],
+        Awaitable[agentregistry_service.SearchSkillsResponse],
+    ]:
+        r"""Return a callable for the search skills method over gRPC.
+
+        Custom deep-search method to filter by frontmatter or
+        query SKILL.md text blobs.
+
+        Returns:
+            Callable[[~.SearchSkillsRequest],
+                    Awaitable[~.SearchSkillsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_skills" not in self._stubs:
+            self._stubs["search_skills"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/SearchSkills",
+                request_serializer=agentregistry_service.SearchSkillsRequest.serialize,
+                response_deserializer=agentregistry_service.SearchSkillsResponse.deserialize,
+            )
+        return self._stubs["search_skills"]
+
+    @property
+    def create_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.CreateSkillRevisionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create skill revision method over gRPC.
+
+        Creates a new immutable revision and triggers
+        validation pipelines.
+
+        Returns:
+            Callable[[~.CreateSkillRevisionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_skill_revision" not in self._stubs:
+            self._stubs["create_skill_revision"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/CreateSkillRevision",
+                request_serializer=agentregistry_service.CreateSkillRevisionRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["create_skill_revision"]
+
+    @property
+    def get_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetSkillRevisionRequest], Awaitable[skill.SkillRevision]
+    ]:
+        r"""Return a callable for the get skill revision method over gRPC.
+
+        Gets details of a single immutable Revision.
+
+        Returns:
+            Callable[[~.GetSkillRevisionRequest],
+                    Awaitable[~.SkillRevision]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_skill_revision" not in self._stubs:
+            self._stubs["get_skill_revision"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/GetSkillRevision",
+                request_serializer=agentregistry_service.GetSkillRevisionRequest.serialize,
+                response_deserializer=skill.SkillRevision.deserialize,
+            )
+        return self._stubs["get_skill_revision"]
+
+    @property
+    def delete_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.DeleteSkillRevisionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete skill revision method over gRPC.
+
+        Deletes a specific revision (restricted to admins to
+        purge accidentally committed secrets).
+
+        Returns:
+            Callable[[~.DeleteSkillRevisionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_skill_revision" not in self._stubs:
+            self._stubs["delete_skill_revision"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/DeleteSkillRevision",
+                request_serializer=agentregistry_service.DeleteSkillRevisionRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_skill_revision"]
+
+    @property
+    def list_skill_revisions(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListSkillRevisionsRequest],
+        Awaitable[agentregistry_service.ListSkillRevisionsResponse],
+    ]:
+        r"""Return a callable for the list skill revisions method over gRPC.
+
+        Lists all revisions belonging to a parent Skill.
+
+        Returns:
+            Callable[[~.ListSkillRevisionsRequest],
+                    Awaitable[~.ListSkillRevisionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_skill_revisions" not in self._stubs:
+            self._stubs["list_skill_revisions"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/ListSkillRevisions",
+                request_serializer=agentregistry_service.ListSkillRevisionsRequest.serialize,
+                response_deserializer=agentregistry_service.ListSkillRevisionsResponse.deserialize,
+            )
+        return self._stubs["list_skill_revisions"]
+
+    @property
+    def get_publisher(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetPublisherRequest], Awaitable[skill.Publisher]
+    ]:
+        r"""Return a callable for the get publisher method over gRPC.
+
+        Fetches details of a specific Publisher.
+
+        Returns:
+            Callable[[~.GetPublisherRequest],
+                    Awaitable[~.Publisher]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_publisher" not in self._stubs:
+            self._stubs["get_publisher"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/GetPublisher",
+                request_serializer=agentregistry_service.GetPublisherRequest.serialize,
+                response_deserializer=skill.Publisher.deserialize,
+            )
+        return self._stubs["get_publisher"]
+
+    @property
+    def list_publishers(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListPublishersRequest],
+        Awaitable[agentregistry_service.ListPublishersResponse],
+    ]:
+        r"""Return a callable for the list publishers method over gRPC.
+
+        Lists all Publishers in a location.
+
+        Returns:
+            Callable[[~.ListPublishersRequest],
+                    Awaitable[~.ListPublishersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_publishers" not in self._stubs:
+            self._stubs["list_publishers"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/ListPublishers",
+                request_serializer=agentregistry_service.ListPublishersRequest.serialize,
+                response_deserializer=agentregistry_service.ListPublishersResponse.deserialize,
+            )
+        return self._stubs["list_publishers"]
+
+    @property
+    def get_ai_application(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationRequest],
+        Awaitable[ai_application.AiApplication],
+    ]:
+        r"""Return a callable for the get ai application method over gRPC.
+
+        Gets details of a single AI Application.
+
+        Returns:
+            Callable[[~.GetAiApplicationRequest],
+                    Awaitable[~.AiApplication]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_ai_application" not in self._stubs:
+            self._stubs["get_ai_application"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/GetAiApplication",
+                request_serializer=agentregistry_service.GetAiApplicationRequest.serialize,
+                response_deserializer=ai_application.AiApplication.deserialize,
+            )
+        return self._stubs["get_ai_application"]
+
+    @property
+    def list_ai_applications(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationsRequest],
+        Awaitable[agentregistry_service.ListAiApplicationsResponse],
+    ]:
+        r"""Return a callable for the list ai applications method over gRPC.
+
+        Lists AI Applications in a given project and
+        location.
+
+        Returns:
+            Callable[[~.ListAiApplicationsRequest],
+                    Awaitable[~.ListAiApplicationsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_ai_applications" not in self._stubs:
+            self._stubs["list_ai_applications"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/ListAiApplications",
+                request_serializer=agentregistry_service.ListAiApplicationsRequest.serialize,
+                response_deserializer=agentregistry_service.ListAiApplicationsResponse.deserialize,
+            )
+        return self._stubs["list_ai_applications"]
+
+    @property
+    def get_ai_application_agent(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationAgentRequest], Awaitable[agent.Agent]
+    ]:
+        r"""Return a callable for the get ai application agent method over gRPC.
+
+        Gets details of a single Agent under an AI
+        Application.
+
+        Returns:
+            Callable[[~.GetAiApplicationAgentRequest],
+                    Awaitable[~.Agent]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_ai_application_agent" not in self._stubs:
+            self._stubs["get_ai_application_agent"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/GetAiApplicationAgent",
+                request_serializer=agentregistry_service.GetAiApplicationAgentRequest.serialize,
+                response_deserializer=agent.Agent.deserialize,
+            )
+        return self._stubs["get_ai_application_agent"]
+
+    @property
+    def list_ai_application_agents(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationAgentsRequest],
+        Awaitable[agentregistry_service.ListAiApplicationAgentsResponse],
+    ]:
+        r"""Return a callable for the list ai application agents method over gRPC.
+
+        Lists Agents under an AI Application.
+
+        Returns:
+            Callable[[~.ListAiApplicationAgentsRequest],
+                    Awaitable[~.ListAiApplicationAgentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_ai_application_agents" not in self._stubs:
+            self._stubs["list_ai_application_agents"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.agentregistry.v1.AgentRegistry/ListAiApplicationAgents",
+                    request_serializer=agentregistry_service.ListAiApplicationAgentsRequest.serialize,
+                    response_deserializer=agentregistry_service.ListAiApplicationAgentsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_ai_application_agents"]
+
+    @property
+    def get_ai_application_mcp_server(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationMcpServerRequest],
+        Awaitable[mcp_server.McpServer],
+    ]:
+        r"""Return a callable for the get ai application mcp server method over gRPC.
+
+        Gets details of a single McpServer under an AI
+        Application.
+
+        Returns:
+            Callable[[~.GetAiApplicationMcpServerRequest],
+                    Awaitable[~.McpServer]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_ai_application_mcp_server" not in self._stubs:
+            self._stubs["get_ai_application_mcp_server"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.agentregistry.v1.AgentRegistry/GetAiApplicationMcpServer",
+                    request_serializer=agentregistry_service.GetAiApplicationMcpServerRequest.serialize,
+                    response_deserializer=mcp_server.McpServer.deserialize,
+                )
+            )
+        return self._stubs["get_ai_application_mcp_server"]
+
+    @property
+    def list_ai_application_mcp_servers(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationMcpServersRequest],
+        Awaitable[agentregistry_service.ListAiApplicationMcpServersResponse],
+    ]:
+        r"""Return a callable for the list ai application mcp
+        servers method over gRPC.
+
+        Lists McpServers under an AI Application.
+
+        Returns:
+            Callable[[~.ListAiApplicationMcpServersRequest],
+                    Awaitable[~.ListAiApplicationMcpServersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_ai_application_mcp_servers" not in self._stubs:
+            self._stubs["list_ai_application_mcp_servers"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.agentregistry.v1.AgentRegistry/ListAiApplicationMcpServers",
+                    request_serializer=agentregistry_service.ListAiApplicationMcpServersRequest.serialize,
+                    response_deserializer=agentregistry_service.ListAiApplicationMcpServersResponse.deserialize,
+                )
+            )
+        return self._stubs["list_ai_application_mcp_servers"]
+
+    @property
+    def get_finding(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetFindingRequest], Awaitable[finding.Finding]
+    ]:
+        r"""Return a callable for the get finding method over gRPC.
+
+        Gets details of a single Finding.
+
+        Returns:
+            Callable[[~.GetFindingRequest],
+                    Awaitable[~.Finding]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_finding" not in self._stubs:
+            self._stubs["get_finding"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/GetFinding",
+                request_serializer=agentregistry_service.GetFindingRequest.serialize,
+                response_deserializer=finding.Finding.deserialize,
+            )
+        return self._stubs["get_finding"]
+
+    @property
+    def list_findings(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListFindingsRequest],
+        Awaitable[agentregistry_service.ListFindingsResponse],
+    ]:
+        r"""Return a callable for the list findings method over gRPC.
+
+        Lists Findings in a given project and location.
+
+        Returns:
+            Callable[[~.ListFindingsRequest],
+                    Awaitable[~.ListFindingsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_findings" not in self._stubs:
+            self._stubs["list_findings"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/ListFindings",
+                request_serializer=agentregistry_service.ListFindingsRequest.serialize,
+                response_deserializer=agentregistry_service.ListFindingsResponse.deserialize,
+            )
+        return self._stubs["list_findings"]
+
+    @property
+    def get_ai_application_endpoint(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationEndpointRequest],
+        Awaitable[endpoint.Endpoint],
+    ]:
+        r"""Return a callable for the get ai application endpoint method over gRPC.
+
+        Gets details of a single Endpoint under an AI
+        Application.
+
+        Returns:
+            Callable[[~.GetAiApplicationEndpointRequest],
+                    Awaitable[~.Endpoint]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_ai_application_endpoint" not in self._stubs:
+            self._stubs["get_ai_application_endpoint"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.agentregistry.v1.AgentRegistry/GetAiApplicationEndpoint",
+                    request_serializer=agentregistry_service.GetAiApplicationEndpointRequest.serialize,
+                    response_deserializer=endpoint.Endpoint.deserialize,
+                )
+            )
+        return self._stubs["get_ai_application_endpoint"]
+
+    @property
+    def list_ai_application_endpoints(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationEndpointsRequest],
+        Awaitable[agentregistry_service.ListAiApplicationEndpointsResponse],
+    ]:
+        r"""Return a callable for the list ai application endpoints method over gRPC.
+
+        Lists Endpoints under an AI Application.
+
+        Returns:
+            Callable[[~.ListAiApplicationEndpointsRequest],
+                    Awaitable[~.ListAiApplicationEndpointsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_ai_application_endpoints" not in self._stubs:
+            self._stubs["list_ai_application_endpoints"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.agentregistry.v1.AgentRegistry/ListAiApplicationEndpoints",
+                    request_serializer=agentregistry_service.ListAiApplicationEndpointsRequest.serialize,
+                    response_deserializer=agentregistry_service.ListAiApplicationEndpointsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_ai_application_endpoints"]
+
+    @property
+    def get_skill_encryption_spec(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetSkillEncryptionSpecRequest],
+        Awaitable[skill_encryption_spec.SkillEncryptionSpec],
+    ]:
+        r"""Return a callable for the get skill encryption spec method over gRPC.
+
+        =========================================================================
+        # Skill Encryption Spec Service Methods
+
+        Gets the customer-managed encryption key (CMEK)
+        configuration for Skills in a specific project and
+        location.
+
+        Returns:
+            Callable[[~.GetSkillEncryptionSpecRequest],
+                    Awaitable[~.SkillEncryptionSpec]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_skill_encryption_spec" not in self._stubs:
+            self._stubs["get_skill_encryption_spec"] = self._logged_channel.unary_unary(
+                "/google.cloud.agentregistry.v1.AgentRegistry/GetSkillEncryptionSpec",
+                request_serializer=agentregistry_service.GetSkillEncryptionSpecRequest.serialize,
+                response_deserializer=skill_encryption_spec.SkillEncryptionSpec.deserialize,
+            )
+        return self._stubs["get_skill_encryption_spec"]
+
+    @property
+    def update_skill_encryption_spec(
+        self,
+    ) -> Callable[
+        [agentregistry_service.UpdateSkillEncryptionSpecRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update skill encryption spec method over gRPC.
+
+        Updates the customer-managed encryption key (CMEK) configuration
+        for Skills in a specific project and location.
+
+        This method is only allowed when no Skills exist in the target
+        project and location. If any Skill already exists in the
+        location, the request fails with ``FAILED_PRECONDITION``.
+
+        Returns:
+            Callable[[~.UpdateSkillEncryptionSpecRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_skill_encryption_spec" not in self._stubs:
+            self._stubs["update_skill_encryption_spec"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.agentregistry.v1.AgentRegistry/UpdateSkillEncryptionSpec",
+                    request_serializer=agentregistry_service.UpdateSkillEncryptionSpecRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_skill_encryption_spec"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
@@ -1118,6 +1845,288 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                     ),
                     deadline=60.0,
                 ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_skill: self._wrap_method(
+                self.create_skill,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_skill: self._wrap_method(
+                self.get_skill,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.update_skill: self._wrap_method(
+                self.update_skill,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.delete_skill: self._wrap_method(
+                self.delete_skill,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_skills: self._wrap_method(
+                self.list_skills,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.search_skills: self._wrap_method(
+                self.search_skills,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_skill_revision: self._wrap_method(
+                self.create_skill_revision,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_skill_revision: self._wrap_method(
+                self.get_skill_revision,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.delete_skill_revision: self._wrap_method(
+                self.delete_skill_revision,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_skill_revisions: self._wrap_method(
+                self.list_skill_revisions,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_publisher: self._wrap_method(
+                self.get_publisher,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_publishers: self._wrap_method(
+                self.list_publishers,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application: self._wrap_method(
+                self.get_ai_application,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_applications: self._wrap_method(
+                self.list_ai_applications,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application_agent: self._wrap_method(
+                self.get_ai_application_agent,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_application_agents: self._wrap_method(
+                self.list_ai_application_agents,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application_mcp_server: self._wrap_method(
+                self.get_ai_application_mcp_server,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_application_mcp_servers: self._wrap_method(
+                self.list_ai_application_mcp_servers,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_finding: self._wrap_method(
+                self.get_finding,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_findings: self._wrap_method(
+                self.list_findings,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application_endpoint: self._wrap_method(
+                self.get_ai_application_endpoint,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_application_endpoints: self._wrap_method(
+                self.list_ai_application_endpoints,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_skill_encryption_spec: self._wrap_method(
+                self.get_skill_encryption_spec,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.update_skill_encryption_spec: self._wrap_method(
+                self.update_skill_encryption_spec,
                 default_timeout=60.0,
                 client_info=client_info,
             ),

@@ -360,8 +360,8 @@ class AuditManagerGrpcAsyncIOTransport(AuditManagerTransport):
     ]:
         r"""Return a callable for the create audit schedule method over gRPC.
 
-        Creates a new audit schedule in a given project and
-        location.
+        Creates a new audit schedule in a given location for
+        an organization, folder, or project.
 
         Returns:
             Callable[[~.CreateAuditScheduleRequest],
@@ -446,8 +446,8 @@ class AuditManagerGrpcAsyncIOTransport(AuditManagerTransport):
     ]:
         r"""Return a callable for the list audit schedules method over gRPC.
 
-        Lists audit schedules in a given project and
-        location.
+        Lists audit schedules in a given location for an
+        organization, folder, or project.
 
         Returns:
             Callable[[~.ListAuditSchedulesRequest],
@@ -735,7 +735,16 @@ class AuditManagerGrpcAsyncIOTransport(AuditManagerTransport):
             ),
             self.get_audit_schedule: self._wrap_method(
                 self.get_audit_schedule,
-                default_timeout=None,
+                default_retry=retries.AsyncRetry(
+                    initial=0.1,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
                 client_info=client_info,
             ),
             self.list_audit_schedules: self._wrap_method(

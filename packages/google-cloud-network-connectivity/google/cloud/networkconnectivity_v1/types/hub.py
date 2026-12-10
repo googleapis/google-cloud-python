@@ -24,12 +24,12 @@ import proto  # type: ignore
 __protobuf__ = proto.module(
     package="google.cloud.networkconnectivity.v1",
     manifest={
-        "LocationFeature",
         "RouteType",
         "State",
         "SpokeType",
         "PolicyMode",
         "PresetTopology",
+        "LocationFeature",
         "Hub",
         "RoutingVPC",
         "Spoke",
@@ -75,6 +75,14 @@ __protobuf__ = proto.module(
         "LinkedInterconnectAttachments",
         "LinkedRouterApplianceInstances",
         "LinkedVpcNetwork",
+        "Gateway",
+        "GatewayAdvertisedRoute",
+        "CreateGatewayAdvertisedRouteRequest",
+        "GetGatewayAdvertisedRouteRequest",
+        "ListGatewayAdvertisedRoutesRequest",
+        "ListGatewayAdvertisedRoutesResponse",
+        "UpdateGatewayAdvertisedRouteRequest",
+        "DeleteGatewayAdvertisedRouteRequest",
         "LinkedProducerVpcNetwork",
         "RouterApplianceInstance",
         "LocationMetadata",
@@ -82,31 +90,12 @@ __protobuf__ = proto.module(
         "NextHopVPNTunnel",
         "NextHopRouterApplianceInstance",
         "NextHopInterconnectAttachment",
+        "NextHopSpoke",
         "SpokeSummary",
         "GetGroupRequest",
         "UpdateGroupRequest",
     },
 )
-
-
-class LocationFeature(proto.Enum):
-    r"""Supported features for a location
-
-    Values:
-        LOCATION_FEATURE_UNSPECIFIED (0):
-            No publicly supported feature in this
-            location
-        SITE_TO_CLOUD_SPOKES (1):
-            Site-to-cloud spokes are supported in this
-            location
-        SITE_TO_SITE_SPOKES (2):
-            Site-to-site spokes are supported in this
-            location
-    """
-
-    LOCATION_FEATURE_UNSPECIFIED = 0
-    SITE_TO_CLOUD_SPOKES = 1
-    SITE_TO_SITE_SPOKES = 2
 
 
 class RouteType(proto.Enum):
@@ -128,12 +117,17 @@ class RouteType(proto.Enum):
             route. Dynamic routes are derived from Border
             Gateway Protocol (BGP) advertisements received
             from an NCC hybrid spoke.
+        PSC_GLOBAL_GAPI (4):
+            The route leads to a destination within the
+            Private Service Connect Global Google API range
+            of the VPC network.
     """
 
     ROUTE_TYPE_UNSPECIFIED = 0
     VPC_PRIMARY_SUBNET = 1
     VPC_SECONDARY_SUBNET = 2
     DYNAMIC_ROUTE = 3
+    PSC_GLOBAL_GAPI = 4
 
 
 class State(proto.Enum):
@@ -201,6 +195,8 @@ class SpokeType(proto.Enum):
             instances.
         VPC_NETWORK (4):
             Spokes associated with VPC networks.
+        GATEWAY (5):
+            Spokes that are NCC gateways.
         PRODUCER_VPC_NETWORK (7):
             Spokes that are backed by a producer VPC
             network.
@@ -211,6 +207,7 @@ class SpokeType(proto.Enum):
     INTERCONNECT_ATTACHMENT = 2
     ROUTER_APPLIANCE = 3
     VPC_NETWORK = 4
+    GATEWAY = 5
     PRODUCER_VPC_NETWORK = 7
 
 
@@ -244,11 +241,43 @@ class PresetTopology(proto.Enum):
             Star topology is implemented. Two groups, ``center`` and
             ``edge``, are automatically created along with hub creation.
             Spokes have to join one of the groups during creation.
+        HYBRID_INSPECTION (4):
+            Hybrid inspection has 4 groups ('non-prod',
+            'prod', 'services', and 'untrusted') that are
+            automatically created along with hub creation.
     """
 
     PRESET_TOPOLOGY_UNSPECIFIED = 0
     MESH = 2
     STAR = 3
+    HYBRID_INSPECTION = 4
+
+
+class LocationFeature(proto.Enum):
+    r"""Supported features for a location
+
+    Values:
+        LOCATION_FEATURE_UNSPECIFIED (0):
+            No publicly supported feature in this
+            location
+        SITE_TO_CLOUD_SPOKES (1):
+            Site-to-cloud spokes are supported in this
+            location
+        SITE_TO_SITE_SPOKES (2):
+            Site-to-site spokes are supported in this
+            location
+        GATEWAY_SPOKES (3):
+            Gateway spokes are supported in this
+            location.
+        TRANSPORTS (4):
+            Supports transports in this location.
+    """
+
+    LOCATION_FEATURE_UNSPECIFIED = 0
+    SITE_TO_CLOUD_SPOKES = 1
+    SITE_TO_SITE_SPOKES = 2
+    GATEWAY_SPOKES = 3
+    TRANSPORTS = 4
 
 
 class Hub(proto.Message):
@@ -288,8 +317,8 @@ class Hub(proto.Message):
             Output only. The current lifecycle state of
             this hub.
         routing_vpcs (MutableSequence[google.cloud.networkconnectivity_v1.types.RoutingVPC]):
-            The VPC networks associated with this hub's
-            spokes.
+            Output only. The VPC networks associated with
+            this hub's spokes.
             This field is read-only. Network Connectivity
             Center automatically populates it based on the
             set of spokes attached to the hub.
@@ -328,7 +357,46 @@ class Hub(proto.Message):
             hub. The default value is false.
 
             This field is a member of `oneof`_ ``_export_psc``.
+        export_psc_config (google.cloud.networkconnectivity_v1.types.Hub.ExportPscConfig):
+            Optional. Config for more granular control of
+            Private Service Connect transitivity.
     """
+
+    class ExportPscConfig(proto.Message):
+        r"""Configuration for more granular control of Private Service
+        Connect connection propagation.
+        This allows enabling or disabling connection propagation for
+        specific types of Private Service Connect endpoints.
+
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            published_services_and_regional_google_apis (bool):
+                Optional. Controls whether Private Service Connect endpoints
+                for regional ILBs and regional Google APIs should be
+                propagated. Default value is true if export_psc is true.
+                Otherwise, the default value is false.
+
+                This field is a member of `oneof`_ ``_published_services_and_regional_google_apis``.
+            global_google_apis (bool):
+                Optional. Controls whether Private Service
+                Connect endpoints for global Google APIs should
+                be propagated. The default value is false.
+
+                This field is a member of `oneof`_ ``_global_google_apis``.
+        """
+
+        published_services_and_regional_google_apis: bool = proto.Field(
+            proto.BOOL,
+            number=1,
+            optional=True,
+        )
+        global_google_apis: bool = proto.Field(
+            proto.BOOL,
+            number=2,
+            optional=True,
+        )
 
     name: str = proto.Field(
         proto.STRING,
@@ -390,6 +458,11 @@ class Hub(proto.Message):
         proto.BOOL,
         number=15,
         optional=True,
+    )
+    export_psc_config: ExportPscConfig = proto.Field(
+        proto.MESSAGE,
+        number=17,
+        message=ExportPscConfig,
     )
 
 
@@ -466,6 +539,10 @@ class Spoke(proto.Message):
         linked_vpc_network (google.cloud.networkconnectivity_v1.types.LinkedVpcNetwork):
             Optional. VPC network that is associated with
             the spoke.
+        gateway (google.cloud.networkconnectivity_v1.types.Gateway):
+            Optional. This is a gateway that can apply
+            specialized processing to traffic going through
+            it.
         linked_producer_vpc_network (google.cloud.networkconnectivity_v1.types.LinkedProducerVpcNetwork):
             Optional. The linked producer VPC that is
             associated with the spoke.
@@ -490,12 +567,12 @@ class Spoke(proto.Message):
             ensure the client has an up-to-date value before
             proceeding.
         field_paths_pending_update (MutableSequence[str]):
-            Optional. The list of fields waiting for hub
-            administration's approval.
+            Output only. The list of fields waiting for
+            hub administrator's approval.
     """
 
     class StateReason(proto.Message):
-        r"""The reason a spoke is inactive.
+        r"""The reason for the current state of the spoke.
 
         Attributes:
             code (google.cloud.networkconnectivity_v1.types.Spoke.StateReason.Code):
@@ -508,8 +585,8 @@ class Spoke(proto.Message):
         """
 
         class Code(proto.Enum):
-            r"""The Code enum represents the various reasons a state can be
-            ``INACTIVE``.
+            r"""The Code enum represents the various reasons for the state of
+            the spoke.
 
             Values:
                 CODE_UNSPECIFIED (0):
@@ -607,6 +684,11 @@ class Spoke(proto.Message):
         proto.MESSAGE,
         number=20,
         message="LinkedVpcNetwork",
+    )
+    gateway: "Gateway" = proto.Field(
+        proto.MESSAGE,
+        number=24,
+        message="Gateway",
     )
     linked_producer_vpc_network: "LinkedProducerVpcNetwork" = proto.Field(
         proto.MESSAGE,
@@ -769,6 +851,9 @@ class Route(proto.Message):
         next_hop_interconnect_attachment (google.cloud.networkconnectivity_v1.types.NextHopInterconnectAttachment):
             Immutable. The next-hop VLAN attachment for
             packets on this route.
+        next_hop_spoke (google.cloud.networkconnectivity_v1.types.NextHopSpoke):
+            Immutable. The next-hop spoke for packets on
+            this route.
     """
 
     name: str = proto.Field(
@@ -843,6 +928,11 @@ class Route(proto.Message):
         proto.MESSAGE,
         number=16,
         message="NextHopInterconnectAttachment",
+    )
+    next_hop_spoke: "NextHopSpoke" = proto.Field(
+        proto.MESSAGE,
+        number=18,
+        message="NextHopSpoke",
     )
 
 
@@ -2354,9 +2444,33 @@ class LinkedVpnTunnels(proto.Message):
             Output only. The VPC network where these VPN
             tunnels are located.
         include_import_ranges (MutableSequence[str]):
-            Optional. IP ranges allowed to be included during import
-            from hub (does not control transit connectivity). The only
-            allowed value for now is "ALL_IPV4_RANGES".
+            Optional. Hub routes fully encompassed by
+            include import ranges are included during import
+            from hub.
+        proposed_include_import_ranges (MutableSequence[str]):
+            Output only. The proposed include import IP
+            ranges waiting for hub administrator's approval.
+        exclude_import_ranges (MutableSequence[str]):
+            Optional. Hub routes overlapped/encompassed
+            by exclude import ranges are excluded during
+            import from hub.
+        proposed_exclude_import_ranges (MutableSequence[str]):
+            Output only. The proposed exclude import IP
+            ranges waiting for hub administrator's approval.
+        include_export_ranges (MutableSequence[str]):
+            Optional. Dynamic routes fully encompassed by
+            include export ranges are included during export
+            to hub.
+        proposed_include_export_ranges (MutableSequence[str]):
+            Output only. The proposed include export IP
+            ranges waiting for hub administrator's approval.
+        exclude_export_ranges (MutableSequence[str]):
+            Optional. Dynamic routes
+            overlapped/encompassed by exclude export ranges
+            are excluded during export to hub.
+        proposed_exclude_export_ranges (MutableSequence[str]):
+            Output only. The proposed exclude export IP
+            ranges waiting for hub administrator's approval.
     """
 
     uris: MutableSequence[str] = proto.RepeatedField(
@@ -2374,6 +2488,34 @@ class LinkedVpnTunnels(proto.Message):
     include_import_ranges: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=5,
+    )
+    proposed_include_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=11,
+    )
+    exclude_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=6,
+    )
+    proposed_exclude_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=12,
+    )
+    include_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=7,
+    )
+    proposed_include_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=9,
+    )
+    exclude_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=8,
+    )
+    proposed_exclude_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=10,
     )
 
 
@@ -2397,9 +2539,33 @@ class LinkedInterconnectAttachments(proto.Message):
             Output only. The VPC network where these VLAN
             attachments are located.
         include_import_ranges (MutableSequence[str]):
-            Optional. IP ranges allowed to be included during import
-            from hub (does not control transit connectivity). The only
-            allowed value for now is "ALL_IPV4_RANGES".
+            Optional. Hub routes fully encompassed by
+            include import ranges are included during import
+            from hub.
+        proposed_include_import_ranges (MutableSequence[str]):
+            Output only. The proposed include import IP
+            ranges waiting for hub administrator's approval.
+        exclude_import_ranges (MutableSequence[str]):
+            Optional. Hub routes overlapped/encompassed
+            by exclude import ranges are excluded during
+            import from hub.
+        proposed_exclude_import_ranges (MutableSequence[str]):
+            Output only. The proposed exclude import IP
+            ranges waiting for hub administrator's approval.
+        include_export_ranges (MutableSequence[str]):
+            Optional. Dynamic routes fully encompassed by
+            include export ranges are included during export
+            to hub.
+        proposed_include_export_ranges (MutableSequence[str]):
+            Output only. The proposed include export IP
+            ranges waiting for hub administrator's approval.
+        exclude_export_ranges (MutableSequence[str]):
+            Optional. Dynamic routes
+            overlapped/encompassed by exclude export ranges
+            are excluded during export to hub.
+        proposed_exclude_export_ranges (MutableSequence[str]):
+            Output only. The proposed exclude export IP
+            ranges waiting for hub administrator's approval.
     """
 
     uris: MutableSequence[str] = proto.RepeatedField(
@@ -2417,6 +2583,34 @@ class LinkedInterconnectAttachments(proto.Message):
     include_import_ranges: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=5,
+    )
+    proposed_include_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=11,
+    )
+    exclude_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=6,
+    )
+    proposed_exclude_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=12,
+    )
+    include_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=7,
+    )
+    proposed_include_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=9,
+    )
+    exclude_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=8,
+    )
+    proposed_exclude_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=10,
     )
 
 
@@ -2438,9 +2632,33 @@ class LinkedRouterApplianceInstances(proto.Message):
             Output only. The VPC network where these
             router appliance instances are located.
         include_import_ranges (MutableSequence[str]):
-            Optional. IP ranges allowed to be included during import
-            from hub (does not control transit connectivity). The only
-            allowed value for now is "ALL_IPV4_RANGES".
+            Optional. Hub routes fully encompassed by
+            include import ranges are included during import
+            from hub.
+        proposed_include_import_ranges (MutableSequence[str]):
+            Output only. The proposed include import IP
+            ranges waiting for hub administrator's approval.
+        exclude_import_ranges (MutableSequence[str]):
+            Optional. Hub routes overlapped/encompassed
+            by exclude import ranges are excluded during
+            import from hub.
+        proposed_exclude_import_ranges (MutableSequence[str]):
+            Output only. The proposed exclude import IP
+            ranges waiting for hub administrator's approval.
+        include_export_ranges (MutableSequence[str]):
+            Optional. Dynamic routes fully encompassed by
+            include export ranges are included during export
+            to hub.
+        proposed_include_export_ranges (MutableSequence[str]):
+            Output only. The proposed include export IP
+            ranges waiting for hub administrator's approval.
+        exclude_export_ranges (MutableSequence[str]):
+            Optional. Dynamic routes
+            overlapped/encompassed by exclude export ranges
+            are excluded during export to hub.
+        proposed_exclude_export_ranges (MutableSequence[str]):
+            Output only. The proposed exclude export IP
+            ranges waiting for hub administrator's approval.
     """
 
     instances: MutableSequence["RouterApplianceInstance"] = proto.RepeatedField(
@@ -2460,6 +2678,34 @@ class LinkedRouterApplianceInstances(proto.Message):
         proto.STRING,
         number=5,
     )
+    proposed_include_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=11,
+    )
+    exclude_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=6,
+    )
+    proposed_exclude_import_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=12,
+    )
+    include_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=7,
+    )
+    proposed_include_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=9,
+    )
+    exclude_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=8,
+    )
+    proposed_exclude_export_ranges: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=10,
+    )
 
 
 class LinkedVpcNetwork(proto.Message):
@@ -2476,20 +2722,18 @@ class LinkedVpcNetwork(proto.Message):
             Optional. IP ranges allowed to be included
             from peering.
         proposed_include_export_ranges (MutableSequence[str]):
-            Optional. The proposed include export IP
-            ranges waiting for hub administration's
-            approval.
+            Output only. The proposed include export IP
+            ranges waiting for hub administrator's approval.
         proposed_exclude_export_ranges (MutableSequence[str]):
             Output only. The proposed exclude export IP
-            ranges waiting for hub administration's
-            approval.
+            ranges waiting for hub administrator's approval.
         producer_vpc_spokes (MutableSequence[str]):
             Output only. The list of Producer VPC spokes
             that this VPC spoke is a service consumer VPC
             spoke for. These producer VPCs are connected
             through VPC peering to this spoke's backing VPC
             network. Because they are directly connected
-            throuh VPC peering, NCC export filters do not
+            through VPC peering, NCC export filters do not
             apply between the service consumer VPC spoke and
             any of its producer VPC spokes. This VPC spoke
             cannot be deleted as long as any of these
@@ -2523,6 +2767,454 @@ class LinkedVpcNetwork(proto.Message):
     )
 
 
+class Gateway(proto.Message):
+    r"""A gateway that can apply specialized traffic processing.
+
+    Attributes:
+        ip_range_reservations (MutableSequence[google.cloud.networkconnectivity_v1.types.Gateway.IpRangeReservation]):
+            Optional. A list of IP ranges that are
+            reserved for this gateway's internal
+            intfrastructure.
+        capacity (google.cloud.networkconnectivity_v1.types.Gateway.GatewayCapacity):
+            Optional. The aggregate processing capacity
+            of this gateway.
+        cloud_routers (MutableSequence[str]):
+            Output only. The list of Cloud Routers that
+            are connected to this gateway. Should be in the
+            form:
+
+            https://www.googleapis.com/compute/v1/projects/{project}/regions/{region}/routers/{router}
+        sac_attachment (str):
+            Output only. The URI of the connected SACAttachment. Should
+            be in the form:
+            projects/{project}/locations/{location}/sacAttachments/{sac_attachment}
+    """
+
+    class GatewayCapacity(proto.Enum):
+        r"""The aggregate processing capacity of this gateway.
+
+        Values:
+            GATEWAY_CAPACITY_UNSPECIFIED (0):
+                The gateway capacity is unspecified.
+            CAPACITY_1_GBPS (5):
+                The gateway has 1 Gbps of aggregate
+                processing capacity
+            CAPACITY_10_GBPS (1):
+                The gateway has 10 Gbps of aggregate
+                processing capacity
+        """
+
+        GATEWAY_CAPACITY_UNSPECIFIED = 0
+        CAPACITY_1_GBPS = 5
+        CAPACITY_10_GBPS = 1
+
+    class IpRangeReservation(proto.Message):
+        r"""A list of IP ranges that are reserved for this gateway's
+        internal intfrastructure.
+
+        Attributes:
+            ip_range (str):
+                Required. A block of IP addresses used to
+                allocate supporting infrastructure for this
+                gateway. This block must not overlap with
+                subnets in any spokes or peer VPC networks that
+                the gateway can communicate with. Example:
+                "10.1.2.0/24".
+        """
+
+        ip_range: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+
+    ip_range_reservations: MutableSequence[IpRangeReservation] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=7,
+        message=IpRangeReservation,
+    )
+    capacity: GatewayCapacity = proto.Field(
+        proto.ENUM,
+        number=10,
+        enum=GatewayCapacity,
+    )
+    cloud_routers: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=13,
+    )
+    sac_attachment: str = proto.Field(
+        proto.STRING,
+        number=14,
+    )
+
+
+class GatewayAdvertisedRoute(proto.Message):
+    r"""A gateway advertised route is a route that a gateway spoke
+    advertises somewhere.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        name (str):
+            Identifier. The name of the gateway advertised route. Route
+            names must be unique and use the following form:
+            ``projects/{project_number}/locations/{region}/spokes/{spoke}/gatewayAdvertisedRoutes/{gateway_advertised_route_id}``
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time the gateway advertised
+            route was created.
+        update_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time the gateway advertised
+            route was last updated.
+        labels (MutableMapping[str, str]):
+            Optional labels in key-value pair format. For more
+            information about labels, see `Requirements for
+            labels <https://cloud.google.com/resource-manager/docs/creating-managing-labels#requirements>`__.
+        description (str):
+            An optional description of the gateway
+            advertised route.
+        unique_id (str):
+            Output only. The Google-generated UUID for the gateway
+            advertised route. This value is unique across all gateway
+            advertised route resources. If a gateway advertised route is
+            deleted and another with the same name is created, the new
+            route is assigned a different ``unique_id``.
+        state (google.cloud.networkconnectivity_v1.types.State):
+            Output only. The current lifecycle state of
+            this gateway advertised route.
+        ip_range (str):
+            Immutable. This route's advertised IP address range. Must be
+            a valid CIDR-formatted prefix. If an IP address is provided
+            without a subnet mask, it is interpreted as, for IPv4, a
+            ``/32`` singular IP address range, and, for IPv6, ``/128``.
+        priority (int):
+            Optional. The priority of this advertised route. You can
+            choose a value from ``0`` to ``65335``. If you don't provide
+            a value, Google Cloud assigns a priority of ``100`` to the
+            ranges.
+
+            This field is a member of `oneof`_ ``_priority``.
+        recipient (google.cloud.networkconnectivity_v1.types.GatewayAdvertisedRoute.Recipient):
+            Optional. The recipient of this advertised
+            route.
+    """
+
+    class Recipient(proto.Enum):
+        r"""The recipient of an advertised route.
+
+        Values:
+            RECIPIENT_UNSPECIFIED (0):
+                No recipient specified. By default routes are
+                advertised to the hub.
+            ADVERTISE_TO_HUB (1):
+                Advertises a route toward the hub. Other
+                spokes reachable from this spoke will receive
+                the route.
+        """
+
+        RECIPIENT_UNSPECIFIED = 0
+        ADVERTISE_TO_HUB = 1
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    update_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+    labels: MutableMapping[str, str] = proto.MapField(
+        proto.STRING,
+        proto.STRING,
+        number=4,
+    )
+    description: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+    unique_id: str = proto.Field(
+        proto.STRING,
+        number=6,
+    )
+    state: "State" = proto.Field(
+        proto.ENUM,
+        number=7,
+        enum="State",
+    )
+    ip_range: str = proto.Field(
+        proto.STRING,
+        number=8,
+    )
+    priority: int = proto.Field(
+        proto.INT32,
+        number=9,
+        optional=True,
+    )
+    recipient: Recipient = proto.Field(
+        proto.ENUM,
+        number=10,
+        enum=Recipient,
+    )
+
+
+class CreateGatewayAdvertisedRouteRequest(proto.Message):
+    r"""The request for
+    [HubService.CreateGatewayAdvertisedRoute][google.cloud.networkconnectivity.v1.HubService.CreateGatewayAdvertisedRoute].
+
+    Attributes:
+        parent (str):
+            Required. The parent resource.
+        gateway_advertised_route_id (str):
+            Required. Unique id for the route to create.
+        gateway_advertised_route (google.cloud.networkconnectivity_v1.types.GatewayAdvertisedRoute):
+            Required. Initial values for the new gateway
+            advertised route.
+        request_id (str):
+            Optional. A request ID to identify requests.
+            Specify a unique request ID so that if you must
+            retry your request, the server knows to ignore
+            the request if it has already been completed.
+            The server guarantees that a request doesn't
+            result in creation of duplicate commitments for
+            at least 60 minutes.
+
+            For example, consider a situation where you make
+            an initial request and the request times out. If
+            you make the request again with the same request
+            ID, the server can check to see whether the
+            original operation was received. If it was, the
+            server ignores the second request. This behavior
+            prevents clients from mistakenly creating
+            duplicate commitments.
+
+            The request ID must be a valid UUID, with the
+            exception that zero UUID is not supported
+            (00000000-0000-0000-0000-000000000000).
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    gateway_advertised_route_id: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    gateway_advertised_route: "GatewayAdvertisedRoute" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message="GatewayAdvertisedRoute",
+    )
+    request_id: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+
+
+class GetGatewayAdvertisedRouteRequest(proto.Message):
+    r"""The request for
+    [HubService.GetGatewayAdvertisedRoute][google.cloud.networkconnectivity.v1.HubService.GetGatewayAdvertisedRoute].
+
+    Attributes:
+        name (str):
+            Required. The name of the gateway advertised
+            route to get.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+
+
+class ListGatewayAdvertisedRoutesRequest(proto.Message):
+    r"""The request for
+    [HubService.ListGatewayAdvertisedRoutes][google.cloud.networkconnectivity.v1.HubService.ListGatewayAdvertisedRoutes].
+
+    Attributes:
+        parent (str):
+            Required. The parent resource's name.
+        page_size (int):
+            Optional. The maximum number of results per
+            page that should be returned.
+        page_token (str):
+            Optional. A page token, received from a previous
+            ``ListGatewayAdvertisedRoutes`` call. Provide this to
+            retrieve the subsequent page.
+
+            When paginating, all other parameters provided to
+            ``ListGatewayAdvertisedRoutes`` must match the call that
+            provided the page token.
+        filter (str):
+            An expression that filters the list of
+            results.
+        order_by (str):
+            Sort the results by a certain order.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=2,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    filter: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    order_by: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+
+
+class ListGatewayAdvertisedRoutesResponse(proto.Message):
+    r"""Response for
+    [HubService.ListGatewayAdvertisedRoutes][google.cloud.networkconnectivity.v1.HubService.ListGatewayAdvertisedRoutes]
+    method.
+
+    Attributes:
+        gateway_advertised_routes (MutableSequence[google.cloud.networkconnectivity_v1.types.GatewayAdvertisedRoute]):
+            The requested gateway advertised routes.
+        next_page_token (str):
+            The token for the next page of the response. To see more
+            results, use this value as the page_token for your next
+            request. If this value is empty, there are no more results.
+        unreachable (MutableSequence[str]):
+            Hubs that could not be reached.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    gateway_advertised_routes: MutableSequence["GatewayAdvertisedRoute"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message="GatewayAdvertisedRoute",
+        )
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    unreachable: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=3,
+    )
+
+
+class UpdateGatewayAdvertisedRouteRequest(proto.Message):
+    r"""The request for
+    [HubService.UpdateGatewayAdvertisedRoute][google.cloud.networkconnectivity.v1.HubService.UpdateGatewayAdvertisedRoute].
+
+    Attributes:
+        update_mask (google.protobuf.field_mask_pb2.FieldMask):
+            Optional. In the case of an update to an existing group,
+            field mask is used to specify the fields to be overwritten.
+            The fields specified in the update_mask are relative to the
+            resource, not the full request. A field is overwritten if it
+            is in the mask. If the user does not provide a mask, then
+            all fields are overwritten.
+        gateway_advertised_route (google.cloud.networkconnectivity_v1.types.GatewayAdvertisedRoute):
+            Required. The gateway advertised route to update.
+
+            The gateway advertised route's ``name`` field is used to
+            identify the gateway advertised route to update. Format:
+            ``projects/{project}/locations/{location}/spokes/{spoke}/gatewayAdvertisedRoutes/{gatewayAdvertisedRoute}``
+        request_id (str):
+            Optional. A request ID to identify requests.
+            Specify a unique request ID so that if you must
+            retry your request, the server knows to ignore
+            the request if it has already been completed.
+            The server guarantees that a request doesn't
+            result in creation of duplicate commitments for
+            at least 60 minutes.
+
+            For example, consider a situation where you make
+            an initial request and the request times out. If
+            you make the request again with the same request
+            ID, the server can check to see whether the
+            original operation was received. If it was, the
+            server ignores the second request. This behavior
+            prevents clients from mistakenly creating
+            duplicate commitments.
+
+            The request ID must be a valid UUID, with the
+            exception that zero UUID is not supported
+            (00000000-0000-0000-0000-000000000000).
+    """
+
+    update_mask: field_mask_pb2.FieldMask = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=field_mask_pb2.FieldMask,
+    )
+    gateway_advertised_route: "GatewayAdvertisedRoute" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="GatewayAdvertisedRoute",
+    )
+    request_id: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class DeleteGatewayAdvertisedRouteRequest(proto.Message):
+    r"""Request for
+    [HubService.DeleteGatewayAdvertisedRoute][google.cloud.networkconnectivity.v1.HubService.DeleteGatewayAdvertisedRoute]
+    method.
+
+    Attributes:
+        name (str):
+            Required. The name of the gateway advertised
+            route to delete.
+        request_id (str):
+            Optional. A request ID to identify requests.
+            Specify a unique request ID so that if you must
+            retry your request, the server knows to ignore
+            the request if it has already been completed.
+            The server guarantees that a request doesn't
+            result in creation of duplicate commitments for
+            at least 60 minutes.
+
+            For example, consider a situation where you make
+            an initial request and the request times out. If
+            you make the request again with the same request
+            ID, the server can check to see whether the
+            original operation was received. If it was, the
+            server ignores the second request. This behavior
+            prevents clients from mistakenly creating
+            duplicate commitments.
+
+            The request ID must be a valid UUID, with the
+            exception that zero UUID is not supported
+            (00000000-0000-0000-0000-000000000000).
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    request_id: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
 class LinkedProducerVpcNetwork(proto.Message):
     r"""
 
@@ -2548,13 +3240,11 @@ class LinkedProducerVpcNetwork(proto.Message):
             Optional. IP ranges allowed to be included
             from peering.
         proposed_include_export_ranges (MutableSequence[str]):
-            Optional. The proposed include export IP
-            ranges waiting for hub administration's
-            approval.
+            Output only. The proposed include export IP
+            ranges waiting for hub administrator's approval.
         proposed_exclude_export_ranges (MutableSequence[str]):
             Output only. The proposed exclude export IP
-            ranges waiting for hub administration's
-            approval.
+            ranges waiting for hub administrator's approval.
     """
 
     network: str = proto.Field(
@@ -2731,6 +3421,32 @@ class NextHopInterconnectAttachment(proto.Message):
     site_to_site_data_transfer: bool = proto.Field(
         proto.BOOL,
         number=3,
+    )
+
+
+class NextHopSpoke(proto.Message):
+    r"""A route next hop that leads to a spoke resource.
+
+    Attributes:
+        uri (str):
+            The URI of the spoke resource.
+        site_to_site_data_transfer (bool):
+            Indicates whether site-to-site data transfer is allowed for
+            this spoke resource. Data transfer is available only in
+            `supported
+            locations <https://cloud.google.com/network-connectivity/docs/network-connectivity-center/concepts/locations>`__.
+            Whether this route is accessible to other hybrid spokes with
+            site-to-site data transfer enabled. If this is false, the
+            route is only accessible to VPC spokes of the connected Hub.
+    """
+
+    uri: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    site_to_site_data_transfer: bool = proto.Field(
+        proto.BOOL,
+        number=2,
     )
 
 

@@ -56,6 +56,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
 from .rest_base import _BaseChatServiceRestTransport
@@ -487,6 +488,14 @@ class ChatServiceRestInterceptor:
                 return request, metadata
 
             def post_update_space_read_state(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_thread_read_state(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_thread_read_state(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -2761,6 +2770,57 @@ class ChatServiceRestInterceptor:
         `post_update_space_read_state` interceptor. The (possibly modified) response returned by
         `post_update_space_read_state` will be passed to
         `post_update_space_read_state_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_thread_read_state(
+        self,
+        request: gc_thread_read_state.UpdateThreadReadStateRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_thread_read_state.UpdateThreadReadStateRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_thread_read_state
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_update_thread_read_state(
+        self, response: gc_thread_read_state.ThreadReadState
+    ) -> gc_thread_read_state.ThreadReadState:
+        """Post-rpc interceptor for update_thread_read_state
+
+        DEPRECATED. Please use the `post_update_thread_read_state_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_update_thread_read_state` interceptor runs
+        before the `post_update_thread_read_state_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_thread_read_state_with_metadata(
+        self,
+        response: gc_thread_read_state.ThreadReadState,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_thread_read_state.ThreadReadState, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for update_thread_read_state
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_update_thread_read_state_with_metadata`
+        interceptor in new development instead of the `post_update_thread_read_state` interceptor.
+        When both interceptors are used, this `post_update_thread_read_state_with_metadata` interceptor runs after the
+        `post_update_thread_read_state` interceptor. The (possibly modified) response returned by
+        `post_update_thread_read_state` will be passed to
+        `post_update_thread_read_state_with_metadata`.
         """
         return response, metadata
 
@@ -10532,6 +10592,159 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
                 )
             return resp
 
+    class _UpdateThreadReadState(
+        _BaseChatServiceRestTransport._BaseUpdateThreadReadState, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.UpdateThreadReadState")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: gc_thread_read_state.UpdateThreadReadStateRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gc_thread_read_state.ThreadReadState:
+            r"""Call the update thread read state method over HTTP.
+
+            Args:
+                request (~.gc_thread_read_state.UpdateThreadReadStateRequest):
+                    The request object. Request message for
+                UpdateThreadReadState API.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gc_thread_read_state.ThreadReadState:
+                    A user's read state within a thread,
+                used to identify read and unread
+                messages.
+
+            """
+
+            http_options = _BaseChatServiceRestTransport._BaseUpdateThreadReadState._get_http_options()
+            request, metadata = self._interceptor.pre_update_thread_read_state(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseUpdateThreadReadState,
+                    "_BaseUpdateThreadReadState__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.UpdateThreadReadState",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateThreadReadState",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._UpdateThreadReadState._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gc_thread_read_state.ThreadReadState()
+            pb_resp = gc_thread_read_state.ThreadReadState.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_thread_read_state(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_thread_read_state_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gc_thread_read_state.ThreadReadState.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.update_thread_read_state",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateThreadReadState",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UploadAttachment(
         _BaseChatServiceRestTransport._BaseUploadAttachment, ChatServiceRestStub
     ):
@@ -11117,6 +11330,17 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateSpaceReadState(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        gc_thread_read_state.ThreadReadState,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateThreadReadState(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def upload_attachment(

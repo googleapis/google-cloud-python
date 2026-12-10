@@ -25,6 +25,11 @@
                 "get_authorization"
               ]
             },
+            "GetChatAppConfig": {
+              "methods": [
+                "get_chat_app_config"
+              ]
+            },
             "GetDeployment": {
               "methods": [
                 "get_deployment"
@@ -53,6 +58,11 @@
             "UninstallDeployment": {
               "methods": [
                 "uninstall_deployment"
+              ]
+            },
+            "UpdateChatAppConfig": {
+              "methods": [
+                "update_chat_app_config"
               ]
             }
           }
@@ -75,6 +85,11 @@
                 "get_authorization"
               ]
             },
+            "GetChatAppConfig": {
+              "methods": [
+                "get_chat_app_config"
+              ]
+            },
             "GetDeployment": {
               "methods": [
                 "get_deployment"
@@ -103,6 +118,11 @@
             "UninstallDeployment": {
               "methods": [
                 "uninstall_deployment"
+              ]
+            },
+            "UpdateChatAppConfig": {
+              "methods": [
+                "update_chat_app_config"
               ]
             }
           }
@@ -125,6 +145,11 @@
                 "get_authorization"
               ]
             },
+            "GetChatAppConfig": {
+              "methods": [
+                "get_chat_app_config"
+              ]
+            },
             "GetDeployment": {
               "methods": [
                 "get_deployment"
@@ -153,6 +178,11 @@
             "UninstallDeployment": {
               "methods": [
                 "uninstall_deployment"
+              ]
+            },
+            "UpdateChatAppConfig": {
+              "methods": [
+                "update_chat_app_config"
               ]
             }
           }

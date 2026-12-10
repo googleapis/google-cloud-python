@@ -25,6 +25,7 @@ from google.cloud.apihub_v1.types import common_fields
 __protobuf__ = proto.module(
     package="google.cloud.apihub.v1",
     manifest={
+        "ApiViewType",
         "CreateApiRequest",
         "GetApiRequest",
         "UpdateApiRequest",
@@ -44,6 +45,8 @@ __protobuf__ = proto.module(
         "ListSpecsRequest",
         "ListSpecsResponse",
         "GetSpecContentsRequest",
+        "FetchAdditionalSpecContentRequest",
+        "FetchAdditionalSpecContentResponse",
         "CreateApiOperationRequest",
         "GetApiOperationRequest",
         "UpdateApiOperationRequest",
@@ -79,8 +82,36 @@ __protobuf__ = proto.module(
         "DeleteExternalApiRequest",
         "ListExternalApisRequest",
         "ListExternalApisResponse",
+        "RetrieveApiViewsRequest",
+        "ApiView",
+        "FlattenedApiVersionDeploymentView",
+        "FlattenedApiVersionOperationDeploymentView",
+        "RetrieveApiViewsResponse",
+        "ConfigureAndDeployServerRequest",
+        "McpServerConfig",
+        "ApigeeXTargetDetails",
+        "OperationConfig",
+        "ConfigureAndDeployServerResponse",
+        "McpServerDetails",
     },
 )
+
+
+class ApiViewType(proto.Enum):
+    r"""The view type of API.
+
+    Values:
+        API_VIEW_TYPE_UNSPECIFIED (0):
+            The default view type.
+        MCP_SERVER (1):
+            The MCP server view in API hub.
+        MCP_TOOL (2):
+            The MCP tool view in API hub.
+    """
+
+    API_VIEW_TYPE_UNSPECIFIED = 0
+    MCP_SERVER = 1
+    MCP_TOOL = 2
 
 
 class CreateApiRequest(proto.Message):
@@ -287,6 +318,13 @@ class ListApisRequest(proto.Message):
             ``name = \"projects/test-project-id/locations/test-location-id/apis/api-1\"``
             provided the parent is
             ``projects/test-project-id/locations/test-location-id``.
+
+            Another supported filter function is
+            ``plugins(source_metadata)``. This function filters for
+            resources that are associated with a specific plugin. For
+            example,
+            ``plugins(source_metadata) : "projects/test-project-id/locations/test-location-id/plugins/test-plugin-id"``
+            will return resources sourced from the given plugin.
 
             Expressions are combined with either ``AND`` logic operator
             or ``OR`` logical operator but not both of them together
@@ -943,6 +981,49 @@ class GetSpecContentsRequest(proto.Message):
     )
 
 
+class FetchAdditionalSpecContentRequest(proto.Message):
+    r"""The
+    [FetchAdditionalSpecContent][google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent]
+    method's request.
+
+    Attributes:
+        name (str):
+            Required. The name of the spec whose contents need to be
+            retrieved. Format:
+            ``projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}``
+        spec_content_type (google.cloud.apihub_v1.types.SpecContentType):
+            Optional. The type of the spec contents to be
+            retrieved.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    spec_content_type: common_fields.SpecContentType = proto.Field(
+        proto.ENUM,
+        number=2,
+        enum=common_fields.SpecContentType,
+    )
+
+
+class FetchAdditionalSpecContentResponse(proto.Message):
+    r"""The
+    [FetchAdditionalSpecContent][google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent]
+    method's response.
+
+    Attributes:
+        additional_spec_content (google.cloud.apihub_v1.types.AdditionalSpecContent):
+            The additional spec content.
+    """
+
+    additional_spec_content: common_fields.AdditionalSpecContent = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=common_fields.AdditionalSpecContent,
+    )
+
+
 class CreateApiOperationRequest(proto.Message):
     r"""The
     [CreateApiOperation][google.cloud.apihub.v1.ApiHub.CreateApiOperation]
@@ -966,7 +1047,7 @@ class CreateApiOperationRequest(proto.Message):
             This value should be 4-500 characters, overall resource name
             which will be of format
             ``projects/{project}/locations/{location}/apis/{api}/versions/{version}/operations/{operation}``,
-            its length is limited to 700 characters, and valid
+            its length is limited to 1000 characters, and valid
             characters are /[a-z][A-Z][0-9]-\_/.
         api_operation (google.cloud.apihub_v1.types.ApiOperation):
             Required. The operation resource to create.
@@ -2328,6 +2409,465 @@ class ListExternalApisResponse(proto.Message):
     next_page_token: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+
+
+class RetrieveApiViewsRequest(proto.Message):
+    r"""The
+    [RetrieveApiViews][google.cloud.apihub.v1.ApiHub.RetrieveApiViews]
+    method's request.
+
+    Attributes:
+        parent (str):
+            Required. The parent resource name. Format:
+            ``projects/{project}/locations/{location}``.
+        filter (str):
+            Optional. The filter expression.
+        page_size (int):
+            Optional. The maximum number of results to
+            return. Default to 100.
+        page_token (str):
+            Optional. A page token, received from a previous
+            ``RetrieveApiViews`` call. Provide this to retrieve the
+            subsequent page.
+        view (google.cloud.apihub_v1.types.ApiViewType):
+            Required. The view type to return.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    filter: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=3,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    view: "ApiViewType" = proto.Field(
+        proto.ENUM,
+        number=5,
+        enum="ApiViewType",
+    )
+
+
+class ApiView(proto.Message):
+    r"""The view of an API.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        mcp_server_view (google.cloud.apihub_v1.types.FlattenedApiVersionDeploymentView):
+            MCP server view.
+
+            This field is a member of `oneof`_ ``view``.
+        mcp_tool_view (google.cloud.apihub_v1.types.FlattenedApiVersionOperationDeploymentView):
+            MCP tools view.
+
+            This field is a member of `oneof`_ ``view``.
+    """
+
+    mcp_server_view: "FlattenedApiVersionDeploymentView" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="view",
+        message="FlattenedApiVersionDeploymentView",
+    )
+    mcp_tool_view: "FlattenedApiVersionOperationDeploymentView" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="view",
+        message="FlattenedApiVersionOperationDeploymentView",
+    )
+
+
+class FlattenedApiVersionDeploymentView(proto.Message):
+    r"""A flattened view of an API, its version and one of the linked
+    deployments.
+
+    Attributes:
+        api (google.cloud.apihub_v1.types.Api):
+            Optional. The API.
+        version (google.cloud.apihub_v1.types.Version):
+            Optional. The version.
+        deployment (google.cloud.apihub_v1.types.Deployment):
+            Optional. The deployment.
+    """
+
+    api: common_fields.Api = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=common_fields.Api,
+    )
+    version: common_fields.Version = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=common_fields.Version,
+    )
+    deployment: common_fields.Deployment = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=common_fields.Deployment,
+    )
+
+
+class FlattenedApiVersionOperationDeploymentView(proto.Message):
+    r"""A flattened view of an API, its version, one of its
+    operations and one of the linked deployments. If there are no
+    deployments linked to the operation then the result will be
+    empty.
+
+    Attributes:
+        api (google.cloud.apihub_v1.types.Api):
+            Optional. The API.
+        version (google.cloud.apihub_v1.types.Version):
+            Optional. The version.
+        api_operation (google.cloud.apihub_v1.types.ApiOperation):
+            Optional. The API operation.
+        deployment (google.cloud.apihub_v1.types.Deployment):
+            Optional. The deployment.
+    """
+
+    api: common_fields.Api = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=common_fields.Api,
+    )
+    version: common_fields.Version = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=common_fields.Version,
+    )
+    api_operation: common_fields.ApiOperation = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=common_fields.ApiOperation,
+    )
+    deployment: common_fields.Deployment = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=common_fields.Deployment,
+    )
+
+
+class RetrieveApiViewsResponse(proto.Message):
+    r"""The
+    [RetrieveApiViews][google.cloud.apihub.v1.ApiHub.RetrieveApiViews]
+    method's response.
+
+    Attributes:
+        api_views (MutableSequence[google.cloud.apihub_v1.types.ApiView]):
+            Output only. The list of API views.
+        next_page_token (str):
+            Next page token.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    api_views: MutableSequence["ApiView"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="ApiView",
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class ConfigureAndDeployServerRequest(proto.Message):
+    r"""Request message for
+    [ApiHub.ConfigureAndDeployServer][google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer].
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        mcp_server_config (google.cloud.apihub_v1.types.McpServerConfig):
+            MCP (Model Context Protocol) server
+            configuration.
+
+            This field is a member of `oneof`_ ``server_config``.
+        parent (str):
+            Required. Format:
+            ``projects/{project}/locations/{location}``
+    """
+
+    mcp_server_config: "McpServerConfig" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="server_config",
+        message="McpServerConfig",
+    )
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+
+
+class McpServerConfig(proto.Message):
+    r"""MCP-specific server configuration.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        apigee_x_target_details (google.cloud.apihub_v1.types.ApigeeXTargetDetails):
+            Optional. The target Apigee X configuration.
+
+            This field is a member of `oneof`_ ``target``.
+        tools (MutableSequence[google.cloud.apihub_v1.types.McpServerConfig.McpToolConfig]):
+            Required. The tools to expose on the MCP
+            server.
+    """
+
+    class McpToolConfig(proto.Message):
+        r"""A tool exposed by the MCP server. Each tool wraps exactly one
+        API Hub operation under a caller-supplied identifier.
+
+        Attributes:
+            tool_id (str):
+                Required. Caller-supplied identifier for the
+                tool; each tool must have a unique identifier.
+                This will be by used by agents to invoke the
+                tool. Tool ID must be unique across all tools in
+                the given MCP server configuration.
+            description (str):
+                Required. Description of what the tool does
+                and how it is used. Description serves as key
+                reference for the agent to know about the tool
+                capabilities.
+            operation (google.cloud.apihub_v1.types.OperationConfig):
+                Required. The API Hub operation this tool
+                exposes. Each tool wraps exactly one operation;
+                callers that want to expose multiple operations
+                should declare multiple tools.
+        """
+
+        tool_id: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        description: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        operation: "OperationConfig" = proto.Field(
+            proto.MESSAGE,
+            number=3,
+            message="OperationConfig",
+        )
+
+    apigee_x_target_details: "ApigeeXTargetDetails" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="target",
+        message="ApigeeXTargetDetails",
+    )
+    tools: MutableSequence[McpToolConfig] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message=McpToolConfig,
+    )
+
+
+class ApigeeXTargetDetails(proto.Message):
+    r"""The target configuration for Apigee X.
+    Note: If this API is called while an earlier deployment is still
+    in progress, the earlier deployment will be aborted and a new
+    deployment will be triggered.
+
+    Attributes:
+        environment (str):
+            Required. The specific Apigee environment
+            where the server will be deployed.
+        proxy (str):
+            Required. This name identifies the proxy
+            resource in Apigee. It typically follows a
+            standard alphanumeric format (e.g.,
+            "mcp-discovery-server").
+        target_project (str):
+            Required. The runtime project that hosts the
+            Apigee X organization. This must be one of the
+            runtime projects attached to the API Hub host
+            project.
+        metadata (google.cloud.apihub_v1.types.ApigeeXTargetDetails.MetaData):
+            Optional. Metadata for the proxy
+            configuration in Apigee X.
+        deployed_revision (str):
+            Output only. The revision number of the
+            Apigee proxy that was deployed.
+    """
+
+    class MetaData(proto.Message):
+        r"""Metadata for the server configuration in Apigee X.
+
+        Attributes:
+            display_name (str):
+                Optional. Display name for the server. For
+                apigee target, this will be used as revision
+                display name.
+            description (str):
+                Optional. Description for the server. For
+                apigee target, this will be used as revision
+                description.
+        """
+
+        display_name: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        description: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+
+    environment: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    proxy: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    target_project: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    metadata: MetaData = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=MetaData,
+    )
+    deployed_revision: str = proto.Field(
+        proto.STRING,
+        number=6,
+    )
+
+
+class OperationConfig(proto.Message):
+    r"""API hub Operation config.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        operation (str):
+            Full API Hub operation resource name:
+            ``projects/{project}/locations/{location}/apis/{api}/versions/{version}/operations/{operation}``
+
+            This field is a member of `oneof`_ ``identifier``.
+        http_operation (google.cloud.apihub_v1.types.OperationConfig.HttpOperationConfig):
+            The HTTP operation config.
+
+            This field is a member of `oneof`_ ``identifier``.
+    """
+
+    class HttpOperationConfig(proto.Message):
+        r"""Identifies a single API Hub operation by spec resource name +
+        HTTP path + HTTP method.
+
+        Attributes:
+            spec (str):
+                Required. Spec resource name:
+                ``projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}``
+            path (str):
+                Required. HTTP path of the operation within
+                the referenced spec. Match is exact (no template
+                substitution): the path here must appear
+                verbatim on an APIOperationRevision belonging to
+                the spec.
+            method (google.cloud.apihub_v1.types.HttpOperation.Method):
+                Required. HTTP method of the operation within
+                the referenced spec. (GET / PUT / POST / DELETE
+                / OPTIONS / HEAD / PATCH / TRACE).
+        """
+
+        spec: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        path: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        method: common_fields.HttpOperation.Method = proto.Field(
+            proto.ENUM,
+            number=3,
+            enum=common_fields.HttpOperation.Method,
+        )
+
+    operation: str = proto.Field(
+        proto.STRING,
+        number=1,
+        oneof="identifier",
+    )
+    http_operation: HttpOperationConfig = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="identifier",
+        message=HttpOperationConfig,
+    )
+
+
+class ConfigureAndDeployServerResponse(proto.Message):
+    r"""Response message for
+    [ApiHub.ConfigureAndDeployServer][google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer].
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        mcp_server_details (google.cloud.apihub_v1.types.McpServerDetails):
+            MCP server result.
+
+            This field is a member of `oneof`_ ``server_details``.
+    """
+
+    mcp_server_details: "McpServerDetails" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="server_details",
+        message="McpServerDetails",
+    )
+
+
+class McpServerDetails(proto.Message):
+    r"""Result of the
+    [ApiHub.ConfigureAndDeployServer][google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer]
+    method for MCP servers.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        apigee_x_details (google.cloud.apihub_v1.types.ApigeeXTargetDetails):
+            Details of the Apigee X deployment.
+
+            This field is a member of `oneof`_ ``details``.
+    """
+
+    apigee_x_details: "ApigeeXTargetDetails" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="details",
+        message="ApigeeXTargetDetails",
     )
 
 

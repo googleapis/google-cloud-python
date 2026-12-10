@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-ads-admanager/#history
 
+## [0.10.8](https://github.com/googleapis/google-cloud-python/compare/google-ads-admanager-v0.10.7...google-ads-admanager-v0.10.8) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
 ## [0.10.7](https://github.com/googleapis/google-cloud-python/compare/google-ads-admanager-v0.10.6...google-ads-admanager-v0.10.7) (2026-10-08)
 
 
@@ -294,3 +301,4 @@
 * add initial files for google.ads.admanager.v1 ([#12509](https://github.com/googleapis/google-cloud-python/issues/12509)) ([e065361](https://github.com/googleapis/google-cloud-python/commit/e065361a844934ffd35689a1992e962c97a32ecc))
 
 ## Changelog
+

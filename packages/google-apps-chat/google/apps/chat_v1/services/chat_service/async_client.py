@@ -54,6 +54,7 @@ from google.apps.chat_v1.types import (
     availability,
     contextual_addon,
     deletion_metadata,
+    elements,
     event_payload,
     group,
     history_state,
@@ -84,6 +85,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .client import ChatServiceClient
 from .transports.base import DEFAULT_CLIENT_INFO, ChatServiceTransport
@@ -5518,6 +5520,168 @@ class ChatServiceAsyncClient:
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata(
                 (("space_read_state.name", request.space_read_state.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def update_thread_read_state(
+        self,
+        request: Optional[
+            Union[gc_thread_read_state.UpdateThreadReadStateRequest, dict]
+        ] = None,
+        *,
+        thread_read_state: Optional[gc_thread_read_state.ThreadReadState] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> gc_thread_read_state.ThreadReadState:
+        r"""Updates a user's read state within a thread, used to identify
+        read and unread messages. For an example, see `Update a user's
+        thread read
+        state <https://developers.google.com/workspace/chat/update-thread-read-state>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.readstate``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            async def sample_update_thread_read_state():
+                # Create a client
+                client = chat_v1.ChatServiceAsyncClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.UpdateThreadReadStateRequest(
+                )
+
+                # Make the request
+                response = await client.update_thread_read_state(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.apps.chat_v1.types.UpdateThreadReadStateRequest, dict]]):
+                The request object. Request message for
+                UpdateThreadReadState API.
+            thread_read_state (:class:`google.apps.chat_v1.types.ThreadReadState`):
+                Required. The thread read state and fields to update.
+
+                Only supports updating read state for the calling user.
+
+                To refer to the calling user, set one of the following:
+
+                - The ``me`` alias. For example,
+                  ``users/me/spaces/{space}/threads/{thread}/threadReadState``.
+
+                - Their Workspace email address. For example,
+                  ``users/user@example.com/spaces/{space}/threads/{thread}/threadReadState``.
+
+                - Their user id. For example,
+                  ``users/123456789/spaces/{space}/threads/{thread}/threadReadState``.
+
+                Format:
+                ``users/{user}/spaces/{space}/threads/{thread}/threadReadState``
+
+                This corresponds to the ``thread_read_state`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (:class:`google.protobuf.field_mask_pb2.FieldMask`):
+                Required. The field paths to update. Currently supported
+                field paths:
+
+                - ``last_read_time``
+
+                When ``last_read_time`` is before the latest message
+                create time, the thread appears as unread in the UI.
+
+                To mark the thread as read, set ``last_read_time`` to a
+                timestamp equal to or later than the latest message
+                create time. Future timestamps are coerced to the
+                current request time. Setting a negative timestamp
+                (before ``1970-01-01T00:00:00Z``) returns an
+                ``INVALID_ARGUMENT`` error.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.ThreadReadState:
+                A user's read state within a thread,
+                used to identify read and unread
+                messages.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [thread_read_state, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gc_thread_read_state.UpdateThreadReadStateRequest):
+            request = gc_thread_read_state.UpdateThreadReadStateRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if thread_read_state is not None:
+            request.thread_read_state = thread_read_state
+        if update_mask is not None:
+            request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.update_thread_read_state
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("thread_read_state.name", request.thread_read_state.name),)
             ),
         )
 
