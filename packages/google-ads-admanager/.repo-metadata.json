@@ -11,6 +11,6 @@
     "name": "google-ads-admanager",
     "name_pretty": "Google Ad Manager",
     "product_documentation": "https://developers.google.com/ad-manager/api/beta",
-    "release_level": "preview",
+    "release_level": "stable",
     "repo": "googleapis/google-cloud-python"
 }

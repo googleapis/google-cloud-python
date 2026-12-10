@@ -666,6 +666,9 @@ class HealthProfileServiceAsyncClient:
     ) -> health_profile.Settings:
         r"""Updates the user's settings details.
 
+        Setting enum fields to ``*_UNSPECIFIED`` values is not supported
+        and returns an ``INVALID_ARGUMENT`` error.
+
         .. code-block:: python
 
             # This snippet has been automatically generated and should be regarded as a

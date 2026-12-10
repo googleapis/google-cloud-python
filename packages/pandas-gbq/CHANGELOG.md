@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/pandas-gbq/#history
 
+## [0.35.6](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.5...pandas-gbq-v0.35.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** keep policy tags from table_schema in to_gbq ([#19319](https://github.com/googleapis/google-cloud-python/issues/19319)) ([9bc2df7](https://github.com/googleapis/google-cloud-python/commit/9bc2df794e4cd2a9704b29e5530c653c8ef5852c))
+
+
+### Documentation
+
+* **pandas-gbq:** add Google-style docstring and TODO for _normalize_client_options ([#19325](https://github.com/googleapis/google-cloud-python/issues/19325)) ([242fd0f](https://github.com/googleapis/google-cloud-python/commit/242fd0f900838a33fd2b451623c7f87f8fddaf66))
+
 ## [0.35.5](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.4...pandas-gbq-v0.35.5) (2026-12-04)
 
 
