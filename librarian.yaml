@@ -2640,7 +2640,7 @@ libraries:
       metadata_name_override: grpc-iam
       default_version: apiVersion
   - name: pandas-gbq
-    version: 0.35.5
+    version: 0.35.6
     python:
       library_type: INTEGRATION
   - name: proto-plus
