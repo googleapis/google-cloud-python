@@ -1413,7 +1413,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-logging
-    version: 3.17.2
+    version: 3.17.3
     apis:
       - path: google/logging/v2
     python:
