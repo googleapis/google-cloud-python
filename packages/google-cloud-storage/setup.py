@@ -43,7 +43,8 @@ else:
 
 dependencies = [
     "google-auth >= 2.26.1, < 3.0.0",
-    "google-api-core >= 2.27.0, < 3.0.0",
+    # DirectPath over Interconnect needs google-api-core 2.45.0 or later.
+    "google-api-core >= 2.45.0, < 3.0.0",
     "google-cloud-core >= 2.4.2, < 3.0.0",
     # The dependency "google-resumable-media" is no longer used. However, the
     # dependency is still included here to accommodate users who may be
@@ -53,14 +54,13 @@ dependencies = [
     # google-resumable-media classes in their application can safely disregard
     # this dependency.
     "google-resumable-media >= 2.7.2, < 3.0.0",
-    "requests >= 2.22.0, < 3.0.0",
+    "requests >= 2.33.0, < 3.0.0",
     "google-crc32c >= 1.9.0, < 2.0.0",
 ]
 extras = {
     # TODO: Make these extra dependencies as mandatory once gRPC out of
     # experimental in this SDK. More info in b/465352227
     "grpc": [
-        # DirectPath over Interconnect needs google-api-core 2.45.0 or later.
         "google-api-core[grpc] >= 2.45.0, < 3.0.0",
         "grpcio >= 1.59.0, < 2.0.0",
         "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
@@ -72,7 +72,7 @@ extras = {
     ],
     "protobuf": ["protobuf >= 6.33.5, < 8.0.0"],
     "tracing": [
-        "opentelemetry-api >= 1.1.0, < 2.0.0",
+        "opentelemetry-api >= 1.44.0, < 2.0.0",
     ],
     "testing": [
         "google-cloud-testutils",

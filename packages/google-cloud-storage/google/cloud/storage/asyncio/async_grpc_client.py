@@ -27,6 +27,7 @@ from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
 from google.cloud.storage._helpers import create_trace_span_helper
 from google.cloud.storage.asyncio import _utils
 from google.cloud.storage.grpc_client import (
+    _resolve_direct_path_interconnect,
     _resolve_grpc_config,
     _resolve_universe_domain,
     _validate_universe_domain,
@@ -88,19 +89,28 @@ class AsyncGrpcClient:
     :param attempt_direct_path:
         (Optional) Whether to attempt to use DirectPath for gRPC connections.
         Defaults to ``True``. When DirectPath over Interconnect is enabled,
+        by its argument or by the environment variable,
         ``attempt_direct_path`` is treated as ``True``.
 
-    :type attempt_direct_path_xds_over_interconnect: bool
+    :type attempt_direct_path_xds_over_interconnect: bool or None
     :param attempt_direct_path_xds_over_interconnect:
         (Optional) Whether to attempt DirectPath over Cloud Interconnect
         using xDS and standard TLS. Enabling it also enables DirectPath, even
-        when ``attempt_direct_path`` is ``False``. The
+        when ``attempt_direct_path`` is ``False``. An explicit ``True`` or
+        ``False`` takes precedence over the
         ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT`` environment
-        variable (``"true"`` or ``"false"``) overrides this argument, and any
-        other value raises ``ValueError``. Outside the default universe domain
-        a request for DirectPath over Interconnect is ignored with a
-        ``UserWarning``. Requires ``google-api-core >= 2.45.0``. Defaults to
-        ``False``.
+        variable. The variable is used only when this argument is ``None``. It
+        accepts the values that ``google-api-core`` accepts, without regard to
+        case: ``true``, ``t``, ``yes``, ``y``, ``on``, ``1``, ``false``,
+        ``f``, ``no``, ``n``, ``off`` and ``0``. Any other value of the
+        variable raises ``ValueError``. An argument that is not a ``bool`` or
+        ``None`` raises ``TypeError``. Outside the
+        default universe domain a request for DirectPath over Interconnect is
+        ignored with a ``UserWarning``. With ``AnonymousCredentials`` the
+        client uses an insecure channel and never attempts DirectPath over
+        Interconnect. The variable is still validated when this argument is
+        ``None``. Defaults to ``None``, which is off unless the variable
+        turns it on.
 
     :type enable_metrics: bool or None
     :param enable_metrics:
@@ -123,7 +133,7 @@ class AsyncGrpcClient:
         client_options=None,
         *,
         attempt_direct_path=True,
-        attempt_direct_path_xds_over_interconnect=False,
+        attempt_direct_path_xds_over_interconnect=None,
         enable_metrics=None,
         enable_debug_metrics=None,
     ):
@@ -143,6 +153,11 @@ class AsyncGrpcClient:
                 raise ValueError(
                     "Either client_options or `client_option.api_endpoint` is None. Please provide api_endpoint when `AnonymousCredentials` is used "
                 )
+            # The anonymous client uses an insecure channel and never attempts
+            # DirectPath over Interconnect. The setting is still resolved, so
+            # that an invalid argument or environment variable raises as in
+            # ``GrpcClient``.
+            _resolve_direct_path_interconnect(attempt_direct_path_xds_over_interconnect)
             self._universe_domain = _resolve_universe_domain(client_options)
             self._grpc_client = self._create_anonymous_client(
                 client_options, credentials
@@ -203,7 +218,7 @@ class AsyncGrpcClient:
         client_info=None,
         client_options=None,
         attempt_direct_path=True,
-        attempt_direct_path_xds_over_interconnect=False,
+        attempt_direct_path_xds_over_interconnect=None,
     ):
         (
             universe_domain,
@@ -235,11 +250,12 @@ class AsyncGrpcClient:
             "host": host,
             "quota_project_id": quota_project_id,
             "attempt_direct_path": attempt_direct_path,
+            # Always explicit. google-api-core reads the environment variable
+            # itself when this argument is not passed.
+            "attempt_direct_path_xds_over_interconnect": use_dp_interconnect,
             "credentials": credentials,
             "options": channel_options,
         }
-        if use_dp_interconnect:
-            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = True
 
         channel = transport_cls.create_channel(**channel_kwargs)
         transport = transport_cls(host=host, channel=channel)

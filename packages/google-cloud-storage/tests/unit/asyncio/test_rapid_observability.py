@@ -954,11 +954,6 @@ async def test_async_grpc_client_tracing_coexists_with_metrics_and_interconnect_
 
     with (
         mock.patch("google.cloud._storage_v2.StorageAsyncClient"),
-        # DirectPath over Interconnect needs google-api-core 2.45.0 or later.
-        mock.patch(
-            "google.cloud.storage.grpc_client._api_core_version",
-            return_value=(2, 45, 0),
-        ),
         mock.patch.multiple(
             _opentelemetry_metrics,
             HAS_OPENTELEMETRY_METRICS=True,
