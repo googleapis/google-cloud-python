@@ -7,7 +7,7 @@
   "packages/django-google-spanner+FILLER": "0.0.0",
   "packages/google-auth": "2.63.5",
   "packages/google-auth+FILLER": "0.0.0",
-  "packages/google-cloud-bigquery": "3.47.1",
+  "packages/google-cloud-bigquery": "3.47.2",
   "packages/google-cloud-bigquery+FILLER": "0.0.0",
   "packages/google-cloud-bigquery-storage": "2.44.0",
   "packages/google-cloud-bigquery-storage+FILLER": "0.0.0",
