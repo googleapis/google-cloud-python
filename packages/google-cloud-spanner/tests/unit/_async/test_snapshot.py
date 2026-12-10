@@ -2887,13 +2887,17 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
         ]
 
         with mock.patch(
-            "google.cloud.spanner_v1._async._helpers.asyncio.sleep"
+            "google.api_core.retry.retry_unary_async.asyncio.sleep",
+            new_callable=mock.AsyncMock,
         ) as sleep_mock:
-            tid = await snapshot._begin_transaction()
+            transaction_id = await snapshot._begin_transaction()
 
-        self.assertEqual(tid, TXN_ID)
+        self.assertEqual(transaction_id, TXN_ID)
         self.assertEqual(api.begin_transaction.call_count, 2)
-        sleep_mock.assert_called_once_with(2)
+        sleep_mock.assert_called_once()
+        for call_entry in api.begin_transaction.call_args_list:
+            self.assertIsNone(call_entry.kwargs["retry"])
+            self.assertIsNone(call_entry.kwargs["timeout"])
 
     async def test_update_for_transaction_pb_w_precommit_token(self):
         from google.cloud.spanner_v1.types import MultiplexedSessionPrecommitToken
