@@ -158,7 +158,7 @@ def _disable_databases_drop_protection(
         try:
             db.enable_drop_protection = False
             operation = retry_429_503(db.update)(["enable_drop_protection"])
-            pending_ops.append((db, operation))
+            pending_ops.append((db, operation, time.monotonic() + timeout))
         except exceptions.NotFound:
             pass
         except exceptions.FailedPrecondition:
@@ -193,7 +193,7 @@ def _disable_databases_drop_protection(
                 try:
                     db.enable_drop_protection = False
                     operation = retry_429_503(db.update)(["enable_drop_protection"])
-                    pending_ops.append((db, operation))
+                    pending_ops.append((db, operation, time.monotonic() + timeout))
                 except exceptions.NotFound:
                     pass
                 except exceptions.FailedPrecondition as exc:
@@ -222,9 +222,9 @@ def _disable_databases_drop_protection(
         delay = min(delay * 2.0, 10.0)
         pending_reconciling = still_reconciling
 
-    for db, operation in pending_ops:
+    for db, operation, op_deadline in pending_ops:
         try:
-            operation.result(max(0.0, deadline - time.monotonic()))
+            operation.result(max(0.0, op_deadline - time.monotonic()))
         except exceptions.NotFound:
             pass
         except Exception as exc:
