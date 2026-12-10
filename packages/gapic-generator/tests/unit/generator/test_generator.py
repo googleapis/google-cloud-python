@@ -1022,6 +1022,75 @@ def test_routing_headers_client_streaming(
                 assert '("table_name", request.table_name)' in content
 
 
+def test_empty_routing_annotation_suppresses_routing_headers():
+    """Verify an empty google.api.routing annotation generates no routing headers."""
+    opts = Options.build("autogen-snippets=false")
+    generator_obj = generator.Generator(opts)
+
+    method_options = descriptor_pb2.MethodOptions()
+    method_options.Extensions[annotations_pb2.http].CopyFrom(
+        http_pb2.HttpRule(
+            post="/v1/{table_name=projects/*/tables/*}:someMethod",
+            body="*",
+        )
+    )
+    method_options.Extensions[routing_pb2.routing].SetInParent()
+
+    file_pb = descriptor_pb2.FileDescriptorProto(
+        name="some_service.proto",
+        package="google.cloud.hatstand.v1",
+        message_type=[
+            descriptor_pb2.DescriptorProto(
+                name="SomeRequest",
+                field=[
+                    descriptor_pb2.FieldDescriptorProto(
+                        name="table_name",
+                        number=1,
+                        type=descriptor_pb2.FieldDescriptorProto.Type.Value(
+                            "TYPE_STRING"
+                        ),
+                    )
+                ],
+            ),
+            descriptor_pb2.DescriptorProto(name="SomeResponse"),
+        ],
+        service=[
+            descriptor_pb2.ServiceDescriptorProto(
+                name="SomeService",
+                method=[
+                    descriptor_pb2.MethodDescriptorProto(
+                        name="SomeMethod",
+                        input_type=".google.cloud.hatstand.v1.SomeRequest",
+                        output_type=".google.cloud.hatstand.v1.SomeResponse",
+                        options=method_options,
+                    )
+                ],
+            )
+        ],
+    )
+    api_schema = api.API.build([file_pb], package="google.cloud.hatstand.v1", opts=opts)
+
+    cgr = generator_obj.get_response(api_schema=api_schema, opts=opts)
+    files_by_name = {f.name: f.content for f in cgr.file}
+
+    client_files = [
+        content
+        for name, content in files_by_name.items()
+        if name.endswith("/services/some_service/client.py")
+        or name.endswith("/services/some_service/async_client.py")
+    ]
+    assert len(client_files) == 2
+
+    for content in client_files:
+        assert "gapic_v1.routing_header.to_grpc_metadata" not in content
+        assert "header_params" not in content
+
+    test_files = [content for name, content in files_by_name.items() if "test_" in name]
+    assert test_files
+    for content in test_files:
+        assert "routing_parameters_request" not in content
+
+
 def make_generator(opts_str: str = "") -> generator.Generator:
     return generator.Generator(Options.build(opts_str))
 
