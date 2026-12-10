@@ -86,8 +86,8 @@ def _value_to_text(value: Any, to_text: Callable[[Any], str]) -> str:
         ``_value_to_text("x" * 1000, repr)`` ->
         ``"'xxx...x'... (700 more characters)"`` (300 ``x`` characters).
     """
-    if isinstance(value, (str, bytes)) and len(value) > MAX_PARAM_CHARS:
-        unit = "bytes" if isinstance(value, bytes) else "characters"
+    if type(value) in (str, bytes) and len(value) > MAX_PARAM_CHARS:
+        unit = "bytes" if type(value) is bytes else "characters"
         extra = len(value) - MAX_PARAM_CHARS
         return f"{to_text(value[:MAX_PARAM_CHARS])}... ({extra} more {unit})"
     return _truncate(to_text(value))
@@ -138,7 +138,7 @@ def _format_row(row: Any) -> str:
     """
     parts = _format_values(row, repr)
     if parts is None:
-        return _truncate(str(row))
+        return _value_to_text(row, str)
     return "(" + ", ".join(parts) + ")"
 
 

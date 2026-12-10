@@ -255,6 +255,22 @@ if HAS_OPENTELEMETRY_INSTALLED:
                 str(b"\x00" * 300) + "... (200 more bytes)",
             )
 
+        def test_long_str_subclass_uses_its_own_str(self):
+            class Redacted(str):
+                def __str__(self):
+                    return "***"
+
+            attributes = self._record((Redacted("secret" * 100),))
+            assert attributes["db.params"] == ("***",)
+
+        def test_long_non_text_value(self):
+            value = list(range(200))
+            text = str(value)
+            attributes = self._record((value,))
+            assert attributes["db.params"] == (
+                text[:300] + f"... ({len(text) - 300} more characters)",
+            )
+
         def test_value_count_limit(self):
             params = tuple(f"v{i}" for i in range(250))
             assert self._record(params[:100])["db.params"] == params[:100]
@@ -349,6 +365,12 @@ if HAS_OPENTELEMETRY_INSTALLED:
         def test_executemany_unsupported_row(self):
             attributes = self._record(["x" * 1000], executemany=True)
             assert attributes["db.params"] == ("x" * 300 + "... (700 more characters)",)
+
+        def test_executemany_long_bytes_row_sliced_before_conversion(self):
+            attributes = self._record([b"\x00" * 1000], executemany=True)
+            assert attributes["db.params"] == (
+                str(b"\x00" * 300) + "... (700 more bytes)",
+            )
 
         # Unsupported shapes and empty inputs.
 
