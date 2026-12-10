@@ -236,6 +236,32 @@ class Test_Worker(unittest.TestCase):
         self.assertFalse(worker.is_alive)
         self.assertIsNone(worker._thread)
 
+    def test_constructor_backoff_queue_limit(self):
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        worker = self._make_one(_Logger(self.NAME))
+        self.assertEqual(
+            worker._backoff_queue_limit, background_thread._DEFAULT_BACKOFF_QUEUE_LIMIT
+        )
+
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=1)
+        self.assertEqual(worker._backoff_queue_limit, 1)
+
+        for invalid in (0, -1, None, True, False, 1.5, "2"):
+            with self.assertRaises(ValueError):
+                self._make_one(_Logger(self.NAME), backoff_queue_limit=invalid)
+
+    def test_start_resets_failure_state(self):
+        worker = self._make_one(_Logger(self.NAME))
+        worker._failing = True
+        worker._overflow_dropped = 4
+
+        with self._init_atexit_mock():
+            self._start_with_thread_patch(worker)
+
+        self.assertFalse(worker._failing)
+        self.assertEqual(worker._overflow_dropped, 0)
+
     def test_start(self):
         from google.cloud.logging_v2.handlers.transports import background_thread
 
@@ -275,6 +301,60 @@ class Test_Worker(unittest.TestCase):
 
         # Stopping twice should not be an error
         worker.stop()
+
+    def test_start_clears_stop_event_after_stop(self):
+        worker = self._make_one(_Logger(self.NAME))
+
+        with self._init_atexit_mock():
+            self._start_with_thread_patch(worker)
+            worker.stop()
+            self.assertTrue(worker._stop_event.is_set())
+
+            self._start_with_thread_patch(worker)
+            self.assertFalse(worker._stop_event.is_set())
+
+    def test_concurrent_stop_does_not_raise(self):
+        import threading
+
+        in_join = threading.Event()
+        t2_checked_alive = threading.Event()
+        release_join = threading.Event()
+        worker = self._make_one(_Logger(self.NAME))
+
+        class _SlowJoinThread(_Thread):
+            def is_alive(self):
+                if in_join.is_set() and not release_join.is_set():
+                    t2_checked_alive.set()
+                return super().is_alive()
+
+            def join(self, timeout=None):
+                in_join.set()
+                release_join.wait(timeout=5.0)
+                super().join(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch("threading.Thread", new=_SlowJoinThread):
+                worker.start()
+
+            errors = []
+
+            def _call_stop():
+                try:
+                    worker.stop(grace_period=1.0)
+                except Exception as exc:
+                    errors.append(exc)
+
+            t1 = threading.Thread(target=_call_stop)
+            t2 = threading.Thread(target=_call_stop)
+            t1.start()
+            self.assertTrue(in_join.wait(timeout=2.0))
+            t2.start()
+            self.assertTrue(t2_checked_alive.wait(timeout=2.0))
+            release_join.set()
+            t1.join(timeout=2.0)
+            t2.join(timeout=2.0)
+
+        self.assertEqual(errors, [])
 
     def test_stop_no_grace(self):
         worker = self._make_one(_Logger(self.NAME))
@@ -361,6 +441,73 @@ class Test_Worker(unittest.TestCase):
                     worker._handle_exit()
 
             self.assertEqual(stderr_mock.getvalue(), "")
+
+    def test__handle_exit_wakes_worker_from_backoff(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        entered_backoff = threading.Event()
+        commit_attempts = []
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                commit_attempts.append(len(self.entries))
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=1)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        flushed = threading.Event()
+
+        def _do_flush():
+            worker.flush()
+            flushed.set()
+
+        flush_thread = threading.Thread(target=_do_flush, daemon=True)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    worker.start()
+                    worker_thread = worker._thread
+                    try:
+                        for i in range(5):
+                            self._enqueue_record(worker, str(i))
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
+
+                        # At interpreter exit the main thread has stopped, the
+                        # exit handler runs, and then logging.shutdown()
+                        # flushes the handler.
+                        with self._init_main_thread_is_alive_mock(False):
+                            with mock.patch("sys.stderr", new_callable=StringIO):
+                                worker._handle_exit()
+                            flush_thread.start()
+                            # flush() must not wait out the 30s backoff.
+                            self.assertTrue(flushed.wait(timeout=2.0))
+                    finally:
+                        worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
+                        worker_thread.join(timeout=2.0)
+                        flush_thread.join(timeout=2.0)
+
+        self.assertFalse(worker_thread.is_alive())
+        # Nothing was sent after the main thread stopped.
+        self.assertEqual(len(commit_attempts), 1)
 
     def test_close_unregister_atexit(self):
         worker = self._make_one(_Logger(self.NAME))
@@ -456,6 +603,7 @@ class Test_Worker(unittest.TestCase):
         self.assertTrue(worker._cloud_logger._batch.commit_called)
         self.assertEqual(worker._cloud_logger._batch.commit_count, 2)
         self.assertEqual(worker._queue.qsize(), 0)
+        self.assertFalse(worker._failing)
 
     def test__thread_main_error(self):
         from google.cloud.logging_v2.handlers.transports import background_thread
@@ -471,6 +619,7 @@ class Test_Worker(unittest.TestCase):
 
         self.assertTrue(worker._cloud_logger._batch.commit_called)
         self.assertEqual(worker._queue.qsize(), 0)
+        self.assertTrue(worker._failing)
 
     def test__thread_main_batches(self):
         from google.cloud.logging_v2.handlers.transports import background_thread
@@ -584,6 +733,701 @@ class Test_Worker(unittest.TestCase):
         # Queue is empty, should not block.
         worker.flush()
         worker._queue.join.assert_called()
+
+    def test__thread_main_backoff_on_error_and_reset(self):
+        from google.api_core.exceptions import ResourceExhausted
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        logger = _Logger(self.NAME)
+        outcomes = [
+            ResourceExhausted("quota exceeded"),
+            ResourceExhausted("quota exceeded"),
+            None,
+            ResourceExhausted("quota exceeded"),
+            ResourceExhausted("quota exceeded"),
+        ]
+
+        class _SequenceBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                outcome = outcomes.pop(0)
+                if outcome is not None:
+                    raise outcome
+                del self.entries[:]
+
+        logger._batch_cls = _SequenceBatch
+        worker = self._make_one(logger, max_batch_size=2)
+        for msg in ("1a", "1b", "2a", "2b", "3a", "3b", "4a", "4b", "5a"):
+            self._enqueue_record(worker, msg)
+        worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
+
+        with mock.patch(
+            "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+            side_effect=[iter([0.5, 1.5]), iter([0.25])],
+        ) as sleep_gen_mock:
+            with mock.patch.object(worker._stop_event, "wait") as wait_mock:
+                worker._thread_main()
+
+        # 9 records + terminator with max_batch_size=2 produces 5 batches:
+        # fail, fail, succeed (resets backoff), fail, fail with done=True (no wait).
+        backoff_args = mock.call(
+            background_thread._DEFAULT_INITIAL_BACKOFF,
+            background_thread._DEFAULT_MAX_BACKOFF,
+        )
+        self.assertEqual(sleep_gen_mock.call_args_list, [backoff_args, backoff_args])
+        self.assertEqual(
+            wait_mock.call_args_list,
+            [
+                mock.call(timeout=0.5),
+                mock.call(timeout=1.5),
+                mock.call(timeout=0.25),
+            ],
+        )
+        self.assertEqual(outcomes, [])
+        self.assertEqual(worker._queue.qsize(), 0)
+        self.assertEqual(worker._queue.unfinished_tasks, 0)
+
+    def test_stop_interrupts_backoff(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=1)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    worker.start()
+                    try:
+                        # Enqueue two records so done=False on the first failed batch
+                        self._enqueue_record(worker, "1")
+                        self._enqueue_record(worker, "2")
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
+
+                        stopped = worker.stop(grace_period=2.0)
+                    finally:
+                        worker.stop(grace_period=1.0)
+
+        self.assertTrue(stopped)
+
+    def test_enqueue_from_worker_thread_ignored(self):
+        import threading
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        worker = self._make_one(_Logger(self.NAME))
+        thread = threading.Thread(
+            target=self._enqueue_record,
+            args=(worker, "recursive error log"),
+            name=background_thread._WORKER_THREAD_NAME,
+        )
+        thread.start()
+        thread.join()
+
+        self.assertTrue(worker._queue.empty())
+
+    def test_enqueue_from_another_worker_thread_ignored(self):
+        import threading
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        worker1 = self._make_one(_Logger(self.NAME))
+        worker2 = self._make_one(_Logger(self.NAME))
+        enqueued_from_worker1 = threading.Event()
+
+        class _CrossLoggingBatch(_Batch):
+            def commit(self):
+                record = logging.LogRecord(
+                    background_thread.__name__,
+                    logging.ERROR,
+                    None,
+                    None,
+                    "Failed to submit logs",
+                    None,
+                    None,
+                )
+                worker2.enqueue(record, "Failed to submit logs")
+                enqueued_from_worker1.set()
+                del self.entries[:]
+
+        worker1._cloud_logger._batch_cls = _CrossLoggingBatch
+
+        with self._init_atexit_mock():
+            worker1.start()
+            try:
+                self._enqueue_record(worker1, "trigger")
+                self.assertTrue(enqueued_from_worker1.wait(timeout=2.0))
+            finally:
+                worker1.stop(grace_period=2.0)
+
+        self.assertTrue(worker2._queue.empty())
+
+    def test_enqueue_from_orphaned_worker_thread_after_stop_timeout_ignored(self):
+        import threading
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        in_commit = threading.Event()
+        release_commit = threading.Event()
+        logger = _Logger(self.NAME)
+        worker = self._make_one(logger, max_batch_size=1)
+
+        class _BlockingThenLoggingBatch(_Batch):
+            def commit(self):
+                in_commit.set()
+                release_commit.wait(timeout=5.0)
+                record = logging.LogRecord(
+                    background_thread.__name__,
+                    logging.ERROR,
+                    None,
+                    None,
+                    "Failed to submit logs",
+                    None,
+                    None,
+                )
+                worker.enqueue(record, "Failed to submit logs")
+                del self.entries[:]
+
+        logger._batch_cls = _BlockingThenLoggingBatch
+
+        with self._init_atexit_mock():
+            worker.start()
+            worker_thread = worker._thread
+            try:
+                self._enqueue_record(worker, "1")
+                self.assertTrue(in_commit.wait(timeout=2.0))
+                # Stop times out while commit is in flight -> sets worker._thread = None.
+                stopped = worker.stop(grace_period=0.05)
+                self.assertFalse(stopped)
+                self.assertIsNone(worker._thread)
+
+                release_commit.set()
+                # Wait for orphaned thread to consume _WORKER_TERMINATOR and exit.
+                worker_thread.join(timeout=2.0)
+                self.assertFalse(worker_thread.is_alive())
+            finally:
+                release_commit.set()
+
+        self.assertTrue(worker._queue.empty())
+
+    def test_flush_does_not_block_during_failed_batch_backoff(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=1)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        flushed = threading.Event()
+
+        def _do_flush():
+            worker.flush()
+            flushed.set()
+
+        flush_thread = threading.Thread(target=_do_flush, daemon=True)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(5.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    worker.start()
+                    try:
+                        self._enqueue_record(worker, "1")
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
+
+                        flush_thread.start()
+                        try:
+                            self.assertTrue(flushed.wait(timeout=0.5))
+                        finally:
+                            worker.stop(grace_period=2.0)
+                            flush_thread.join(timeout=2.0)
+                    finally:
+                        worker.stop(grace_period=2.0)
+
+    def _close_during_backoff(self, fail_after_stop):
+        """Closes a worker while it backs off from a failed first commit.
+
+        Ten entries are queued, one per batch. Returns the number of commit
+        attempts and what close() printed to stderr.
+        """
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        commit_attempts = []
+        logger = _Logger(self.NAME)
+
+        class _FlakyBatch(_Batch):
+            def commit(self):
+                commit_attempts.append(len(self.entries))
+                if len(commit_attempts) == 1 or fail_after_stop:
+                    raise ResourceExhausted("quota exceeded")
+                del self.entries[:]
+
+        logger._batch_cls = _FlakyBatch
+        worker = self._make_one(logger, max_batch_size=1)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    with mock.patch("sys.stderr", new_callable=StringIO) as stderr_mock:
+                        worker.start()
+                        try:
+                            for i in range(10):
+                                self._enqueue_record(worker, str(i))
+                            self.assertTrue(entered_backoff.wait(timeout=2.0))
+                            worker.close()
+                        finally:
+                            worker.stop(grace_period=2.0)
+
+        self.assertTrue(worker._queue.empty())
+        return len(commit_attempts), stderr_mock.getvalue()
+
+    def test_close_during_backoff_sends_backlog_if_recovered(self):
+        attempts, stderr = self._close_during_backoff(fail_after_stop=False)
+
+        self.assertEqual(attempts, 10)
+        self.assertIn("Sent all pending logs.", stderr)
+
+    def test_close_during_backoff_drops_backlog_if_still_failing(self):
+        attempts, stderr = self._close_during_backoff(fail_after_stop=True)
+
+        # One more batch is attempted after close(); the other 8 entries are
+        # discarded rather than sent back-to-back while the API is failing.
+        # All 9 entries that were pending at close() are reported as unsent.
+        self.assertEqual(attempts, 2)
+        self.assertIn("Failed to send 9 pending logs.", stderr)
+        self.assertNotIn("Sent all pending logs.", stderr)
+
+    def test_close_during_backoff_reports_failed_final_batch_when_done_true(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=10)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    with mock.patch("sys.stderr", new_callable=StringIO) as stderr_mock:
+                        worker.start()
+                        try:
+                            self._enqueue_record(worker, "initial")
+                            self.assertTrue(entered_backoff.wait(timeout=2.0))
+                            for i in range(3):
+                                self._enqueue_record(worker, f"pending-{i}")
+                            worker.close()
+                        finally:
+                            worker.stop(grace_period=2.0)
+
+        stderr = stderr_mock.getvalue()
+        self.assertIn("Failed to send 3 pending logs.", stderr)
+        self.assertNotIn("Sent all pending logs.", stderr)
+
+    def test_close_during_backoff_reports_failed_final_batch_at_exact_batch_size(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=2)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    with mock.patch("sys.stderr", new_callable=StringIO) as stderr_mock:
+                        worker.start()
+                        try:
+                            self._enqueue_record(worker, "initial")
+                            self.assertTrue(entered_backoff.wait(timeout=2.0))
+                            for i in range(2):
+                                self._enqueue_record(worker, f"pending-{i}")
+                            worker.close()
+                        finally:
+                            worker.stop(grace_period=2.0)
+
+        stderr = stderr_mock.getvalue()
+        self.assertIn("Failed to send 2 pending logs.", stderr)
+        self.assertNotIn("Sent all pending logs.", stderr)
+
+    def test_stop_during_backoff_does_not_hammer_failing_api_for_backlog(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        commit_attempts = 0
+        logger = _Logger(self.NAME)
+
+        class _CountingFailingBatch(_Batch):
+            def commit(self):
+                nonlocal commit_attempts
+                commit_attempts += 1
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _CountingFailingBatch
+        worker = self._make_one(logger, max_batch_size=1)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    worker.start()
+                    try:
+                        for i in range(10):
+                            self._enqueue_record(worker, f"msg-{i}")
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
+                        worker.stop(grace_period=2.0)
+                    finally:
+                        worker.stop(grace_period=2.0)
+
+        # The batch that failed before stop(), plus one more attempt after it.
+        # The other 8 queued batches are discarded, not sent back-to-back.
+        self.assertEqual(commit_attempts, 2)
+
+    def test__drop_pending_without_terminator(self):
+        worker = self._make_one(_Logger(self.NAME))
+        self._enqueue_record(worker, "1")
+        self._enqueue_record(worker, "2")
+
+        self.assertEqual(worker._drop_pending(), 2)
+        self.assertTrue(worker._queue.empty())
+        # Every discarded entry was marked done, so flush() would not block.
+        self.assertEqual(worker._queue.unfinished_tasks, 0)
+
+    def test_enqueue_drops_overflow_while_failing(self):
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=2)
+        worker._failing = True
+
+        for i in range(5):
+            self._enqueue_record(worker, str(i))
+
+        self.assertEqual(worker._queue.qsize(), 2)
+        self.assertEqual(worker._overflow_dropped, 3)
+
+    def test_enqueue_unbounded_while_healthy(self):
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=2)
+
+        for i in range(5):
+            self._enqueue_record(worker, str(i))
+
+        self.assertEqual(worker._queue.qsize(), 5)
+        self.assertEqual(worker._overflow_dropped, 0)
+
+    def test_enqueue_drops_when_backlog_already_over_limit(self):
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=2)
+        # A backlog builds up while writes are healthy, then a commit fails.
+        for i in range(5):
+            self._enqueue_record(worker, str(i))
+        worker._failing = True
+
+        for i in range(2):
+            self._enqueue_record(worker, "late-%d" % i)
+
+        # Nothing already queued is discarded, and nothing new is admitted.
+        self.assertEqual(worker._queue.qsize(), 5)
+        self.assertEqual(worker._overflow_dropped, 2)
+
+    def test_enqueue_admits_entries_as_room_reopens_while_failing(self):
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=4)
+        worker._failing = True
+        for i in range(6):
+            self._enqueue_record(worker, str(i))
+        self.assertEqual(worker._queue.qsize(), 4)
+
+        # The worker takes a batch of 2, which fails, so writes are still failing.
+        for _ in range(2):
+            worker._queue.get_nowait()
+
+        for i in range(5):
+            self._enqueue_record(worker, "late-%d" % i)
+
+        # Exactly 2 more were admitted.
+        self.assertEqual(worker._queue.qsize(), 4)
+        self.assertEqual(worker._overflow_dropped, 2 + 3)
+
+    def test_enqueue_limit_applies_again_after_success_then_failure(self):
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        logger = _Logger(self.NAME)
+        outcomes = [None, ValueError("commit failed")]
+
+        class _SequenceBatch(_Batch):
+            def commit(self):
+                outcome = outcomes.pop(0)
+                if outcome is not None:
+                    raise outcome
+                del self.entries[:]
+
+        logger._batch_cls = _SequenceBatch
+        worker = self._make_one(logger, max_batch_size=2, backoff_queue_limit=1)
+        # Two batches: ["a", "b"] succeeds, then ["c", terminator] fails.
+        for message in ("a", "b", "c"):
+            self._enqueue_record(worker, message)
+        worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
+
+        worker._thread_main()
+
+        self.assertEqual(outcomes, [])
+        self.assertTrue(worker._failing)
+        for i in range(3):
+            self._enqueue_record(worker, str(i))
+        self.assertEqual(worker._queue.qsize(), 1)
+
+    def test__thread_main_reports_entries_dropped_by_enqueue(self):
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        logger = _Logger(self.NAME)
+        worker = self._make_one(logger, max_batch_size=1, backoff_queue_limit=1)
+        enqueue_record = self._enqueue_record
+        commits = []
+
+        class _SlowSecondBatch(_Batch):
+            def commit(self):
+                commits.append(len(self.entries))
+                if len(commits) == 1:
+                    raise ValueError("commit failed")
+                # Entries logged while this commit is in flight are dropped:
+                # the last commit failed and the queue is at its limit.
+                for i in range(3):
+                    enqueue_record(worker, "late-%d" % i)
+                del self.entries[:]
+
+        logger._batch_cls = _SlowSecondBatch
+        # Three batches: ["a"] fails, ["b"] succeeds, then the terminator.
+        for message in ("a", "b"):
+            self._enqueue_record(worker, message)
+        worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
+
+        with mock.patch.object(worker._stop_event, "wait"):
+            with self.assertLogs(background_thread._LOGGER, "ERROR") as logs:
+                worker._thread_main()
+
+        self.assertEqual(len(commits), 2)
+        self.assertFalse(worker._failing)
+        # The drops are reported once, even though the commit then succeeded.
+        dropped_messages = [line for line in logs.output if "Dropped" in line]
+        self.assertEqual(len(dropped_messages), 1)
+        self.assertIn("Dropped 3 new log entries", dropped_messages[0])
+        # The count starts again from zero once it has been reported.
+        self.assertEqual(worker._overflow_dropped, 0)
+
+    def test_enqueue_accepts_again_after_successful_commit(self):
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        logger = _Logger(self.NAME)
+        outcomes = [ValueError("commit failed"), None]
+
+        class _SequenceBatch(_Batch):
+            def commit(self):
+                outcome = outcomes.pop(0)
+                if outcome is not None:
+                    raise outcome
+                del self.entries[:]
+
+        logger._batch_cls = _SequenceBatch
+        worker = self._make_one(logger, max_batch_size=2, backoff_queue_limit=1)
+        # Two batches: ["a", "b"] fails, then ["c", terminator] succeeds.
+        for message in ("a", "b", "c"):
+            self._enqueue_record(worker, message)
+        worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
+
+        with mock.patch.object(worker._stop_event, "wait"):
+            worker._thread_main()
+
+        self.assertEqual(outcomes, [])
+        self.assertFalse(worker._failing)
+        # The limit no longer applies once a commit has succeeded.
+        for i in range(3):
+            self._enqueue_record(worker, str(i))
+        self.assertEqual(worker._queue.qsize(), 3)
+
+    def test_stop_with_full_queue_while_failing(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        commit_attempts = []
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                commit_attempts.append(len(self.entries))
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=1, backoff_queue_limit=3)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    worker.start()
+                    try:
+                        self._enqueue_record(worker, "first")
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
+
+                        # The worker is backing off, so only 3 more entries fit.
+                        for i in range(5):
+                            self._enqueue_record(worker, str(i))
+                        self.assertEqual(worker._queue.qsize(), 3)
+
+                        # stop() must still be able to queue its stop signal.
+                        stopped = worker.stop(grace_period=2.0)
+                    finally:
+                        worker.stop(grace_period=2.0)
+
+        self.assertTrue(stopped)
+        self.assertTrue(worker._queue.empty())
+        # One more batch was attempted after stop(); the other 2 were discarded.
+        # All 3 count as unsent.
+        self.assertEqual(len(commit_attempts), 2)
+        self.assertEqual(worker._dropped_on_stop, 3)
+
+    def test_enqueue_limit_holds_with_concurrent_producers(self):
+        import threading
+
+        limit = 50
+        num_threads = 8
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=limit)
+        worker._failing = True
+        barrier = threading.Barrier(num_threads)
+
+        def _produce():
+            barrier.wait()
+            for i in range(200):
+                self._enqueue_record(worker, str(i))
+
+        threads = [threading.Thread(target=_produce) for _ in range(num_threads)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5.0)
+
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        # The size check and the put are not atomic, so each producer can
+        # overshoot the limit by at most one entry.
+        self.assertGreaterEqual(worker._queue.qsize(), limit)
+        self.assertLess(worker._queue.qsize(), limit + num_threads)
 
 
 class _Thread(object):
