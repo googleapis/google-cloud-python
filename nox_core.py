@@ -14,9 +14,12 @@
 #
 """Centralized nox configuration and shared helpers for google-cloud-python."""
 
+import pathlib
 from typing import Any
 
 import nox
+
+CONSTRAINTS_FILE = pathlib.Path(__file__).resolve().parent / "nox-constraints.txt"
 
 ALL_PYTHON = (
     "3.10",
@@ -35,7 +38,13 @@ PREVIEW_PYTHON_VERSION = "3.15"
 def _lint_setup_py(session: nox.Session) -> None:
     """Verify that setup.py is valid (including RST check)."""
     session.log("Running shared nox_core.lint_setup_py")
-    session.install("setuptools", "docutils", "pygments")
+    session.install(
+        "-c",
+        str(CONSTRAINTS_FILE),
+        "setuptools",
+        "docutils",
+        "pygments",
+    )
     session.run("python", "setup.py", "check", "--restructuredtext", "--strict")
 
 

@@ -1,0 +1,2 @@
+# Centralized version constraints for shared nox sessions in nox_core.py.
+pygments==2.21.0

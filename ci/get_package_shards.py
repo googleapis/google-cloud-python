@@ -33,6 +33,7 @@ import sys
 CI_INFRASTRUCTURE_DIRS = {
     ".github",
     "ci",
+    "nox-constraints.txt",
     "nox_core.py",
 }
 
