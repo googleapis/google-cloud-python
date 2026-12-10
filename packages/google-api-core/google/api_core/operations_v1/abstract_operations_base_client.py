@@ -98,10 +98,11 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
 
     _get_default_mtls_endpoint = staticmethod(universe_lib.get_default_mtls_endpoint)
 
-    DEFAULT_ENDPOINT = "longrunning.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = universe_lib.get_default_mtls_endpoint(DEFAULT_ENDPOINT)
     _DEFAULT_ENDPOINT_TEMPLATE = "longrunning.{UNIVERSE_DOMAIN}"
-    _DEFAULT_UNIVERSE = universe_lib.DEFAULT_UNIVERSE
+    DEFAULT_ENDPOINT = _DEFAULT_ENDPOINT_TEMPLATE.format(
+        UNIVERSE_DOMAIN=universe_lib.DEFAULT_UNIVERSE
+    )
+    DEFAULT_MTLS_ENDPOINT = universe_lib.get_default_mtls_endpoint(DEFAULT_ENDPOINT)
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -304,7 +305,7 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
             if client_options.universe_domain is not None:
                 universe_domain = universe_lib.get_universe_domain(
                     client_options.universe_domain,
-                    default_universe=self._DEFAULT_UNIVERSE,
+                    default_universe=universe_lib.DEFAULT_UNIVERSE,
                 )
                 universe_lib.validate_credentials_universe(
                     universe_domain,
@@ -350,13 +351,13 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
             api_endpoint = universe_lib.get_api_endpoint(
                 api_override=client_options.api_endpoint,
                 universe_domain=universe_domain,
-                default_universe=self._DEFAULT_UNIVERSE,
+                default_universe=universe_lib.DEFAULT_UNIVERSE,
                 default_mtls_endpoint=self.DEFAULT_MTLS_ENDPOINT,
                 default_endpoint_template=self._DEFAULT_ENDPOINT_TEMPLATE,
                 use_mtls=use_mtls_env == "always"
                 or (use_mtls_env == "auto" and is_mtls),
             )
-            if universe_domain.lower() != self._DEFAULT_UNIVERSE.lower():
+            if universe_domain.lower() != universe_lib.DEFAULT_UNIVERSE:
                 client_cert_source_func = None
             if credentials is not None:
                 universe_lib.validate_credentials_universe(universe_domain, credentials)

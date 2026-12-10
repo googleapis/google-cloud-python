@@ -178,7 +178,7 @@ class AsyncOperationsRestTransport(OperationsTransport):
         )
         session_kwargs: Dict[str, Any] = {}
         if _ASYNC_SESSION_SUPPORTS_DEFAULT_HOST:
-            session_kwargs["default_host"] = self._default_host
+            session_kwargs["default_host"] = self._canonical_host
         self._session = AsyncAuthorizedSession(self._credentials, **session_kwargs)
         # TODO(https://github.com/googleapis/python-api-core/issues/720): Add wrap logic directly to the property methods for callables.
         self._prep_wrapped_messages(client_info)

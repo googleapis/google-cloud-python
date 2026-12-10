@@ -47,9 +47,6 @@ _GOOGLEAPIS_HOST_PATTERN = re.compile(
     rf"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*{re.escape(DEFAULT_UNIVERSE)}$",
     re.IGNORECASE,
 )
-_MTLS_GOOGLEAPIS_HOST_PATTERN = re.compile(
-    r"^(.+)\.mtls\.((?:sandbox\.)?googleapis\.com)$"
-)
 
 
 class _ParsedTarget(NamedTuple):
@@ -369,21 +366,6 @@ def _parse_target(url_or_target: str) -> _ParsedTarget | None:
         )
     except ValueError:
         return None
-
-
-def _extract_default_host(url_or_target: str) -> str | None:
-    """Extract a canonical ``default_host`` for self-signed JWT audiences.
-
-    Strips scheme, port, and path via :func:`_parse_target`, normalizes GDU
-    mTLS aliases (``*.mtls.googleapis.com`` and
-    ``*.mtls.sandbox.googleapis.com``) to their canonical service host, and
-    brackets IPv6 literals so ``https://{default_host}/`` is a valid URI.
-    """
-    parsed = _parse_target(url_or_target)
-    if parsed is None:
-        return None
-    host = _MTLS_GOOGLEAPIS_HOST_PATTERN.sub(r"\1.\2", parsed.host)
-    return f"[{host}]" if ":" in host else host
 
 
 def is_googleapis_host(url_or_target: str) -> bool:

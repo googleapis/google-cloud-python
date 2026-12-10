@@ -41,6 +41,9 @@ PROTOBUF_VERSION = google.protobuf.__version__
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=version.__version__,
 )
+_MTLS_GOOGLEAPIS_HOST_PATTERN = re.compile(
+    r"^(.+)\.mtls\.((?:sandbox\.)?googleapis\.com)$"
+)
 
 
 class OperationsTransport(abc.ABC):
@@ -121,7 +124,12 @@ class OperationsTransport(abc.ABC):
         if ":" not in host:
             host += ":443"  # pragma: NO COVER
         self._host = host
-        self._default_host: Optional[str] = universe._extract_default_host(self._host)
+        parsed_host = universe._parse_target(self._host)
+        canonical_host: Optional[str] = None
+        if parsed_host is not None:
+            host_name = _MTLS_GOOGLEAPIS_HOST_PATTERN.sub(r"\1.\2", parsed_host.host)
+            canonical_host = f"[{host_name}]" if ":" in host_name else host_name
+        self._canonical_host: Optional[str] = canonical_host
 
         # Save the scopes.
         self._scopes = scopes
