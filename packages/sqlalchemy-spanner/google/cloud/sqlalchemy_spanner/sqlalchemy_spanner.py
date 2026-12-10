@@ -43,7 +43,10 @@ from sqlalchemy.sql.operators import json_path_getitem_op
 
 from google.cloud import spanner_dbapi
 from google.cloud.sqlalchemy_spanner import version as sqlalchemy_spanner_version
-from google.cloud.sqlalchemy_spanner._opentelemetry_tracing import trace_call
+from google.cloud.sqlalchemy_spanner._opentelemetry_tracing import (
+    record_query_parameters,
+    trace_call,
+)
 
 # Defensively decouple the Alembic import so the Spanner dialect does not
 # hard-depend on Alembic at runtime. A database dialect does not inherently
@@ -2506,21 +2509,19 @@ LIMIT 1
     def do_executemany(self, cursor, statement, parameters, context=None):
         trace_attributes = {
             "db.statement": statement,
-            "db.params": parameters,
             "db.instance": cursor.connection.database.name,
         }
-        with trace_call(
-            "SpannerSqlAlchemy.ExecuteMany", trace_attributes, executemany=True
-        ):
+        with trace_call("SpannerSqlAlchemy.ExecuteMany", trace_attributes) as span:
+            record_query_parameters(span, parameters, executemany=True, context=context)
             cursor.executemany(statement, parameters)
 
     def do_execute(self, cursor, statement, parameters, context=None):
         trace_attributes = {
             "db.statement": statement,
-            "db.params": parameters,
             "db.instance": cursor.connection.database.name,
         }
-        with trace_call("SpannerSqlAlchemy.Execute", trace_attributes):
+        with trace_call("SpannerSqlAlchemy.Execute", trace_attributes) as span:
+            record_query_parameters(span, parameters, context=context)
             cursor.execute(statement, parameters)
 
     def do_execute_no_params(self, cursor, statement, context=None):

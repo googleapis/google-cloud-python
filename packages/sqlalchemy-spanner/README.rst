@@ -462,13 +462,26 @@ attribute, set the following environment variable:
 
    export SQLALCHEMY_SPANNER_TRACE_INCLUDE_QUERY_PARAMETERS=true
 
+The accepted values are ``true`` and ``1`` (case-insensitive, surrounding
+spaces are ignored). Any other value leaves parameters out.
+
 When query parameters are included, they are limited using the same
 numbers that SQLAlchemy uses in its own logging: each value is shortened
-to 300 characters, at most 100 values are recorded per statement or row,
-and at most 10 rows are recorded for ``executemany``.
+to its first 300 characters (or bytes), at most 100 values are recorded per
+statement or row, and at most 10 rows are recorded for ``executemany``.
 
-Setting ``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` to any non-empty
-value always prevents query parameters from being added to spans.
+Parameters are never added for an engine created with
+``create_engine(..., hide_parameters=True)``.
+
+This setting only controls the ``db.params`` span attribute. It does not
+remove values that are written directly into the SQL text
+(``db.statement``), and it does not affect SQLAlchemy's own logging and
+error messages. Use ``hide_parameters=True`` for those.
+
+``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` is deprecated. For
+backwards compatibility, setting it to any non-empty value, including
+``false`` or ``0``, still prevents parameters from being added and
+overrides ``SQLALCHEMY_SPANNER_TRACE_INCLUDE_QUERY_PARAMETERS``.
 
 DDL and transactions
 ~~~~~~~~~~~~~~~~~~~~
