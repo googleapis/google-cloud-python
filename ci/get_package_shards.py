@@ -22,12 +22,12 @@ contiguous grouping. All directory variants of a package (e.g. packages/foo and
 preview-packages/foo) are kept aligned in the exact same shard.
 """
 
+import argparse
 import collections
 import json
 import math
 import os
 import subprocess
-import sys
 
 # CI infrastructure and workflow paths that affect test execution
 CI_INFRASTRUCTURE_DIRS = {
@@ -50,6 +50,37 @@ CORE_PACKAGES = {
 
 # Packages temporarily excluded from CI test execution.
 EXCLUDED_PACKAGES = set()
+
+# Relative paths indicating a package defines a system test suite.
+SYSTEM_TEST_PATHS = (
+    "tests/system",
+    "tests/system_live",
+    "system_tests",
+    "tests/system.py",
+)
+
+
+def get_disabled_packages():
+    """Parses disabled package names or paths from the DISABLED_PACKAGES env var.
+
+    Supports comma- or whitespace-separated entries, e.g.
+    'packages/foo, packages/bar/' or 'foo bar'.
+    """
+    raw = os.environ.get("DISABLED_PACKAGES", "")
+    return {
+        entry.strip().rstrip("/")
+        for entry in raw.replace(",", " ").split()
+        if entry.strip()
+    }
+
+
+def has_system_tests(package_path):
+    """Returns True if package_path contains a recognized system test suite."""
+    normalized = package_path.strip().rstrip("/")
+    return any(
+        os.path.exists(os.path.join(normalized, rel_path))
+        for rel_path in SYSTEM_TEST_PATHS
+    )
 
 
 def get_package_directories():
@@ -92,24 +123,53 @@ def get_package_weights():
     return weights
 
 
-def get_packages(handwritten_only=False):
+def get_packages(
+    handwritten_only=False,
+    system_tests_only=None,
+    package_prefix=None,
+    disabled_packages=None,
+):
     """Lists all package directory paths in the repository grouped by package name.
 
-    If handwritten_only is True, includes only non-GAPIC_AUTO libraries.
+    Args:
+        handwritten_only (bool): If True, includes only non-GAPIC_AUTO libraries.
+        system_tests_only (bool | None): If True, includes only packages with
+            recognized system test paths. Defaults to the SYSTEM_TESTS_ONLY env var.
+        package_prefix (str | None): If non-empty, includes only packages whose
+            name starts with this prefix. Defaults to the PACKAGE_PREFIX env var.
+        disabled_packages (set[str] | None): Package names or paths to exclude.
+            Defaults to the DISABLED_PACKAGES env var.
 
     Returns:
         dict: A dictionary mapping package_name -> list of relative directory paths.
     """
+    if system_tests_only is None:
+        system_tests_only = (
+            os.environ.get("SYSTEM_TESTS_ONLY", "false").lower() == "true"
+        )
+    if package_prefix is None:
+        package_prefix = os.environ.get("PACKAGE_PREFIX", "").strip()
+    if disabled_packages is None:
+        disabled_packages = get_disabled_packages()
+
     subdirs = get_package_directories()
     packages_map = collections.defaultdict(list)
     for subdir in subdirs:
         if not os.path.exists(subdir):
             continue
+        subdir_clean = subdir.rstrip("/")
         for d in os.listdir(subdir):
             if d in EXCLUDED_PACKAGES:
                 continue
-            full_path = os.path.join(subdir, d) + "/"
+            if package_prefix and not d.startswith(package_prefix):
+                continue
+            normalized_path = f"{subdir_clean}/{d}"
+            if d in disabled_packages or normalized_path in disabled_packages:
+                continue
+            full_path = normalized_path + "/"
             if not os.path.isdir(full_path):
+                continue
+            if system_tests_only and not has_system_tests(full_path):
                 continue
             if handwritten_only:
                 meta_file = os.path.join(full_path, ".repo-metadata.json")
@@ -142,6 +202,7 @@ def get_packages_to_test():
     target_branch = os.environ.get("TARGET_BRANCH", "main")
     test_all_packages = os.environ.get("TEST_ALL_PACKAGES", "false").lower() == "true"
     handwritten_only = os.environ.get("HANDWRITTEN_ONLY", "false").lower() == "true"
+    system_tests_only = os.environ.get("SYSTEM_TESTS_ONLY", "false").lower() == "true"
 
     all_packages = get_packages(handwritten_only=handwritten_only)
 
@@ -181,9 +242,11 @@ def get_packages_to_test():
 
     has_core_change = any(pkg in CORE_PACKAGES for pkg in to_test_paths)
 
-    # If CI infrastructure or a core dependency was touched, merge all handwritten packages
+    # If CI infrastructure or a core dependency was touched, merge all handwritten
+    # packages (or all system-test packages when SYSTEM_TESTS_ONLY is enabled,
+    # since some GAPIC_AUTO libraries also maintain system tests).
     if has_ci_change or has_core_change:
-        for pkg, paths in get_packages(handwritten_only=True).items():
+        for pkg, paths in get_packages(handwritten_only=not system_tests_only).items():
             for path in paths:
                 if path not in to_test_paths[pkg]:
                     to_test_paths[pkg].append(path)
@@ -284,9 +347,31 @@ def group_packages(packages_map):
     return shards
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Group changed packages into balanced CI shards."
+    )
+    parser.add_argument(
+        "--shard-index",
+        type=int,
+        default=None,
+        help="0-based shard index; when set, print only that shard's space-separated packages.",
+    )
+    args = parser.parse_args(argv)
+
     packages = get_packages_to_test()
     shards = group_packages(packages)
+
+    if args.shard_index is not None:
+        if args.shard_index < 0:
+            parser.error("--shard-index must be non-negative")
+        print(
+            shards[args.shard_index]["packages"]
+            if args.shard_index < len(shards)
+            else ""
+        )
+        return
+
     shards_json = json.dumps(shards)
     print(shards_json)
 
@@ -300,3 +385,7 @@ if __name__ == "__main__":
         with open(github_output, "a") as f:
             f.write(f"matrix={shards_json}\n")
             f.write(f"packages={packages_str}\n")
+
+
+if __name__ == "__main__":
+    main()
