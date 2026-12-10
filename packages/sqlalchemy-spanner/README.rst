@@ -476,7 +476,8 @@ Parameters are never added for an engine created with
 This setting only controls the ``db.params`` span attribute. It does not
 remove values that are written directly into the SQL text
 (``db.statement``), and it does not affect SQLAlchemy's own logging and
-error messages. Use ``hide_parameters=True`` for those.
+error messages. Use ``hide_parameters=True`` to hide parameters from
+SQLAlchemy's logging and error messages.
 
 ``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` is deprecated. For
 backwards compatibility, setting it to any non-empty value, including
