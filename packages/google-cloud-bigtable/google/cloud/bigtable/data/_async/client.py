@@ -2072,7 +2072,7 @@ class _DataApiTargetAsync(abc.ABC):
                 if operation_timeout <= 0:
                     raise DeadlineExceeded(
                         "Operation timeout exceeded before starting query"
-                    )
+                    ) from None
                 attempt_timeout = min(attempt_timeout, operation_timeout)
 
         retryable_excs = _get_retryable_errors(retryable_errors, self)
@@ -2465,7 +2465,7 @@ class _DataApiTargetAsync(abc.ABC):
                 if operation_timeout <= 0:
                     raise DeadlineExceeded(
                         "Operation timeout exceeded before starting mutation"
-                    )
+                    ) from None
                 attempt_timeout = min(attempt_timeout, operation_timeout)
 
         if all(mutation.is_idempotent() for mutation in mutations_list):
