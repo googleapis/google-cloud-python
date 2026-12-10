@@ -695,6 +695,30 @@ class TestRequestIDHeader(MockServerTestBase):
         self.assertGreaterEqual(first_client_id, 1)
         self.assertEqual(second_client_id, first_client_id + 1)
 
+    def test_sync_and_async_clients_share_client_id_counter(self):
+        from google.cloud.spanner_v1._async.client import Client as AsyncClient
+
+        sync_client = Client(
+            project="p",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(
+                api_endpoint="localhost:" + str(MockServerTestBase.port),
+            ),
+        )
+        async_client = AsyncClient(
+            project="p",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(
+                api_endpoint="localhost:" + str(MockServerTestBase.port),
+            ),
+        )
+        try:
+            self.assertIs(Client.NTH_CLIENT, AsyncClient.NTH_CLIENT)
+            self.assertEqual(async_client._nth_client_id, sync_client._nth_client_id + 1)
+        finally:
+            sync_client.close()
+            async_client.close()
+
     def test_channel_id_is_one(self):
         segments = self._run_select1(self.database)
         segments += self._run_select1(self._new_client_database("other-database"))

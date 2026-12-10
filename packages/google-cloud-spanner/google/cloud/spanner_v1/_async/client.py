@@ -71,6 +71,7 @@ else:
 
 from google.cloud.spanner_v1._async.instance import Instance
 from google.cloud.spanner_v1._helpers import (
+    _CLIENT_ID_COUNTER,
     AtomicCounter,
     _merge_query_options,
     _metadata_with_prefix,
@@ -285,7 +286,7 @@ class Client(ClientWithProject):
     SCOPE = (SPANNER_ADMIN_SCOPE,)
     """The scopes required for Google Cloud Spanner."""
 
-    NTH_CLIENT = AtomicCounter()
+    NTH_CLIENT = _CLIENT_ID_COUNTER
 
     def __init__(
         self,
