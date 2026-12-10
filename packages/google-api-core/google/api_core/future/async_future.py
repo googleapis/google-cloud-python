@@ -53,6 +53,8 @@ class AsyncFuture(base.Future):
             overridden by the ``timeout`` argument to :meth:`result`.
     """
 
+    _DEFAULT_VALUE = object()
+
     def __init__(self, retry=DEFAULT_RETRY):
         super().__init__()
         self._retry = retry
@@ -82,18 +84,22 @@ class AsyncFuture(base.Future):
         result = await self.done()
         return not result
 
-    async def _blocking_poll(self, timeout=None):
+    async def _blocking_poll(self, timeout=_DEFAULT_VALUE):
         """Poll and await for the Future to be resolved.
 
         Args:
             timeout (int):
                 How long (in seconds) to wait for the operation to complete.
-                If None, wait indefinitely.
+                If not specified, the timeout of the retry configuration
+                given at construction is used. If None, wait indefinitely.
         """
         if self._future.done():
             return
 
-        retry_ = self._retry.with_timeout(timeout)
+        if timeout is not AsyncFuture._DEFAULT_VALUE:
+            retry_ = self._retry.with_timeout(timeout)
+        else:
+            retry_ = self._retry
 
         try:
             await retry_(self._done_or_raise)()
@@ -102,13 +108,14 @@ class AsyncFuture(base.Future):
                 "Operation did not complete within the designated timeout."
             )
 
-    async def result(self, timeout=None):
+    async def result(self, timeout=_DEFAULT_VALUE):
         """Get the result of the operation.
 
         Args:
             timeout (int):
                 How long (in seconds) to wait for the operation to complete.
-                If None, wait indefinitely.
+                If not specified, the timeout of the retry configuration
+                given at construction is used. If None, wait indefinitely.
 
         Returns:
             google.protobuf.Message: The Operation's result.
@@ -120,12 +127,13 @@ class AsyncFuture(base.Future):
         await self._blocking_poll(timeout=timeout)
         return self._future.result()
 
-    async def exception(self, timeout=None):
+    async def exception(self, timeout=_DEFAULT_VALUE):
         """Get the exception from the operation.
 
         Args:
             timeout (int): How long to wait for the operation to complete.
-                If None, wait indefinitely.
+                If not specified, the timeout of the retry configuration
+                given at construction is used. If None, wait indefinitely.
 
         Returns:
             Optional[google.api_core.GoogleAPICallError]: The operation's
