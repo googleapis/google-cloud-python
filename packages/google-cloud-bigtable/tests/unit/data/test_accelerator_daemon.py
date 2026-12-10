@@ -878,17 +878,18 @@ class TestWindows:
         target = _daemon._uds_target(str(sock))
         assert expected_encoded in target
 
-        server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
-        server.add_insecure_port(target)
-        server.start()
-        try:
-            assert sock.exists()
-            d = _make_daemon(tmp_path)
-            d._proc = unittest.mock.Mock(**{"poll.return_value": None})
-            d._uds_path = str(sock)
-            d._wait_until_ready(5.0)
-        finally:
-            server.stop(None)
+        with futures.ThreadPoolExecutor(max_workers=1) as executor:
+            server = grpc.server(executor)
+            server.add_insecure_port(target)
+            server.start()
+            try:
+                assert sock.exists()
+                d = _make_daemon(tmp_path)
+                d._proc = unittest.mock.Mock(**{"poll.return_value": None})
+                d._uds_path = str(sock)
+                d._wait_until_ready(5.0)
+            finally:
+                server.stop(None)
 
 
 class TestWaitUntilReadyBackoff:

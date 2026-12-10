@@ -165,7 +165,7 @@ def _uds_target(uds_path: str) -> str:
     so gRPC's URI parser does not split the path at fragments/queries or
     percent-decode literal ``%XX`` sequences in ``$TMPDIR``.
     """
-    return f"unix:{urllib.parse.quote(uds_path, safe='/:\\')}"
+    return "unix:" + urllib.parse.quote(uds_path, safe="/:\\")
 
 
 class AcceleratorDaemon:
