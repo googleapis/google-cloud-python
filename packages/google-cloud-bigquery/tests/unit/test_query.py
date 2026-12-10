@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
 import datetime
 import decimal
 import unittest
@@ -1368,17 +1369,46 @@ class Test_ArrayQueryParameter(unittest.TestCase):
             name="filters", array_type=array_type, values=[]
         ).to_api_repr()
 
-        for omit_value in (False, True):
-            with self.subTest(omit_value=omit_value):
+        empty_variants = (
+            ("empty_array_values", {"arrayValues": []}),
+            ("omitted_array_values", {}),
+            ("null_array_values", {"arrayValues": None}),
+            ("null_parameter_value", None),
+            ("omitted_parameter_value", ...),
+        )
+        for case, parameter_value in empty_variants:
+            with self.subTest(case=case):
                 resource = dict(expected)
-                if omit_value:
+                if parameter_value is ...:
                     del resource["parameterValue"]
+                else:
+                    resource["parameterValue"] = parameter_value
 
                 param = klass.from_api_repr(resource)
 
+                self.assertEqual(param.name, "filters")
                 self.assertIsInstance(param.array_type, StructQueryParameterType)
                 self.assertEqual(param.values, [])
                 self.assertEqual(param.to_api_repr(), expected)
+
+    def test_from_api_repr_w_empty_record_array(self):
+        from google.cloud.bigquery.query import ScalarQueryParameterType
+        from google.cloud.bigquery.query import StructQueryParameterType
+
+        array_type = StructQueryParameterType(
+            ScalarQueryParameterType("STRING", name="category"),
+        )
+        klass = self._get_target_class()
+        expected = klass.positional(array_type=array_type, values=[]).to_api_repr()
+        resource = copy.deepcopy(expected)
+        resource["parameterType"]["arrayType"]["type"] = "RECORD"
+
+        param = klass.from_api_repr(resource)
+
+        self.assertIsNone(param.name)
+        self.assertIsInstance(param.array_type, StructQueryParameterType)
+        self.assertEqual(param.values, [])
+        self.assertEqual(param.to_api_repr(), expected)
 
     def test_to_api_repr_w_name(self):
         EXPECTED = {
