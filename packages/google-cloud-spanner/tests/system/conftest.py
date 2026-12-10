@@ -15,6 +15,7 @@
 import datetime
 import os
 import time
+import warnings
 
 import pytest
 
@@ -231,10 +232,12 @@ def shared_instance(
         )(request=request)
         try:
             created_op.result(instance_operation_timeout)  # block until completion
-            _helpers.cleanup_stale_databases(instance)
             yield instance
         finally:
-            _helpers.scrub_instance_ignore_not_found(instance)
+            try:
+                _helpers.scrub_instance_ignore_not_found(instance)
+            except Exception as exc:
+                warnings.warn(f"Failed to scrub shared instance {instance.name}: {exc}")
     else:  # reuse existing instance
         instance = spanner_client.instance(shared_instance_id)
         instance.reload()
