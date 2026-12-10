@@ -5,7 +5,7 @@
   "packages/db-dtypes+FILLER": "0.0.0",
   "packages/django-google-spanner": "5.2.2",
   "packages/django-google-spanner+FILLER": "0.0.0",
-  "packages/google-auth": "2.63.4",
+  "packages/google-auth": "2.63.5",
   "packages/google-auth+FILLER": "0.0.0",
   "packages/google-cloud-bigquery": "3.47.1",
   "packages/google-cloud-bigquery+FILLER": "0.0.0",

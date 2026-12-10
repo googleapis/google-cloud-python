@@ -244,7 +244,7 @@ libraries:
       metadata_name_override: type
       default_version: apiVersion
   - name: google-auth
-    version: 2.63.4
+    version: 2.63.5
     python:
       library_type: AUTH
   - name: google-auth-httplib2
