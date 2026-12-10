@@ -609,10 +609,12 @@ class TestReadRowAcceleratorDispatch:
                 "google.cloud.bigtable.data._async.client.CrossSync._ReadRowsOperation"
             ) as op_mock,
         ):
-            with pytest.raises(core_exceptions.DeadlineExceeded):
+            with pytest.raises(core_exceptions.DeadlineExceeded) as exc_info:
                 self._run(
                     t.read_row(b"key1", operation_timeout=10.0, attempt_timeout=5.0)
                 )
+            assert exc_info.value.__cause__ is None
+            assert exc_info.value.__suppress_context__ is True
             op_mock.assert_not_called()
 
     def test_uses_native_directly_when_accelerator_disabled(self):
@@ -790,12 +792,14 @@ class TestMutateRowAcceleratorDispatch:
                 "google.cloud.bigtable.data._async.client.tracked_retry"
             ) as retry_mock,
         ):
-            with pytest.raises(core_exceptions.DeadlineExceeded):
+            with pytest.raises(core_exceptions.DeadlineExceeded) as exc_info:
                 self._run(
                     t.mutate_row(
                         b"key1", mutations, operation_timeout=10.0, attempt_timeout=5.0
                     )
                 )
+            assert exc_info.value.__cause__ is None
+            assert exc_info.value.__suppress_context__ is True
             retry_mock.assert_not_called()
 
     def test_uses_native_directly_when_accelerator_disabled(self):
