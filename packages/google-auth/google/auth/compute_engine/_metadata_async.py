@@ -44,7 +44,9 @@ async def _read_response_bytes(response):
     """Reads response bytes from either aio.transport.Response or legacy transports."""
     if inspect.iscoroutinefunction(getattr(response, "read", None)):
         return await response.read()
-    return await response.content()
+    if inspect.iscoroutinefunction(getattr(response, "content", None)):
+        return await response.content()
+    return response.data
 
 
 def _get_status_code(response):
@@ -192,6 +194,11 @@ async def get(
                 "metadata service. Compute Engine Metadata server unavailable. "
                 "Last exception: {}".format(url, last_exception)
             ) from last_exception
+        if response is None:
+            raise exceptions.TransportError(
+                "Failed to retrieve {} from the Google Compute Engine "
+                "metadata service. No attempts were made.".format(url)
+            )
         raw_error = await _read_response_bytes(response)
         error_details = _helpers.from_bytes(raw_error)
         raise exceptions.TransportError(

@@ -104,6 +104,34 @@ async def test_get_success_aio_transport_response():
 
 
 @pytest.mark.asyncio
+async def test_get_success_legacy_data_response():
+    response = mock.Mock(spec=["status", "headers", "data"])
+    response.status = http_client.OK
+    response.headers = {"content-type": "application/json"}
+    response.data = _helpers.to_bytes(json.dumps({"legacy": True}))
+
+    request = mock.AsyncMock(spec=transport.Request, return_value=response)
+
+    assert await _metadata_async.get(request, PATH) == {"legacy": True}
+
+
+@pytest.mark.asyncio
+async def test_get_prefers_async_content_over_stream_data():
+    response = mock.Mock(spec=["status", "headers", "data", "content"])
+    response.status = http_client.OK
+    response.headers = {"content-type": "application/json"}
+    response.data = mock.Mock()  # StreamReader-like object on _CombinedResponse
+    response.content = mock.AsyncMock(
+        return_value=_helpers.to_bytes(json.dumps({"combined": True}))
+    )
+
+    request = mock.AsyncMock(spec=transport.Request, return_value=response)
+
+    assert await _metadata_async.get(request, PATH) == {"combined": True}
+    response.content.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_get_success_text_and_missing_content_type():
     request = make_legacy_request("plain-text", headers={"X-Other": "ignored"})
     assert await _metadata_async.get(request, PATH) == "plain-text"
@@ -203,6 +231,25 @@ async def test_get_retry_on_transport_error_and_exhaustion():
         )
         with pytest.raises(exceptions.TransportError, match="still down"):
             await _metadata_async.get(exhausted, PATH, retry_count=2)
+
+
+@pytest.mark.asyncio
+async def test_get_empty_backoff_raises_transport_error():
+    async def _empty_backoff():
+        if False:
+            yield 0
+
+    request = make_legacy_request("unused")
+    with (
+        mock.patch.object(
+            _metadata_async,
+            "AsyncExponentialBackoff",
+            return_value=_empty_backoff(),
+        ),
+        pytest.raises(exceptions.TransportError, match="No attempts were made"),
+    ):
+        await _metadata_async.get(request, PATH)
+    request.assert_not_awaited()
 
 
 @pytest.mark.asyncio
