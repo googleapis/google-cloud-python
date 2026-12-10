@@ -25,7 +25,7 @@
   "packages/google-cloud-observability+FILLER": "0.0.0",
   "packages/google-cloud-pubsub": "2.44.1",
   "packages/google-cloud-pubsub+FILLER": "0.0.0",
-  "packages/google-cloud-spanner": "3.72.2",
+  "packages/google-cloud-spanner": "3.72.3",
   "packages/google-cloud-spanner+FILLER": "0.0.0",
   "packages/google-cloud-spanner-dbapi-driver": "0.0.0",
   "packages/google-cloud-spanner-dbapi-driver+FILLER": "0.0.0",
