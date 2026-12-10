@@ -4,6 +4,16 @@
 
 [1]: https://pypi.org/project/google-cloud-oracledatabase/#history
 
+## [0.6.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-oracledatabase-v0.6.6...google-cloud-oracledatabase-v0.6.7) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18889](https://github.com/googleapis/google-cloud-python/issues/18889)) ([8705243](https://github.com/googleapis/google-cloud-python/commit/870524380c52ea234235e0c449f5c9aee2945283))
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.6.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-oracledatabase-v0.6.5...google-cloud-oracledatabase-v0.6.6) (2026-12-03)
 
 

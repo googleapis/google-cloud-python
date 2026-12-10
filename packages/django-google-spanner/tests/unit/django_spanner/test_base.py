@@ -6,12 +6,24 @@
 
 from unittest import mock
 
+from django.db import DEFAULT_DB_ALIAS
+from google.cloud.spanner_dbapi.connection import Connection
+from google.cloud.spanner_v1.pool import PingingPool
+from google.cloud.spanner_v1.types import TransactionOptions
+
+from django_spanner.base import DatabaseWrapper
 from tests.unit.django_spanner.simple_test import SpannerSimpleTestClass
 
 
-def _make_database_wrapper(instance_id, database_id, project=None, options=None):
-    from django_spanner.base import DatabaseWrapper
-
+def _make_database_wrapper(
+    instance_id,
+    database_id,
+    project=None,
+    options=None,
+    alias=DEFAULT_DB_ALIAS,
+    autocommit=None,
+    include_connect_defaults=False,
+):
     settings = {
         "INSTANCE": instance_id,
         "NAME": database_id,
@@ -19,7 +31,18 @@ def _make_database_wrapper(instance_id, database_id, project=None, options=None)
     }
     if project is not None:
         settings["PROJECT"] = project
-    return DatabaseWrapper(settings)
+    if include_connect_defaults:
+        settings.update(
+            {
+                "TIME_ZONE": None,
+                "CONN_HEALTH_CHECKS": False,
+                "CONN_MAX_AGE": None,
+                "AUTOCOMMIT": True if autocommit is None else autocommit,
+            }
+        )
+    elif autocommit is not None:
+        settings["AUTOCOMMIT"] = autocommit
+    return DatabaseWrapper(settings, alias=alias)
 
 
 class TestBase(SpannerSimpleTestClass):
@@ -71,25 +94,255 @@ class TestBase(SpannerSimpleTestClass):
         mock_connection.assert_called_once_with(**conn_params)
 
     def test_init_connection_state(self):
-        from google.cloud.spanner_dbapi.connection import Connection
-
         original_instance = self.db_wrapper.instance
         database = original_instance.database("dummy_db")
-        self.db_wrapper.connection = mock_connection = Connection(
-            original_instance, database
+        self.db_wrapper.connection = connection = Connection(
+            original_instance,
+            database,
+            read_only=True,
+            data_boost_enabled=True,
+            auto_partition_mode=True,
+            timeout=15.0,
+            ignore_transaction_warnings=True,
+            transaction_tag="initial-tag",
+            isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ,
         )
-        mock_connection.autocommit = True
-        with mock.patch.object(
-            mock_connection, "close", wraps=mock_connection.close
-        ) as mock_close:
+        connection._own_pool = False
+        connection.autocommit = True
+
+        with (
+            mock.patch("django.db.backends.base.base.RAN_DB_VERSION_CHECK", new=set()),
+            mock.patch.object(
+                connection, "close", wraps=connection.close
+            ) as mock_close,
+            mock.patch.object(
+                Connection, "__init__", wraps=Connection.__init__
+            ) as mock_init,
+        ):
             self.db_wrapper.init_connection_state()
-            mock_close.assert_called_once_with()
+            mock_close.assert_not_called()
+            mock_init.assert_not_called()
 
         self.assertEqual(self.mock_client.call_count, 1)
-        self.assertFalse(self.db_wrapper.connection.is_closed)
-        self.assertTrue(self.db_wrapper.connection.autocommit)
-        self.assertIs(self.db_wrapper.connection.instance, original_instance)
-        self.assertIs(self.db_wrapper.connection.database, database)
+        self.assertIs(self.db_wrapper.connection, connection)
+        self.assertFalse(connection.is_closed)
+        self.assertTrue(connection.autocommit)
+        self.assertIs(connection.instance, original_instance)
+        self.assertIs(connection.database, database)
+        self.assertTrue(connection.read_only)
+        self.assertTrue(connection.data_boost_enabled)
+        self.assertTrue(connection.auto_partition_mode)
+        self.assertEqual(connection.timeout, 15.0)
+        self.assertFalse(connection._own_pool)
+        self.assertTrue(connection._connection_variables["ignore_transaction_warnings"])
+        self.assertEqual(connection.transaction_tag, "initial-tag")
+        self.assertEqual(
+            connection.isolation_level,
+            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+        )
+
+    def test_init_connection_state_leaves_active_closed_and_none_connections_alone(
+        self,
+    ):
+        original_instance = self.db_wrapper.instance
+        database = original_instance.database("dummy_db")
+        active_transaction = mock.MagicMock()
+        connection = Connection(original_instance, database)
+        connection._transaction = active_transaction
+        connection._spanner_transaction_started = True
+        connection._ddl_statements = ["CREATE TABLE sample (id INT64) PRIMARY KEY (id)"]
+
+        with mock.patch.object(
+            connection, "close", wraps=connection.close
+        ) as mock_close:
+            with (
+                self.subTest(state="active"),
+                mock.patch(
+                    "django.db.backends.base.base.RAN_DB_VERSION_CHECK", new=set()
+                ),
+            ):
+                wrapper = _make_database_wrapper(
+                    self.INSTANCE_ID, self.DATABASE_ID, alias="active_alias"
+                )
+                wrapper.connection = connection
+                wrapper.init_connection_state()
+                mock_close.assert_not_called()
+                active_transaction.rollback.assert_not_called()
+                self.assertTrue(connection._spanner_transaction_started)
+                self.assertEqual(
+                    connection._ddl_statements,
+                    ["CREATE TABLE sample (id INT64) PRIMARY KEY (id)"],
+                )
+
+            with (
+                self.subTest(state="closed"),
+                mock.patch(
+                    "django.db.backends.base.base.RAN_DB_VERSION_CHECK", new=set()
+                ),
+            ):
+                connection.close()
+                self.assertTrue(connection.is_closed)
+                wrapper = _make_database_wrapper(
+                    self.INSTANCE_ID, self.DATABASE_ID, alias="closed_alias"
+                )
+                wrapper.connection = connection
+                wrapper.init_connection_state()
+                mock_close.assert_called_once_with()
+                self.assertTrue(connection.is_closed)
+
+            with (
+                self.subTest(state="none"),
+                mock.patch(
+                    "django.db.backends.base.base.RAN_DB_VERSION_CHECK", new=set()
+                ),
+            ):
+                wrapper = _make_database_wrapper(
+                    self.INSTANCE_ID, self.DATABASE_ID, alias="none_alias"
+                )
+                wrapper.connection = None
+                wrapper.init_connection_state()
+                self.assertIsNone(wrapper.connection)
+
+    def test_init_connection_state_delegates_to_super_once_per_alias(self):
+        wrapper_primary = _make_database_wrapper(
+            self.INSTANCE_ID,
+            self.DATABASE_ID,
+            project=self.PROJECT,
+            options={"read_only": True, "timeout": 12.5},
+            alias="primary_alias",
+            include_connect_defaults=True,
+        )
+        wrapper_secondary = _make_database_wrapper(
+            self.INSTANCE_ID,
+            self.DATABASE_ID,
+            alias="secondary_alias",
+        )
+        with (
+            mock.patch("django.db.backends.base.base.RAN_DB_VERSION_CHECK", new=set()),
+            mock.patch.object(
+                wrapper_primary,
+                "check_database_version_supported",
+                wraps=wrapper_primary.check_database_version_supported,
+            ) as check_primary,
+            mock.patch.object(
+                wrapper_secondary,
+                "check_database_version_supported",
+                wraps=wrapper_secondary.check_database_version_supported,
+            ) as check_secondary,
+        ):
+            wrapper_primary.connect()
+            first_connection = wrapper_primary.connection
+            wrapper_primary.close()
+            wrapper_primary.connect()
+            second_connection = wrapper_primary.connection
+            wrapper_primary.close()
+            wrapper_secondary.init_connection_state()
+
+        self.assertIsNot(first_connection, second_connection)
+        self.assertTrue(second_connection.read_only)
+        self.assertEqual(second_connection.timeout, 12.5)
+        check_primary.assert_called_once_with()
+        check_secondary.assert_called_once_with()
+
+    def test_connect_preserves_options_variables_and_shared_pool_ownership(self):
+        def _build_mock_database(*args, pool=None, **kwargs):
+            mock_database = mock.MagicMock()
+            mock_database._sessions_manager._pool = (
+                pool if pool is not None else mock.MagicMock()
+            )
+            return mock_database
+
+        self.mock_client.return_value.instance.return_value.database.side_effect = (
+            _build_mock_database
+        )
+        with mock.patch("django.db.backends.base.base.RAN_DB_VERSION_CHECK", new=set()):
+            for autocommit in (False, True):
+                with self.subTest(autocommit=autocommit):
+                    shared_pool = PingingPool(size=2)
+                    wrapper = _make_database_wrapper(
+                        self.INSTANCE_ID,
+                        self.DATABASE_ID,
+                        project=self.PROJECT,
+                        options={
+                            "read_only": True,
+                            "timeout": 12.5,
+                            "data_boost_enabled": True,
+                            "auto_partition_mode": True,
+                            "pool": shared_pool,
+                            "ignore_transaction_warnings": True,
+                            "transaction_tag": "reporting-tag",
+                            "isolation_level": (
+                                TransactionOptions.IsolationLevel.REPEATABLE_READ
+                            ),
+                        },
+                        alias=f"test_shared_pool_{autocommit}",
+                        autocommit=autocommit,
+                        include_connect_defaults=True,
+                    )
+                    with mock.patch.object(
+                        shared_pool, "clear", wraps=shared_pool.clear
+                    ) as mock_pool_clear:
+                        wrapper.connect()
+                        connection = wrapper.connection
+                        self.assertIsNotNone(connection)
+                        self.assertFalse(connection.is_closed)
+                        self.assertEqual(connection.autocommit, autocommit)
+                        self.assertTrue(connection.read_only)
+                        self.assertEqual(connection.timeout, 12.5)
+                        self.assertTrue(connection.data_boost_enabled)
+                        self.assertTrue(connection.auto_partition_mode)
+                        self.assertFalse(connection._own_pool)
+                        self.assertIs(
+                            connection.database._sessions_manager._pool, shared_pool
+                        )
+                        self.assertTrue(
+                            connection._connection_variables[
+                                "ignore_transaction_warnings"
+                            ]
+                        )
+                        self.assertEqual(connection.transaction_tag, "reporting-tag")
+                        self.assertEqual(
+                            connection.isolation_level,
+                            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+                        )
+                        wrapper.close()
+                        mock_pool_clear.assert_not_called()
+
+    def test_connect_owned_pool_not_cleared_on_connect_and_cleared_on_close(self):
+        self.mock_client.return_value.instance.return_value.database.side_effect = (
+            lambda *args, **kwargs: mock.MagicMock()
+        )
+        with mock.patch("django.db.backends.base.base.RAN_DB_VERSION_CHECK", new=set()):
+            for autocommit in (False, True):
+                for pool_case, pool_options in (
+                    ("omitted", {}),
+                    ("explicit_none", {"pool": None}),
+                ):
+                    with self.subTest(autocommit=autocommit, pool_case=pool_case):
+                        wrapper = _make_database_wrapper(
+                            self.INSTANCE_ID,
+                            self.DATABASE_ID,
+                            project=self.PROJECT,
+                            options={
+                                "read_only": True,
+                                "timeout": 8.0,
+                                **pool_options,
+                            },
+                            alias=f"test_owned_pool_{pool_case}_{autocommit}",
+                            autocommit=autocommit,
+                            include_connect_defaults=True,
+                        )
+                        wrapper.connect()
+                        connection = wrapper.connection
+                        pool_clear = connection.database._sessions_manager._pool.clear
+                        pool_clear.assert_not_called()
+                        self.assertEqual(connection.autocommit, autocommit)
+                        self.assertTrue(connection._own_pool)
+                        self.assertTrue(connection.read_only)
+                        self.assertEqual(connection.timeout, 8.0)
+
+                        wrapper.close()
+                        pool_clear.assert_called_once_with()
 
     def test_create_cursor(self):
         self.db_wrapper.connection = mock_connection = mock.MagicMock()
@@ -200,8 +453,6 @@ class TestBase(SpannerSimpleTestClass):
             self.assertIsNone(wrapper.get_connection_params()["project"])
 
     def test_missing_or_none_options_handled(self):
-        from django_spanner.base import DatabaseWrapper
-
         for extra_settings in ({}, {"OPTIONS": None}):
             wrapper = DatabaseWrapper(
                 {
