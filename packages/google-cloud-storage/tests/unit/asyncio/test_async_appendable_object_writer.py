@@ -970,3 +970,45 @@ class TestAsyncAppendableObjectWriter:
 
         reopened_stream.close.assert_awaited_once()
         assert not writer.is_stream_open
+
+    @pytest.mark.asyncio
+    async def test_close_cleanup_cancelled_error_marks_writer_closed_and_reraises(
+        self, mock_appendable_writer
+    ):
+        import asyncio
+        from google.api_core.retry_async import AsyncRetry
+
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        writer._is_stream_open = True
+        writer.offset = 15
+
+        initial_stream = mock.MagicMock()
+        initial_stream.is_stream_open = True
+        initial_stream.close = AsyncMock(
+            side_effect=exceptions.ServiceUnavailable("503")
+        )
+        writer.write_obj_stream = initial_stream
+
+        reopened_stream = mock.MagicMock()
+        reopened_stream.is_stream_open = True
+        reopened_stream.close = AsyncMock(side_effect=asyncio.CancelledError())
+
+        async def _reopen():
+            writer.write_obj_stream = reopened_stream
+            writer.offset = 0
+            writer._is_stream_open = True
+
+        writer.open = AsyncMock(side_effect=_reopen)
+
+        retry_policy = AsyncRetry(
+            predicate=lambda exc: isinstance(exc, exceptions.ServiceUnavailable),
+            initial=0.01,
+            maximum=0.01,
+            deadline=0.03,
+        )
+
+        with pytest.raises(asyncio.CancelledError):
+            await writer.close(retry_policy=retry_policy)
+
+        reopened_stream.close.assert_awaited_once()
+        assert not writer.is_stream_open

@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import io
 import logging
 from io import BufferedReader
@@ -656,12 +657,18 @@ class AsyncAppendableObjectWriter:
         try:
             return await retry_policy(_do_close)()
         finally:
-            if self.write_obj_stream and self.write_obj_stream.is_stream_open:
-                try:
-                    await self.write_obj_stream.close()
-                except Exception as e:
-                    logger.debug(f"Stream close during close cleanup resulted in: {e}")
-            self._is_stream_open = False
+            try:
+                if self.write_obj_stream and self.write_obj_stream.is_stream_open:
+                    try:
+                        await self.write_obj_stream.close()
+                    except (Exception, asyncio.CancelledError) as e:
+                        logger.debug(
+                            f"Stream close during close cleanup resulted in: {e}"
+                        )
+                        if isinstance(e, asyncio.CancelledError):
+                            raise
+            finally:
+                self._is_stream_open = False
 
     async def finalize(
         self,
