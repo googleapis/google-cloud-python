@@ -80,7 +80,7 @@ default:
     library_type: GAPIC_AUTO
 libraries:
   - name: bigquery-magics
-    version: 0.15.2
+    version: 0.15.3
     python:
       library_type: INTEGRATION
   - name: db-dtypes
@@ -88,7 +88,7 @@ libraries:
     python:
       library_type: INTEGRATION
   - name: django-google-spanner
-    version: 5.2.2
+    version: 5.2.3
     python:
       library_type: INTEGRATION
   - name: gapic-generator
@@ -96,7 +96,7 @@ libraries:
     python:
       library_type: CORE
   - name: gcp-sphinx-docfx-yaml
-    version: 3.4.1
+    version: 3.5.0
     python:
       library_type: OTHER
   - name: google-ads-admanager
@@ -152,7 +152,7 @@ libraries:
       metadata_name_override: analyticsdata
       default_version: v1beta
   - name: google-api-core
-    version: 2.46.0
+    version: 2.46.1
     python:
       library_type: CORE
   - name: google-apps-card
@@ -244,7 +244,7 @@ libraries:
       metadata_name_override: type
       default_version: apiVersion
   - name: google-auth
-    version: 2.63.4
+    version: 2.63.5
     python:
       library_type: AUTH
   - name: google-auth-httplib2
@@ -547,7 +547,7 @@ libraries:
     python:
       default_version: v1beta
   - name: google-cloud-bigquery
-    version: 3.47.1
+    version: 3.47.2
     python:
       library_type: GAPIC_COMBO
       metadata_name_override: bigquery
@@ -641,7 +641,7 @@ libraries:
       metadata_name_override: bigquerystorage
       default_version: v1
   - name: google-cloud-bigtable
-    version: 2.51.1
+    version: 2.52.0
     apis:
       - path: google/bigtable/v2
       - path: google/bigtable/admin/v2
@@ -865,7 +865,7 @@ libraries:
       metadata_name_override: contentwarehouse
       default_version: v1
   - name: google-cloud-core
-    version: 2.9.0
+    version: 2.9.1
     python:
       library_type: CORE
   - name: google-cloud-data-fusion
@@ -1167,7 +1167,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-firestore
-    version: 2.34.2
+    version: 2.34.3
     apis:
       - path: google/firestore/v1
       - path: google/firestore/admin/v1
@@ -1413,7 +1413,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-logging
-    version: 3.17.2
+    version: 3.17.3
     apis:
       - path: google/logging/v2
     python:
@@ -1974,7 +1974,7 @@ libraries:
       metadata_name_override: source
       default_version: v1
   - name: google-cloud-spanner
-    version: 3.72.2
+    version: 3.72.3
     apis:
       - path: google/spanner/v1
       - path: google/spanner/admin/instance/v1
@@ -2640,7 +2640,7 @@ libraries:
       metadata_name_override: grpc-iam
       default_version: apiVersion
   - name: pandas-gbq
-    version: 0.35.5
+    version: 0.35.6
     python:
       library_type: INTEGRATION
   - name: proto-plus
