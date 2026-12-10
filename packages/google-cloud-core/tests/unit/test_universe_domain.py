@@ -25,13 +25,14 @@ import pytest
 import requests
 
 import google.api_core.client_options as client_options_lib
+import google.api_core.universe
 from google.api_core.universe import EmptyUniverseError, UniverseMismatchError
 import google.auth
 from google.auth import credentials as auth_credentials
 import google.auth.compute_engine
 from google.auth.exceptions import MutualTLSChannelError
-from google.cloud import _helpers
-from google.cloud import _http
+
+from google.cloud import _helpers, _http
 from google.cloud.client import (
     _CREDENTIALS_REFRESH_TIMEOUT,
     Client,
@@ -454,44 +455,79 @@ class TestMakeSecureChannelDefaultHost:
             )
 
 
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Remove
+# TestIsGoogleapisUrl once minimum allowed google-api-core exceeds 2.46.0
+# (when _universe.py fallback is deleted).
+@pytest.mark.skipif(
+    hasattr(google.api_core.universe, "is_googleapis_host"),
+    reason="Uses upstream google.api_core.universe.is_googleapis_host (tested in google-api-core)",
+)
 class TestIsGoogleapisUrl:
+    # ruff: Ignore line length so params and IDs are easier to read and compare.
+    # fmt: off
     @pytest.mark.parametrize(
         ("url_or_target", "expected"),
         [
-            ("https://googleapis.com", True),
-            ("https://storage.googleapis.com", True),
-            ("https://storage.googleapis.com:443/v1/b", True),
-            ("HTTP://STORAGE.GOOGLEAPIS.COM", True),
-            (
-                "https://iam.googleapis.com/v1/projects/-/serviceAccounts/sa@proj.iam.gserviceaccount.com",
-                True,
-            ),
-            ("storage.googleapis.com:443", True),
-            ("google-c2p:///storage.googleapis.com", True),
-            ("dns:///storage.googleapis.com:443", True),
-            ("dns://8.8.8.8:53/storage.googleapis.com:443", True),
-            ("dns:storage.googleapis.com", True),
-            ("https://storage.apis-tpclp.goog", False),
-            ("localhost:9023", False),
-            ("https://other-googleapis.com", False),
-            ("https://googleapis.com.example.com", False),
-            ("https://storage.googleapis.com.", False),
-            ("https://-a.googleapis.com", False),
-            ("https://user@storage.googleapis.com", False),
-            ("dns://user@8.8.8.8/storage.googleapis.com:443", False),
-            ("https://storage.googleapis.com#frag", False),
-            ("https://storage.googleapis.com:notaport", False),
-            ("https://storage.googleapis.com:99999", False),
-            ("ftp://storage.googleapis.com", False),
-            ("ftp:storage.googleapis.com", False),
-            ("http:storage.googleapis.com", False),
-            ("https:///storage.googleapis.com", False),
-            ("google-c2p://storage.googleapis.com", False),
-            ("google-c2p:///storage.googleapis.com/extra", False),
-            ("storage.googleapis.com/extra", False),
-            ("", False),
-            (None, False),
+            # --- HTTP(S) & bare host:port basics ---
+            pytest.param("https://googleapis.com", True, id="apex-https"),
+            pytest.param("https://storage.googleapis.com", True, id="subdomain-https"),
+            pytest.param("https://storage.googleapis.com:443/v1/b", True, id="https-port-and-path"),
+            pytest.param("HTTP://STORAGE.GOOGLEAPIS.COM", True, id="uppercase-http"),
+            pytest.param("storage.googleapis.com:443", True, id="bare-host-port"),
+
+            # --- gRPC schemes (google-c2p, dns) ---
+            pytest.param("google-c2p:///storage.googleapis.com", True, id="c2p-scheme"),
+            pytest.param("dns:///storage.googleapis.com:443", True, id="dns-empty-authority"),
+            pytest.param("dns://8.8.8.8:53/storage.googleapis.com:443", True, id="dns-with-authority"),
+            pytest.param("dns:storage.googleapis.com", True, id="dns-opaque"),
+            pytest.param("google-c2p://storage.googleapis.com", False, id="c2p-two-slashes"),
+            pytest.param("google-c2p:///storage.googleapis.com/extra", False, id="c2p-extra-path"),
+            pytest.param("dns://8.8.8.8:badport/storage.googleapis.com", False, id="dns-invalid-authority-port"),
+
+            # --- Host & label validation ---
+            pytest.param("https://storage.googleapis.com.", True, id="https-trailing-dot"),
+            pytest.param("iam.googleapis.com.:443", True, id="bare-trailing-dot-with-port"),
+            pytest.param("https://a-b.sub.googleapis.com:443/v1", True, id="multi-subdomain-hyphen"),
+            pytest.param("https://a.googleapis.com", True, id="single-char-label"),
+            pytest.param("https://storage.apis-tpclp.goog", False, id="non-googleapis-tpc-domain"),
+            pytest.param("localhost:9023", False, id="localhost-emulator"),
+            pytest.param("https://other-googleapis.com", False, id="hyphen-prefix-spoof"),
+            pytest.param("https://googleapis.com.example.com", False, id="suffix-spoof"),
+            pytest.param("https://iam.googleapis.com../v1", False, id="double-trailing-dot"),
+            pytest.param(".", False, id="bare-single-dot"),
+            pytest.param("https://./v1", False, id="https-single-dot-host"),
+            pytest.param("https://-a.googleapis.com", False, id="leading-hyphen-label"),
+            pytest.param("https://a-.googleapis.com/v1", False, id="trailing-hyphen-label"),
+
+            # --- Userinfo (@) & fragments (#) ---
+            pytest.param("https://iam.googleapis.com/v1/projects/-/serviceAccounts/sa@proj.iam.gserviceaccount.com", True, id="at-in-https-path"),
+            pytest.param("https://user@storage.googleapis.com", False, id="userinfo-in-https-netloc"),
+            pytest.param("dns://user@8.8.8.8/storage.googleapis.com:443", False, id="userinfo-in-dns-authority"),
+            pytest.param("user@storage.googleapis.com", False, id="userinfo-in-bare-netloc"),
+            pytest.param("https://storage.googleapis.com#frag", False, id="fragment-in-url"),
+
+            # --- Ports & paths ---
+            pytest.param("https://storage.googleapis.com:notaport", False, id="https-non-numeric-port"),
+            pytest.param("https://storage.googleapis.com:99999", False, id="https-out-of-range-port"),
+            pytest.param("storage.googleapis.com/extra", False, id="bare-extra-path"),
+
+            # --- Sanitization (whitespace, control chars, backslashes, homoglyphs) ---
+            pytest.param("pub\nsub.googleapis.com:443", False, id="ascii-whitespace-newline"),
+            pytest.param("https://storage.googleapis.com/ v1", False, id="printable-space-in-path"),
+            pytest.param("pubsub\u200b.googleapis.com:443", False, id="non-printable-zwsp"),
+            pytest.param("https://evil.com\\googleapis.com/v1", False, id="backslash-in-url"),
+            pytest.param("googleapi\u017f.com", False, id="homoglyph-long-s"),
+            pytest.param("https://googleap\u0130s.com/v1", False, id="homoglyph-dotted-i"),
+
+            # --- Malformed schemes & empty/null ---
+            pytest.param("ftp://storage.googleapis.com", False, id="unknown-scheme-with-slashes"),
+            pytest.param("ftp:storage.googleapis.com", False, id="unknown-scheme-no-slashes"),
+            pytest.param("http:storage.googleapis.com", False, id="http-missing-slashes"),
+            pytest.param("https:///storage.googleapis.com", False, id="https-empty-netloc"),
+            pytest.param("", False, id="empty-string"),
+            pytest.param(None, False, id="none-input"),
         ],
     )
+    # fmt: on
     def test_is_googleapis_url(self, url_or_target: Any, expected: bool) -> None:
         assert _http._is_googleapis_url(url_or_target) is expected
