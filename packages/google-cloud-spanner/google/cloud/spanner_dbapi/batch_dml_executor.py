@@ -81,12 +81,16 @@ def run_batch_dml(cursor: "Cursor", statements: List[Statement]):
     :type statements: List[Statement]
     :param statements: list of statements to execute in batch
     """
-    from google.cloud.spanner_dbapi import OperationalError
+    from google.cloud.spanner_dbapi import OperationalError, ProgrammingError
 
+    connection = cursor.connection
+    if connection.read_only:
+        raise ProgrammingError(
+            "Cannot execute DML statements when the connection is in read-only mode"
+        )
     many_result_set = StreamedManyResultSets()
     if not statements:
         return many_result_set
-    connection = cursor.connection
     statements_tuple = []
     for statement in statements:
         statements_tuple.append(statement.get_tuple())
