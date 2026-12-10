@@ -269,6 +269,18 @@
         }
       ]
     },
+    "packages/google-cloud-agentregistryendpoint": {
+      "component": "google-cloud-agentregistryendpoint",
+      "extra-files": [
+        "google/cloud/agentregistryendpoint/gapic_version.py",
+        "google/cloud/agentregistryendpoint_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.agentregistryendpoint.v1.json",
+          "type": "json"
+        }
+      ]
+    },
     "packages/google-cloud-alloydb": {
       "component": "google-cloud-alloydb",
       "extra-files": [
@@ -1248,6 +1260,18 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.deploy.v1.json",
+          "type": "json"
+        }
+      ]
+    },
+    "packages/google-cloud-designcenter": {
+      "component": "google-cloud-designcenter",
+      "extra-files": [
+        "google/cloud/designcenter/gapic_version.py",
+        "google/cloud/designcenter_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.designcenter.v1.json",
           "type": "json"
         }
       ]
@@ -2990,6 +3014,18 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.translation.v3beta1.json",
+          "type": "json"
+        }
+      ]
+    },
+    "packages/google-cloud-universalledger": {
+      "component": "google-cloud-universalledger",
+      "extra-files": [
+        "google/cloud/universalledger/gapic_version.py",
+        "google/cloud/universalledger_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.universalledger.v1.json",
           "type": "json"
         }
       ]

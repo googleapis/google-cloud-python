@@ -58,6 +58,12 @@ from google.cloud.chronicle_v1.services.featured_content_native_dashboard_servic
 from google.cloud.chronicle_v1.services.featured_content_native_dashboard_service.client import (
     FeaturedContentNativeDashboardServiceClient,
 )
+from google.cloud.chronicle_v1.services.featured_content_rule_service.async_client import (
+    FeaturedContentRuleServiceAsyncClient,
+)
+from google.cloud.chronicle_v1.services.featured_content_rule_service.client import (
+    FeaturedContentRuleServiceClient,
+)
 from google.cloud.chronicle_v1.services.feeds_service.async_client import (
     FeedsServiceAsyncClient,
 )
@@ -96,6 +102,10 @@ from google.cloud.chronicle_v1.services.rule_service.async_client import (
     RuleServiceAsyncClient,
 )
 from google.cloud.chronicle_v1.services.rule_service.client import RuleServiceClient
+from google.cloud.chronicle_v1.services.search_service.async_client import (
+    SearchServiceAsyncClient,
+)
+from google.cloud.chronicle_v1.services.search_service.client import SearchServiceClient
 from google.cloud.chronicle_v1.types.big_query_export import (
     BigQueryExport,
     BigQueryExportPackage,
@@ -104,6 +114,12 @@ from google.cloud.chronicle_v1.types.big_query_export import (
     LatestExportJobState,
     ProvisionBigQueryExportRequest,
     UpdateBigQueryExportRequest,
+)
+from google.cloud.chronicle_v1.types.curated_rule import (
+    CuratedRule,
+    CuratedRulePrecision,
+    MitreTactic,
+    MitreTechnique,
 )
 from google.cloud.chronicle_v1.types.dashboard_chart import (
     AxisType,
@@ -195,6 +211,7 @@ from google.cloud.chronicle_v1.types.data_table import (
 from google.cloud.chronicle_v1.types.entity import (
     CreateWatchlistRequest,
     DeleteWatchlistRequest,
+    Entity,
     GetWatchlistRequest,
     ListWatchlistsRequest,
     ListWatchlistsResponse,
@@ -202,6 +219,7 @@ from google.cloud.chronicle_v1.types.entity import (
     Watchlist,
     WatchlistUserPreferences,
 )
+from google.cloud.chronicle_v1.types.event import Event
 from google.cloud.chronicle_v1.types.featured_content_metadata import (
     FeaturedContentMetadata,
 )
@@ -212,6 +230,13 @@ from google.cloud.chronicle_v1.types.featured_content_native_dashboard import (
     InstallFeaturedContentNativeDashboardResponse,
     ListFeaturedContentNativeDashboardsRequest,
     ListFeaturedContentNativeDashboardsResponse,
+)
+from google.cloud.chronicle_v1.types.featured_content_rule import (
+    FeaturedContentRule,
+    ListFeaturedContentRulesRequest,
+    ListFeaturedContentRulesResponse,
+    RuleEntitlement,
+    RuleSet,
 )
 from google.cloud.chronicle_v1.types.feed import (
     AdditionalS3AccessKeySecretAuth,
@@ -471,6 +496,31 @@ from google.cloud.chronicle_v1.types.rule_execution_error import (
     ListRuleExecutionErrorsResponse,
     RuleExecutionError,
 )
+from google.cloud.chronicle_v1.types.search import (
+    ColumnNames,
+    ColumnSchema,
+    ColumnType,
+    DataTableExportMetadata,
+    DataTableRecord,
+    DetectionRecord,
+    EntityContextRecord,
+    EventRecord,
+    JoinRecord,
+    ListSearchedResultsRequest,
+    ListSearchedResultsResponse,
+    QueryDialect,
+    ResultRow,
+    SearchDataTableRowCell,
+    SearchedResult,
+    SearchOperationMetadata,
+    SearchRequest,
+    SearchSession,
+    SearchSessionMetadata,
+    StatsColumnData,
+    StatsRecord,
+    TableMetadata,
+)
+from google.cloud.chronicle_v1.types.simulated_data import SimulatedDataVisibility
 
 __all__ = (
     "BigQueryExportServiceClient",
@@ -487,6 +537,8 @@ __all__ = (
     "EntityServiceAsyncClient",
     "FeaturedContentNativeDashboardServiceClient",
     "FeaturedContentNativeDashboardServiceAsyncClient",
+    "FeaturedContentRuleServiceClient",
+    "FeaturedContentRuleServiceAsyncClient",
     "FeedsServiceClient",
     "FeedsServiceAsyncClient",
     "FindingsRefinementServiceClient",
@@ -501,6 +553,8 @@ __all__ = (
     "RuleExecutionErrorServiceAsyncClient",
     "RuleServiceClient",
     "RuleServiceAsyncClient",
+    "SearchServiceClient",
+    "SearchServiceAsyncClient",
     "BigQueryExport",
     "DataSourceExportSettings",
     "GetBigQueryExportRequest",
@@ -508,6 +562,10 @@ __all__ = (
     "UpdateBigQueryExportRequest",
     "BigQueryExportPackage",
     "LatestExportJobState",
+    "CuratedRule",
+    "MitreTactic",
+    "MitreTechnique",
+    "CuratedRulePrecision",
     "BatchGetDashboardChartsRequest",
     "BatchGetDashboardChartsResponse",
     "Button",
@@ -589,12 +647,14 @@ __all__ = (
     "DataTableUpdateSource",
     "CreateWatchlistRequest",
     "DeleteWatchlistRequest",
+    "Entity",
     "GetWatchlistRequest",
     "ListWatchlistsRequest",
     "ListWatchlistsResponse",
     "UpdateWatchlistRequest",
     "Watchlist",
     "WatchlistUserPreferences",
+    "Event",
     "FeaturedContentMetadata",
     "FeaturedContentNativeDashboard",
     "GetFeaturedContentNativeDashboardRequest",
@@ -602,6 +662,11 @@ __all__ = (
     "InstallFeaturedContentNativeDashboardResponse",
     "ListFeaturedContentNativeDashboardsRequest",
     "ListFeaturedContentNativeDashboardsResponse",
+    "FeaturedContentRule",
+    "ListFeaturedContentRulesRequest",
+    "ListFeaturedContentRulesResponse",
+    "RuleSet",
+    "RuleEntitlement",
     "AdditionalS3AccessKeySecretAuth",
     "AmazonKinesisFirehoseSettings",
     "AmazonS3Settings",
@@ -849,4 +914,27 @@ __all__ = (
     "ListRuleExecutionErrorsRequest",
     "ListRuleExecutionErrorsResponse",
     "RuleExecutionError",
+    "ColumnNames",
+    "ColumnSchema",
+    "ColumnType",
+    "DataTableExportMetadata",
+    "DataTableRecord",
+    "DetectionRecord",
+    "EntityContextRecord",
+    "EventRecord",
+    "JoinRecord",
+    "ListSearchedResultsRequest",
+    "ListSearchedResultsResponse",
+    "ResultRow",
+    "SearchDataTableRowCell",
+    "SearchedResult",
+    "SearchOperationMetadata",
+    "SearchRequest",
+    "SearchSession",
+    "SearchSessionMetadata",
+    "StatsColumnData",
+    "StatsRecord",
+    "TableMetadata",
+    "QueryDialect",
+    "SimulatedDataVisibility",
 )

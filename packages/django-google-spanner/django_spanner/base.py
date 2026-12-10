@@ -175,14 +175,6 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         """
         return self.Database.connect(**conn_params)
 
-    def init_connection_state(self):
-        """Initialize the state of the existing connection."""
-        autocommit = self.connection.autocommit
-        self.connection.close()
-        database = self.connection.database
-        self.connection.__init__(self.connection.instance, database)
-        self.connection.autocommit = autocommit
-
     def create_cursor(self, name=None):
         """Create a new Database cursor.
 

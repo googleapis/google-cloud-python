@@ -23,7 +23,7 @@ jobs:
 
       # Version of librarian is pulled from librarian.yaml,
       # action is pinned to commit SHA to satisfy blanket security policy.
-      - uses: googleapis/librarian@c54791693e09a76a7403f3dc81c7c97782908b3d # v0.53.0
+      - uses: googleapis/librarian@c5f9ca8f43c6a41b63a1092bc0d1fa61c90f0d8f # v0.55.0
 
       - name: Run librarian tidy
         if: steps.changes.outputs.librarian == 'true'
