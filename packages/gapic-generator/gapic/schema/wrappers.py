@@ -1245,8 +1245,9 @@ class RoutingParameter:
             return ".*"
         if "*" in segment:
             return "[^/]+"
-        # Otherwise it's collection ID segment: transformed identically.
-        return segment
+        # Otherwise it's a literal (e.g. a collection ID) and must match
+        # verbatim, so characters like "." can't act as regex syntax.
+        return re.escape(segment)
 
     def _merge_segments(self, segments):
         acc = segments[0]
