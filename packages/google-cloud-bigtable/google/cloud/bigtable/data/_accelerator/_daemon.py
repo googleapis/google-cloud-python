@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from typing import Any, Mapping, Sequence
 
 import grpc
@@ -159,8 +160,12 @@ def _uds_target(uds_path: str) -> str:
     Windows path and ``C:`` parses as the authority, so channel construction
     fails outright with "authority-based URIs not supported by the unix
     scheme". ``unix:`` takes the remainder as a plain path on every platform.
+
+    Percent-encode URI-significant characters (such as ``#``, ``?``, and ``%``)
+    so gRPC's URI parser does not split the path at fragments/queries or
+    percent-decode literal ``%XX`` sequences in ``$TMPDIR``.
     """
-    return f"unix:{uds_path}"
+    return "unix:" + urllib.parse.quote(uds_path, safe="/:\\")
 
 
 class AcceleratorDaemon:

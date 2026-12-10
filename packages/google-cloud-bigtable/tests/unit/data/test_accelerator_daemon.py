@@ -950,6 +950,41 @@ class TestWindows:
         # is the expected outcome. A malformed target fails earlier, as UNKNOWN.
         assert exc_info.value.code() == grpc.StatusCode.UNAVAILABLE
 
+    @pytest.mark.parametrize(
+        "dirname,expected_encoded",
+        [
+            ("dir#1", "dir%231"),
+            ("dir?1", "dir%3F1"),
+            ("dir%201", "dir%25201"),
+        ],
+    )
+    def test_uds_target_escapes_uri_special_chars(
+        self, tmp_path, dirname, expected_encoded
+    ):
+        """Paths with #, ?, or %XX must be percent-encoded for gRPC's URI parser."""
+        from concurrent import futures
+
+        import grpc
+
+        sub = tmp_path / dirname
+        sub.mkdir()
+        sock = sub / _daemon._SOCKET_FILENAME
+        target = _daemon._uds_target(str(sock))
+        assert expected_encoded in target
+
+        with futures.ThreadPoolExecutor(max_workers=1) as executor:
+            server = grpc.server(executor)
+            server.add_insecure_port(target)
+            server.start()
+            try:
+                assert sock.exists()
+                d = _make_daemon(tmp_path)
+                d._proc = unittest.mock.Mock(**{"poll.return_value": None})
+                d._uds_path = str(sock)
+                d._wait_until_ready(5.0)
+            finally:
+                server.stop(None)
+
 
 class TestWaitUntilReadyBackoff:
     def test_passes_capped_reconnect_backoff_options(self, tmp_path, monkeypatch):
