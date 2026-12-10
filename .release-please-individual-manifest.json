@@ -15,7 +15,7 @@
   "packages/google-cloud-bigtable+FILLER": "0.0.0",
   "packages/google-cloud-datastore": "2.27.2",
   "packages/google-cloud-datastore+FILLER": "0.0.0",
-  "packages/google-cloud-firestore": "2.34.2",
+  "packages/google-cloud-firestore": "2.34.3",
   "packages/google-cloud-firestore+FILLER": "0.0.0",
   "packages/google-cloud-logging": "3.17.2",
   "packages/google-cloud-logging+FILLER": "0.0.0",
