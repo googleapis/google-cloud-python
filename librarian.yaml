@@ -96,7 +96,7 @@ libraries:
     python:
       library_type: CORE
   - name: gcp-sphinx-docfx-yaml
-    version: 3.4.1
+    version: 3.5.0
     python:
       library_type: OTHER
   - name: google-ads-admanager
@@ -152,7 +152,7 @@ libraries:
       metadata_name_override: analyticsdata
       default_version: v1beta
   - name: google-api-core
-    version: 2.46.0
+    version: 2.46.1
     python:
       library_type: CORE
   - name: google-apps-card
@@ -865,7 +865,7 @@ libraries:
       metadata_name_override: contentwarehouse
       default_version: v1
   - name: google-cloud-core
-    version: 2.9.0
+    version: 2.9.1
     python:
       library_type: CORE
   - name: google-cloud-data-fusion
