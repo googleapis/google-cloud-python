@@ -480,4 +480,17 @@ replacements:
       google-cloud-logging>=3
       grpcio>=1
     count: 2
+  - paths: [
+      "packages/google-cloud-translate/noxfile.py",
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+    count: 2
 
