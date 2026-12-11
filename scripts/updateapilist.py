@@ -88,7 +88,7 @@ class CloudClient:
     def __init__(self, repo: dict):
         self.repo = repo["repo"]
         # For now, strip out "Google Cloud" to standardize the titles
-        name = repo.get("name_pretty") or repo.get("distribution_name", "")
+        name = repo.get("name_pretty") or repo["distribution_name"]
         self.title = name.replace("Google ", "").replace("Cloud ", "")
         self.release_level = repo["release_level"]
         self.distribution_name = repo["distribution_name"]
