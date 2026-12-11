@@ -169,3 +169,13 @@ class TestByteCursor:
             match="Unexpected checksum mismatch.",
         ):
             byte_cursor.consume(batch_response(b"foo", checksum=1234))
+
+    def test__proto_rows_batch__returns_bytes(self):
+        byte_cursor = _ByteCursor()
+        batches = byte_cursor.consume(
+            batch_response(b"abc", token=b"token1", checksum=checksum(b"abc"))
+        )
+        assert batches is not None
+        assert len(batches) == 1
+        assert isinstance(batches[0], bytes)
+        assert batches[0] == b"abc"
