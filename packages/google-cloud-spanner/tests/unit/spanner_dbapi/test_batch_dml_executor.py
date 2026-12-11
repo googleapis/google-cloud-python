@@ -15,8 +15,17 @@
 import unittest
 from unittest import mock
 
+from google.api_core.exceptions import Aborted
+from google.protobuf import any_pb2
+from google.protobuf.duration_pb2 import Duration
+from google.rpc import code_pb2, status_pb2
+from google.rpc.error_details_pb2 import ErrorInfo, RetryInfo
+
 from google.cloud.spanner_dbapi import ProgrammingError
-from google.cloud.spanner_dbapi.batch_dml_executor import BatchDmlExecutor
+from google.cloud.spanner_dbapi.batch_dml_executor import (
+    BatchDmlExecutor,
+    _aborted_from_status,
+)
 from google.cloud.spanner_dbapi.parsed_statement import (
     ParsedStatement,
     Statement,
@@ -52,3 +61,39 @@ class TestBatchDmlExecutor(unittest.TestCase):
         )
 
         self.assertEqual(self._under_test._statements, [statement])
+
+    def test_aborted_from_status_unpacks_retry_info_without_raw_protobuf_bytes(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=2))
+        packed_retry_info = any_pb2.Any()
+        packed_retry_info.Pack(retry_info)
+        packed_error_info = any_pb2.Any()
+        packed_error_info.Pack(ErrorInfo(reason="ABORTED"))
+        status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="batch aborted",
+            details=[packed_retry_info, packed_error_info],
+        )
+
+        aborted_exception = _aborted_from_status(status)
+
+        self.assertIsInstance(aborted_exception, Aborted)
+        self.assertEqual(aborted_exception.details, [retry_info])
+        self.assertNotIn("type_url", str(aborted_exception))
+        self.assertIn("retry_delay", str(aborted_exception))
+
+    def test_aborted_from_status_skips_corrupt_packed_retry_info(self):
+        corrupt_detail = any_pb2.Any(
+            type_url=f"type.googleapis.com/{RetryInfo.DESCRIPTOR.full_name}",
+            value=b"\xff\xff\xff",
+        )
+        status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="batch aborted",
+            details=[corrupt_detail],
+        )
+
+        aborted_exception = _aborted_from_status(status)
+
+        self.assertIsInstance(aborted_exception, Aborted)
+        self.assertEqual(aborted_exception.message, "batch aborted")
+        self.assertEqual(aborted_exception.details, [])
