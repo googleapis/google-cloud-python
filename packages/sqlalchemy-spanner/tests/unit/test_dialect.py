@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import warnings
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -19,7 +20,7 @@ import pytest
 import sqlalchemy as sa
 import sqlparse
 from google.cloud.spanner_dbapi import parse_utils
-from google.cloud.spanner_v1 import param_types
+from google.cloud.spanner_v1 import TransactionOptions, param_types
 from sqlalchemy.engine.base import Connection, Engine
 from sqlalchemy.engine.reflection import ObjectKind
 from sqlalchemy.exc import NoSuchTableError
@@ -1593,3 +1594,89 @@ class TestSpannerDialect(fixtures.TestBase):
             call_args.kwargs["params"],
             {"table_schema": malicious_schema, "table_names": [malicious_table]},
         )
+
+    @pytest.mark.parametrize("stale_attr", ["committed", "rolled_back"])
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_do_rollback_clears_queued_ddl_and_begin_state_with_stale_transaction(
+        self, stale_attr, wrapped
+    ):
+        """do_rollback must not skip rollback when _transaction is stale."""
+        dialect = SpannerDialect()
+        mock_database = MagicMock()
+        mock_database.name = "projects/p/instances/i/databases/d"
+        conn = spanner_dbapi.Connection(MagicMock(), mock_database)
+        conn.autocommit = False
+
+        stale_tx = MagicMock()
+        stale_tx.committed = (
+            "2026-01-01T00:00:00Z" if stale_attr == "committed" else None
+        )
+        stale_tx.rolled_back = stale_attr == "rolled_back"
+        conn._transaction = stale_tx
+        conn._spanner_transaction_started = False
+        conn._ddl_statements = ["CREATE TABLE leaked (id INT64) PRIMARY KEY (id)"]
+        conn.begin(isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ)
+
+        target = SimpleNamespace(connection=conn) if wrapped else conn
+        dialect.do_rollback(target)
+
+        stale_tx.rollback.assert_not_called()
+        eq_(conn._ddl_statements, [])
+        eq_(conn._transaction_begin_marked, False)
+        assert conn._transaction_isolation_level is None
+
+    def test_do_rollback_autocommit_with_explicit_begin_clears_state(self):
+        """Explicit BEGIN in autocommit rolls back even with stale _transaction."""
+        dialect = SpannerDialect()
+        mock_database = MagicMock()
+        mock_database.name = "projects/p/instances/i/databases/d"
+        conn = spanner_dbapi.Connection(MagicMock(), mock_database)
+        conn.autocommit = True
+
+        stale_tx = MagicMock()
+        stale_tx.committed = "2026-01-01T00:00:00Z"
+        stale_tx.rolled_back = False
+        conn._transaction = stale_tx
+        conn._spanner_transaction_started = False
+        conn.begin(isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ)
+        conn._ddl_statements = ["CREATE TABLE leaked (id INT64) PRIMARY KEY (id)"]
+
+        dialect.do_rollback(conn)
+
+        stale_tx.rollback.assert_not_called()
+        eq_(conn._ddl_statements, [])
+        eq_(conn._transaction_begin_marked, False)
+        assert conn._transaction_isolation_level is None
+
+    def test_do_rollback_autocommit_without_begin_is_noop(self):
+        """Autocommit mode with no active transaction skips rollback without warning."""
+        dialect = SpannerDialect()
+        mock_database = MagicMock()
+        mock_database.name = "projects/p/instances/i/databases/d"
+        conn = spanner_dbapi.Connection(MagicMock(), mock_database)
+        conn.autocommit = True
+        conn.rollback = MagicMock(wraps=conn.rollback)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            dialect.do_rollback(conn)
+
+        conn.rollback.assert_not_called()
+        eq_(caught, [])
+
+    def test_do_rollback_closed_connection_is_noop(self):
+        """Already-closed connections skip rollback cleanly."""
+        dialect = SpannerDialect()
+        mock_database = MagicMock()
+        mock_database.name = "projects/p/instances/i/databases/d"
+        conn = spanner_dbapi.Connection(MagicMock(), mock_database)
+        stale_tx = MagicMock()
+        stale_tx.committed = None
+        stale_tx.rolled_back = True
+        conn._transaction = stale_tx
+        conn._spanner_transaction_started = True
+        conn.is_closed = True
+
+        dialect.do_rollback(conn)
+
+        stale_tx.rollback.assert_not_called()

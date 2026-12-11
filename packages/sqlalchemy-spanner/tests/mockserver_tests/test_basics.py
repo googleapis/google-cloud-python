@@ -22,6 +22,7 @@ from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import (
     CreateSessionRequest,
     ExecuteSqlRequest,
+    TransactionOptions,
     TypeCode,
 )
 from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
@@ -497,3 +498,86 @@ class TestBasics(MockServerTestBase):
             "STRING",
             execute_request.param_types["table_names"].array_element_type.code.name,
         )
+
+    def test_pooled_rollback_discards_queued_ddl_after_prior_commit(self):
+        insert_sql = "INSERT INTO singers (id, name) VALUES (1, 'Alice')"
+        add_update_count(insert_sql, 1)
+        engine = create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            connect_args={"client": self.client, "logger": MockServerTestBase.logger},
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+        )
+        try:
+            # Checkout 1 commits an RW txn, leaving stale _transaction.committed.
+            with engine.begin() as conn:
+                raw_conn_1 = conn.connection.connection
+                conn.execute(text(insert_sql))
+            assert raw_conn_1._transaction.committed is not None
+
+            # Checkout 2 queues DDL and exits without committing (pool return rollback).
+            with engine.connect() as conn:
+                assert conn.connection.connection is raw_conn_1
+                conn.execute(
+                    text("CREATE TABLE leaked_on_return (id INT64) PRIMARY KEY (id)")
+                )
+
+            # Checkout 3 queues DDL and calls explicit rollback().
+            with engine.connect() as conn:
+                assert conn.connection.connection is raw_conn_1
+                conn.execute(
+                    text("CREATE TABLE leaked_on_rollback (id INT64) PRIMARY KEY (id)")
+                )
+                conn.rollback()
+
+            # Checkout 4 commits a normal RW transaction; no abandoned DDL may run.
+            with engine.begin() as conn:
+                assert conn.connection.connection is raw_conn_1
+                conn.execute(text(insert_sql))
+
+            eq_(0, len(self.database_admin_service.requests))
+        finally:
+            engine.dispose()
+
+    def test_pooled_rollback_clears_begin_state_after_prior_commit(self):
+        insert_sql = "INSERT INTO singers (id, name) VALUES (1, 'Alice')"
+        add_update_count(insert_sql, 1)
+        engine = create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            connect_args={"client": self.client, "logger": MockServerTestBase.logger},
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+        )
+        try:
+            # Checkout 1 commits an RW txn, leaving stale _transaction.committed.
+            with engine.begin() as conn:
+                raw_conn_1 = conn.connection.connection
+                conn.execute(text(insert_sql))
+            assert raw_conn_1._transaction.committed is not None
+
+            # Checkout 2 issues BEGIN with a custom isolation level, then rolls back.
+            with engine.connect() as conn:
+                assert conn.connection.connection is raw_conn_1
+                conn.execute(text("BEGIN ISOLATION LEVEL REPEATABLE READ"))
+
+            # Checkout 3 reuses the pooled connection and starts a new transaction.
+            self.spanner_service.clear_requests()
+            with engine.begin() as conn:
+                assert conn.connection.connection is raw_conn_1
+                conn.execute(text("BEGIN"))
+                conn.execute(text(insert_sql))
+
+            execute_requests = [
+                req
+                for req in self.spanner_service.requests
+                if isinstance(req, ExecuteSqlRequest)
+            ]
+            eq_(1, len(execute_requests))
+            eq_(
+                TransactionOptions.IsolationLevel.ISOLATION_LEVEL_UNSPECIFIED,
+                execute_requests[0].transaction.begin.isolation_level,
+            )
+        finally:
+            engine.dispose()
