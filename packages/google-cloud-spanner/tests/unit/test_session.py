@@ -1193,6 +1193,9 @@ class TestSession(OpenTelemetryBase):
             b"",
         )
 
+        with self.assertRaisesRegex(TypeError, r"positional arguments"):
+            multiplexed_session.transaction(None, previous_transaction_id)
+
     def test_run_in_transaction_callback_raises_non_gax_error(self):
         TABLE_NAME = "citizens"
         COLUMNS = ["email", "first_name", "last_name", "age"]

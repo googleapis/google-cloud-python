@@ -67,7 +67,7 @@ class Transaction(_SnapshotBase, _BatchBase):
     :type session: :class:`~google.cloud.spanner_v1.session.Session`
     :param session: the session used to perform the commit
 
-    :type client_context: :class:`~google.cloud.spanner_v1.client_context.ClientContext`
+    :type client_context: :class:`~google.cloud.spanner_v1.types.RequestOptions.ClientContext` or :class:`dict`
     :param client_context: (Optional) client context to use for the transaction.
 
     :type _previous_transaction_id: Optional[bytes]
@@ -96,6 +96,7 @@ class Transaction(_SnapshotBase, _BatchBase):
         self,
         session: Any,
         client_context: Any = None,
+        *,
         _previous_transaction_id: Optional[bytes] = None,
     ) -> None:
         super(Transaction, self).__init__(

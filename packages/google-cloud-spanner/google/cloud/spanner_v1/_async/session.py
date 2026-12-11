@@ -509,11 +509,12 @@ class Session(object):
     def transaction(
         self,
         client_context: Any = None,
+        *,
         _previous_transaction_id: Optional[bytes] = None,
     ) -> Transaction:
         """Create a transaction to perform a set of reads and writes.
 
-        :type client_context: :class:`~google.cloud.spanner_v1.client_context.ClientContext`
+        :type client_context: :class:`~google.cloud.spanner_v1.types.RequestOptions.ClientContext` or :class:`dict`
         :param client_context: (Optional) client context to use for the transaction.
 
         :type _previous_transaction_id: Optional[bytes]
@@ -548,7 +549,7 @@ class Session(object):
     ) -> Transaction:
         """Create and configure a transaction instance for a single attempt.
 
-        :type client_context: :class:`~google.cloud.spanner_v1.client_context.ClientContext`
+        :type client_context: :class:`~google.cloud.spanner_v1.types.RequestOptions.ClientContext` or :class:`dict`
         :param client_context: (Optional) client context to use for the transaction.
 
         :type transaction_tag: str

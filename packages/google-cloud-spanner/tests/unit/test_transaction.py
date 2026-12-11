@@ -163,6 +163,9 @@ class TestTransaction(OpenTelemetryBase):
                     expected_id,
                 )
 
+        with self.assertRaisesRegex(TypeError, r"positional arguments"):
+            Transaction(_Session(database), None, TRANSACTION_ID)
+
     def test_begin_already_rolled_back(self):
         session = _Session()
         transaction = self._make_one(session)
