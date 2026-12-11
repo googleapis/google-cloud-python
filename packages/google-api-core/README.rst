@@ -21,7 +21,6 @@ See `pyproject.toml <https://github.com/googleapis/google-cloud-python/blob/main
 
 Unsupported Python Versions
 ---------------------------
-Python <= 3.9
 
 The last version of this library compatible with Python 2.7 and 3.5 is
 `google-api-core==1.31.1`.

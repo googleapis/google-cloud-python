@@ -60,7 +60,6 @@ See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packa
 
 Unsupported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.9
 
 If you are using an `end-of-life`_
 version of Python, we recommend that you update as soon as possible to an actively supported version.

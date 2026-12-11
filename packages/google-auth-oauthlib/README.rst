@@ -32,11 +32,6 @@ Supported Python Versions
 See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-auth-oauthlib/setup.py>`_ for supported Python versions.
 
 
-Unsupported Python Versions
----------------------------
-
-Python == 2.7, Python <= 3.9.
-
 
 License
 -------

@@ -18,11 +18,6 @@ Supported Python Versions
 -------------------------
 See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-resumable-media/setup.py>`_ for supported Python versions.
 
-Unsupported Python Versions
----------------------------
-
-Python <= 3.9
-
 
 License
 -------

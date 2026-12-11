@@ -33,7 +33,3 @@ to `Python Development Environment Setup Guide`_ for Google Cloud Platform.
 Supported Python Versions
 -------------------------
 See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-core/setup.py>`_ for supported Python versions.
-
-Unsupported Python Versions
----------------------------
-Python <= 3.9
