@@ -80,6 +80,9 @@ def test_to_grpc_metadata():
         ("\\", "=", "%5C=%3D"),
         (b"hello", "world", "hello=world"),
         ("✔️", "✌️", "%E2%9C%94%EF%B8%8F=%E2%9C%8C%EF%B8%8F"),
+        ("k", "hello world", "k=hello%20world"),
+        ("header", "hello world~1", "header=hello%20world~1"),
+        ("hello world", "v", "hello%20world=v"),
     ],
 )
 def test__urlencode_param(key, value, expected):
