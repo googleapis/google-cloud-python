@@ -16,7 +16,10 @@ import unittest
 from unittest import mock
 
 from google.cloud.spanner_dbapi import ProgrammingError
-from google.cloud.spanner_dbapi.batch_dml_executor import BatchDmlExecutor
+from google.cloud.spanner_dbapi.batch_dml_executor import (
+    BatchDmlExecutor,
+    run_batch_dml,
+)
 from google.cloud.spanner_dbapi.parsed_statement import (
     ParsedStatement,
     Statement,
@@ -52,3 +55,32 @@ class TestBatchDmlExecutor(unittest.TestCase):
         )
 
         self.assertEqual(self._under_test._statements, [statement])
+
+
+class TestRunBatchDml(unittest.TestCase):
+    def _make_cursor(self, read_only, autocommit=True):
+        cursor = mock.Mock()
+        cursor.connection.read_only = read_only
+        cursor.connection._client_transaction_started = not autocommit
+        return cursor
+
+    def test_run_batch_dml_read_only(self):
+        for statements in ([Statement("INSERT INTO t (c) VALUES (1)")], []):
+            for autocommit in (True, False):
+                with self.subTest(statements=statements, autocommit=autocommit):
+                    cursor = self._make_cursor(read_only=True, autocommit=autocommit)
+
+                    with self.assertRaisesRegex(ProgrammingError, "read-only mode"):
+                        run_batch_dml(cursor, statements)
+
+                    cursor.connection.database.run_in_transaction.assert_not_called()
+                    cursor.connection.transaction_checkout.assert_not_called()
+
+    def test_run_batch_dml_empty_statements(self):
+        cursor = self._make_cursor(read_only=False)
+
+        result = run_batch_dml(cursor, [])
+
+        self.assertEqual([], list(result))
+        cursor.connection.database.run_in_transaction.assert_not_called()
+        cursor.connection.transaction_checkout.assert_not_called()

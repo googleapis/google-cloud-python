@@ -3597,6 +3597,58 @@ class TestClient(unittest.TestCase):
             policy["url"], f"https://storage.{UNIVERSE_DOMAIN}/{BUCKET_NAME}/"
         )
 
+    def test_get_signed_policy_v4_with_access_token_and_padded_universe_domain(self):
+        import datetime
+
+        from google.auth import transport
+
+        BUCKET_NAME = "bucket-name"
+        BLOB_NAME = "object-name"
+        UNIVERSE_DOMAIN = "example.com"
+
+        project = "PROJECT"
+        credentials = _make_credentials(
+            project=project, universe_domain=UNIVERSE_DOMAIN
+        )
+        with mock.patch.dict(
+            "os.environ", {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}, clear=True
+        ):
+            client = self._make_one(
+                credentials=credentials,
+                client_options={"universe_domain": f"  {UNIVERSE_DOMAIN}  "},
+            )
+
+        response = mock.create_autospec(transport.Response, instance=True)
+        response.status = http.client.OK
+        response.data = json.dumps({"signedBlob": "DEADBEEF"}).encode("utf-8")
+        request = mock.create_autospec(transport.Request)
+        request.return_value = response
+
+        # The client strips the universe domain once, so the signBlob request
+        # and the policy URL use the same value.
+        dtstamps_patch, now_patch, expire_secs_patch = _time_functions_patches()
+        with dtstamps_patch, now_patch, expire_secs_patch:
+            with mock.patch(
+                "google.auth.transport.requests.Request", return_value=request
+            ):
+                policy = client.generate_signed_post_policy_v4(
+                    BUCKET_NAME,
+                    BLOB_NAME,
+                    expiration=datetime.datetime(2020, 3, 12),
+                    service_account_email="test@example.com",
+                    access_token="example-token",
+                )
+
+        request.assert_called_once()
+        self.assertEqual(
+            request.call_args.kwargs["url"],
+            f"https://iamcredentials.{UNIVERSE_DOMAIN}/v1/projects/-/"
+            "serviceAccounts/test@example.com:signBlob?alt=json",
+        )
+        self.assertEqual(
+            policy["url"], f"https://storage.{UNIVERSE_DOMAIN}/{BUCKET_NAME}/"
+        )
+
     def test_list_buckets_w_partial_success(self):
         from google.cloud.storage.client import _buckets_page_start, _item_to_bucket
 
