@@ -16,12 +16,11 @@ from __future__ import print_function
 
 import glob
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Callable, Dict, Optional
 
 import nox
-
 
 # WARNING - WARNING - WARNING - WARNING - WARNING
 # WARNING - WARNING - WARNING - WARNING - WARNING
@@ -89,12 +88,12 @@ def get_pytest_env_vars() -> Dict[str, str]:
 
 # DO NOT EDIT - automatically generated.
 # All versions used to test samples.
-ALL_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+ALL_PYTHON = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 # Any default versions that should be ignored.
 IGNORED_VERSIONS = TEST_CONFIG["ignored_versions"]
 
-TESTED_VERSIONS = sorted([v for v in ALL_VERSIONS if v not in IGNORED_VERSIONS])
+TESTED_VERSIONS = sorted([v for v in ALL_PYTHON if v not in IGNORED_VERSIONS])
 
 INSTALL_LIBRARY_FROM_SOURCE = os.environ.get("INSTALL_LIBRARY_FROM_SOURCE", False) in (
     "True",
@@ -240,7 +239,7 @@ def _session_tests(
     )
 
 
-@nox.session(python=ALL_VERSIONS)
+@nox.session(python=ALL_PYTHON)
 def py(session: nox.sessions.Session) -> None:
     """Runs py.test for a sample using the specified version of Python."""
     if session.python in TESTED_VERSIONS:
