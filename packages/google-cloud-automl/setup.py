@@ -52,7 +52,7 @@ dependencies = [
     "protobuf >= 6.33.5, < 8.0.0",
 ]
 extras = {
-    "pandas": ["pandas>=1.3.4"],
+    "pandas": ["pandas>=1.5.3"],
     "storage": [
         "google-cloud-storage >=2.14.0, <4.0.0",
         "google-auth >= 2.23.3, <3.0.0",

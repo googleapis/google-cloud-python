@@ -24,13 +24,13 @@ with open(os.path.join(PACKAGE_ROOT, 'README.rst')) as file_obj:
 
 
 REQUIREMENTS = [
-    'google-crc32c >= 1.0.0, < 2.0.0',
+    'google-crc32c >= 1.5.0, < 2.0.0',
 ]
 EXTRAS_REQUIRE = {
     'requests': [
         'requests >= 2.18.0, < 3.0.0',
     ],
-    'aiohttp': ['aiohttp >= 3.6.2, < 4.0.0', 'google-auth >= 2.14.1, < 3.0.0']
+    'aiohttp': ['aiohttp >= 3.8.3, < 4.0.0', 'google-auth >= 2.14.1, < 3.0.0']
 }
 
 setuptools.setup(

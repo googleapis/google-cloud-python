@@ -51,7 +51,7 @@ dependencies = [
     "proto-plus >= 1.26.1, <2.0.0",
     "protobuf >= 6.33.5, < 8.0.0",
 ]
-extras = {"pandas": "pandas >= 1.3.4"}
+extras = {"pandas": "pandas >= 1.5.3"}
 
 url = "https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-monitoring"
 
