@@ -38,6 +38,7 @@ jobs:
             generator:
               - 'packages/gapic-generator/**'
               - '.github/workflows/gapic-generator-tests.yml'
+              - 'nox_core.py'
 
   # Preserve the workaround for env variables in matrix
   python_config:
