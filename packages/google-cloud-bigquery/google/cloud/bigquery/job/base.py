@@ -1188,5 +1188,5 @@ class UnknownJob(_AsyncJob):
         # Populate the job reference with the project, even if it has been
         # redacted, because we know it should equal that of the request.
         resource["jobReference"] = job_ref_properties
-        job._properties = resource
+        job._set_properties(resource)
         return job

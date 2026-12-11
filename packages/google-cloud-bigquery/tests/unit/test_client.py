@@ -3645,6 +3645,35 @@ class TestClient(unittest.TestCase):
         self.assertIsInstance(got, UnknownJob)
         self.assertEqual(got.project, self.PROJECT)
 
+    def test_job_from_resource_unknown_type_w_statistics(self):
+        from google.cloud.bigquery.job import UnknownJob
+
+        creds = _make_credentials()
+        client = self._make_one(self.PROJECT, creds)
+        # A redacted job has no configuration, and the API sends the
+        # statistics timestamps as strings (int64 format).
+        resource = {
+            "jobReference": {"projectId": self.PROJECT, "jobId": "redacted_job"},
+            "status": {"state": "DONE"},
+            "statistics": {
+                "creationTime": "1664900000000",
+                "startTime": "1664900001000",
+                "endTime": "1664900002000",
+            },
+        }
+        got = client.job_from_resource(resource)
+        self.assertIsInstance(got, UnknownJob)
+        utc = datetime.timezone.utc
+        self.assertEqual(
+            got.created, datetime.datetime(2022, 10, 4, 16, 13, 20, tzinfo=utc)
+        )
+        self.assertEqual(
+            got.started, datetime.datetime(2022, 10, 4, 16, 13, 21, tzinfo=utc)
+        )
+        self.assertEqual(
+            got.ended, datetime.datetime(2022, 10, 4, 16, 13, 22, tzinfo=utc)
+        )
+
     def test_get_job_miss_w_explict_project(self):
         from google.cloud.bigquery.retry import DEFAULT_GET_JOB_TIMEOUT
         from google.cloud.exceptions import NotFound
