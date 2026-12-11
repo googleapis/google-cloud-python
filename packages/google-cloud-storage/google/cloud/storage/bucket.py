@@ -3870,8 +3870,7 @@ class Bucket(_PropertyMixin):
 
             The legacy V2 signing process isn't considered secure and lacks the
             security protections of V4 signing. For stronger security, use the
-            V4 signing process
-            (https://cloud.google.com/storage/docs/access-control/signed-urls)
+            [V4 signing process](https://cloud.google.com/storage/docs/access-control/signed-urls)
             instead and migrate any existing V2 signed URL workflows to V4.
 
         If you have a bucket that you want to allow access to for a set
