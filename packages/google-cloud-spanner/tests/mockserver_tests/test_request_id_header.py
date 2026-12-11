@@ -399,7 +399,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         exporter = get_test_ot_exporter()
         exporter.clear()
 
-
         with self.database.snapshot() as snapshot:
             list(snapshot.execute_sql("select 1"))
 
@@ -423,7 +422,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         add_error(
             SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
         )
-
 
         with self.assertRaises(InvalidArgument) as ctx:
             with self.database.snapshot() as snapshot:
@@ -464,7 +462,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         )
         add_error(SpannerServicer.ExecuteStreamingSql.__name__, status)
 
-
         with self.database.snapshot() as snapshot:
             results = snapshot.execute_sql(
                 "select 1",
@@ -499,7 +496,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         )
         add_error(SpannerServicer.ExecuteStreamingSql.__name__, status)
 
-
         with self.assertRaises(ResourceExhausted) as ctx:
             with self.database.snapshot() as snapshot:
                 list(snapshot.execute_sql("select 1", retry=None))
@@ -525,7 +521,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
             (code_pb2.UNAUTHENTICATED, "Unauthenticated call", Unauthenticated),
             (code_pb2.DATA_LOSS, "Data corruption", DataLoss),
         ]
-
 
         for code_val, msg, exc_type in fatal_codes:
             self._x_goog_request_id_interceptor.reset()
@@ -679,8 +674,7 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
             list(snapshot.execute_sql("select 1"))
         return [
             seg[1]
-            for seg in interceptor.stream_request_ids
-            + interceptor.unary_request_ids
+            for seg in interceptor.stream_request_ids + interceptor.unary_request_ids
         ]
 
     def test_process_id_is_shared_across_clients(self):
@@ -739,18 +733,21 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         )
         try:
             self.assertIs(Client.NTH_CLIENT, AsyncClient.NTH_CLIENT)
-            self.assertEqual(async_client._nth_client_id, sync_client._nth_client_id + 1)
+            self.assertEqual(
+                async_client._nth_client_id, sync_client._nth_client_id + 1
+            )
         finally:
             sync_client.close()
             async_client.close()
 
-    def test_channel_id_is_one(self):
-        segments = self._run_select1(self.database)
+    def test_channel_id_matches_database_channel(self):
+        first = self._run_select1(self.database)
         other_db, other_interceptor = self._new_client_database("other-database")
-        segments += self._run_select1(other_db, other_interceptor)
+        second = self._run_select1(other_db, other_interceptor)
 
-        self.assertTrue(segments)
-        self.assertEqual({seg[3] for seg in segments}, {1})
+        self.assertTrue(first and second)
+        self.assertEqual({seg[3] for seg in first}, {self.database._channel_id})
+        self.assertEqual({seg[3] for seg in second}, {other_db._channel_id})
 
 
 class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBase):

@@ -259,14 +259,14 @@ class TestInterceptorsHelper(unittest.TestCase):
         stream_copy = sync_interceptor.stream_request_ids
         self.assertEqual(
             unary_copy,
-            [("/google.spanner.v1.Spanner/Commit", (1, 12345, 1, 2, 3, 4))],
+            [("/google.spanner.v1.Spanner/Commit", (1, "12345", 1, 2, 3, 4))],
         )
         self.assertEqual(
             stream_copy,
             [
                 (
                     "/google.spanner.v1.Spanner/ExecuteStreamingSql",
-                    (1, 12345, 1, 5, 6, 1),
+                    (1, "12345", 1, 5, 6, 1),
                 )
             ],
         )
@@ -279,7 +279,7 @@ class TestInterceptorsHelper(unittest.TestCase):
         sync_continuation.reset_mock()
         for bad_details, expected_regex in (
             (missing_details, X_GOOG_REQUEST_ID),
-            (malformed_details, "invalid literal"),
+            (malformed_details, "must have 6 dot-separated components"),
         ):
             with self.assertRaisesRegex(ValueError, expected_regex):
                 sync_interceptor.intercept_unary_unary(
@@ -314,14 +314,14 @@ class TestInterceptorsHelper(unittest.TestCase):
             async_stream_copy = async_interceptor.stream_request_ids
             self.assertEqual(
                 async_unary_copy,
-                [("/google.spanner.v1.Spanner/Commit", (1, 12345, 1, 2, 3, 4))],
+                [("/google.spanner.v1.Spanner/Commit", (1, "12345", 1, 2, 3, 4))],
             )
             self.assertEqual(
                 async_stream_copy,
                 [
                     (
                         "/google.spanner.v1.Spanner/ExecuteStreamingSql",
-                        (1, 12345, 1, 5, 6, 1),
+                        (1, "12345", 1, 5, 6, 1),
                     )
                 ],
             )
@@ -333,7 +333,7 @@ class TestInterceptorsHelper(unittest.TestCase):
             async_continuation.reset_mock()
             for bad_details, expected_regex in (
                 (missing_details, X_GOOG_REQUEST_ID),
-                (malformed_details, "invalid literal"),
+                (malformed_details, "must have 6 dot-separated components"),
             ):
                 with self.assertRaisesRegex(ValueError, expected_regex):
                     await async_interceptor.intercept_unary_unary(

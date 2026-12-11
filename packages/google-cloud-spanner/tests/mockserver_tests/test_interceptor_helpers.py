@@ -216,9 +216,22 @@ class TestSyncInterceptorsMockServer(MockServerTestBase):
             )
 
         for metadata, expected_regex in (
-            ([("x-goog-spanner-request-id", "not-a-request-id")], "invalid literal"),
-            ([("x-goog-spanner-request-id", "1.2.3")], "not enough values to unpack"),
-            ([("x-goog-spanner-request-id", "1.2.3.4.5.6.7")], "too many values"),
+            (
+                [("x-goog-spanner-request-id", "not-a-request-id")],
+                "must have 6 dot-separated components",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3")],
+                "must have 6 dot-separated components",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3.4.5.6.7")],
+                "must have 6 dot-separated components",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.proc.bad.1.1.1")],
+                "invalid literal",
+            ),
             (
                 [
                     ("x-goog-spanner-request-id", "1.1.1.1.1.1"),
@@ -262,7 +275,9 @@ class TestSyncInterceptorsMockServer(MockServerTestBase):
                         request={"session": session.name, "sql": "select 1"}
                     )
                 )
-            with self.assertRaisesRegex(InvalidArgument, "invalid literal"):
+            with self.assertRaisesRegex(
+                InvalidArgument, "must have 6 dot-separated components"
+            ):
                 list(
                     database.spanner_api.execute_streaming_sql(
                         request={"session": session.name, "sql": "select 1"},
@@ -388,9 +403,22 @@ class TestAsyncInterceptorsMockServer(AsyncMockServerTestBase):
             )
 
         for metadata, expected_regex in (
-            ([("x-goog-spanner-request-id", "not-a-request-id")], "invalid literal"),
-            ([("x-goog-spanner-request-id", "1.2.3")], "not enough values to unpack"),
-            ([("x-goog-spanner-request-id", "1.2.3.4.5.6.7")], "too many values"),
+            (
+                [("x-goog-spanner-request-id", "not-a-request-id")],
+                "must have 6 dot-separated components",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3")],
+                "must have 6 dot-separated components",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3.4.5.6.7")],
+                "must have 6 dot-separated components",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.proc.bad.1.1.1")],
+                "invalid literal",
+            ),
             (
                 [
                     ("x-goog-spanner-request-id", "1.1.1.1.1.1"),
@@ -425,7 +453,9 @@ class TestAsyncInterceptorsMockServer(AsyncMockServerTestBase):
                 )
                 async for _ in stream:
                     pass
-            with self.assertRaisesRegex(InvalidArgument, "invalid literal"):
+            with self.assertRaisesRegex(
+                InvalidArgument, "must have 6 dot-separated components"
+            ):
                 stream = await database.spanner_api.execute_streaming_sql(
                     request={"session": session.name, "sql": "select 1"},
                     metadata=[("x-goog-spanner-request-id", "not-a-request-id")],
