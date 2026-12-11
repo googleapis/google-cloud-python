@@ -35,7 +35,7 @@ Note that the extras pyopenssl and enterprise_cert should not be used together b
 
 Supported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^
-Python >= 3.10
+See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-auth/setup.py>`_ for supported Python versions.
 
 
 
