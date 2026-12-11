@@ -17,7 +17,6 @@ Pandas Data Types for SQL systems (BigQuery, Spanner)
 
 import datetime
 import re
-import warnings
 from typing import Optional, Union
 
 import numpy
