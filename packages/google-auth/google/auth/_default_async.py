@@ -163,17 +163,35 @@ def _get_gae_credentials():
     return _default._get_gae_credentials()
 
 
-def _get_gce_credentials(request=None):
-    """Gets credentials and project ID from the GCE Metadata Service."""
-    # Ping requires a transport, but we want application default credentials
-    # to require no arguments. So, we'll use the _http_client transport which
-    # uses http.client. This is only acceptable because the metadata server
-    # doesn't do SSL and never requires proxies.
-
+def _get_gce_credentials(request=None, quota_project_id=None):
+    """Gets async credentials and project ID from the GCE Metadata Service."""
     # While this library is normally bundled with compute_engine, there are
     # some cases where it's not available, so we tolerate ImportError.
+    try:
+        import google.auth.transport.requests
+        from google.auth.compute_engine import _credentials_async, _metadata
+    except ImportError:
+        _default._LOGGER.warning("Import of Compute Engine auth library failed.")
+        return None, None
 
-    return _default._get_gce_credentials(request)
+    if request is None:
+        request = google.auth.transport.requests.Request()
+
+    if _metadata.is_on_gce(request=request):
+        try:
+            project_id = _metadata.get_project_id(request=request)
+        except exceptions.TransportError:
+            project_id = None
+
+        cred = _credentials_async.Credentials()
+        cred = _default._apply_quota_project_id(cred, quota_project_id)
+
+        return cred, project_id
+    else:
+        _default._LOGGER.warning(
+            "Authentication failed using Compute Engine authentication due to unavailable metadata server."
+        )
+        return None, None
 
 
 def default_async(scopes=None, request=None, quota_project_id=None):
@@ -262,7 +280,7 @@ def default_async(scopes=None, request=None, quota_project_id=None):
         lambda: _get_explicit_environ_credentials(quota_project_id=quota_project_id),
         lambda: _get_gcloud_sdk_credentials(quota_project_id=quota_project_id),
         _get_gae_credentials,
-        lambda: _get_gce_credentials(request),
+        lambda: _get_gce_credentials(request, quota_project_id=quota_project_id),
     )
 
     for checker in checkers:
