@@ -447,6 +447,43 @@ In order to use Request Priorities feature in Cloud Spanner, SQLAlchemy provides
    ) as connection:
        connection.execute(select(["*"], from_obj=table)).fetchall()
 
+OpenTelemetry tracing
+~~~~~~~~~~~~~~~~~~~~~
+
+When OpenTelemetry is installed, the dialect creates a span for each
+statement that it executes. The span includes the SQL text in the
+``db.statement`` attribute.
+
+Bound query parameter values are not added to spans by default, because
+they can contain sensitive data. To add them as the ``db.params``
+attribute, set the following environment variable:
+
+.. code:: bash
+
+   export SQLALCHEMY_SPANNER_TRACE_INCLUDE_QUERY_PARAMETERS=true
+
+The accepted values are ``true`` and ``1`` (case-insensitive, surrounding
+spaces are ignored). Any other value leaves parameters out.
+
+When query parameters are included, they are limited using the same
+numbers that SQLAlchemy uses in its own logging: each value is shortened
+to its first 300 characters (or bytes), at most 100 values are recorded per
+statement or row, and at most 10 rows are recorded for ``executemany``.
+
+Parameters are never added for an engine created with
+``create_engine(..., hide_parameters=True)``.
+
+This setting only controls the ``db.params`` span attribute. It does not
+remove values that are written directly into the SQL text
+(``db.statement``), and it does not affect SQLAlchemy's own logging and
+error messages. Use ``hide_parameters=True`` to hide parameters from
+SQLAlchemy's logging and error messages.
+
+``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` is deprecated. For
+backwards compatibility, setting it to any non-empty value, including
+``false`` or ``0``, still prevents parameters from being added and
+overrides ``SQLALCHEMY_SPANNER_TRACE_INCLUDE_QUERY_PARAMETERS``.
+
 DDL and transactions
 ~~~~~~~~~~~~~~~~~~~~
 
