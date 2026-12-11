@@ -81,6 +81,30 @@ def test_baseclient_constructor_with_emulator_host_w_creds():
     assert client.project == _DEFAULT_EMULATOR_PROJECT
 
 
+def test_baseclient_constructor_w_client_info_none():
+    from google.cloud.firestore_v1.base_client import _CLIENT_INFO
+
+    credentials = _make_credentials()
+    client = _make_base_client(
+        project=PROJECT, credentials=credentials, client_info=None
+    )
+
+    assert client._client_info is _CLIENT_INFO
+
+
+def test_baseclient_default_client_info_keeps_transport_default_tokens():
+    from google.cloud.firestore_v1 import __version__
+    from google.cloud.firestore_v1.base_client import _CLIENT_INFO
+    from google.cloud.firestore_v1.services.firestore.transports.base import (
+        DEFAULT_CLIENT_INFO,
+    )
+
+    tokens = _CLIENT_INFO.to_user_agent().split()
+
+    assert f"gccl/{__version__}" in tokens
+    assert set(DEFAULT_CLIENT_INFO.to_user_agent().split()) <= set(tokens)
+
+
 def test_baseclient__firestore_api_helper_w_already():
     client = _make_default_base_client()
     internal = client._firestore_api_internal = mock.Mock()
@@ -121,6 +145,7 @@ def test_baseclient__firestore_api_helper_wo_emulator():
     transport_class.assert_called_once_with(
         host=target,
         channel=transport_class.create_channel.return_value,
+        client_info=client._client_info,
     )
     client_class.assert_called_once_with(
         transport=transport_class.return_value, client_options=client_options
@@ -156,6 +181,7 @@ def test_baseclient__firestore_api_helper_async_wo_emulator():
     transport_class.assert_called_once_with(
         host=target,
         channel=transport_class.create_channel.return_value,
+        client_info=client._client_info,
     )
     client_class.assert_called_once_with(
         transport=transport_class.return_value, client_options=client_options
@@ -185,6 +211,7 @@ def test_baseclient__firestore_api_helper_w_emulator():
     transport_class.assert_called_once_with(
         host=emulator_host,
         channel=emulator_channel.return_value,
+        client_info=client._client_info,
     )
     client_class.assert_called_once_with(
         transport=transport_class.return_value, client_options=client_options
@@ -468,6 +495,7 @@ def test_baseclient__firestore_api_helper_uses_universe_domain_target():
     transport_class.assert_called_once_with(
         host="firestore.tpc.test",
         channel=transport_class.create_channel.return_value,
+        client_info=client._client_info,
     )
 
 

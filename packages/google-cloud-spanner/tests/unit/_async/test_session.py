@@ -1239,6 +1239,34 @@ class TestSession(OpenTelemetryBase):
         self.assertIs(transaction._session, session)
 
     @CrossSync.pytest
+    async def test_transaction_with_previous_transaction_id(self):
+        database = self._make_database()
+        previous_transaction_id = b"previous-transaction-id"
+
+        multiplexed_session = self._make_one(database, is_multiplexed=True)
+        multiplexed_session._session_id = "DEADBEEF"
+        multiplexed_transaction = multiplexed_session.transaction(
+            _previous_transaction_id=previous_transaction_id
+        )
+        self.assertEqual(
+            multiplexed_transaction._build_transaction_options_pb().read_write.multiplexed_session_previous_transaction_id,
+            previous_transaction_id,
+        )
+
+        regular_session = self._make_one(database, is_multiplexed=False)
+        regular_session._session_id = "DEADBEEF"
+        regular_transaction = regular_session.transaction(
+            _previous_transaction_id=previous_transaction_id
+        )
+        self.assertEqual(
+            regular_transaction._build_transaction_options_pb().read_write.multiplexed_session_previous_transaction_id,
+            b"",
+        )
+
+        with self.assertRaisesRegex(TypeError, r"positional arguments"):
+            multiplexed_session.transaction(None, previous_transaction_id)
+
+    @CrossSync.pytest
     async def test_run_in_transaction_callback_raises_non_gax_error(self):
         TABLE_NAME = "citizens"
         COLUMNS = ["email", "first_name", "last_name", "age"]
@@ -2270,6 +2298,76 @@ class TestSession(OpenTelemetryBase):
 
         unit_of_work.assert_not_awaited()
         gax_api.begin_transaction.assert_not_called()
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
+        self,
+    ):
+        first_transaction_id = b"first-transaction-id"
+        third_transaction_id = b"third-transaction-id"
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        now_pb = _datetime_to_pb_timestamp(now)
+        aborted = _make_rpc_error(Aborted, trailing_metadata=[])
+        response = CommitResponse(commit_timestamp=now_pb)
+
+        for abort_phase in ("user_operation", "commit"):
+            with self.subTest(abort_phase=abort_phase):
+                gax_api = self._make_spanner_api()
+                gax_api.begin_transaction.side_effect = [
+                    TransactionPB(id=first_transaction_id),
+                    TransactionPB(id=third_transaction_id),
+                ]
+                gax_api.commit.side_effect = [aborted, response]
+
+                database = self._make_database()
+                database.spanner_api = gax_api
+                session = self._make_one(database, is_multiplexed=True)
+                session._session_id = self.SESSION_ID
+
+                attempt = 0
+
+                async def unit_of_work(transaction):
+                    nonlocal attempt
+                    attempt += 1
+                    if abort_phase == "user_operation":
+                        if attempt == 2:
+                            raise aborted
+                        await transaction.begin()
+                    elif attempt == 2:
+                        transaction._begin_mutations_only_transaction = mock.AsyncMock(
+                            side_effect=aborted
+                        )
+                    transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+                    return "ok"
+
+                with mock.patch(
+                    "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+                    new_callable=mock.AsyncMock,
+                ) as sleep_mock:
+                    result = await session.run_in_transaction(unit_of_work)
+
+                self.assertEqual(result, "ok")
+                self.assertEqual(attempt, 3)
+                self.assertEqual(sleep_mock.call_count, 2)
+                self.assertEqual(gax_api.begin_transaction.call_count, 2)
+                first_begin_options = (
+                    gax_api.begin_transaction.call_args_list[0]
+                    .kwargs["request"]
+                    .options
+                )
+                third_begin_options = (
+                    gax_api.begin_transaction.call_args_list[1]
+                    .kwargs["request"]
+                    .options
+                )
+                self.assertEqual(
+                    first_begin_options.read_write.multiplexed_session_previous_transaction_id,
+                    b"",
+                )
+                self.assertEqual(
+                    third_begin_options.read_write.multiplexed_session_previous_transaction_id,
+                    first_transaction_id,
+                )
 
     @CrossSync.pytest
     async def test_run_in_transaction_w_commit_stats_success(self):
