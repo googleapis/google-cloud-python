@@ -337,24 +337,6 @@ class DateArray(core.BaseDatetimeArray):
         return super().__sub__(other)  # type: ignore[misc]
 
 
-def _check_python_version():
-    """Checks the runtime Python version and issues a warning if needed."""
-    import sys
-
-    if sys.version_info < (3, 10):
-        warnings.warn(
-            "The python-bigquery library as well as the python-db-dtypes-pandas library no "
-            "longer supports Python 3.7, 3.8, and 3.9. "
-            f"Your Python version is {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}. We "
-            "recommend that you update soon to ensure ongoing support. For "
-            "more details, see: [Google Cloud Client Libraries Supported Python Versions policy](https://cloud.google.com/python/docs/supported-python-versions)",
-            FutureWarning,
-            stacklevel=2,  # Point warning to the caller of __init__
-        )
-
-
-_check_python_version()
-
 __all__ = [
     "__version__",
     "DateArray",
