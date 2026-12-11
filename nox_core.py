@@ -14,7 +14,7 @@
 #
 """Centralized nox Python runtime constants for google-cloud-python."""
 
-ALL_PYTHON: tuple[str, ...] = (
+BASE_PYTHON: tuple[str, ...] = (
     "3.10",
     "3.11",
     "3.12",
@@ -26,5 +26,7 @@ ALL_PYTHON: tuple[str, ...] = (
 DEFAULT_PYTHON_VERSION: str = "3.14"
 
 PREVIEW_PYTHON_VERSION: str = "3.15"
+
+ALL_PYTHON: tuple[str, ...] = BASE_PYTHON
 
 SYSTEM_TEST_PYTHON_VERSIONS: tuple[str, ...] = ALL_PYTHON
