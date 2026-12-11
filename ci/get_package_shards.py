@@ -34,7 +34,6 @@ CI_INFRASTRUCTURE_DIRS = {
     ".github",
     "ci",
     "nox_core.py",
-    "nox-constraints.txt",
 }
 
 # Core dependency packages whose changes affect all downstream handwritten packages

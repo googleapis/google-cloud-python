@@ -23,15 +23,17 @@ import nox
 
 _NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
     (
-        str(p / "nox_core.py")
-        for p in pathlib.Path(__file__).resolve().parents
-        if (p / "nox_core.py").exists()
+        str(parent / "nox_core.py")
+        for parent in pathlib.Path(__file__).resolve().parents
+        if (parent / "nox_core.py").exists()
     ),
     str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
 )
+if not os.path.isfile(_NOX_CORE_PATH):
+    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
 _nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
 if _nox_core_spec is None or _nox_core_spec.loader is None:
-    raise ImportError(f"Could not load nox_core from {_NOX_CORE_PATH}")
+    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
 _nox_core = importlib.util.module_from_spec(_nox_core_spec)
 _nox_core_spec.loader.exec_module(_nox_core)
 
@@ -57,20 +59,13 @@ MYPY_CONFIG_FILE = next(
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-PYTHON_VERSIONS = [
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+ALL_PYTHON = list(_nox_core.ALL_PYTHON)
 
 # Error if a python version is missing
 nox.options.error_on_missing_interpreters = True
 
 
-@nox.session(python=PYTHON_VERSIONS)
+@nox.session(python=ALL_PYTHON)
 @nox.parametrize("implementation", ["upb", "python"])
 def unit(session, implementation):
     """Run the unit test suite."""
@@ -108,7 +103,7 @@ def unit(session, implementation):
 # Only test upb and python implementation backends.
 # As of protobuf 4.x, the "ccp" implementation is not available in the PyPI package as per
 # https://github.com/protocolbuffers/protobuf/tree/main/python#implementation-backends
-@nox.session(python=PYTHON_VERSIONS[-1])
+@nox.session(python=ALL_PYTHON[-1])
 @nox.parametrize("implementation", ["python", "upb"])
 def prerelease_deps(session, implementation):
     """Run the unit test suite against pre-release versions of dependencies."""
@@ -163,7 +158,7 @@ def prerelease_deps(session, implementation):
 # Only test upb and python implementation backends.
 # As of protobuf 4.x, the "ccp" implementation is not available in the PyPI package as per
 # https://github.com/protocolbuffers/protobuf/tree/main/python#implementation-backends
-@nox.session(python=PYTHON_VERSIONS[-1])
+@nox.session(python=ALL_PYTHON[-1])
 @nox.parametrize("implementation", ["python", "upb"])
 def core_deps_from_source(session, implementation):
     """Run all tests with core dependencies installed from source
@@ -360,7 +355,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -369,7 +364,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -392,7 +387,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -401,7 +396,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
