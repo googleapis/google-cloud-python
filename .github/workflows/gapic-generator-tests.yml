@@ -16,10 +16,10 @@ env:
   SHOWCASE_VERSION: 0.44.2
   PROTOC_VERSION: 33.5
   LATEST_STABLE_PYTHON: 3.14
-  OLDEST_PYTHON: '3.10'
+  OLDEST_PYTHON: '3.11'
   PRERELEASE_PYTHON: 3.15
-  ALL_PYTHON: "['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']"
-  TRIMMED_PYTHON: "['3.10', '3.14', '3.15']"
+  ALL_PYTHON: "['3.11', '3.12', '3.13', '3.14', '3.15']"
+  TRIMMED_PYTHON: "['3.11', '3.14', '3.15']"
 
 jobs:
   # Check if the gapic-generator was changed. If so, execute specialized tests
