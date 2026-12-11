@@ -557,6 +557,7 @@ class TestLookups(SpannerSimpleTestClass):
     @isolate_apps("tests")
     def test_json_key_transform_pattern_and_iexact_lookups(self):
         class JsonLookupModel(models.Model):
+            name = models.CharField(max_length=50)
             data = models.JSONField()
 
             class Meta:
@@ -569,6 +570,17 @@ class TestLookups(SpannerSimpleTestClass):
                     "UPPER(CAST(JSON_VALUE(tests_jsonlookupmodel.data, '$.\"foo\"') AS STRING)) = "
                     "UPPER(CAST(%s AS STRING))",
                     ("Bar.*",),
+                ),
+                (
+                    JsonLookupModel.objects.filter(
+                        data__foo__iexact=Subquery(
+                            JsonLookupModel.objects.filter(name=".*").values("name")[:1]
+                        )
+                    ),
+                    "UPPER(CAST(JSON_VALUE(tests_jsonlookupmodel.data, '$.\"foo\"') AS STRING)) = "
+                    "UPPER(CAST((SELECT U0.name AS name FROM tests_jsonlookupmodel U0 "
+                    "WHERE U0.name = %s LIMIT 1) AS STRING))",
+                    (".*",),
                 ),
                 (
                     JsonLookupModel.objects.filter(data__foo__icontains="Bar.*"),

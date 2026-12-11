@@ -6,7 +6,7 @@
 
 from decimal import Decimal
 
-from django.db import connection
+from django.db import connection, models
 from django.test import TransactionTestCase
 
 from .models import Author
@@ -18,7 +18,17 @@ from .utils import (
 )
 
 
+class _UpperCaseTransform(models.Transform):
+    lookup_name = "upper"
+    function = "UPPER"
+    bilateral = True
+
+
 class TestQueries(TransactionTestCase):
+    @staticmethod
+    def _first_names(queryset) -> set[str]:
+        return set(queryset.values_list("first_name", flat=True))
+
     @classmethod
     def setUpClass(cls):
         setup_instance()
@@ -54,7 +64,6 @@ class TestQueries(TransactionTestCase):
 
     def test_typed_value_expressions_in_queries(self):
         """Verify typed Value(None, ...) and float Value() work in ORM queries."""
-        from django.db import models
         from django.db.models.functions import Coalesce
 
         Author.objects.create(
@@ -111,13 +120,6 @@ class TestQueries(TransactionTestCase):
 
     def test_pattern_lookups_literal_metacharacters(self):
         """Verify contains/startswith/endswith treat regex metacharacters literally."""
-        from django.db import models
-
-        class _UpperCaseTransform(models.Transform):
-            lookup_name = "upper"
-            function = "UPPER"
-            bilateral = True
-
         Author.objects.bulk_create(
             [
                 Author(first_name=".*", last_name=".*", rating=Decimal("1.0")),
@@ -145,22 +147,18 @@ class TestQueries(TransactionTestCase):
         )
         models.CharField.register_lookup(_UpperCaseTransform)
         try:
-
-            def first_names(queryset):
-                return set(queryset.values_list("first_name", flat=True))
-
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__contains=".*")),
+                self._first_names(Author.objects.filter(first_name__contains=".*")),
                 {".*", "Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__contains=models.Value(".*"))
                 ),
                 {".*", "Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(
                         first_name__contains=models.Value("[unclosed")
                     )
@@ -168,25 +166,25 @@ class TestQueries(TransactionTestCase):
                 {"[unclosed"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__icontains=models.Value("HELLO.*"))
                 ),
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__startswith=models.Value("50%_"))
                 ),
                 {"50%_off"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__startswith=models.F("last_name"))
                 ),
                 {".*", "50%_off", "[unclosed"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(
                         first_name__istartswith=models.Value("HELLO.*")
                     )
@@ -194,58 +192,62 @@ class TestQueries(TransactionTestCase):
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__endswith=models.Value(".*"))
                 ),
                 {".*", "Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__iendswith=models.F("last_name"))
                 ),
                 {".*", "Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__startswith=models.F("rating"))
                 ),
                 {"50%_off"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__upper__contains=".*")),
+                self._first_names(
+                    Author.objects.filter(first_name__upper__contains=".*")
+                ),
                 {".*", "Hello.*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__icontains="hello.*")),
+                self._first_names(
+                    Author.objects.filter(first_name__icontains="hello.*")
+                ),
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__startswith="50%_")),
+                self._first_names(Author.objects.filter(first_name__startswith="50%_")),
                 {"50%_off"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__endswith=".*")),
+                self._first_names(Author.objects.filter(first_name__endswith=".*")),
                 {".*", "Hello.*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__contains="\n")),
+                self._first_names(Author.objects.filter(first_name__contains="\n")),
                 {"line1\nline2"},
             )
             all_names = {".*", "Hello.*", "50%_off", "[unclosed", "line1\nline2"}
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__contains="")),
+                self._first_names(Author.objects.filter(first_name__contains="")),
                 all_names,
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__startswith="")),
+                self._first_names(Author.objects.filter(first_name__startswith="")),
                 all_names,
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__endswith="")),
+                self._first_names(Author.objects.filter(first_name__endswith="")),
                 all_names,
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(
                         first_name__contains=models.Subquery(
                             Author.objects.filter(last_name="[").values("last_name")[:1]
@@ -255,7 +257,7 @@ class TestQueries(TransactionTestCase):
                 {"[unclosed"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(
                         first_name__contains=models.Subquery(
                             Author.objects.none().values("last_name")[:1]
@@ -265,19 +267,19 @@ class TestQueries(TransactionTestCase):
                 set(),
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__contains=models.Value(None))
                 ),
                 set(),
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__startswith=models.Value(None))
                 ),
                 set(),
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__endswith=models.Value(None))
                 ),
                 set(),
@@ -288,13 +290,6 @@ class TestQueries(TransactionTestCase):
 
     def test_iexact_and_regex_lookups(self):
         """Verify iexact matches literally while regex and iregex evaluate patterns."""
-        from django.db import models
-
-        class _UpperCaseTransform(models.Transform):
-            lookup_name = "upper"
-            function = "UPPER"
-            bilateral = True
-
         Author.objects.bulk_create(
             [
                 Author(first_name=".*", last_name="other", rating=Decimal("1.0")),
@@ -347,56 +342,58 @@ class TestQueries(TransactionTestCase):
         )
         models.CharField.register_lookup(_UpperCaseTransform)
         try:
-
-            def first_names(queryset):
-                return set(queryset.values_list("first_name", flat=True))
-
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact=".*")),
+                self._first_names(Author.objects.filter(first_name__iexact=".*")),
                 {".*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact="[UNCLOSED")),
+                self._first_names(
+                    Author.objects.filter(first_name__iexact="[UNCLOSED")
+                ),
                 {"[unclosed"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact=1.5)),
+                self._first_names(Author.objects.filter(first_name__iexact=1.5)),
                 {"1.5"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact=Decimal("1.50"))),
+                self._first_names(
+                    Author.objects.filter(first_name__iexact=Decimal("1.50"))
+                ),
                 {"1.50"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__iexact=models.Value(1.5))
                 ),
                 {"1.5"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact=r"a\b")),
+                self._first_names(Author.objects.filter(first_name__iexact=r"a\b")),
                 {r"a\b"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact="CAFÉ")),
+                self._first_names(Author.objects.filter(first_name__iexact="CAFÉ")),
                 {"Café"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact="LINE1\nLINE2")),
+                self._first_names(
+                    Author.objects.filter(first_name__iexact="LINE1\nLINE2")
+                ),
                 {"line1\nline2"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact="")),
+                self._first_names(Author.objects.filter(first_name__iexact="")),
                 set(),
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__iexact=models.Value(None))
                 ),
                 set(),
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(
                         first_name__iexact=models.Subquery(
                             Author.objects.filter(last_name="hello.*").values(
@@ -408,11 +405,11 @@ class TestQueries(TransactionTestCase):
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iexact="STRASSE")),
+                self._first_names(Author.objects.filter(first_name__iexact="STRASSE")),
                 {"Straße"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(
                         first_name__iexact=models.Subquery(
                             Author.objects.none().values("last_name")[:1]
@@ -422,7 +419,7 @@ class TestQueries(TransactionTestCase):
                 set(),
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__in=[".*", "Hello.*"]).exclude(
                         first_name__iexact=".*"
                     )
@@ -430,31 +427,37 @@ class TestQueries(TransactionTestCase):
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__iexact=models.Value("HELLO.*"))
                 ),
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(
+                self._first_names(
                     Author.objects.filter(first_name__iexact=models.F("last_name"))
                 ),
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__upper__iexact="HELLO")),
+                self._first_names(
+                    Author.objects.filter(first_name__upper__iexact="HELLO")
+                ),
                 set(),
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__upper__iexact="HELLO.*")),
+                self._first_names(
+                    Author.objects.filter(first_name__upper__iexact="HELLO.*")
+                ),
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__regex=r"^Hello\.\*$")),
+                self._first_names(
+                    Author.objects.filter(first_name__regex=r"^Hello\.\*$")
+                ),
                 {"Hello.*"},
             )
             self.assertEqual(
-                first_names(Author.objects.filter(first_name__iregex=r"^hello")),
+                self._first_names(Author.objects.filter(first_name__iregex=r"^hello")),
                 {"Hello.*", "HelloWorld"},
             )
         finally:
