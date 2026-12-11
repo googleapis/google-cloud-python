@@ -870,6 +870,95 @@ class TestCursor(unittest.TestCase):
             ]
         )
 
+    def _make_read_only_connection(self, autocommit):
+        connection = connect(
+            "test-instance",
+            "test-database",
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": "none"},
+        )
+        connection.autocommit = autocommit
+        connection.read_only = True
+        return connection
+
+    def test_executemany_dml_read_only(self):
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        for sql, args in (
+            ("INSERT INTO table (col1) VALUES (%s)", [(1,), (2,)]),
+            ("UPDATE table SET col1 = %s WHERE col2 = %s", [(1, 2), (3, 4)]),
+            ("DELETE FROM table WHERE col1 = %s", [(1,), (2,)]),
+            ("DELETE FROM table WHERE col1 = %s", []),
+        ):
+            for autocommit in (True, False):
+                with self.subTest(sql=sql, args=args, autocommit=autocommit):
+                    connection = self._make_read_only_connection(autocommit)
+                    connection.transaction_checkout = mock.Mock()
+                    cursor = connection.cursor()
+                    with mock.patch.object(
+                        connection.database, "run_in_transaction"
+                    ) as run_in_transaction:
+                        with self.assertRaisesRegex(ProgrammingError, "read-only mode"):
+                            cursor.executemany(sql, args)
+                    run_in_transaction.assert_not_called()
+                    connection.transaction_checkout.assert_not_called()
+
+    def test_executemany_unknown_and_query_read_only(self):
+        args = [(1,), (2,)]
+        for sql in (
+            "@{LOCK_SCANNED_RANGES=exclusive} DELETE FROM table WHERE col1 = %s",
+            "SELECT * FROM table WHERE col1 = %s",
+        ):
+            for autocommit in (True, False):
+                with self.subTest(sql=sql, autocommit=autocommit):
+                    connection = self._make_read_only_connection(autocommit)
+                    cursor = connection.cursor()
+                    with (
+                        mock.patch(
+                            "google.cloud.spanner_dbapi.cursor.Cursor._execute"
+                        ) as execute_mock,
+                        mock.patch(
+                            "google.cloud.spanner_dbapi.batch_dml_executor.run_batch_dml"
+                        ) as run_batch_dml_mock,
+                    ):
+                        cursor.executemany(sql, args)
+
+                    self.assertEqual(
+                        [mock.call(sql, (1,), True), mock.call(sql, (2,), True)],
+                        execute_mock.call_args_list,
+                    )
+                    run_batch_dml_mock.assert_not_called()
+
+    def test_executemany_unknown_not_read_only(self):
+        sql = "@{LOCK_SCANNED_RANGES=exclusive} DELETE FROM table WHERE col1 = %s"
+        for autocommit in (True, False):
+            with self.subTest(autocommit=autocommit):
+                connection = connect(
+                    "test-instance",
+                    "test-database",
+                    project="test-project",
+                    credentials=AnonymousCredentials(),
+                    client_options={"api_endpoint": "none"},
+                )
+                connection.autocommit = autocommit
+                cursor = connection.cursor()
+
+                with (
+                    mock.patch(
+                        "google.cloud.spanner_dbapi.cursor.Cursor._execute"
+                    ) as execute_mock,
+                    mock.patch(
+                        "google.cloud.spanner_dbapi.batch_dml_executor.run_batch_dml"
+                    ) as run_batch_dml_mock,
+                ):
+                    cursor.executemany(sql, [(1,), (2,)])
+
+                run_batch_dml_mock.assert_called_once()
+                _, statements = run_batch_dml_mock.call_args.args
+                self.assertEqual(2, len(statements))
+                execute_mock.assert_not_called()
+
     @mock.patch("google.cloud.spanner_v1.Client")
     def test_executemany_database_error(self, mock_client):
         from google.cloud.spanner_dbapi import connect
