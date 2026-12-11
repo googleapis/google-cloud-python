@@ -16,19 +16,23 @@
 
 __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.snapshot"
 import functools
-from typing import List, Optional, Union
+from typing import Any, List, Optional, Tuple, Union
 
 from google.api_core import gapic_v1
 from google.api_core.exceptions import (
     Aborted,
     InternalServerError,
     InvalidArgument,
-    ServiceUnavailable,
 )
 from google.protobuf.struct_pb2 import Struct
 
 from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_v1._async._helpers import _drain_stream, _retry
+from google.cloud.spanner_v1._async._retry import (
+    _UNSET,
+    StreamingRetryController,
+    resolve_streaming_retry_and_timeout,
+)
 from google.cloud.spanner_v1._async.streamed import StreamedResultSet
 from google.cloud.spanner_v1._helpers import (
     _augment_error_with_request_id,
@@ -78,6 +82,87 @@ _MAX_BUFFERED_CHUNKS = 512
 
 
 @CrossSync.convert
+async def _close_stream_iterator(iterator: Any) -> None:
+    """Best-effort cleanup for a gRPC or custom streaming response iterator.
+
+    Invokes only the first matching close hook (preferring ``cancel`` on gRPC
+    streams) rather than chaining ``close`` after a failed ``cancel``.
+    """
+    if iterator is None:
+        return
+    if CrossSync.is_async:
+        close_methods = ("cancel", "aclose", "close")
+    else:  # pragma: NO COVER
+        close_methods = ("cancel", "close")
+    try:
+        for method_name in close_methods:
+            close_method = getattr(iterator, method_name, None)
+            if callable(close_method):
+                await CrossSync.run_if_async(close_method)
+                return
+    except Exception:
+        pass
+
+
+@CrossSync.convert
+async def _open_streaming_attempt(
+    retry_controller: StreamingRetryController,
+    request: Any,
+    call_timeout: Optional[float],
+    trace_name: Any,
+    session: Any,
+    attributes: Any,
+    observability_options: Any,
+    metadata: Any,
+    request_id_manager: Any,
+    nth_request: int,
+    attempt: int,
+    metrics_tracer: Any,
+) -> Tuple[Any, Optional[str]]:
+    """Open one streaming RPC attempt with tracing, request ID, and metrics."""
+    current_request_id: Optional[str] = None
+    # Copy per attempt because trace_call injects end-to-end tracing headers in
+    # place when enable_end_to_end_tracing is enabled.
+    attempt_metadata = list(metadata) if metadata is not None else None
+    with trace_call(
+        trace_name,
+        session,
+        attributes,
+        observability_options=observability_options,
+        metadata=attempt_metadata,
+    ) as span:
+        try:
+            (
+                call_metadata,
+                current_request_id,
+            ) = request_id_manager.metadata_and_request_id(
+                nth_request,
+                attempt,
+                attempt_metadata,
+                span,
+            )
+            token = None
+            if metrics_tracer is not None:
+                token = SpannerMetricsTracerFactory.set_current_tracer(metrics_tracer)
+            try:
+                iterator = await retry_controller.open_stream(
+                    request=request,
+                    metadata=call_metadata,
+                    call_timeout=call_timeout,
+                )
+            finally:
+                if token is not None:
+                    try:
+                        SpannerMetricsTracerFactory.reset_current_tracer(token)
+                    except ValueError:
+                        pass
+            return iterator, current_request_id
+        except Exception as exception:
+            _augment_error_with_request_id(exception, current_request_id)
+            raise
+
+
+@CrossSync.convert
 async def _restart_on_unavailable(
     method,
     request,
@@ -91,8 +176,10 @@ async def _restart_on_unavailable(
     request_id_manager=None,
     resource_info=None,
     max_buffer_size: Optional[int] = None,
+    retry: Any = gapic_v1.method.DEFAULT,
+    timeout: Any = _UNSET,
 ):
-    """Restart iteration after :exc:`.ServiceUnavailable`.
+    """Restart streaming iteration on retryable transient errors.
 
     :type method: callable
     :param method: function returning iterator
@@ -112,6 +199,16 @@ async def _restart_on_unavailable(
         (Optional) Maximum number of ``PartialResultSet`` items to buffer
         while waiting for a ``resume_token``. Defaults to
         ``_MAX_BUFFERED_CHUNKS``.
+
+    :type retry: :class:`~google.api_core.retry.Retry` or None or bool
+    :param retry:
+        (Optional) Retry policy controlling backoff, predicate, deadline, and
+        error callback. Pass ``None`` or ``False`` to disable stream retries.
+
+    :type timeout: float or object
+    :param timeout:
+        (Optional) Timeout policy (numeric seconds, timeout decorator, or
+        ``None``/``False``) applied across attempts of the stream.
     """
 
     if max_buffer_size is None:
@@ -136,6 +233,7 @@ async def _restart_on_unavailable(
     nth_request = getattr(request_id_manager, "_next_nth_request", 0)
     current_request_id = None
     stream_finished = False
+    retry_controller = StreamingRetryController(method, retry=retry, timeout=timeout)
 
     metrics_tracer = None
     factory = SpannerMetricsTracerFactory()
@@ -146,44 +244,32 @@ async def _restart_on_unavailable(
 
     try:
         while True:
+            # Compute remaining timeout before the retry try-block so an
+            # expired-deadline RetryError propagates directly to the caller.
+            call_timeout = (
+                retry_controller.next_attempt_timeout(attempt)
+                if iterator is None
+                else None
+            )
+
             try:
                 # Get results iterator.
                 if iterator is None:
-                    with trace_call(
-                        trace_name,
-                        session,
-                        attributes,
+                    current_request_id = None
+                    iterator, current_request_id = await _open_streaming_attempt(
+                        retry_controller=retry_controller,
+                        request=request,
+                        call_timeout=call_timeout,
+                        trace_name=trace_name,
+                        session=session,
+                        attributes=attributes,
                         observability_options=observability_options,
                         metadata=metadata,
-                    ) as span:
-                        (
-                            call_metadata,
-                            current_request_id,
-                        ) = request_id_manager.metadata_and_request_id(
-                            nth_request,
-                            attempt,
-                            metadata,
-                            span,
-                        )
-                        token = None
-                        if metrics_tracer is not None:
-                            token = SpannerMetricsTracerFactory.set_current_tracer(
-                                metrics_tracer
-                            )
-                        try:
-                            iterator = await CrossSync.run_if_async(
-                                method,
-                                request=request,
-                                metadata=call_metadata,
-                            )
-                        finally:
-                            if token is not None:
-                                try:
-                                    SpannerMetricsTracerFactory.reset_current_tracer(
-                                        token
-                                    )
-                                except ValueError:
-                                    pass
+                        request_id_manager=request_id_manager,
+                        nth_request=nth_request,
+                        attempt=attempt,
+                        metrics_tracer=metrics_tracer,
+                    )
 
                 # Add items from iterator to buffer.
                 item: PartialResultSet
@@ -216,6 +302,7 @@ async def _restart_on_unavailable(
                     if item.resume_token and item.resume_token != resume_token:
                         resume_token = item.resume_token
                         safe_to_retry = True
+                        retry_controller.record_progress()
                         break
 
                     if not safe_to_retry or len(item_buffer) > max_buffer_size:
@@ -226,24 +313,23 @@ async def _restart_on_unavailable(
                 else:
                     stream_finished = True
 
-            except (ServiceUnavailable, InternalServerError) as exc:
-                if not safe_to_retry or (
-                    isinstance(exc, InternalServerError)
-                    and not _is_retryable_internal_error(exc)
-                ):
-                    raise _augment_error_with_request_id(exc, current_request_id)
+            except Exception as exception:
+                augmented_exception = _augment_error_with_request_id(
+                    exception, current_request_id
+                )
+                next_sleep = retry_controller.next_retry_delay(
+                    augmented_exception, safe_to_retry
+                )
                 del item_buffer[:]
                 request.resume_token = resume_token
                 if transaction is not None:
                     transaction_selector = transaction._build_transaction_selector_pb()
                 request.transaction = transaction_selector
                 attempt += 1
+                await _close_stream_iterator(iterator)
                 iterator = None
+                await retry_controller.sleep(next_sleep)
                 continue
-
-            except Exception as exc:
-                # Augment any other exception with the request ID
-                raise _augment_error_with_request_id(exc, current_request_id)
 
             if len(item_buffer) == 0:
                 iterator = None
@@ -273,11 +359,8 @@ async def _restart_on_unavailable(
                 except Exception:
                     pass
         finally:
-            if iterator is not None and hasattr(iterator, "cancel"):
-                try:
-                    iterator.cancel()
-                except Exception:
-                    pass
+            item_buffer.clear()
+            await _close_stream_iterator(iterator)
 
 
 class _SnapshotBase(_SessionWrapper):
@@ -426,11 +509,21 @@ class _SnapshotBase(_SessionWrapper):
                 Please note, the `transactionTag` setting will be ignored for
                 snapshot as it's not supported for read-only transactions.
 
-        :type retry: :class:`~google.api_core.retry.Retry`
-        :param retry: (Optional) The retry settings for this request.
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or bool
+        :param retry:
+            (Optional) Retry policy controlling backoff, predicate, deadline,
+            and error callbacks across stream attempts. Pass ``None`` or
+            ``False`` to disable stream retries. Raises ``TypeError`` or
+            ``ValueError`` eagerly on invalid policies, and
+            :exc:`~google.api_core.exceptions.RetryError` when retries exhaust
+            the timeout budget.
 
-        :type timeout: float
-        :param timeout: (Optional) The timeout for this request.
+        :type timeout: float or callable or None or bool
+        :param timeout:
+            (Optional) Overall timeout in seconds (or timeout decorator) applied
+            across attempts of the stream. Pass ``None`` or ``False`` to disable
+            the overall timeout. Raises ``TypeError`` or ``ValueError`` eagerly
+            on invalid values.
 
         :type data_boost_enabled:
         :param data_boost_enabled:
@@ -474,11 +567,14 @@ class _SnapshotBase(_SessionWrapper):
             read request, but is not a multi-use transaction or has not begun.
         """
 
-        await self._wait_for_transaction_begin()
-
         session = self._session
         database = session._database
         api = database.spanner_api
+        retry_config, timeout_policy = resolve_streaming_retry_and_timeout(
+            api, "streaming_read", retry, timeout
+        )
+
+        await self._wait_for_transaction_begin()
 
         metadata = _metadata_with_prefix(database.name)
         if not self._read_only and database._route_to_leader_enabled:
@@ -519,13 +615,7 @@ class _SnapshotBase(_SessionWrapper):
             directed_read_options=directed_read_options,
         )
 
-        streaming_read_method = functools.partial(
-            api.streaming_read,
-            request=read_request,
-            metadata=metadata,
-            retry=retry,
-            timeout=timeout,
-        )
+        streaming_read_method = functools.partial(api.streaming_read, retry=None)
 
         return await self._get_streamed_result_set(
             method=streaming_read_method,
@@ -538,6 +628,8 @@ class _SnapshotBase(_SessionWrapper):
             },
             column_info=column_info,
             lazy_decode=lazy_decode,
+            retry=retry_config,
+            timeout=timeout_policy,
         )
 
     @CrossSync.convert
@@ -613,11 +705,21 @@ class _SnapshotBase(_SessionWrapper):
         :rtype: :class:`~google.cloud.spanner_v1.streamed.StreamedResultSet`
         :returns: a result set instance which can be used to consume rows.
 
-        :type retry: :class:`~google.api_core.retry.Retry`
-        :param retry: (Optional) The retry settings for this request.
+        :type retry: :class:`~google.api_core.retry.AsyncRetry` or None or bool
+        :param retry:
+            (Optional) Retry policy controlling backoff, predicate, deadline,
+            and error callbacks across stream attempts. Pass ``None`` or
+            ``False`` to disable stream retries. Raises ``TypeError`` or
+            ``ValueError`` eagerly on invalid policies, and
+            :exc:`~google.api_core.exceptions.RetryError` when retries exhaust
+            the timeout budget.
 
-        :type timeout: float
-        :param timeout: (Optional) The timeout for this request.
+        :type timeout: float or callable or None or bool
+        :param timeout:
+            (Optional) Overall timeout in seconds (or timeout decorator) applied
+            across attempts of the stream. Pass ``None`` or ``False`` to disable
+            the overall timeout. Raises ``TypeError`` or ``ValueError`` eagerly
+            on invalid values.
 
         :type data_boost_enabled:
         :param data_boost_enabled:
@@ -658,6 +760,13 @@ class _SnapshotBase(_SessionWrapper):
             read request, but is not a multi-use transaction or has not begun.
         """
 
+        session = self._session
+        database = session._database
+        api = database.spanner_api
+        retry_config, timeout_policy = resolve_streaming_retry_and_timeout(
+            api, "execute_streaming_sql", retry, timeout
+        )
+
         await self._wait_for_transaction_begin()
 
         if params is not None:
@@ -666,10 +775,6 @@ class _SnapshotBase(_SessionWrapper):
             )
         else:
             params_pb = {}
-
-        session = self._session
-        database = session._database
-        api = database.spanner_api
 
         metadata = _metadata_with_prefix(database.name)
         if not self._read_only and database._route_to_leader_enabled:
@@ -716,11 +821,7 @@ class _SnapshotBase(_SessionWrapper):
         )
 
         execute_streaming_sql_method = functools.partial(
-            api.execute_streaming_sql,
-            request=execute_sql_request,
-            metadata=metadata,
-            retry=retry,
-            timeout=timeout,
+            api.execute_streaming_sql, retry=None
         )
 
         return await self._get_streamed_result_set(
@@ -730,11 +831,21 @@ class _SnapshotBase(_SessionWrapper):
             trace_attributes={"db.statement": sql, "request_options": request_options},
             column_info=column_info,
             lazy_decode=lazy_decode,
+            retry=retry_config,
+            timeout=timeout_policy,
         )
 
     @CrossSync.convert
     async def _get_streamed_result_set(
-        self, method, request, metadata, trace_attributes, column_info, lazy_decode
+        self,
+        method,
+        request,
+        metadata,
+        trace_attributes,
+        column_info,
+        lazy_decode,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = _UNSET,
     ):
         """Returns the streamed result set for a read or execute SQL request."""
         session = self._session
@@ -761,6 +872,8 @@ class _SnapshotBase(_SessionWrapper):
                 observability_options=getattr(database, "observability_options", None),
                 request_id_manager=database,
                 resource_info=self._resource_info,
+                retry=retry,
+                timeout=timeout,
             )
 
             if is_execute_sql_request:

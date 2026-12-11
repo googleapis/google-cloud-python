@@ -15,6 +15,7 @@
 import asyncio
 import random
 import threading
+from unittest import mock
 
 from google.cloud.spanner_v1 import (
     BatchCreateSessionsRequest,
@@ -312,7 +313,10 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         add_select1_result()
         add_error(SpannerServicer.ExecuteStreamingSql.__name__, unavailable_status())
 
-        with self.database.snapshot() as snapshot:
+        with (
+            mock.patch("google.cloud.spanner_v1._retry._sleep") as sleep_mock,
+            self.database.snapshot() as snapshot,
+        ):
             results = snapshot.execute_sql("select 1")
             result_list = []
             for row in results:
@@ -320,6 +324,7 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
                 self.assertEqual(1, row[0])
             self.assertEqual(1, len(result_list))
 
+        sleep_mock.assert_called_once()
         requests = self.spanner_service.requests
         self.assert_requests_sequence(
             requests,
@@ -327,6 +332,15 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
             TransactionType.READ_ONLY,
             allow_multiple_batch_create=True,
         )
+        got_stream_segments, _ = self._get_request_id_segments()
+        execute_segments = [
+            segment[1]
+            for segment in got_stream_segments
+            if segment[0].endswith("/ExecuteStreamingSql")
+        ]
+        self.assertEqual(len(execute_segments), 2)
+        self.assertEqual(execute_segments[0][4], execute_segments[1][4])
+        self.assertEqual([segment[5] for segment in execute_segments], [1, 2])
 
 
 class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBase):
@@ -460,14 +474,19 @@ class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBas
         add_error(SpannerServicer.ExecuteStreamingSql.__name__, unavailable_status())
 
         database = await self.get_database()
-        async with database.snapshot() as snapshot:
-            results = await snapshot.execute_sql("select 1")
-            result_list = []
-            async for row in results:
-                result_list.append(row)
-                self.assertEqual(1, row[0])
-            self.assertEqual(1, len(result_list))
+        with mock.patch(
+            "google.cloud.spanner_v1._async._retry._sleep",
+            new_callable=mock.AsyncMock,
+        ) as sleep_mock:
+            async with database.snapshot() as snapshot:
+                results = await snapshot.execute_sql("select 1")
+                result_list = []
+                async for row in results:
+                    result_list.append(row)
+                    self.assertEqual(1, row[0])
+                self.assertEqual(1, len(result_list))
 
+        sleep_mock.assert_called_once()
         requests = self.spanner_service.requests
         self.assert_requests_sequence(
             requests,
@@ -475,3 +494,12 @@ class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBas
             TransactionType.READ_ONLY,
             allow_multiple_batch_create=True,
         )
+        got_stream_segments, _ = self._get_request_id_segments()
+        execute_segments = [
+            segment[1]
+            for segment in got_stream_segments
+            if segment[0].endswith("/ExecuteStreamingSql")
+        ]
+        self.assertEqual(len(execute_segments), 2)
+        self.assertEqual(execute_segments[0][4], execute_segments[1][4])
+        self.assertEqual([segment[5] for segment in execute_segments], [1, 2])
