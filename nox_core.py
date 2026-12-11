@@ -14,10 +14,6 @@
 #
 """Centralized nox Python runtime constants for google-cloud-python."""
 
-import pathlib
-
-CONSTRAINTS_FILE = pathlib.Path(__file__).resolve().parent / "nox-constraints.txt"
-
 ALL_PYTHON: tuple[str, ...] = (
     "3.10",
     "3.11",

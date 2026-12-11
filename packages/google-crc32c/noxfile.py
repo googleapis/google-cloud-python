@@ -25,15 +25,17 @@ import nox
 
 _NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
     (
-        str(p / "nox_core.py")
-        for p in pathlib.Path(__file__).resolve().parents
-        if (p / "nox_core.py").exists()
+        str(parent / "nox_core.py")
+        for parent in pathlib.Path(__file__).resolve().parents
+        if (parent / "nox_core.py").exists()
     ),
     str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
 )
+if not os.path.isfile(_NOX_CORE_PATH):
+    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
 _nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
 if _nox_core_spec is None or _nox_core_spec.loader is None:
-    raise ImportError(f"Could not load nox_core from {_NOX_CORE_PATH}")
+    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
 _nox_core = importlib.util.module_from_spec(_nox_core_spec)
 _nox_core_spec.loader.exec_module(_nox_core)
 
