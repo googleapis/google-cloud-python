@@ -1909,6 +1909,7 @@ class TestDatabase(_BaseTest):
                 api.execute_streaming_sql.call_args_list,
                 [
                     mock.call(
+                        retry=None,
                         request=expected_request,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1920,6 +1921,7 @@ class TestDatabase(_BaseTest):
                         ],
                     ),
                     mock.call(
+                        retry=None,
                         request=expected_request_with_retry,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1935,6 +1937,7 @@ class TestDatabase(_BaseTest):
             self.assertEqual(api.execute_streaming_sql.call_count, 2)
         else:
             api.execute_streaming_sql.assert_any_call(
+                retry=None,
                 request=expected_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),

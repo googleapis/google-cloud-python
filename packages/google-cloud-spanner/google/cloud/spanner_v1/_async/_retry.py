@@ -12,23 +12,30 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Centralized unary RPC retry helpers for Cloud Spanner."""
+"""Centralized RPC retry helpers for Cloud Spanner."""
 
 __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1._retry"
 
 import copy
 import inspect
-from typing import Any, Callable, List, Optional, Tuple, TypeVar
+import math
+import time
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, Callable, List, NoReturn, Optional, Tuple, TypeVar
 
 from google.api_core import gapic_v1
 from google.api_core.exceptions import (
     InternalServerError,
     ResourceExhausted,
+    RetryError,
     ServiceUnavailable,
 )
-from google.api_core.retry import AsyncRetry
+from google.api_core.retry import AsyncRetry, exponential_sleep_generator
 from google.api_core.retry.retry_base import _BaseRetry
 from google.api_core.timeout import TimeToDeadlineTimeout
+from google.protobuf.message import DecodeError
+from google.rpc.error_details_pb2 import RetryInfo
 
 from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_v1._helpers import _RETRYABLE_INTERNAL_ERROR_MESSAGES
@@ -47,6 +54,123 @@ else:  # pragma: NO COVER
 
 _UNSET = object()
 
+# Default streaming retry parameters aligned with the Spanner service config
+# (initial=0.25s, multiplier=1.3, maximum=32.0s, timeout=3600.0s).
+_DEFAULT_STREAMING_RETRY_INITIAL = 0.25
+_DEFAULT_STREAMING_RETRY_MAXIMUM = 32.0
+_DEFAULT_STREAMING_RETRY_MULTIPLIER = 1.3
+_DEFAULT_STREAMING_RETRY_TIMEOUT = 3600.0
+
+_RETRY_INFO_METADATA_KEY = "google.rpc.retryinfo-bin"
+
+
+def _validate_timeout_seconds(value: Any, name: str = "timeout") -> float:
+    """Validate and coerce a finite non-negative timeout in seconds."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{name} must be a numeric value; got {type(value).__name__}")
+    timeout_seconds = float(value)
+    if not math.isfinite(timeout_seconds) or timeout_seconds < 0.0:
+        raise ValueError(f"{name} must be a finite non-negative number")
+    return timeout_seconds
+
+
+def _normalize_timeout_policy(timeout: Any) -> Any:
+    """Normalize ``timeout`` into ``None``, a ``TimeToDeadlineTimeout``, or callable."""
+    if timeout is None or timeout is False:
+        return None
+    if isinstance(timeout, (int, float)) and not isinstance(timeout, bool):
+        return TimeToDeadlineTimeout(timeout=_validate_timeout_seconds(timeout))
+    if not callable(timeout):
+        raise TypeError(
+            "timeout must be a float, timeout callable, None, or False; "
+            f"got {type(timeout).__name__}"
+        )
+    return timeout
+
+
+def _normalize_streaming_timeout(timeout: Any) -> Any:
+    """Normalize a streaming timeout into ``None``, numeric ``float``, or callable.
+
+    Numeric timeouts and :class:`~google.api_core.timeout.TimeToDeadlineTimeout`
+    are stored as a validated ``float`` (or ``None``) so
+    :class:`StreamingRetryController` tracks monotonic remaining deadlines
+    directly—intentionally using ``time.monotonic()`` rather than
+    ``TimeToDeadlineTimeout``'s wall-clock ``_clock`` to avoid wall-clock jumps,
+    sub-second deadline resets, and a throwaway decorator allocation per query.
+    """
+    if timeout is None or timeout is False:
+        return None
+    if isinstance(timeout, (int, float)) and not isinstance(timeout, bool):
+        return _validate_timeout_seconds(timeout)
+    if isinstance(timeout, TimeToDeadlineTimeout):
+        return (
+            _validate_timeout_seconds(timeout._timeout)
+            if timeout._timeout is not None
+            else None
+        )
+    if not callable(timeout):
+        raise TypeError(
+            "timeout must be a float, timeout callable, None, or False; "
+            f"got {type(timeout).__name__}"
+        )
+    return timeout
+
+
+def _retry_info_delay_seconds(retry_info: RetryInfo) -> Optional[float]:
+    """Return a positive delay in seconds from ``RetryInfo``, or ``None``."""
+    if not retry_info.HasField("retry_delay"):
+        return None
+    seconds = retry_info.retry_delay.seconds
+    nanos = retry_info.retry_delay.nanos
+    if seconds < 0 or nanos < 0:
+        return None
+    delay = seconds + nanos / 1.0e9
+    # Any strictly positive duration (> 0) is honored without a minimum floor
+    # so sub-millisecond server-provided retry delays are preserved; zero or
+    # negative durations return None and fall back to exponential backoff.
+    return delay if delay > 0.0 else None
+
+
+def _extract_server_retry_delay(exception: Any) -> Optional[float]:
+    """Extract a positive server-supplied retry delay in seconds, if present.
+
+    Checks structured ``exception.details`` (populated from
+    ``grpc-status-details-bin`` by ``google-api-core``) first, then falls
+    back to legacy ``google.rpc.retryinfo-bin`` trailing metadata on the
+    underlying gRPC error.
+    """
+    details = getattr(exception, "details", None)
+    if isinstance(details, Sequence) and not isinstance(details, (str, bytes)):
+        for detail in details:
+            if isinstance(detail, RetryInfo):
+                delay = _retry_info_delay_seconds(detail)
+                if delay is not None:
+                    return delay
+
+    errors = getattr(exception, "errors", None)
+    cause = errors[0] if isinstance(errors, (list, tuple)) and errors else exception
+    trailing_metadata = getattr(cause, "trailing_metadata", None)
+    if not callable(trailing_metadata):
+        return None
+    for key, value in trailing_metadata() or ():
+        if key != _RETRY_INFO_METADATA_KEY or not isinstance(value, bytes):
+            continue
+        retry_info = RetryInfo()
+        try:
+            retry_info.ParseFromString(value)
+        except DecodeError:
+            continue
+        delay = _retry_info_delay_seconds(retry_info)
+        if delay is not None:
+            return delay
+    return None
+
+
+@CrossSync.convert
+async def _sleep(seconds: float) -> None:
+    """Sleep for ``seconds`` between retry attempts."""
+    await CrossSync.sleep(seconds)
+
 
 def _is_retryable_internal_error(exception: BaseException) -> bool:
     """Return True if ``exception`` is a transient Spanner InternalServerError."""
@@ -62,16 +186,32 @@ def _is_retryable_internal_error(exception: BaseException) -> bool:
 
 
 def _is_retryable_unary_error(exception: BaseException) -> bool:
-    """Predicate matching unary Spanner RPC errors eligible for retry."""
+    """Predicate matching Spanner unary RPC errors eligible for retry."""
     return isinstance(
         exception, (ServiceUnavailable, ResourceExhausted)
     ) or _is_retryable_internal_error(exception)
 
 
+def _is_retryable_streaming_error(exception: BaseException) -> bool:
+    """Predicate matching Spanner streaming RPC errors eligible for retry.
+
+    ``ResourceExhausted`` is only retried when the server provides a positive
+    ``RetryInfo`` delay, so deterministic limit errors (such as oversized rows
+    or query memory limits) fail immediately instead of retrying.
+    """
+    if isinstance(exception, ServiceUnavailable) or _is_retryable_internal_error(
+        exception
+    ):
+        return True
+    if isinstance(exception, ResourceExhausted):
+        return _extract_server_retry_delay(exception) is not None
+    return False
+
+
 def _extend_retry_predicate(
     existing_predicate: Optional[Callable[[Exception], bool]],
 ) -> Callable[[Exception], bool]:
-    """Extend a GAPIC retry predicate with Spanner transient unary errors."""
+    """Extend a GAPIC retry predicate with Spanner transient RPC errors."""
     if existing_predicate is None or existing_predicate is _is_retryable_unary_error:
         return _is_retryable_unary_error
 
@@ -162,18 +302,12 @@ def resolve_unary_timeout(
     Returns:
         Effective timeout decorator, or ``None`` if no timeout applies.
     """
-    if timeout is None or timeout is False:
-        return None
     if timeout is gapic_v1.method.DEFAULT:
         callable_wrapper = _get_callable_wrapper(api, method_name)
         if callable_wrapper is None:
             return None
         timeout = getattr(callable_wrapper, "_timeout", None)
-        if timeout is None or timeout is False:
-            return None
-    if isinstance(timeout, (int, float)) and not isinstance(timeout, bool):
-        return TimeToDeadlineTimeout(timeout=timeout)
-    return timeout
+    return _normalize_timeout_policy(timeout)
 
 
 @CrossSync.convert
@@ -241,14 +375,11 @@ async def execute_unary_with_retry(
         with error_augmenter:
             return await rpc_call(call_metadata, timeout)
 
-    if timeout_policy is None or timeout_policy is False:
+    normalized_timeout = _normalize_timeout_policy(timeout_policy)
+    if normalized_timeout is None:
         call_target = target
     else:
-        if isinstance(timeout_policy, (int, float)) and not isinstance(
-            timeout_policy, bool
-        ):
-            timeout_policy = TimeToDeadlineTimeout(timeout=timeout_policy)
-        call_target = timeout_policy(target)
+        call_target = normalized_timeout(target)
 
     if retry_policy is None or retry_policy is False:
         return await call_target()
@@ -272,3 +403,287 @@ async def execute_unary_with_retry(
     updated_retry = copy.copy(retry_policy)
     updated_retry._on_error = handle_retry_error
     return await updated_retry(call_target)()
+
+
+@dataclass(frozen=True, slots=True)
+class _StreamingRetryConfig:
+    """Resolved retry policy configuration for a streaming RPC."""
+
+    predicate: Callable[[Exception], bool]
+    initial: float
+    maximum: float
+    multiplier: float
+    timeout: Optional[float]
+    on_error: Optional[Callable[[Exception], Any]]
+
+
+_DEFAULT_STREAMING_RETRY_CONFIG = _StreamingRetryConfig(
+    predicate=_is_retryable_streaming_error,
+    initial=_DEFAULT_STREAMING_RETRY_INITIAL,
+    maximum=_DEFAULT_STREAMING_RETRY_MAXIMUM,
+    multiplier=_DEFAULT_STREAMING_RETRY_MULTIPLIER,
+    timeout=_DEFAULT_STREAMING_RETRY_TIMEOUT,
+    on_error=None,
+)
+
+
+def _resolve_streaming_retry_config(
+    retry: Any,
+    overall_timeout: Optional[float],
+) -> Optional[_StreamingRetryConfig]:
+    """Resolve streaming retry parameters, or ``None`` if retries are disabled."""
+    if retry is None or retry is False:
+        return None
+    if isinstance(retry, _StreamingRetryConfig):
+        return retry
+    if retry is gapic_v1.method.DEFAULT:
+        if (
+            overall_timeout is None
+            or overall_timeout == _DEFAULT_STREAMING_RETRY_TIMEOUT
+        ):
+            return _DEFAULT_STREAMING_RETRY_CONFIG
+        return replace(_DEFAULT_STREAMING_RETRY_CONFIG, timeout=overall_timeout)
+    if not isinstance(retry, _BaseRetry):
+        raise TypeError(
+            "retry must be a Retry policy, None, False, or DEFAULT; "
+            f"got {type(retry).__name__}"
+        )
+
+    raw_predicate = getattr(retry, "_predicate", None)
+    if raw_predicate is not None and inspect.iscoroutinefunction(raw_predicate):
+        raise TypeError(
+            "predicate must be a synchronous function, not an async def "
+            "coroutine function."
+        )
+    predicate = (
+        raw_predicate if raw_predicate is not None else _is_retryable_streaming_error
+    )
+    on_error = getattr(retry, "_on_error", None)
+    if on_error is not None and inspect.iscoroutinefunction(on_error):
+        raise TypeError(
+            "on_error must be a synchronous function, not an async def coroutine "
+            "function."
+        )
+    explicit_timeout = getattr(retry, "timeout", None)
+    retry_timeout = (
+        _validate_timeout_seconds(explicit_timeout, name="retry.timeout")
+        if explicit_timeout is not None
+        else overall_timeout
+    )
+    return _StreamingRetryConfig(
+        predicate=predicate,
+        initial=getattr(retry, "_initial", _DEFAULT_STREAMING_RETRY_INITIAL),
+        maximum=getattr(retry, "_maximum", _DEFAULT_STREAMING_RETRY_MAXIMUM),
+        multiplier=getattr(retry, "_multiplier", _DEFAULT_STREAMING_RETRY_MULTIPLIER),
+        timeout=retry_timeout,
+        on_error=on_error,
+    )
+
+
+def resolve_streaming_retry_and_timeout(
+    api: Any,
+    method_name: str,
+    retry: Any,
+    timeout: Any,
+) -> Tuple[Optional[_StreamingRetryConfig], Any]:
+    """Resolve and eagerly validate streaming retry and timeout policies."""
+    raw_timeout = timeout
+    if raw_timeout is gapic_v1.method.DEFAULT:
+        callable_wrapper = _get_callable_wrapper(api, method_name)
+        if callable_wrapper is None:
+            # Leave timeout unset when the API does not expose GAPIC wrapped
+            # methods (for example, proxy clients or mock test doubles) so we
+            # do not override the underlying client's default timeout with None.
+            return _resolve_streaming_retry_config(retry, None), _UNSET
+        raw_timeout = getattr(callable_wrapper, "_timeout", None)
+    timeout_policy = _normalize_streaming_timeout(raw_timeout)
+    overall_timeout = timeout_policy if isinstance(timeout_policy, float) else None
+    retry_config = _resolve_streaming_retry_config(retry, overall_timeout)
+    return retry_config, timeout_policy
+
+
+@CrossSync.convert_class
+class StreamingRetryController:
+    """Manages retry backoff, deadlines, and shrinking timeouts for streaming RPCs."""
+
+    __slots__ = (
+        "_method",
+        "_pass_timeout",
+        "_overall_timeout",
+        "_wrapped_timeout_method",
+        "_config",
+        "_last_error",
+        "_sleep_iterator",
+        "_overall_deadline",
+        "_retry_deadline",
+    )
+
+    def __init__(
+        self,
+        method: Callable[..., Any],
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = _UNSET,
+    ) -> None:
+        self._method = method
+        self._pass_timeout = timeout is not _UNSET
+        timeout_policy = (
+            _normalize_streaming_timeout(timeout) if self._pass_timeout else None
+        )
+
+        if isinstance(timeout_policy, float):
+            self._overall_timeout: Optional[float] = timeout_policy
+            self._wrapped_timeout_method: Optional[Callable[..., Any]] = None
+        elif timeout_policy is not None:
+            self._overall_timeout = None
+            self._wrapped_timeout_method = timeout_policy(method)
+        else:
+            self._overall_timeout = None
+            self._wrapped_timeout_method = None
+
+        self._config = _resolve_streaming_retry_config(retry, self._overall_timeout)
+        self._last_error: Optional[Exception] = None
+        # Allocated lazily on the first non-RetryInfo failure so happy-path
+        # queries incur zero backoff generator overhead.
+        self._sleep_iterator: Optional[Iterator[float]] = None
+
+        self._overall_deadline = (
+            time.monotonic() + self._overall_timeout
+            if self._overall_timeout is not None
+            else None
+        )
+        # Anchored lazily on the first failure of each consecutive-failure
+        # streak (both before and after the first resume_token), while
+        # _overall_deadline stays fixed from stream start.
+        self._retry_deadline: Optional[float] = None
+
+    def _new_sleep_iterator(self) -> Iterator[float]:
+        assert self._config is not None
+        return iter(
+            exponential_sleep_generator(
+                self._config.initial,
+                self._config.maximum,
+                multiplier=self._config.multiplier,
+            )
+        )
+
+    def _effective_deadline_and_timeout(
+        self,
+    ) -> Tuple[Optional[float], Optional[float]]:
+        """Return ``(deadline, timeout_seconds)`` for the tightest active budget."""
+        retry_timeout = self._config.timeout if self._config is not None else None
+        if self._overall_deadline is None:
+            return self._retry_deadline, retry_timeout
+        if self._retry_deadline is None:
+            return self._overall_deadline, self._overall_timeout
+        if self._retry_deadline <= self._overall_deadline:
+            return self._retry_deadline, retry_timeout
+        return self._overall_deadline, self._overall_timeout
+
+    def _raise_timeout_error(self, timeout_seconds: Optional[float]) -> NoReturn:
+        timeout_label = (
+            f"of {timeout_seconds:0.1f}s " if timeout_seconds is not None else ""
+        )
+        raise RetryError(
+            f"Timeout {timeout_label}exceeded", self._last_error
+        ) from self._last_error
+
+    def next_attempt_timeout(self, attempt: int) -> Optional[float]:
+        """Return the per-attempt timeout, raising RetryError if expired."""
+        if attempt == 1:
+            return self._overall_timeout
+
+        deadline, timeout_seconds = self._effective_deadline_and_timeout()
+        if deadline is not None:
+            now = time.monotonic()
+            if now >= deadline:
+                self._raise_timeout_error(timeout_seconds)
+            if self._overall_deadline is not None:
+                return self._overall_deadline - now
+        return None
+
+    @CrossSync.convert
+    async def open_stream(
+        self,
+        request: Any,
+        metadata: Metadata,
+        call_timeout: Optional[float],
+    ) -> Any:
+        """Invoke the streaming RPC with the configured timeout behavior."""
+        if self._overall_timeout is not None:
+            return await CrossSync.run_if_async(
+                self._method,
+                request=request,
+                metadata=metadata,
+                timeout=call_timeout,
+            )
+        if self._wrapped_timeout_method is not None:
+            return await CrossSync.run_if_async(
+                self._wrapped_timeout_method,
+                request=request,
+                metadata=metadata,
+            )
+        if self._pass_timeout:
+            return await CrossSync.run_if_async(
+                self._method,
+                request=request,
+                metadata=metadata,
+                timeout=None,
+            )
+        return await CrossSync.run_if_async(
+            self._method,
+            request=request,
+            metadata=metadata,
+        )
+
+    def record_progress(self) -> None:
+        """Reset consecutive-failure backoff and retry window after progress."""
+        if self._config is None:
+            return
+        self._last_error = None
+        self._sleep_iterator = None
+        # Clear _retry_deadline lazily (zero clock calls on the hot path) so a
+        # future failure streak gets a fresh consecutive-failure budget while
+        # _overall_deadline remains anchored to stream start.
+        self._retry_deadline = None
+
+    def next_retry_delay(
+        self,
+        exception: Exception,
+        safe_to_retry: bool,
+    ) -> float:
+        """Validate retryability and return backoff sleep duration, or raise."""
+        if (
+            self._config is None
+            or not safe_to_retry
+            or not self._config.predicate(exception)
+        ):
+            raise exception
+
+        self._last_error = exception
+        if self._config.on_error is not None:
+            self._config.on_error(exception)
+
+        now = time.monotonic()
+        if self._config.timeout is not None and self._retry_deadline is None:
+            self._retry_deadline = now + self._config.timeout
+
+        server_retry_delay = _extract_server_retry_delay(exception)
+        if server_retry_delay is not None:
+            sleep_seconds = max(0.0, min(server_retry_delay, self._config.maximum))
+        else:
+            if self._sleep_iterator is None:
+                self._sleep_iterator = self._new_sleep_iterator()
+            sleep_seconds = max(0.0, next(self._sleep_iterator))
+
+        deadline, timeout_seconds = self._effective_deadline_and_timeout()
+        if deadline is not None and (
+            now >= deadline or now + sleep_seconds >= deadline
+        ):
+            self._raise_timeout_error(timeout_seconds)
+
+        return sleep_seconds
+
+    @CrossSync.convert
+    async def sleep(self, seconds: float) -> None:
+        """Sleep for ``seconds`` before the next streaming retry attempt."""
+        await _sleep(seconds)

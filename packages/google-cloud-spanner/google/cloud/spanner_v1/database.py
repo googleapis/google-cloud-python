@@ -64,6 +64,7 @@ from google.cloud.spanner_v1._opentelemetry_tracing import (
     get_current_span,
     trace_call,
 )
+from google.cloud.spanner_v1._retry import resolve_streaming_retry_and_timeout
 from google.cloud.spanner_v1.batch import Batch, MutationGroups
 from google.cloud.spanner_v1.database_sessions_manager import (
     DatabaseSessionsManager,
@@ -948,9 +949,13 @@ class Database(object):
                         query_options=query_options,
                         request_options=request_options,
                     )
-                    method = functools.partial(
-                        api.execute_streaming_sql, metadata=metadata
+                    retry_config, timeout_policy = resolve_streaming_retry_and_timeout(
+                        api,
+                        "execute_streaming_sql",
+                        gapic_v1.method.DEFAULT,
+                        gapic_v1.method.DEFAULT,
                     )
+                    method = functools.partial(api.execute_streaming_sql, retry=None)
                     iterator = _restart_on_unavailable(
                         method=method,
                         request=request,
@@ -960,6 +965,8 @@ class Database(object):
                         transaction_selector=txn_selector,
                         observability_options=self.observability_options,
                         request_id_manager=self,
+                        retry=retry_config,
+                        timeout=timeout_policy,
                     )
                     result_set = StreamedResultSet(iterator)
                     for _ in result_set:

@@ -52,6 +52,7 @@ from google.cloud.spanner_v1._async._database_dialect import (
     _parse_database_dialect_row,
     _require_remaining_timeout,
 )
+from google.cloud.spanner_v1._async._retry import resolve_streaming_retry_and_timeout
 from google.cloud.spanner_v1._async.batch import Batch, MutationGroups
 from google.cloud.spanner_v1._async.database_sessions_manager import (
     DatabaseSessionsManager,
@@ -1078,10 +1079,13 @@ class Database(object):
                         request_options=request_options,
                     )
 
-                    method = functools.partial(
-                        api.execute_streaming_sql,
-                        metadata=metadata,
+                    retry_config, timeout_policy = resolve_streaming_retry_and_timeout(
+                        api,
+                        "execute_streaming_sql",
+                        gapic_v1.method.DEFAULT,
+                        gapic_v1.method.DEFAULT,
                     )
+                    method = functools.partial(api.execute_streaming_sql, retry=None)
 
                     iterator = _restart_on_unavailable(
                         method=method,
@@ -1092,6 +1096,8 @@ class Database(object):
                         transaction_selector=txn_selector,
                         observability_options=self.observability_options,
                         request_id_manager=self,
+                        retry=retry_config,
+                        timeout=timeout_policy,
                     )
 
                     result_set = StreamedResultSet(iterator)

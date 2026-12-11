@@ -132,6 +132,12 @@ class _Derived(_SnapshotBase):
 
 
 class Test_restart_on_unavailable(OpenTelemetryBase):
+    def setUp(self):
+        super().setUp()
+        sleep_patcher = mock.patch("google.cloud.spanner_v1._retry._sleep")
+        self.mock_sleep = sleep_patcher.start()
+        self.addCleanup(sleep_patcher.stop)
+
     def build_spanner_api(self):
         from google.cloud.spanner_v1 import SpannerClient
 
@@ -2378,12 +2384,16 @@ class Test_SnapshotBase(OpenTelemetryBase):
         if not read_only:
             expected_metadata.append(("x-goog-spanner-route-to-leader", "true"))
         expected_metadata.append(("x-goog-spanner-request-id", req_id))
-        api.streaming_read.assert_called_once_with(
-            request=expected_request,
-            metadata=expected_metadata,
-            retry=retry,
-            timeout=timeout,
-        )
+        expected_call_kwargs = {
+            "request": expected_request,
+            "metadata": expected_metadata,
+            "retry": None,
+        }
+        if timeout is not gapic_v1.method.DEFAULT:
+            expected_call_kwargs["timeout"] = (
+                None if timeout is None or timeout is False else float(timeout)
+            )
+        api.streaming_read.assert_called_once_with(**expected_call_kwargs)
         expected_attributes = dict(
             BASE_ATTRIBUTES,
             table_id=TABLE_NAME,
@@ -2803,12 +2813,16 @@ class Test_SnapshotBase(OpenTelemetryBase):
         if not read_only:
             expected_metadata.append(("x-goog-spanner-route-to-leader", "true"))
         expected_metadata.append(("x-goog-spanner-request-id", req_id))
-        api.execute_streaming_sql.assert_called_once_with(
-            request=expected_request,
-            metadata=expected_metadata,
-            timeout=timeout,
-            retry=retry,
-        )
+        expected_call_kwargs = {
+            "request": expected_request,
+            "metadata": expected_metadata,
+            "retry": None,
+        }
+        if timeout is not gapic_v1.method.DEFAULT:
+            expected_call_kwargs["timeout"] = (
+                None if timeout is None or timeout is False else float(timeout)
+            )
+        api.execute_streaming_sql.assert_called_once_with(**expected_call_kwargs)
 
         self.assertEqual(derived._execute_sql_request_count, sql_count + 1)
 

@@ -29,8 +29,14 @@ from google.api_core.exceptions import (
     RetryError,
     ServiceUnavailable,
 )
-from google.api_core.retry import Retry
-from google.api_core.timeout import ExponentialTimeout, TimeToDeadlineTimeout
+from google.api_core.retry import Retry, StreamingRetry
+from google.api_core.timeout import (
+    ConstantTimeout,
+    ExponentialTimeout,
+    TimeToDeadlineTimeout,
+)
+from google.protobuf.duration_pb2 import Duration
+from google.rpc.error_details_pb2 import ErrorInfo, RetryInfo
 
 from google.cloud.spanner_v1 import _retry as retry_module
 from google.cloud.spanner_v1.services.spanner import SpannerClient
@@ -1028,6 +1034,335 @@ class TestRetryHelpers(unittest.TestCase):
         self.assertEqual(result, "ok")
         self.assertEqual(sleep_mock.call_count, 1)
         self.assertEqual(observed_timeouts, [5.0, 10.0])
+
+    def test_sleep_delegates_to_cross_sync(self) -> None:
+        with mock.patch.object(
+            retry_module.CrossSync._Sync_Impl,
+            "sleep",
+        ) as cross_sync_sleep:
+            retry_module._sleep(0.25)
+
+        cross_sync_sleep.assert_called_once_with(0.25)
+
+    def test_streaming_retry_controller_timeout_modes(self) -> None:
+        observed_calls: list[dict[str, Any]] = []
+
+        def method(**kwargs: Any) -> str:
+            observed_calls.append(kwargs)
+            return "stream"
+
+        now = [100.0]
+        with mock.patch.object(
+            retry_module, "time", SimpleNamespace(monotonic=lambda: now[0])
+        ):
+            numeric_controller = retry_module.StreamingRetryController(
+                method, timeout=10.0
+            )
+            self.assertEqual(numeric_controller.next_attempt_timeout(1), 10.0)
+            now[0] = 104.0
+            self.assertEqual(numeric_controller.next_attempt_timeout(2), 6.0)
+            result = numeric_controller.open_stream(
+                request="req", metadata=[("k", "v")], call_timeout=6.0
+            )
+            self.assertEqual(result, "stream")
+
+            false_controller = retry_module.StreamingRetryController(
+                method, timeout=False
+            )
+            self.assertIsNone(false_controller.next_attempt_timeout(1))
+            false_controller.open_stream(
+                request="req", metadata=None, call_timeout=None
+            )
+
+            unset_controller = retry_module.StreamingRetryController(method)
+            self.assertIsNone(unset_controller.next_attempt_timeout(1))
+            unset_controller.open_stream(
+                request="req", metadata=None, call_timeout=None
+            )
+
+        self.assertEqual(
+            observed_calls,
+            [
+                {"request": "req", "metadata": [("k", "v")], "timeout": 6.0},
+                {"request": "req", "metadata": None, "timeout": None},
+                {"request": "req", "metadata": None},
+            ],
+        )
+
+    def test_extract_server_retry_delay_variants(self) -> None:
+        valid_retry_info = RetryInfo(retry_delay=Duration(seconds=2, nanos=500_000_000))
+        self.assertEqual(
+            retry_module._extract_server_retry_delay(
+                ServiceUnavailable(
+                    "unavailable",
+                    details=[ErrorInfo(reason="OTHER"), valid_retry_info],
+                )
+            ),
+            2.5,
+        )
+        self.assertEqual(
+            retry_module._extract_server_retry_delay(
+                ServiceUnavailable(
+                    "sub-millisecond",
+                    details=[RetryInfo(retry_delay=Duration(seconds=0, nanos=1))],
+                )
+            ),
+            1e-9,
+        )
+        for bad_info in (
+            RetryInfo(),
+            RetryInfo(retry_delay=Duration(seconds=0, nanos=0)),
+            RetryInfo(retry_delay=Duration(seconds=-1, nanos=0)),
+            RetryInfo(retry_delay=Duration(seconds=0, nanos=-1)),
+        ):
+            self.assertIsNone(
+                retry_module._extract_server_retry_delay(
+                    ServiceUnavailable("bad", details=[bad_info])
+                )
+            )
+
+        encoded_metadata_info = RetryInfo(
+            retry_delay=Duration(seconds=7, nanos=0)
+        ).SerializeToString()
+        rpc_cause = SimpleNamespace(
+            trailing_metadata=lambda: [
+                ("other-key", b"ignored"),
+                ("google.rpc.retryinfo-bin", "not-bytes"),
+                ("google.rpc.retryinfo-bin", b"\xff\xff"),
+                ("google.rpc.retryinfo-bin", encoded_metadata_info),
+            ]
+        )
+        self.assertEqual(
+            retry_module._extract_server_retry_delay(
+                ServiceUnavailable(
+                    "structured-wins",
+                    details=[valid_retry_info],
+                    errors=[rpc_cause],
+                )
+            ),
+            2.5,
+        )
+        self.assertEqual(
+            retry_module._extract_server_retry_delay(
+                ServiceUnavailable(
+                    "fallback-to-metadata",
+                    details=[RetryInfo(retry_delay=Duration(seconds=0, nanos=0))],
+                    errors=[rpc_cause],
+                )
+            ),
+            7.0,
+        )
+        self.assertEqual(retry_module._extract_server_retry_delay(rpc_cause), 7.0)
+        for empty_exception in (
+            SimpleNamespace(details="not-a-sequence", trailing_metadata="not-fn"),
+            SimpleNamespace(trailing_metadata=lambda: ()),
+            SimpleNamespace(
+                trailing_metadata=lambda: [
+                    (
+                        "google.rpc.retryinfo-bin",
+                        RetryInfo(
+                            retry_delay=Duration(seconds=-5, nanos=0)
+                        ).SerializeToString(),
+                    )
+                ]
+            ),
+        ):
+            self.assertIsNone(retry_module._extract_server_retry_delay(empty_exception))
+
+    def test_is_retryable_streaming_error(self) -> None:
+        self.assertTrue(
+            retry_module._is_retryable_streaming_error(ServiceUnavailable("down"))
+        )
+        self.assertTrue(
+            retry_module._is_retryable_streaming_error(
+                InternalServerError("stream terminated by RST_STREAM")
+            )
+        )
+        self.assertTrue(
+            retry_module._is_retryable_streaming_error(
+                ResourceExhausted(
+                    "overloaded",
+                    details=[RetryInfo(retry_delay=Duration(seconds=1, nanos=0))],
+                )
+            )
+        )
+        self.assertFalse(
+            retry_module._is_retryable_streaming_error(
+                ResourceExhausted("row exceeds 100 MiB")
+            )
+        )
+        self.assertFalse(
+            retry_module._is_retryable_streaming_error(
+                ResourceExhausted(
+                    "zero delay",
+                    details=[RetryInfo(retry_delay=Duration(seconds=0, nanos=0))],
+                )
+            )
+        )
+        self.assertFalse(retry_module._is_retryable_streaming_error(Aborted("aborted")))
+
+    def test_streaming_retry_and_timeout_input_validation(self) -> None:
+        with self.assertRaisesRegex(TypeError, "timeout must be"):
+            retry_module.resolve_unary_timeout(mock.MagicMock(), "commit", timeout=True)
+        with self.assertRaisesRegex(TypeError, "must be a numeric value"):
+            retry_module._validate_timeout_seconds(True)
+        for bad_type_timeout in (True, "30", gapic_v1.method.DEFAULT):
+            with self.assertRaisesRegex(TypeError, "timeout must be"):
+                retry_module.StreamingRetryController(
+                    lambda **kwargs: kwargs, timeout=bad_type_timeout
+                )
+        for bad_timeout in (-5.0, float("nan"), float("inf")):
+            with self.assertRaisesRegex(ValueError, "finite non-negative"):
+                retry_module.StreamingRetryController(
+                    lambda **kwargs: kwargs, timeout=bad_timeout
+                )
+            with self.assertRaisesRegex(ValueError, "finite non-negative"):
+                retry_module.StreamingRetryController(
+                    lambda **kwargs: kwargs, retry=Retry(timeout=bad_timeout)
+                )
+        with self.assertRaisesRegex(TypeError, "retry must be"):
+            retry_module.StreamingRetryController(
+                lambda **kwargs: kwargs, retry=object()
+            )
+
+        async def async_on_error(exception: Exception) -> None:
+            del exception
+
+        async def async_predicate(exception: Exception) -> bool:
+            del exception
+            return True
+
+        with self.assertRaisesRegex(TypeError, "on_error must be a synchronous"):
+            retry_module.StreamingRetryController(
+                lambda **kwargs: kwargs, retry=Retry(on_error=async_on_error)
+            )
+        with self.assertRaisesRegex(TypeError, "predicate must be a synchronous"):
+            retry_module.StreamingRetryController(
+                lambda **kwargs: kwargs, retry=Retry(predicate=async_predicate)
+            )
+
+    def test_resolve_streaming_retry_and_timeout_modes(self) -> None:
+        none_predicate_retry = Retry()
+        none_predicate_retry._predicate = None
+        none_predicate_config = retry_module._resolve_streaming_retry_config(
+            none_predicate_retry, overall_timeout=30.0
+        )
+        self.assertIsNotNone(none_predicate_config)
+        self.assertIs(
+            none_predicate_config.predicate, retry_module._is_retryable_streaming_error
+        )
+
+        streaming_retry_config = retry_module._resolve_streaming_retry_config(
+            StreamingRetry(initial=0.5, maximum=8.0, multiplier=2.0, timeout=15.0),
+            overall_timeout=60.0,
+        )
+        self.assertIsNotNone(streaming_retry_config)
+        self.assertEqual(streaming_retry_config.initial, 0.5)
+        self.assertEqual(streaming_retry_config.maximum, 8.0)
+        self.assertEqual(streaming_retry_config.multiplier, 2.0)
+        self.assertEqual(streaming_retry_config.timeout, 15.0)
+
+        client = SpannerClient(
+            transport=SpannerGrpcTransport(channel=_create_mock_channel())
+        )
+        default_config, default_timeout = (
+            retry_module.resolve_streaming_retry_and_timeout(
+                client,
+                "execute_streaming_sql",
+                gapic_v1.method.DEFAULT,
+                gapic_v1.method.DEFAULT,
+            )
+        )
+        self.assertIs(default_config, retry_module._DEFAULT_STREAMING_RETRY_CONFIG)
+        self.assertEqual(default_timeout, 3600.0)
+
+        none_timeout_config, none_timeout_policy = (
+            retry_module.resolve_streaming_retry_and_timeout(
+                client,
+                "execute_streaming_sql",
+                gapic_v1.method.DEFAULT,
+                TimeToDeadlineTimeout(timeout=None),
+            )
+        )
+        self.assertIs(none_timeout_config, retry_module._DEFAULT_STREAMING_RETRY_CONFIG)
+        self.assertIsNone(none_timeout_policy)
+
+        explicit_deadline_config, explicit_deadline_policy = (
+            retry_module.resolve_streaming_retry_and_timeout(
+                client,
+                "execute_streaming_sql",
+                gapic_v1.method.DEFAULT,
+                TimeToDeadlineTimeout(timeout=12.0),
+            )
+        )
+        self.assertEqual(explicit_deadline_policy, 12.0)
+        self.assertEqual(explicit_deadline_config.timeout, 12.0)
+
+        constant_timeout = ConstantTimeout(timeout=5.0)
+        _, resolved_constant = retry_module.resolve_streaming_retry_and_timeout(
+            client,
+            "execute_streaming_sql",
+            gapic_v1.method.DEFAULT,
+            constant_timeout,
+        )
+        self.assertIs(resolved_constant, constant_timeout)
+
+        disabled_controller = retry_module.StreamingRetryController(
+            lambda **kwargs: kwargs, retry=None, timeout=10.0
+        )
+        disabled_controller.record_progress()
+        self.assertIsNotNone(disabled_controller._effective_deadline_and_timeout()[0])
+
+    def test_resolve_streaming_default_timeout_without_wrapped_methods_omits_timeout(
+        self,
+    ) -> None:
+        proxy_api = SimpleNamespace()
+        retry_config, timeout_policy = retry_module.resolve_streaming_retry_and_timeout(
+            proxy_api,
+            "execute_streaming_sql",
+            gapic_v1.method.DEFAULT,
+            gapic_v1.method.DEFAULT,
+        )
+        self.assertIs(retry_config, retry_module._DEFAULT_STREAMING_RETRY_CONFIG)
+        self.assertIs(timeout_policy, retry_module._UNSET)
+
+        observed_calls: list[dict[str, Any]] = []
+
+        def method(**kwargs: Any) -> str:
+            observed_calls.append(kwargs)
+            return "stream"
+
+        controller = retry_module.StreamingRetryController(
+            method, retry=retry_config, timeout=timeout_policy
+        )
+        controller.open_stream(
+            request="req",
+            metadata=None,
+            call_timeout=controller.next_attempt_timeout(1),
+        )
+        self.assertEqual(observed_calls, [{"request": "req", "metadata": None}])
+
+        explicit_none_config, explicit_none_policy = (
+            retry_module.resolve_streaming_retry_and_timeout(
+                proxy_api,
+                "execute_streaming_sql",
+                gapic_v1.method.DEFAULT,
+                None,
+            )
+        )
+        self.assertIsNone(explicit_none_policy)
+        explicit_none_controller = retry_module.StreamingRetryController(
+            method, retry=explicit_none_config, timeout=explicit_none_policy
+        )
+        explicit_none_controller.open_stream(
+            request="req",
+            metadata=None,
+            call_timeout=explicit_none_controller.next_attempt_timeout(1),
+        )
+        self.assertEqual(
+            observed_calls[-1],
+            {"request": "req", "metadata": None, "timeout": None},
+        )
 
 
 if __name__ == "__main__":
