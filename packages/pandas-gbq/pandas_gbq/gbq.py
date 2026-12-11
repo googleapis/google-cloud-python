@@ -674,7 +674,7 @@ def to_gbq(
             location=location,
             credentials=connector.credentials,
             client_options=client_options,
-            bigquery_client=bigquery_client,
+            bigquery_client=bqclient,
         )
         table_connector.create(
             table_id,
@@ -784,7 +784,8 @@ class _Table(GbqConnector):
         # A provided client overrides project_id with its own project, but
         # this table lives in the project that was asked for. The client's
         # project is only the default project for jobs.
-        self.project_id = project_id
+        if project_id is not None:
+            self.project_id = project_id
 
     def _table_ref(self, table_id):
         """Return a BigQuery client library table reference"""
@@ -951,7 +952,8 @@ class _Dataset(GbqConnector):
             bigquery_client=bigquery_client,
         )
         # Keep the requested project even if the client belongs to another one.
-        self.project_id = project_id
+        if project_id is not None:
+            self.project_id = project_id
 
     def _dataset_ref(self, dataset_id):
         """Return a BigQuery client library dataset reference"""
