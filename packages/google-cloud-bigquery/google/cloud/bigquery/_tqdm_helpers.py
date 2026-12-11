@@ -108,12 +108,14 @@ def wait_for_query(
 
     i = 0
     while True:
-        if query_job.query_plan:
-            default_total = len(query_job.query_plan)
+        # query_plan is rebuilt on every access, so read it once per pass.
+        query_plan = query_job.query_plan
+        if query_plan:
+            default_total = len(query_plan)
             # The plan can have fewer stages after a reload.
             i = min(i, default_total - 1)
-            current_stage = query_job.query_plan[i]
-            progress_bar.total = len(query_job.query_plan)
+            current_stage = query_plan[i]
+            progress_bar.total = default_total
             progress_bar.set_description(
                 f"Query executing stage {current_stage.name} and status {current_stage.status} : {time.perf_counter() - start_time:.2f}s"
             )
