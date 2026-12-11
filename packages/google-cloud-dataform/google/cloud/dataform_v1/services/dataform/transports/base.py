@@ -302,6 +302,11 @@ class DataformTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.create_workspace_long_running: gapic_v1.method.wrap_method(
+                self.create_workspace_long_running,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_workspace: gapic_v1.method.wrap_method(
                 self.delete_workspace,
                 default_timeout=None,
@@ -869,6 +874,15 @@ class DataformTransport(abc.ABC):
     ) -> Callable[
         [dataform.CreateWorkspaceRequest],
         Union[dataform.Workspace, Awaitable[dataform.Workspace]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_workspace_long_running(
+        self,
+    ) -> Callable[
+        [dataform.CreateWorkspaceRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
 

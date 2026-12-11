@@ -969,6 +969,160 @@ class HubServiceGrpcAsyncIOTransport(HubServiceTransport):
             )
         return self._stubs["update_group"]
 
+    @property
+    def create_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.CreateGatewayAdvertisedRouteRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the create gateway advertised
+        route method over gRPC.
+
+        Create a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.CreateGatewayAdvertisedRouteRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_gateway_advertised_route" not in self._stubs:
+            self._stubs["create_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/CreateGatewayAdvertisedRoute",
+                    request_serializer=hub.CreateGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_gateway_advertised_route"]
+
+    @property
+    def get_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.GetGatewayAdvertisedRouteRequest], Awaitable[hub.GatewayAdvertisedRoute]
+    ]:
+        r"""Return a callable for the get gateway advertised route method over gRPC.
+
+        Get a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.GetGatewayAdvertisedRouteRequest],
+                    Awaitable[~.GatewayAdvertisedRoute]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_gateway_advertised_route" not in self._stubs:
+            self._stubs["get_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/GetGatewayAdvertisedRoute",
+                    request_serializer=hub.GetGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=hub.GatewayAdvertisedRoute.deserialize,
+                )
+            )
+        return self._stubs["get_gateway_advertised_route"]
+
+    @property
+    def list_gateway_advertised_routes(
+        self,
+    ) -> Callable[
+        [hub.ListGatewayAdvertisedRoutesRequest],
+        Awaitable[hub.ListGatewayAdvertisedRoutesResponse],
+    ]:
+        r"""Return a callable for the list gateway advertised routes method over gRPC.
+
+        List GatewayAdvertisedRoutes
+
+        Returns:
+            Callable[[~.ListGatewayAdvertisedRoutesRequest],
+                    Awaitable[~.ListGatewayAdvertisedRoutesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_gateway_advertised_routes" not in self._stubs:
+            self._stubs["list_gateway_advertised_routes"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/ListGatewayAdvertisedRoutes",
+                    request_serializer=hub.ListGatewayAdvertisedRoutesRequest.serialize,
+                    response_deserializer=hub.ListGatewayAdvertisedRoutesResponse.deserialize,
+                )
+            )
+        return self._stubs["list_gateway_advertised_routes"]
+
+    @property
+    def update_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.UpdateGatewayAdvertisedRouteRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update gateway advertised
+        route method over gRPC.
+
+        Update a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.UpdateGatewayAdvertisedRouteRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_gateway_advertised_route" not in self._stubs:
+            self._stubs["update_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/UpdateGatewayAdvertisedRoute",
+                    request_serializer=hub.UpdateGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_gateway_advertised_route"]
+
+    @property
+    def delete_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.DeleteGatewayAdvertisedRouteRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete gateway advertised
+        route method over gRPC.
+
+        Delete a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.DeleteGatewayAdvertisedRouteRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_gateway_advertised_route" not in self._stubs:
+            self._stubs["delete_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/DeleteGatewayAdvertisedRoute",
+                    request_serializer=hub.DeleteGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_gateway_advertised_route"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
@@ -1084,6 +1238,31 @@ class HubServiceGrpcAsyncIOTransport(HubServiceTransport):
             ),
             self.update_group: self._wrap_method(
                 self.update_group,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_gateway_advertised_route: self._wrap_method(
+                self.create_gateway_advertised_route,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_gateway_advertised_route: self._wrap_method(
+                self.get_gateway_advertised_route,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_gateway_advertised_routes: self._wrap_method(
+                self.list_gateway_advertised_routes,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_gateway_advertised_route: self._wrap_method(
+                self.update_gateway_advertised_route,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_gateway_advertised_route: self._wrap_method(
+                self.delete_gateway_advertised_route,
                 default_timeout=None,
                 client_info=client_info,
             ),

@@ -10274,6 +10274,2012 @@ async def test_update_group_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.CreateGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+def test_create_gateway_advertised_route(request_type, transport: str = "grpc"):
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.create_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = hub.CreateGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_gateway_advertised_route_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = hub.CreateGatewayAdvertisedRouteRequest(
+        parent="parent_value",
+        gateway_advertised_route_id="gateway_advertised_route_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_gateway_advertised_route(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.CreateGatewayAdvertisedRouteRequest(
+            parent="parent_value",
+            gateway_advertised_route_id="gateway_advertised_route_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_gateway_advertised_route_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = HubServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_gateway_advertised_route
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_gateway_advertised_route
+        ] = mock_rpc
+        request = {}
+        client.create_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_gateway_advertised_route_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = HubServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_gateway_advertised_route
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_gateway_advertised_route
+        ] = mock_rpc
+
+        request = {}
+        await client.create_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.create_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.CreateGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+async def test_create_gateway_advertised_route_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.create_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = hub.CreateGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_gateway_advertised_route_field_headers():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.CreateGatewayAdvertisedRouteRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_create_gateway_advertised_route_field_headers_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.CreateGatewayAdvertisedRouteRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.create_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_create_gateway_advertised_route_flattened():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_gateway_advertised_route(
+            parent="parent_value",
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            gateway_advertised_route_id="gateway_advertised_route_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].gateway_advertised_route
+        mock_val = hub.GatewayAdvertisedRoute(name="name_value")
+        assert arg == mock_val
+        arg = args[0].gateway_advertised_route_id
+        mock_val = "gateway_advertised_route_id_value"
+        assert arg == mock_val
+
+
+def test_create_gateway_advertised_route_flattened_error():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_gateway_advertised_route(
+            hub.CreateGatewayAdvertisedRouteRequest(),
+            parent="parent_value",
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            gateway_advertised_route_id="gateway_advertised_route_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_gateway_advertised_route_flattened_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_gateway_advertised_route(
+            parent="parent_value",
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            gateway_advertised_route_id="gateway_advertised_route_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].gateway_advertised_route
+        mock_val = hub.GatewayAdvertisedRoute(name="name_value")
+        assert arg == mock_val
+        arg = args[0].gateway_advertised_route_id
+        mock_val = "gateway_advertised_route_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_gateway_advertised_route_flattened_error_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_gateway_advertised_route(
+            hub.CreateGatewayAdvertisedRouteRequest(),
+            parent="parent_value",
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            gateway_advertised_route_id="gateway_advertised_route_id_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.GetGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+def test_get_gateway_advertised_route(request_type, transport: str = "grpc"):
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = hub.GatewayAdvertisedRoute(
+            name="name_value",
+            description="description_value",
+            unique_id="unique_id_value",
+            state=hub.State.CREATING,
+            ip_range="ip_range_value",
+            priority=898,
+            recipient=hub.GatewayAdvertisedRoute.Recipient.ADVERTISE_TO_HUB,
+        )
+        response = client.get_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = hub.GetGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, hub.GatewayAdvertisedRoute)
+    assert response.name == "name_value"
+    assert response.description == "description_value"
+    assert response.unique_id == "unique_id_value"
+    assert response.state == hub.State.CREATING
+    assert response.ip_range == "ip_range_value"
+    assert response.priority == 898
+    assert response.recipient == hub.GatewayAdvertisedRoute.Recipient.ADVERTISE_TO_HUB
+
+
+def test_get_gateway_advertised_route_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = hub.GetGatewayAdvertisedRouteRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_gateway_advertised_route(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.GetGatewayAdvertisedRouteRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_gateway_advertised_route_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = HubServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_gateway_advertised_route
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.get_gateway_advertised_route
+        ] = mock_rpc
+        request = {}
+        client.get_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_gateway_advertised_route_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = HubServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_gateway_advertised_route
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_gateway_advertised_route
+        ] = mock_rpc
+
+        request = {}
+        await client.get_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.GetGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+async def test_get_gateway_advertised_route_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.GatewayAdvertisedRoute(
+                name="name_value",
+                description="description_value",
+                unique_id="unique_id_value",
+                state=hub.State.CREATING,
+                ip_range="ip_range_value",
+                priority=898,
+                recipient=hub.GatewayAdvertisedRoute.Recipient.ADVERTISE_TO_HUB,
+            )
+        )
+        response = await client.get_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = hub.GetGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, hub.GatewayAdvertisedRoute)
+    assert response.name == "name_value"
+    assert response.description == "description_value"
+    assert response.unique_id == "unique_id_value"
+    assert response.state == hub.State.CREATING
+    assert response.ip_range == "ip_range_value"
+    assert response.priority == 898
+    assert response.recipient == hub.GatewayAdvertisedRoute.Recipient.ADVERTISE_TO_HUB
+
+
+def test_get_gateway_advertised_route_field_headers():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.GetGatewayAdvertisedRouteRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = hub.GatewayAdvertisedRoute()
+        client.get_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_gateway_advertised_route_field_headers_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.GetGatewayAdvertisedRouteRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.GatewayAdvertisedRoute()
+        )
+        await client.get_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_gateway_advertised_route_flattened():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = hub.GatewayAdvertisedRoute()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_gateway_advertised_route(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_gateway_advertised_route_flattened_error():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_gateway_advertised_route(
+            hub.GetGatewayAdvertisedRouteRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_gateway_advertised_route_flattened_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = hub.GatewayAdvertisedRoute()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.GatewayAdvertisedRoute()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_gateway_advertised_route(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_gateway_advertised_route_flattened_error_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_gateway_advertised_route(
+            hub.GetGatewayAdvertisedRouteRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.ListGatewayAdvertisedRoutesRequest(),
+        {},
+    ],
+)
+def test_list_gateway_advertised_routes(request_type, transport: str = "grpc"):
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = hub.ListGatewayAdvertisedRoutesResponse(
+            next_page_token="next_page_token_value",
+            unreachable=["unreachable_value"],
+        )
+        response = client.list_gateway_advertised_routes(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = hub.ListGatewayAdvertisedRoutesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListGatewayAdvertisedRoutesPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+def test_list_gateway_advertised_routes_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = hub.ListGatewayAdvertisedRoutesRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+        filter="filter_value",
+        order_by="order_by_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_gateway_advertised_routes(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.ListGatewayAdvertisedRoutesRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+            filter="filter_value",
+            order_by="order_by_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_gateway_advertised_routes_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = HubServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_gateway_advertised_routes
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.list_gateway_advertised_routes
+        ] = mock_rpc
+        request = {}
+        client.list_gateway_advertised_routes(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_gateway_advertised_routes(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_gateway_advertised_routes_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = HubServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_gateway_advertised_routes
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_gateway_advertised_routes
+        ] = mock_rpc
+
+        request = {}
+        await client.list_gateway_advertised_routes(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_gateway_advertised_routes(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.ListGatewayAdvertisedRoutesRequest(),
+        {},
+    ],
+)
+async def test_list_gateway_advertised_routes_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.ListGatewayAdvertisedRoutesResponse(
+                next_page_token="next_page_token_value",
+                unreachable=["unreachable_value"],
+            )
+        )
+        response = await client.list_gateway_advertised_routes(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = hub.ListGatewayAdvertisedRoutesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListGatewayAdvertisedRoutesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+def test_list_gateway_advertised_routes_field_headers():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.ListGatewayAdvertisedRoutesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        call.return_value = hub.ListGatewayAdvertisedRoutesResponse()
+        client.list_gateway_advertised_routes(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_list_gateway_advertised_routes_field_headers_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.ListGatewayAdvertisedRoutesRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.ListGatewayAdvertisedRoutesResponse()
+        )
+        await client.list_gateway_advertised_routes(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_list_gateway_advertised_routes_flattened():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = hub.ListGatewayAdvertisedRoutesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_gateway_advertised_routes(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_gateway_advertised_routes_flattened_error():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_gateway_advertised_routes(
+            hub.ListGatewayAdvertisedRoutesRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_gateway_advertised_routes_flattened_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = hub.ListGatewayAdvertisedRoutesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.ListGatewayAdvertisedRoutesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_gateway_advertised_routes(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_gateway_advertised_routes_flattened_error_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_gateway_advertised_routes(
+            hub.ListGatewayAdvertisedRoutesRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_gateway_advertised_routes_pager(transport_name: str = "grpc"):
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="abc",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[],
+                next_page_token="def",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="ghi",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.list_gateway_advertised_routes(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, hub.GatewayAdvertisedRoute) for i in results)
+
+
+def test_list_gateway_advertised_routes_pages(transport_name: str = "grpc"):
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="abc",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[],
+                next_page_token="def",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="ghi",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_gateway_advertised_routes(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_gateway_advertised_routes_async_pager():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="abc",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[],
+                next_page_token="def",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="ghi",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_gateway_advertised_routes(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, hub.GatewayAdvertisedRoute) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_list_gateway_advertised_routes_async_pages():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="abc",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[],
+                next_page_token="def",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                ],
+                next_page_token="ghi",
+            ),
+            hub.ListGatewayAdvertisedRoutesResponse(
+                gateway_advertised_routes=[
+                    hub.GatewayAdvertisedRoute(),
+                    hub.GatewayAdvertisedRoute(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.list_gateway_advertised_routes(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.UpdateGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+def test_update_gateway_advertised_route(request_type, transport: str = "grpc"):
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.update_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = hub.UpdateGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_gateway_advertised_route_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = hub.UpdateGatewayAdvertisedRouteRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_gateway_advertised_route(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.UpdateGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
+def test_update_gateway_advertised_route_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = HubServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_gateway_advertised_route
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_gateway_advertised_route
+        ] = mock_rpc
+        request = {}
+        client.update_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_gateway_advertised_route_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = HubServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_gateway_advertised_route
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_gateway_advertised_route
+        ] = mock_rpc
+
+        request = {}
+        await client.update_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.update_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.UpdateGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+async def test_update_gateway_advertised_route_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.update_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = hub.UpdateGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_gateway_advertised_route_field_headers():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.UpdateGatewayAdvertisedRouteRequest()
+
+    request.gateway_advertised_route.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "gateway_advertised_route.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_gateway_advertised_route_field_headers_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.UpdateGatewayAdvertisedRouteRequest()
+
+    request.gateway_advertised_route.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.update_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "gateway_advertised_route.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_gateway_advertised_route_flattened():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_gateway_advertised_route(
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].gateway_advertised_route
+        mock_val = hub.GatewayAdvertisedRoute(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_gateway_advertised_route_flattened_error():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_gateway_advertised_route(
+            hub.UpdateGatewayAdvertisedRouteRequest(),
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_gateway_advertised_route_flattened_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_gateway_advertised_route(
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].gateway_advertised_route
+        mock_val = hub.GatewayAdvertisedRoute(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_gateway_advertised_route_flattened_error_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_gateway_advertised_route(
+            hub.UpdateGatewayAdvertisedRouteRequest(),
+            gateway_advertised_route=hub.GatewayAdvertisedRoute(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.DeleteGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+def test_delete_gateway_advertised_route(request_type, transport: str = "grpc"):
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.delete_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = hub.DeleteGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_gateway_advertised_route_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = hub.DeleteGatewayAdvertisedRouteRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_gateway_advertised_route(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.DeleteGatewayAdvertisedRouteRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_gateway_advertised_route_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = HubServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_gateway_advertised_route
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_gateway_advertised_route
+        ] = mock_rpc
+        request = {}
+        client.delete_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_gateway_advertised_route_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = HubServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_gateway_advertised_route
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_gateway_advertised_route
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.delete_gateway_advertised_route(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        hub.DeleteGatewayAdvertisedRouteRequest(),
+        {},
+    ],
+)
+async def test_delete_gateway_advertised_route_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.delete_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = hub.DeleteGatewayAdvertisedRouteRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_gateway_advertised_route_field_headers():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.DeleteGatewayAdvertisedRouteRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_gateway_advertised_route_field_headers_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = hub.DeleteGatewayAdvertisedRouteRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.delete_gateway_advertised_route(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_gateway_advertised_route_flattened():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_gateway_advertised_route(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_delete_gateway_advertised_route_flattened_error():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_gateway_advertised_route(
+            hub.DeleteGatewayAdvertisedRouteRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_gateway_advertised_route_flattened_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_gateway_advertised_route(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_gateway_advertised_route_flattened_error_async():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_gateway_advertised_route(
+            hub.DeleteGatewayAdvertisedRouteRequest(),
+            name="name_value",
+        )
+
+
 def test_credentials_transport_error():
     # It is an error to provide credentials and a transport instance.
     transport = transports.HubServiceGrpcTransport(
@@ -10842,6 +12848,116 @@ def test_update_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = hub.UpdateGroupRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_gateway_advertised_route_empty_call_grpc():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.CreateGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_gateway_advertised_route_empty_call_grpc():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = hub.GatewayAdvertisedRoute()
+        client.get_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.GetGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_gateway_advertised_routes_empty_call_grpc():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        call.return_value = hub.ListGatewayAdvertisedRoutesResponse()
+        client.list_gateway_advertised_routes(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.ListGatewayAdvertisedRoutesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_gateway_advertised_route_empty_call_grpc():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.UpdateGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_gateway_advertised_route_empty_call_grpc():
+    client = HubServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.DeleteGatewayAdvertisedRouteRequest()
         assert args[0] == request_msg
 
 
@@ -11477,6 +13593,147 @@ async def test_update_group_empty_call_grpc_asyncio():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_gateway_advertised_route_empty_call_grpc_asyncio():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.CreateGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_gateway_advertised_route_empty_call_grpc_asyncio():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.GatewayAdvertisedRoute(
+                name="name_value",
+                description="description_value",
+                unique_id="unique_id_value",
+                state=hub.State.CREATING,
+                ip_range="ip_range_value",
+                priority=898,
+                recipient=hub.GatewayAdvertisedRoute.Recipient.ADVERTISE_TO_HUB,
+            )
+        )
+        await client.get_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.GetGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_gateway_advertised_routes_empty_call_grpc_asyncio():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_gateway_advertised_routes), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            hub.ListGatewayAdvertisedRoutesResponse(
+                next_page_token="next_page_token_value",
+                unreachable=["unreachable_value"],
+            )
+        )
+        await client.list_gateway_advertised_routes(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.ListGatewayAdvertisedRoutesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_gateway_advertised_route_empty_call_grpc_asyncio():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.UpdateGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_gateway_advertised_route_empty_call_grpc_asyncio():
+    client = HubServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_gateway_advertised_route), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_gateway_advertised_route(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = hub.DeleteGatewayAdvertisedRouteRequest()
+        assert args[0] == request_msg
+
+
 def test_transport_grpc_default():
     # A client should use the gRPC transport by default.
     client = HubServiceClient(
@@ -11533,6 +13790,11 @@ def test_hub_service_base_transport():
         "get_group",
         "list_groups",
         "update_group",
+        "create_gateway_advertised_route",
+        "get_gateway_advertised_route",
+        "list_gateway_advertised_routes",
+        "update_gateway_advertised_route",
+        "delete_gateway_advertised_route",
         "set_iam_policy",
         "get_iam_policy",
         "test_iam_permissions",
@@ -11923,10 +14185,41 @@ def test_hub_service_grpc_lro_async_client():
     assert transport.operations_client is transport.operations_client
 
 
-def test_group_path():
+def test_gateway_advertised_route_path():
     project = "squid"
-    hub = "clam"
-    group = "whelk"
+    location = "clam"
+    spoke = "whelk"
+    gateway_advertised_route = "octopus"
+    expected = "projects/{project}/locations/{location}/spokes/{spoke}/gatewayAdvertisedRoutes/{gateway_advertised_route}".format(
+        project=project,
+        location=location,
+        spoke=spoke,
+        gateway_advertised_route=gateway_advertised_route,
+    )
+    actual = HubServiceClient.gateway_advertised_route_path(
+        project, location, spoke, gateway_advertised_route
+    )
+    assert expected == actual
+
+
+def test_parse_gateway_advertised_route_path():
+    expected = {
+        "project": "oyster",
+        "location": "nudibranch",
+        "spoke": "cuttlefish",
+        "gateway_advertised_route": "mussel",
+    }
+    path = HubServiceClient.gateway_advertised_route_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = HubServiceClient.parse_gateway_advertised_route_path(path)
+    assert expected == actual
+
+
+def test_group_path():
+    project = "winkle"
+    hub = "nautilus"
+    group = "scallop"
     expected = "projects/{project}/locations/global/hubs/{hub}/groups/{group}".format(
         project=project,
         hub=hub,
@@ -11938,9 +14231,9 @@ def test_group_path():
 
 def test_parse_group_path():
     expected = {
-        "project": "octopus",
-        "hub": "oyster",
-        "group": "nudibranch",
+        "project": "abalone",
+        "hub": "squid",
+        "group": "clam",
     }
     path = HubServiceClient.group_path(**expected)
 
@@ -11950,8 +14243,8 @@ def test_parse_group_path():
 
 
 def test_hub_path():
-    project = "cuttlefish"
-    hub = "mussel"
+    project = "whelk"
+    hub = "octopus"
     expected = "projects/{project}/locations/global/hubs/{hub}".format(
         project=project,
         hub=hub,
@@ -11962,8 +14255,8 @@ def test_hub_path():
 
 def test_parse_hub_path():
     expected = {
-        "project": "winkle",
-        "hub": "nautilus",
+        "project": "oyster",
+        "hub": "nudibranch",
     }
     path = HubServiceClient.hub_path(**expected)
 
@@ -11973,10 +14266,10 @@ def test_parse_hub_path():
 
 
 def test_hub_route_path():
-    project = "scallop"
-    hub = "abalone"
-    route_table = "squid"
-    route = "clam"
+    project = "cuttlefish"
+    hub = "mussel"
+    route_table = "winkle"
+    route = "nautilus"
     expected = "projects/{project}/locations/global/hubs/{hub}/routeTables/{route_table}/routes/{route}".format(
         project=project,
         hub=hub,
@@ -11989,10 +14282,10 @@ def test_hub_route_path():
 
 def test_parse_hub_route_path():
     expected = {
-        "project": "whelk",
-        "hub": "octopus",
-        "route_table": "oyster",
-        "route": "nudibranch",
+        "project": "scallop",
+        "hub": "abalone",
+        "route_table": "squid",
+        "route": "clam",
     }
     path = HubServiceClient.hub_route_path(**expected)
 
@@ -12002,9 +14295,9 @@ def test_parse_hub_route_path():
 
 
 def test_instance_path():
-    project = "cuttlefish"
-    zone = "mussel"
-    instance = "winkle"
+    project = "whelk"
+    zone = "octopus"
+    instance = "oyster"
     expected = "projects/{project}/zones/{zone}/instances/{instance}".format(
         project=project,
         zone=zone,
@@ -12016,9 +14309,9 @@ def test_instance_path():
 
 def test_parse_instance_path():
     expected = {
-        "project": "nautilus",
-        "zone": "scallop",
-        "instance": "abalone",
+        "project": "nudibranch",
+        "zone": "cuttlefish",
+        "instance": "mussel",
     }
     path = HubServiceClient.instance_path(**expected)
 
@@ -12028,9 +14321,9 @@ def test_parse_instance_path():
 
 
 def test_interconnect_attachment_path():
-    project = "squid"
-    region = "clam"
-    resource_id = "whelk"
+    project = "winkle"
+    region = "nautilus"
+    resource_id = "scallop"
     expected = "projects/{project}/regions/{region}/interconnectAttachments/{resource_id}".format(
         project=project,
         region=region,
@@ -12042,9 +14335,9 @@ def test_interconnect_attachment_path():
 
 def test_parse_interconnect_attachment_path():
     expected = {
-        "project": "octopus",
-        "region": "oyster",
-        "resource_id": "nudibranch",
+        "project": "abalone",
+        "region": "squid",
+        "resource_id": "clam",
     }
     path = HubServiceClient.interconnect_attachment_path(**expected)
 
@@ -12054,8 +14347,8 @@ def test_parse_interconnect_attachment_path():
 
 
 def test_network_path():
-    project = "cuttlefish"
-    resource_id = "mussel"
+    project = "whelk"
+    resource_id = "octopus"
     expected = "projects/{project}/global/networks/{resource_id}".format(
         project=project,
         resource_id=resource_id,
@@ -12066,8 +14359,8 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "project": "winkle",
-        "resource_id": "nautilus",
+        "project": "oyster",
+        "resource_id": "nudibranch",
     }
     path = HubServiceClient.network_path(**expected)
 
@@ -12077,9 +14370,9 @@ def test_parse_network_path():
 
 
 def test_route_table_path():
-    project = "scallop"
-    hub = "abalone"
-    route_table = "squid"
+    project = "cuttlefish"
+    hub = "mussel"
+    route_table = "winkle"
     expected = "projects/{project}/locations/global/hubs/{hub}/routeTables/{route_table}".format(
         project=project,
         hub=hub,
@@ -12091,9 +14384,9 @@ def test_route_table_path():
 
 def test_parse_route_table_path():
     expected = {
-        "project": "clam",
-        "hub": "whelk",
-        "route_table": "octopus",
+        "project": "nautilus",
+        "hub": "scallop",
+        "route_table": "abalone",
     }
     path = HubServiceClient.route_table_path(**expected)
 
@@ -12102,10 +14395,36 @@ def test_parse_route_table_path():
     assert expected == actual
 
 
+def test_sac_attachment_path():
+    project = "squid"
+    location = "clam"
+    sac_attachment = "whelk"
+    expected = "projects/{project}/locations/{location}/sacAttachments/{sac_attachment}".format(
+        project=project,
+        location=location,
+        sac_attachment=sac_attachment,
+    )
+    actual = HubServiceClient.sac_attachment_path(project, location, sac_attachment)
+    assert expected == actual
+
+
+def test_parse_sac_attachment_path():
+    expected = {
+        "project": "octopus",
+        "location": "oyster",
+        "sac_attachment": "nudibranch",
+    }
+    path = HubServiceClient.sac_attachment_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = HubServiceClient.parse_sac_attachment_path(path)
+    assert expected == actual
+
+
 def test_spoke_path():
-    project = "oyster"
-    location = "nudibranch"
-    spoke = "cuttlefish"
+    project = "cuttlefish"
+    location = "mussel"
+    spoke = "winkle"
     expected = "projects/{project}/locations/{location}/spokes/{spoke}".format(
         project=project,
         location=location,
@@ -12117,9 +14436,9 @@ def test_spoke_path():
 
 def test_parse_spoke_path():
     expected = {
-        "project": "mussel",
-        "location": "winkle",
-        "spoke": "nautilus",
+        "project": "nautilus",
+        "location": "scallop",
+        "spoke": "abalone",
     }
     path = HubServiceClient.spoke_path(**expected)
 
@@ -12129,9 +14448,9 @@ def test_parse_spoke_path():
 
 
 def test_vpn_tunnel_path():
-    project = "scallop"
-    region = "abalone"
-    resource_id = "squid"
+    project = "squid"
+    region = "clam"
+    resource_id = "whelk"
     expected = "projects/{project}/regions/{region}/vpnTunnels/{resource_id}".format(
         project=project,
         region=region,
@@ -12143,9 +14462,9 @@ def test_vpn_tunnel_path():
 
 def test_parse_vpn_tunnel_path():
     expected = {
-        "project": "clam",
-        "region": "whelk",
-        "resource_id": "octopus",
+        "project": "octopus",
+        "region": "oyster",
+        "resource_id": "nudibranch",
     }
     path = HubServiceClient.vpn_tunnel_path(**expected)
 
@@ -12155,7 +14474,7 @@ def test_parse_vpn_tunnel_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "oyster"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -12165,7 +14484,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nudibranch",
+        "billing_account": "mussel",
     }
     path = HubServiceClient.common_billing_account_path(**expected)
 
@@ -12175,7 +14494,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "cuttlefish"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -12185,7 +14504,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "mussel",
+        "folder": "nautilus",
     }
     path = HubServiceClient.common_folder_path(**expected)
 
@@ -12195,7 +14514,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "winkle"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -12205,7 +14524,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "nautilus",
+        "organization": "abalone",
     }
     path = HubServiceClient.common_organization_path(**expected)
 
@@ -12215,7 +14534,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "scallop"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -12225,7 +14544,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "abalone",
+        "project": "clam",
     }
     path = HubServiceClient.common_project_path(**expected)
 
@@ -12235,8 +14554,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "squid"
-    location = "clam"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -12247,8 +14566,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "whelk",
-        "location": "octopus",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = HubServiceClient.common_location_path(**expected)
 

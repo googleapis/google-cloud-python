@@ -5182,6 +5182,7 @@ def test_get_hook(request_type, transport: str = "grpc"):
             events=[secure_source_manager.Hook.HookEventType.PUSH],
             uid="uid_value",
             sensitive_query_string="sensitive_query_string_value",
+            service_account_auth=True,
         )
         response = client.get_hook(request)
 
@@ -5199,6 +5200,7 @@ def test_get_hook(request_type, transport: str = "grpc"):
     assert response.events == [secure_source_manager.Hook.HookEventType.PUSH]
     assert response.uid == "uid_value"
     assert response.sensitive_query_string == "sensitive_query_string_value"
+    assert response.service_account_auth is True
 
 
 def test_get_hook_non_empty_request_with_auto_populated_field():
@@ -5334,6 +5336,7 @@ async def test_get_hook_async(request_type, transport: str = "grpc_asyncio"):
                 events=[secure_source_manager.Hook.HookEventType.PUSH],
                 uid="uid_value",
                 sensitive_query_string="sensitive_query_string_value",
+                service_account_auth=True,
             )
         )
         response = await client.get_hook(request)
@@ -5352,6 +5355,7 @@ async def test_get_hook_async(request_type, transport: str = "grpc_asyncio"):
     assert response.events == [secure_source_manager.Hook.HookEventType.PUSH]
     assert response.uid == "uid_value"
     assert response.sensitive_query_string == "sensitive_query_string_value"
+    assert response.service_account_auth is True
 
 
 def test_get_hook_field_headers():
@@ -32985,6 +32989,7 @@ async def test_get_hook_empty_call_grpc_asyncio():
                 events=[secure_source_manager.Hook.HookEventType.PUSH],
                 uid="uid_value",
                 sensitive_query_string="sensitive_query_string_value",
+                service_account_auth=True,
             )
         )
         await client.get_hook(request=None)
@@ -35101,7 +35106,8 @@ def test_create_repository_rest_call_success(request_type):
             "secret_scan_config": {
                 "enabled": True,
                 "inspect_template": "inspect_template_value",
-            }
+            },
+            "vulnerability_scan_config": {"enabled": True},
         },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -35329,7 +35335,8 @@ def test_update_repository_rest_call_success(request_type):
             "secret_scan_config": {
                 "enabled": True,
                 "inspect_template": "inspect_template_value",
-            }
+            },
+            "vulnerability_scan_config": {"enabled": True},
         },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -35801,6 +35808,7 @@ def test_get_hook_rest_call_success(request_type):
             events=[secure_source_manager.Hook.HookEventType.PUSH],
             uid="uid_value",
             sensitive_query_string="sensitive_query_string_value",
+            service_account_auth=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -35823,6 +35831,7 @@ def test_get_hook_rest_call_success(request_type):
     assert response.events == [secure_source_manager.Hook.HookEventType.PUSH]
     assert response.uid == "uid_value"
     assert response.sensitive_query_string == "sensitive_query_string_value"
+    assert response.service_account_auth is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -35939,6 +35948,7 @@ def test_create_hook_rest_call_success(request_type):
         "uid": "uid_value",
         "push_option": {"branch_filter": "branch_filter_value"},
         "sensitive_query_string": "sensitive_query_string_value",
+        "service_account_auth": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -36151,6 +36161,7 @@ def test_update_hook_rest_call_success(request_type):
         "uid": "uid_value",
         "push_option": {"branch_filter": "branch_filter_value"},
         "sensitive_query_string": "sensitive_query_string_value",
+        "service_account_auth": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency

@@ -1872,6 +1872,23 @@ class _BaseOracleDatabaseRestTransport(OracleDatabaseTransport):
             ]
             return http_options
 
+    class _BaseUpdateOdbDnsZone:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{odb_dns_zone.name=projects/*/locations/*/odbNetworks/*/odbDnsZones/*}",
+                    "body": "odb_dns_zone",
+                },
+            ]
+            return http_options
+
     class _BaseUpdateOdbNetwork:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")

@@ -314,6 +314,7 @@ from .types.odb_dns_zone import (
     ListOdbDnsZonesRequest,
     ListOdbDnsZonesResponse,
     OdbDnsZone,
+    UpdateOdbDnsZoneRequest,
 )
 from .types.odb_network import (
     CreateOdbNetworkRequest,
@@ -697,6 +698,7 @@ __all__ = (
     "UpdateGoldengateConnectionAssignmentRequest",
     "UpdateGoldengateConnectionRequest",
     "UpdateGoldengateDeploymentRequest",
+    "UpdateOdbDnsZoneRequest",
     "UpdateOdbNetworkRequest",
     "UpdateOdbSubnetRequest",
 )

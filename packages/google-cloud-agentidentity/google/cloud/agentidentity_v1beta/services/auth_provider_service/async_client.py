@@ -44,6 +44,7 @@ try:
 except AttributeError:  # pragma: NO COVER
     OptionalRetry = Union[retries.AsyncRetry, object, None]  # type: ignore
 
+import google.iam.v1.resource_policy_member_pb2 as resource_policy_member_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
@@ -92,6 +93,10 @@ class AuthProviderServiceAsyncClient:
     auth_provider_path = staticmethod(AuthProviderServiceClient.auth_provider_path)
     parse_auth_provider_path = staticmethod(
         AuthProviderServiceClient.parse_auth_provider_path
+    )
+    secret_version_path = staticmethod(AuthProviderServiceClient.secret_version_path)
+    parse_secret_version_path = staticmethod(
+        AuthProviderServiceClient.parse_secret_version_path
     )
     common_billing_account_path = staticmethod(
         AuthProviderServiceClient.common_billing_account_path

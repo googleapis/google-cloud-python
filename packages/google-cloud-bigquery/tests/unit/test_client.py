@@ -60,13 +60,7 @@ from google.cloud.bigquery.enums import DatasetView, TimestampPrecision, UpdateM
 from google.cloud.bigquery.retry import DEFAULT_TIMEOUT
 from test_utils.imports import maybe_fail_import
 
-from tests.unit.helpers import make_connection
-
-
-def _make_credentials():
-    import google.auth.credentials
-
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+from .helpers import make_connection, make_credentials as _make_credentials
 
 
 def _make_list_partitons_meta_info(project, dataset_id, table_id, num_rows=0):
@@ -149,7 +143,7 @@ class TestClient(unittest.TestCase):
 
     @mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"})
     def test_ctor_w_only_env_universe(self):
-        creds = _make_credentials()
+        creds = _make_credentials(universe_domain="foo.com")
         http = object()
         client = self._make_one(
             project=self.PROJECT,
@@ -194,7 +188,7 @@ class TestClient(unittest.TestCase):
         reason="universe_domain not supported with google-api-core < 2.15.0",
     )
     def test_ctor_w_client_options_universe(self):
-        creds = _make_credentials()
+        creds = _make_credentials(universe_domain="foo.com")
         http = object()
         client_options = {"universe_domain": "foo.com"}
         client = self._make_one(
@@ -821,6 +815,9 @@ class TestClient(unittest.TestCase):
         creds = _make_credentials()
         client = self._make_one(project=self.PROJECT, credentials=creds)
 
+        client_options = google.api_core.client_options.ClientOptions(
+            universe_domain="googleapis.com"
+        )
         client_info = google.api_core.gapic_v1.client_info.ClientInfo(
             user_agent="test-agent"
         )
@@ -829,7 +826,7 @@ class TestClient(unittest.TestCase):
             "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
         ):
             bqstorage_client = client._ensure_bqstorage_client(
-                client_options=mock.sentinel.client_options,
+                client_options=client_options,
                 client_info=client_info,
             )
 
@@ -837,7 +834,7 @@ class TestClient(unittest.TestCase):
         mock_client.assert_called_once()
         _, kwargs = mock_client.call_args
         self.assertIs(kwargs["credentials"], creds)
-        self.assertIs(kwargs["client_options"], mock.sentinel.client_options)
+        self.assertIs(kwargs["client_options"], client_options)
         self.assertIn("test-agent", kwargs["client_info"].user_agent)
         self.assertIn("pandas-gbq", kwargs["client_info"].user_agent)
         self.assertIn(
@@ -863,7 +860,7 @@ class TestClient(unittest.TestCase):
         bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
 
         mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
-        creds = _make_credentials()
+        creds = _make_credentials(universe_domain="foo.com")
         client = self._make_one(
             project=self.PROJECT,
             credentials=creds,
@@ -882,20 +879,24 @@ class TestClient(unittest.TestCase):
         bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
 
         mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
-        creds = _make_credentials()
+        creds = _make_credentials(universe_domain="foo.com")
         client = self._make_one(
             project=self.PROJECT,
             credentials=creds,
             client_options={"universe_domain": "foo.com"},
         )
 
+        client_options = google.api_core.client_options.ClientOptions(
+            universe_domain="foo.com"
+        )
+
         with mock.patch(
             "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
         ):
-            client._ensure_bqstorage_client(client_options=mock.sentinel.client_options)
+            client._ensure_bqstorage_client(client_options=client_options)
 
         _, kwargs = mock_client.call_args
-        self.assertIs(kwargs["client_options"], mock.sentinel.client_options)
+        self.assertIs(kwargs["client_options"], client_options)
 
     def test_ensure_bqstorage_client_pandas_gbq_installed(self):
         bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
@@ -1118,7 +1119,7 @@ class TestClient(unittest.TestCase):
         bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
 
         mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
-        creds = _make_credentials()
+        creds = _make_credentials(universe_domain="foo.com")
         client = self._make_one(
             project=self.PROJECT,
             credentials=creds,

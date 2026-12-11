@@ -181,7 +181,27 @@ class Secret(proto.Message):
             the secret. This will be used to check if the
             caller has the permission to perform certain
             operations on the typed secret.
+        state (google.cloud.secretmanager_v1.types.Secret.State):
+            Output only. The current state of the Secret.
     """
+
+    class State(proto.Enum):
+        r"""Represents the current state of the Secret.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                Not specified.
+            STATE_ACTIVE (1):
+                Secret is in active state, usage is allowed.
+            STATE_RESTORING (2):
+                Secret is being restored from a backup.
+                Operations on the secret and its versions are
+                restricted.
+        """
+
+        STATE_UNSPECIFIED = 0
+        STATE_ACTIVE = 1
+        STATE_RESTORING = 2
 
     class SecretType(proto.Enum):
         r"""This defines the various values of the type of secret can be.
@@ -294,6 +314,11 @@ class Secret(proto.Message):
         proto.MESSAGE,
         number=18,
         message=resource_policy_member_pb2.ResourcePolicyMember,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=19,
+        enum=State,
     )
 
 

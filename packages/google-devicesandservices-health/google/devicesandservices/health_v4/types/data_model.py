@@ -433,6 +433,9 @@ class OvulationTestResult(proto.Enum):
             Positive result.
         INDETERMINATE (5):
             Indeterminate result.
+        OWN_METHOD (6):
+            Ovulation day the user identified by their
+            own method, not a test kit.
     """
 
     OVULATION_TEST_RESULT_UNSPECIFIED = 0
@@ -441,6 +444,7 @@ class OvulationTestResult(proto.Enum):
     ESTROGEN_SURGE = 3
     POSITIVE = 4
     INDETERMINATE = 5
+    OWN_METHOD = 6
 
 
 class ActiveZoneMinutes(proto.Message):
@@ -5190,7 +5194,28 @@ class OvulationTest(proto.Message):
             was measured.
         result (google.devicesandservices.health_v4.types.OvulationTestResult):
             Required. The result of the ovulation test.
+        test_type (google.devicesandservices.health_v4.types.OvulationTest.TestType):
+            Optional. The type of ovulation test.
     """
+
+    class TestType(proto.Enum):
+        r"""Ovulation test type.
+
+        Values:
+            TEST_TYPE_UNSPECIFIED (0):
+                Unspecified test type.
+            STRIP (1):
+                Test strip.
+            DIGITAL (2):
+                Digital test.
+            OWN_METHOD (3):
+                The user's own method, not a test kit.
+        """
+
+        TEST_TYPE_UNSPECIFIED = 0
+        STRIP = 1
+        DIGITAL = 2
+        OWN_METHOD = 3
 
     sample_time: data_coordinates.ObservationSampleTime = proto.Field(
         proto.MESSAGE,
@@ -5201,6 +5226,11 @@ class OvulationTest(proto.Message):
         proto.ENUM,
         number=3,
         enum="OvulationTestResult",
+    )
+    test_type: TestType = proto.Field(
+        proto.ENUM,
+        number=4,
+        enum=TestType,
     )
 
 
@@ -5350,6 +5380,12 @@ class Symptoms(proto.Message):
                 Vaginal itching.
             VOMITING (65):
                 Vomiting.
+            LIMBS_SWELLING (76):
+                Swelling of the arms or legs.
+            FACE_SWELLING (77):
+                Swelling of the face.
+            NASAL_CONGESTION (78):
+                Nasal congestion.
         """
 
         SYMPTOM_VALUE_UNSPECIFIED = 0
@@ -5418,6 +5454,9 @@ class Symptoms(proto.Message):
         VAGINAL_DRYNESS = 63
         VAGINAL_ITCHING = 64
         VOMITING = 65
+        LIMBS_SWELLING = 76
+        FACE_SWELLING = 77
+        NASAL_CONGESTION = 78
 
     sample_time: data_coordinates.ObservationSampleTime = proto.Field(
         proto.MESSAGE,

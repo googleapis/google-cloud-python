@@ -270,6 +270,11 @@
                 "update_space_read_state"
               ]
             },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
+              ]
+            },
             "UploadAttachment": {
               "methods": [
                 "upload_attachment"
@@ -540,6 +545,11 @@
                 "update_space_read_state"
               ]
             },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
+              ]
+            },
             "UploadAttachment": {
               "methods": [
                 "upload_attachment"
@@ -808,6 +818,11 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
               ]
             },
             "UploadAttachment": {

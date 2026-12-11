@@ -43,6 +43,25 @@ class ClientSideStatementType(Enum):
     SET_AUTO_PARTITION_MODE = 15
     SHOW_AUTO_PARTITION_MODE = 16
 
+    @property
+    def should_record_success_for_retry(self) -> bool:
+        """Whether a successful statement should be recorded for transaction retry."""
+        return self not in (
+            ClientSideStatementType.BEGIN,
+            ClientSideStatementType.COMMIT,
+            ClientSideStatementType.ROLLBACK,
+        )
+
+    @property
+    def should_record_failure_for_retry(self) -> bool:
+        """Whether a failed statement should be recorded for transaction retry."""
+        # COMMIT and ROLLBACK reset transaction state in finally blocks, so
+        # recording a failure would leak into the next transaction.
+        return self not in (
+            ClientSideStatementType.COMMIT,
+            ClientSideStatementType.ROLLBACK,
+        )
+
 
 class AutocommitDmlMode(Enum):
     TRANSACTIONAL = 1

@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import unittest
-
 from google.api_core import exceptions
 
 from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -31,10 +29,6 @@ from google.cloud.spanner_v1 import (
 )
 from google.cloud.spanner_v1._async.transaction import Transaction as AsyncTransaction
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
-from google.cloud.spanner_v1.testing.mock_spanner import (
-    PartialResultSetConfig,
-    SpannerServicer,
-)
 from google.cloud.spanner_v1.transaction import Transaction
 from tests._helpers import is_multiplexed_enabled
 from tests.mockserver_tests.mock_server_test_base import (
@@ -54,6 +48,10 @@ from tests.mockserver_tests.mock_server_test_base import (
     internal_server_error_status,
     invalid_argument_status,
     unavailable_status,
+)
+from tests.mockserver_tests.mock_spanner import (
+    PartialResultSetConfig,
+    SpannerServicer,
 )
 
 
@@ -678,6 +676,97 @@ class TestBasics(MockServerTestBase):
             [b"", b"mid_tok"], [request.resume_token for request in execute_requests]
         )
 
+    def test_partial_result_set_buffer_limit_safe_to_retry(self):
+        from google.cloud.spanner_v1.snapshot import _MAX_BUFFERED_CHUNKS
+
+        # 1. Exactly 512 tokenless chunks stay within the threshold and retry cleanly.
+        sql_within = "select id from buffer_limit_within"
+        within_rows = [(str(index),) for index in range(_MAX_BUFFERED_CHUNKS)]
+        add_multi_column_result(
+            sql_within,
+            [("id", TypeCode.INT64)],
+            within_rows,
+            chunk_config=PartialResultSetConfig(
+                max_values_per_chunk=1, emit_resume_tokens=False
+            ),
+        )
+        add_execute_streaming_sql_error(
+            sql_within, _MAX_BUFFERED_CHUNKS, unavailable_status()
+        )
+        with self.database.snapshot() as snapshot:
+            rows = list(snapshot.execute_sql(sql_within))
+            self.assertEqual([[index] for index in range(_MAX_BUFFERED_CHUNKS)], rows)
+        execute_requests = _requests_of_type(self.spanner_service, ExecuteSqlRequest)
+        self.assertEqual(
+            [b"", b""], [request.resume_token for request in execute_requests]
+        )
+
+        # 2. 513 tokenless chunks exceed the threshold, flush downstream, and fail
+        #    without retrying on subsequent UNAVAILABLE.
+        sql_exceeded = "select id from buffer_limit_exceeded"
+        exceeded_rows = [(str(index),) for index in range(_MAX_BUFFERED_CHUNKS + 1)]
+        add_multi_column_result(
+            sql_exceeded,
+            [("id", TypeCode.INT64)],
+            exceeded_rows,
+            chunk_config=PartialResultSetConfig(
+                max_values_per_chunk=1, emit_resume_tokens=False
+            ),
+        )
+        self.spanner_service.clear_requests()
+        add_execute_streaming_sql_error(
+            sql_exceeded, _MAX_BUFFERED_CHUNKS + 1, unavailable_status()
+        )
+        collected_rows = []
+        with self.database.snapshot() as snapshot:
+            with self.assertRaisesRegex(
+                exceptions.ServiceUnavailable, "Service unavailable."
+            ):
+                for row in snapshot.execute_sql(sql_exceeded):
+                    collected_rows.append(row)
+        self.assertEqual(
+            [[index] for index in range(_MAX_BUFFERED_CHUNKS + 1)], collected_rows
+        )
+        execute_requests = _requests_of_type(self.spanner_service, ExecuteSqlRequest)
+        self.assertEqual([b""], [request.resume_token for request in execute_requests])
+
+        # 3. Exceeding the threshold followed by a newer resume_token re-enables retry.
+        sql_recovered = "select id from buffer_limit_recovered"
+        partial_specs = [
+            {"values": [str(index)]} for index in range(_MAX_BUFFERED_CHUNKS + 1)
+        ]
+        partial_specs.append(
+            {
+                "values": [str(_MAX_BUFFERED_CHUNKS + 1)],
+                "resume_token": b"tok_recover",
+            }
+        )
+        partial_specs.append({"values": [str(_MAX_BUFFERED_CHUNKS + 2)]})
+        partial_specs.append(
+            {
+                "values": [str(_MAX_BUFFERED_CHUNKS + 3)],
+                "last": True,
+            }
+        )
+        add_execute_streaming_sql_results(
+            sql_recovered,
+            _make_partial_result_sets([("id", TypeCode.INT64)], partial_specs),
+        )
+        self.spanner_service.clear_requests()
+        add_execute_streaming_sql_error(
+            sql_recovered, _MAX_BUFFERED_CHUNKS + 3, unavailable_status()
+        )
+        with self.database.snapshot() as snapshot:
+            rows = list(snapshot.execute_sql(sql_recovered))
+            self.assertEqual(
+                [[index] for index in range(_MAX_BUFFERED_CHUNKS + 4)], rows
+            )
+        execute_requests = _requests_of_type(self.spanner_service, ExecuteSqlRequest)
+        self.assertEqual(
+            [b"", b"tok_recover"],
+            [request.resume_token for request in execute_requests],
+        )
+
     def test_partial_result_set_config_validation(self):
         # Verify PartialResultSetConfig rejects non-positive chunking thresholds.
         with self.assertRaisesRegex(
@@ -1093,10 +1182,6 @@ class TestBasics(MockServerTestBase):
             lazy_rows = list(lazy_results)
             self.assertEqual([7, "hello world"], lazy_results.decode_row(lazy_rows[0]))
 
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/19079):
-    # Remove @unittest.expectedFailure once Cursor._fetch raises mid-stream
-    # errors instead of silently returning truncated partial rows.
-    @unittest.expectedFailure
     def test_dbapi_fetchall_mid_stream_deadline_exceeded_issue_19079(self):
         sql = "select id from issue_19079_deadline"
         add_single_result(sql, "id", TypeCode.INT64, [("1",), ("2",)])
@@ -1113,10 +1198,6 @@ class TestBasics(MockServerTestBase):
             finally:
                 connection.close()
 
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/19079):
-    # Remove @unittest.expectedFailure once Cursor._fetch properly retries
-    # mid-stream Aborted in read-write transactions and returns all rows.
-    @unittest.expectedFailure
     def test_dbapi_fetchall_mid_stream_aborted_issue_19079(self):
         sql = "select id from issue_19079_aborted"
         add_single_result(sql, "id", TypeCode.INT64, [("1",), ("2",)])
@@ -1125,7 +1206,7 @@ class TestBasics(MockServerTestBase):
         try:
             with connection.cursor() as cursor:
                 cursor.execute(sql)
-                self.assertEqual([[1], [2]], cursor.fetchall())
+                self.assertEqual([(1,), (2,)], cursor.fetchall())
         finally:
             connection.close()
 
@@ -1498,6 +1579,102 @@ class TestBasicsAsync(AsyncMockServerTestBase):
                     exceptions.InternalServerError, expected_message
                 ):
                     await dict_results.to_dict_list()
+
+    async def test_async_partial_result_set_buffer_limit_safe_to_retry(self):
+        from google.cloud.spanner_v1._async.snapshot import _MAX_BUFFERED_CHUNKS
+
+        database = await self.get_database()
+
+        # 1. Exactly 512 tokenless chunks stay within the threshold and retry cleanly.
+        sql_within = "select id from async_buffer_limit_within"
+        within_rows = [(str(index),) for index in range(_MAX_BUFFERED_CHUNKS)]
+        add_multi_column_result(
+            sql_within,
+            [("id", TypeCode.INT64)],
+            within_rows,
+            chunk_config=PartialResultSetConfig(
+                max_values_per_chunk=1, emit_resume_tokens=False
+            ),
+        )
+        add_execute_streaming_sql_error(
+            sql_within, _MAX_BUFFERED_CHUNKS, unavailable_status()
+        )
+        async with database.snapshot() as snapshot:
+            results = await snapshot.execute_sql(sql_within)
+            rows = [row async for row in results]
+            self.assertEqual([[index] for index in range(_MAX_BUFFERED_CHUNKS)], rows)
+        execute_requests = _requests_of_type(self.spanner_service, ExecuteSqlRequest)
+        self.assertEqual(
+            [b"", b""], [request.resume_token for request in execute_requests]
+        )
+
+        # 2. 513 tokenless chunks exceed the threshold, flush downstream, and fail
+        #    without retrying on subsequent UNAVAILABLE.
+        sql_exceeded = "select id from async_buffer_limit_exceeded"
+        exceeded_rows = [(str(index),) for index in range(_MAX_BUFFERED_CHUNKS + 1)]
+        add_multi_column_result(
+            sql_exceeded,
+            [("id", TypeCode.INT64)],
+            exceeded_rows,
+            chunk_config=PartialResultSetConfig(
+                max_values_per_chunk=1, emit_resume_tokens=False
+            ),
+        )
+        self.spanner_service.clear_requests()
+        add_execute_streaming_sql_error(
+            sql_exceeded, _MAX_BUFFERED_CHUNKS + 1, unavailable_status()
+        )
+        collected_rows = []
+        async with database.snapshot() as snapshot:
+            results = await snapshot.execute_sql(sql_exceeded)
+            with self.assertRaisesRegex(
+                exceptions.ServiceUnavailable, "Service unavailable."
+            ):
+                async for row in results:
+                    collected_rows.append(row)
+        self.assertEqual(
+            [[index] for index in range(_MAX_BUFFERED_CHUNKS + 1)], collected_rows
+        )
+        execute_requests = _requests_of_type(self.spanner_service, ExecuteSqlRequest)
+        self.assertEqual([b""], [request.resume_token for request in execute_requests])
+
+        # 3. Exceeding the threshold followed by a newer resume_token re-enables retry.
+        sql_recovered = "select id from async_buffer_limit_recovered"
+        partial_specs = [
+            {"values": [str(index)]} for index in range(_MAX_BUFFERED_CHUNKS + 1)
+        ]
+        partial_specs.append(
+            {
+                "values": [str(_MAX_BUFFERED_CHUNKS + 1)],
+                "resume_token": b"tok_recover",
+            }
+        )
+        partial_specs.append({"values": [str(_MAX_BUFFERED_CHUNKS + 2)]})
+        partial_specs.append(
+            {
+                "values": [str(_MAX_BUFFERED_CHUNKS + 3)],
+                "last": True,
+            }
+        )
+        add_execute_streaming_sql_results(
+            sql_recovered,
+            _make_partial_result_sets([("id", TypeCode.INT64)], partial_specs),
+        )
+        self.spanner_service.clear_requests()
+        add_execute_streaming_sql_error(
+            sql_recovered, _MAX_BUFFERED_CHUNKS + 3, unavailable_status()
+        )
+        async with database.snapshot() as snapshot:
+            results = await snapshot.execute_sql(sql_recovered)
+            rows = [row async for row in results]
+            self.assertEqual(
+                [[index] for index in range(_MAX_BUFFERED_CHUNKS + 4)], rows
+            )
+        execute_requests = _requests_of_type(self.spanner_service, ExecuteSqlRequest)
+        self.assertEqual(
+            [b"", b"tok_recover"],
+            [request.resume_token for request in execute_requests],
+        )
 
 
 def _invalid_termination_scenarios(prefix: str = ""):

@@ -669,6 +669,11 @@ class OracleDatabaseTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.update_odb_dns_zone: gapic_v1.method.wrap_method(
+                self.update_odb_dns_zone,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_odb_dns_zone: gapic_v1.method.wrap_method(
                 self.delete_odb_dns_zone,
                 default_timeout=None,
@@ -1769,6 +1774,15 @@ class OracleDatabaseTransport(abc.ABC):
         self,
     ) -> Callable[
         [gco_odb_dns_zone.CreateOdbDnsZoneRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_odb_dns_zone(
+        self,
+    ) -> Callable[
+        [gco_odb_dns_zone.UpdateOdbDnsZoneRequest],
         Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
