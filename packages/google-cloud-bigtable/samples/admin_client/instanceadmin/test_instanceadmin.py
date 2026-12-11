@@ -14,10 +14,10 @@
 import os
 import uuid
 
-import backoff
 from google.api_core import exceptions
+from google.api_core.retry import Retry
 
-from ...utils import FALLBACK_ZONES, run_with_zone_fallback
+from ...utils import FALLBACK_ZONES, is_zone_stockout, run_with_zone_fallback
 from .instanceadmin import (
     add_cluster,
     delete_cluster,
@@ -46,7 +46,12 @@ def test_instance_operations(capsys):
         assert "Listing instances:" in out
         assert "Listing clusters..." in out
 
-        backoff_503 = backoff.on_exception(backoff.expo, exceptions.ServiceUnavailable)
+        backoff_503 = Retry(
+            predicate=lambda e: (
+                isinstance(e, exceptions.ServiceUnavailable) and not is_zone_stockout(e)
+            ),
+            timeout=60,
+        )
         secondary_zones = tuple(z for z in FALLBACK_ZONES if z != primary_zone)
         run_with_zone_fallback(
             backoff_503(add_cluster),

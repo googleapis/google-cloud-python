@@ -17,13 +17,13 @@ import random
 import time
 import warnings
 
-import backoff
 import pytest
 from google.api_core import exceptions
+from google.api_core.retry import Retry, if_exception_type
 
 from google.cloud import bigtable
 
-from ...utils import FALLBACK_ZONES, run_with_zone_fallback
+from ...utils import FALLBACK_ZONES, is_zone_stockout, run_with_zone_fallback
 from . import instanceadmin
 
 PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
@@ -109,7 +109,7 @@ def test_run_instance_operations(capsys, dispose_of):
 def test_delete_instance(capsys, dispose_of):
     from concurrent.futures import TimeoutError
 
-    @backoff.on_exception(backoff.expo, TimeoutError)
+    @Retry(predicate=if_exception_type(TimeoutError))
     def _set_up_instance():
         dispose_of(INSTANCE)
 
@@ -142,7 +142,7 @@ def test_delete_instance(capsys, dispose_of):
 def test_add_and_delete_cluster(capsys, dispose_of):
     from concurrent.futures import TimeoutError
 
-    @backoff.on_exception(backoff.expo, TimeoutError)
+    @Retry(predicate=if_exception_type(TimeoutError))
     def _set_up_instance():
         dispose_of(INSTANCE)
 
@@ -168,7 +168,12 @@ def test_add_and_delete_cluster(capsys, dispose_of):
     # Add a cluster to that instance
     # Avoid failing for "instance is currently being changed" by
     # applying an exponential backoff
-    backoff_503 = backoff.on_exception(backoff.expo, exceptions.ServiceUnavailable)
+    backoff_503 = Retry(
+        predicate=lambda e: (
+            isinstance(e, exceptions.ServiceUnavailable) and not is_zone_stockout(e)
+        ),
+        timeout=60,
+    )
 
     secondary_zones = tuple(z for z in FALLBACK_ZONES if z != primary_zone)
     secondary_zone = run_with_zone_fallback(

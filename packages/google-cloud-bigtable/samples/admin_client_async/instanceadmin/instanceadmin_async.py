@@ -27,6 +27,7 @@ import asyncio
 async def run_instance_operations(
     project_id, instance_id, cluster_id, location_id="us-central1-f"
 ):
+    orig_location_id = location_id
     # [START bigtable_async_check_instance_exists]
     from google.api_core.exceptions import NotFound
 
@@ -47,7 +48,10 @@ async def run_instance_operations(
 
     from google.cloud import bigtable_admin_v2
 
-    # location_id = "us-central1-f"
+    location_id = "us-central1-f"
+    # [END bigtable_async_create_prod_instance]
+    location_id = orig_location_id
+    # [START bigtable_async_create_prod_instance]
     async with bigtable_admin_v2.BigtableInstanceAdminAsyncClient() as client:
         project_path = client.common_project_path(project_id)
         instance_path = client.instance_path(project_id, instance_id)
@@ -133,12 +137,16 @@ async def delete_instance(project_id, instance_id):
 
 
 async def add_cluster(project_id, instance_id, cluster_id, location_id="us-central1-b"):
+    orig_location_id = location_id
     # [START bigtable_async_create_cluster]
     from google.api_core.exceptions import NotFound
 
     from google.cloud import bigtable_admin_v2
 
-    # location_id = "us-central1-b"
+    location_id = "us-central1-b"
+    # [END bigtable_async_create_cluster]
+    location_id = orig_location_id
+    # [START bigtable_async_create_cluster]
     async with bigtable_admin_v2.BigtableInstanceAdminAsyncClient() as client:
         instance_path = client.instance_path(project_id, instance_id)
         cluster_path = client.cluster_path(project_id, instance_id, cluster_id)
