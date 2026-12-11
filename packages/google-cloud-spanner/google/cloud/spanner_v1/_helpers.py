@@ -1207,6 +1207,10 @@ class AtomicCounter:
             self.__value = 0
 
 
+# Shared process-wide client ID counter across both sync and async Spanner clients.
+_CLIENT_ID_COUNTER = AtomicCounter()
+
+
 def _metadata_with_request_id(
     client_id, channel_id, nth_request, attempt, other_metadata=None, span=None
 ):

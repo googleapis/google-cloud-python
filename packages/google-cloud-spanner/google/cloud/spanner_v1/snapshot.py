@@ -18,6 +18,7 @@
 """Model a set of read-only queries to a database as a snapshot."""
 
 import functools
+import time
 from typing import List, Optional, Union
 
 from google.api_core import gapic_v1
@@ -25,7 +26,13 @@ from google.api_core.exceptions import (
     Aborted,
     InternalServerError,
     InvalidArgument,
+    ResourceExhausted,
     ServiceUnavailable,
+)
+from google.api_core.retry import (
+    RetryFailureReason,
+    build_retry_error,
+    exponential_sleep_generator,
 )
 from google.protobuf.struct_pb2 import Struct
 
@@ -85,6 +92,7 @@ def _restart_on_unavailable(
     observability_options=None,
     request_id_manager=None,
     resource_info=None,
+    retry=None,
     max_buffer_size: Optional[int] = None,
 ):
     """Restart iteration after :exc:`.ServiceUnavailable`.
@@ -126,6 +134,35 @@ def _restart_on_unavailable(
     nth_request = getattr(request_id_manager, "_next_nth_request", 0)
     current_request_id = None
     stream_finished = False
+    deadline = None
+    sleep_iter = None
+    retry_predicate = None
+    timeout = None
+    if retry is not None and retry is not gapic_v1.method.DEFAULT:
+        timeout = retry.timeout
+        retry_predicate = retry._predicate
+        if timeout is not None:
+            deadline = time.monotonic() + timeout
+        sleep_iter = exponential_sleep_generator(
+            retry._initial, retry._maximum, multiplier=retry._multiplier
+        )
+
+    def sleep_or_raise(exc):
+        if sleep_iter is not None:
+            next_sleep = next(sleep_iter)
+            if deadline is not None and time.monotonic() + next_sleep > deadline:
+                final_exc, source_exc = build_retry_error(
+                    [exc], RetryFailureReason.TIMEOUT, timeout
+                )
+                final_exc = _augment_error_with_request_id(
+                    final_exc, current_request_id
+                )
+                source_exc = _augment_error_with_request_id(
+                    source_exc, current_request_id
+                )
+                raise final_exc from source_exc
+            CrossSync._Sync_Impl.sleep(next_sleep)
+
     metrics_tracer = None
     factory = SpannerMetricsTracerFactory()
     if factory.enabled:
@@ -194,12 +231,18 @@ def _restart_on_unavailable(
                         break
                 else:
                     stream_finished = True
-            except (ServiceUnavailable, InternalServerError) as exc:
-                if not safe_to_retry or (
-                    isinstance(exc, InternalServerError)
-                    and (not _is_retryable_internal_error(exc))
-                ):
+            except (ServiceUnavailable, ResourceExhausted, InternalServerError) as exc:
+                if not safe_to_retry:
                     raise _augment_error_with_request_id(exc, current_request_id)
+                if isinstance(exc, InternalServerError):
+                    if not _is_retryable_internal_error(exc):
+                        raise _augment_error_with_request_id(exc, current_request_id)
+                elif retry_predicate is None:
+                    if isinstance(exc, ResourceExhausted):
+                        raise _augment_error_with_request_id(exc, current_request_id)
+                elif not retry_predicate(exc):
+                    raise _augment_error_with_request_id(exc, current_request_id)
+                sleep_or_raise(exc)
                 del item_buffer[:]
                 request.resume_token = resume_token
                 if transaction is not None:
@@ -461,7 +504,7 @@ class _SnapshotBase(_SessionWrapper):
             api.streaming_read,
             request=read_request,
             metadata=metadata,
-            retry=retry,
+            retry=None,
             timeout=timeout,
         )
         return self._get_streamed_result_set(
@@ -475,6 +518,7 @@ class _SnapshotBase(_SessionWrapper):
             },
             column_info=column_info,
             lazy_decode=lazy_decode,
+            retry=retry,
         )
 
     def execute_sql(
@@ -644,7 +688,7 @@ class _SnapshotBase(_SessionWrapper):
             api.execute_streaming_sql,
             request=execute_sql_request,
             metadata=metadata,
-            retry=retry,
+            retry=None,
             timeout=timeout,
         )
         return self._get_streamed_result_set(
@@ -654,10 +698,18 @@ class _SnapshotBase(_SessionWrapper):
             trace_attributes={"db.statement": sql, "request_options": request_options},
             column_info=column_info,
             lazy_decode=lazy_decode,
+            retry=retry,
         )
 
     def _get_streamed_result_set(
-        self, method, request, metadata, trace_attributes, column_info, lazy_decode
+        self,
+        method,
+        request,
+        metadata,
+        trace_attributes,
+        column_info,
+        lazy_decode,
+        retry=None,
     ):
         """Returns the streamed result set for a read or execute SQL request."""
         session = self._session
@@ -681,6 +733,7 @@ class _SnapshotBase(_SessionWrapper):
                 observability_options=getattr(database, "observability_options", None),
                 request_id_manager=database,
                 resource_info=self._resource_info,
+                retry=retry,
             )
             if is_execute_sql_request:
                 self._execute_sql_request_count += 1
