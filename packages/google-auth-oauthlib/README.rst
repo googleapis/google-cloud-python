@@ -29,7 +29,7 @@ The latest documentation is available at `google-auth-oauthlib.googleapis.dev`_.
 
 Supported Python Versions
 -------------------------
-Python >= 3.10
+See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-auth-oauthlib/setup.py>`_ for supported Python versions.
 
 
 Unsupported Python Versions

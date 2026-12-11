@@ -3,7 +3,7 @@ Python Client for Google Cloud Runtime Configurator API
 
 |preview| |pypi| |versions|
 
-`Google Cloud Runtime Configurator API`_: 
+`Google Cloud Runtime Configurator API`_:
 
 - `Client Library Documentation`_
 - `Product Documentation`_
@@ -53,7 +53,7 @@ Supported Python Versions
 Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
 Python.
 
-Python >= 3.10
+See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-runtimeconfig/setup.py>`_ for supported Python versions.
 
 .. _active: https://devguide.python.org/devcycle/#in-development-main-branch
 .. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
@@ -153,9 +153,9 @@ Code-Based Examples
 .. code-block:: python
 
     import logging
-    
+
     from google.cloud import library_v1
-    
+
     base_logger = logging.getLogger("google")
     base_logger.addHandler(logging.StreamHandler())
     base_logger.setLevel(logging.DEBUG)
@@ -165,9 +165,9 @@ Code-Based Examples
 .. code-block:: python
 
     import logging
-    
+
     from google.cloud import library_v1
-    
+
     base_logger = logging.getLogger("google.cloud.library_v1")
     base_logger.addHandler(logging.StreamHandler())
     base_logger.setLevel(logging.DEBUG)

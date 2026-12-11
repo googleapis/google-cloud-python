@@ -34,7 +34,7 @@ dependencies.
 
 Supported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^
-Python >= 3.10
+See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/db-dtypes/setup.py>`_ for supported Python versions.
 
 Unsupported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^

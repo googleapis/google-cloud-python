@@ -60,7 +60,7 @@ Supported Python Versions
 Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
 Python.
 
-Python >= 3.10
+See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-dns/setup.py>`_ for supported Python versions.
 
 .. _active: https://devguide.python.org/devcycle/#in-development-main-branch
 .. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
