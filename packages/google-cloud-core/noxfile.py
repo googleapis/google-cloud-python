@@ -14,6 +14,7 @@
 
 from __future__ import absolute_import
 
+import importlib.util
 import os
 import pathlib
 import re
@@ -21,20 +22,27 @@ import shutil
 
 import nox
 
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(p / "nox_core.py")
+        for p in pathlib.Path(__file__).resolve().parents
+        if (p / "nox_core.py").exists()
+    ),
+    str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
+)
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
+
 BLACK_VERSION = "black==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"
 PYTEST_VERSION = "pytest"
 BLACK_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
-UNIT_TEST_PYTHON_VERSIONS = [
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
+UNIT_TEST_PYTHON_VERSIONS = list(_nox_core.ALL_PYTHON)
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.

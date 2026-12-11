@@ -18,6 +18,7 @@
 
 from __future__ import absolute_import
 
+import importlib.util
 import os
 import pathlib
 import re
@@ -27,6 +28,20 @@ from typing import Dict, List
 
 import nox
 
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(p / "nox_core.py")
+        for p in pathlib.Path(__file__).resolve().parents
+        if (p / "nox_core.py").exists()
+    ),
+    str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
+)
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
+
 FLAKE8_VERSION = "flake8==6.1.0"
 BLACK_VERSION = "black[jupyter]==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"
@@ -34,16 +49,9 @@ ISORT_VERSION = "isort==5.11.0"
 PYTEST_VERSION = "pytest"
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-ALL_PYTHON: List[str] = [
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+ALL_PYTHON: List[str] = list(_nox_core.ALL_PYTHON)
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "asyncmock",

@@ -1,0 +1,1 @@
+# Centralized version constraints for shared nox tooling in nox_core.py.
