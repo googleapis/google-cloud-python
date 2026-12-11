@@ -17,7 +17,6 @@
 Assumes ``nox >= 2018.9.14`` is installed.
 """
 
-import importlib.util
 import os
 import pathlib
 import re
@@ -27,26 +26,10 @@ import subprocess
 
 import nox
 
-_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
-    (
-        str(parent / "nox_core.py")
-        for parent in pathlib.Path(__file__).resolve().parents
-        if (parent / "nox_core.py").exists()
-    ),
-    str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
-)
-if not os.path.isfile(_NOX_CORE_PATH):
-    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
-_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
-if _nox_core_spec is None or _nox_core_spec.loader is None:
-    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
-_nox_core = importlib.util.module_from_spec(_nox_core_spec)
-_nox_core_spec.loader.exec_module(_nox_core)
-
 LOCAL_DEPS = ("google-api-core", "google-cloud-core")
 NOX_DIR = os.path.abspath(os.path.dirname(__file__))
-DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
-ALL_PYTHON = _nox_core.ALL_PYTHON
+DEFAULT_INTERPRETER = "3.14"
+ALL_INTERPRETERS = ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
@@ -125,7 +108,7 @@ def default(session):
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_INTERPRETER)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -142,7 +125,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_INTERPRETERS[0]}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -199,13 +182,13 @@ def prerelease_deps(session, protobuf_implementation):
     )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_INTERPRETERS)
 def unit(session):
     """Run the unit test suite."""
     default(session)
 
 
-@nox.session(py=DEFAULT_PYTHON_VERSION)
+@nox.session(py=DEFAULT_INTERPRETER)
 def cover(session):
     """Run the final coverage report.
 
@@ -271,7 +254,7 @@ def _run_emulator(session, emulator_args):
     emulator.wait(timeout=2)
 
 
-@nox.session(py=DEFAULT_PYTHON_VERSION)
+@nox.session(py=DEFAULT_INTERPRETER)
 def lint(session):
     """Run linters.
 
@@ -286,7 +269,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{ALL_INTERPRETERS[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -296,7 +279,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{ALL_INTERPRETERS[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -304,7 +287,7 @@ def lint(session):
     session.run("flake8", "google", "tests")
 
 
-@nox.session(py=DEFAULT_PYTHON_VERSION)
+@nox.session(py=DEFAULT_INTERPRETER)
 def blacken(session):
     """(Deprecated) Legacy session. Please use 'nox -s format'."""
     session.log(
@@ -316,13 +299,13 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{ALL_INTERPRETERS[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_INTERPRETER)
 def format(session):
     """
     Run ruff to sort imports and format code.
@@ -339,7 +322,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{ALL_INTERPRETERS[0].replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -348,7 +331,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{ALL_INTERPRETERS[0].replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -519,7 +502,7 @@ def system_default(session):
         session.run("py.test", "--quiet", system_test_folder_path, *session.posargs)
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_INTERPRETER)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -573,7 +556,7 @@ def core_deps_from_source(session, protobuf_implementation):
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_INTERPRETER)
 def mypy(session):
     """Run the type checker."""
     session.install(
@@ -594,7 +577,7 @@ def mypy(session):
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_INTERPRETER)
 def lint_setup_py(session):
     """Verify that setup.py is valid (including RST check)."""
     session.install("setuptools", "docutils", "pygments")
