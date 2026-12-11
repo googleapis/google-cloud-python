@@ -489,6 +489,65 @@ class TestConnectionProperty:
         assert internal_typed.is_valid_value("tag") is True
         assert internal_typed.is_valid_value(123) is False
 
+    def test_mixed_enum_and_primitive_value_type_rejects_unrelated_enums(self) -> None:
+        class SampleIntEnum(IntEnum):
+            LOW = 1
+            HIGH = 2
+
+        class OtherIntEnum(IntEnum):
+            OTHER = 1
+
+        class SampleStrEnum(str, Enum):
+            FAST = "fast"
+
+        class OtherStrEnum(str, Enum):
+            OTHER = "fast"
+
+        mixed_int_property = ConnectionProperty(
+            name="level_or_int",
+            description="Enum level or integer.",
+            default_value=SampleIntEnum.LOW,
+            value_type=(SampleIntEnum, int),
+        )
+        assert mixed_int_property.is_valid_value(SampleIntEnum.HIGH) is True
+        assert mixed_int_property.is_valid_value(5) is True
+        assert mixed_int_property.is_valid_value(OtherIntEnum.OTHER) is False
+        assert mixed_int_property.is_valid_value(True) is False
+
+        with pytest.raises(
+            ValueError,
+            match=r'valid_values entry does not match value_type for connection property "level_or_int"\.',
+        ):
+            ConnectionProperty(
+                name="level_or_int",
+                description="Enum level or integer.",
+                default_value=SampleIntEnum.LOW,
+                value_type=(SampleIntEnum, int),
+                valid_values=(SampleIntEnum.LOW, OtherIntEnum.OTHER),
+            )
+
+        mixed_str_property = ConnectionProperty(
+            name="mode_or_str",
+            description="String enum or string.",
+            default_value=SampleStrEnum.FAST,
+            value_type=(SampleStrEnum, str),
+        )
+        assert mixed_str_property.is_valid_value(SampleStrEnum.FAST) is True
+        assert mixed_str_property.is_valid_value("custom") is True
+        assert mixed_str_property.is_valid_value(OtherStrEnum.OTHER) is False
+
+        with pytest.raises(
+            ValueError,
+            match=r'valid_values entry does not match value_type for connection property "mode_or_str"\.',
+        ):
+            ConnectionProperty(
+                name="mode_or_str",
+                description="String enum or string.",
+                default_value=SampleStrEnum.FAST,
+                value_type=(SampleStrEnum, str),
+                valid_values=(SampleStrEnum.FAST, OtherStrEnum.OTHER),
+            )
+
     def test_valid_values_requires_exact_runtime_type(self) -> None:
         class FirstIntEnum(IntEnum):
             ALPHA = 0

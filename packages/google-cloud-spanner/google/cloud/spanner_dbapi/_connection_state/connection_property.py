@@ -66,16 +66,20 @@ def _normalize_value_type(value_type: Any) -> Optional[tuple[type[Any], ...]]:
 def _matches_value_type(value: Any, allowed_types: tuple[type[Any], ...]) -> bool:
     """Return True if ``value`` matches ``allowed_types`` without bool/Enum cross-matching.
 
-    In Python, ``bool`` and ``IntEnum`` subclass ``int``, so ``isinstance(True, int)``
-    would otherwise pass an ``int`` property. Requiring ``bool`` or an ``Enum``
-    subclass to be listed explicitly prevents silent cross-type acceptance.
+    In Python, ``bool`` and ``IntEnum`` subclass ``int`` (and string enums
+    subclass ``str``), so ``isinstance`` against a mixed tuple like
+    ``(MyIntEnum, int)`` would otherwise accept ``bool`` or unrelated ``Enum``
+    subclasses via the primitive base type. Matching ``bool`` and ``Enum``
+    values strictly against explicit ``bool`` or ``Enum`` entries prevents
+    silent cross-type acceptance.
     """
-    if isinstance(value, bool) and bool not in allowed_types:
-        return False
-    if isinstance(value, Enum) and not any(
-        issubclass(expected_type, Enum) for expected_type in allowed_types
-    ):
-        return False
+    if isinstance(value, bool):
+        return bool in allowed_types
+    if isinstance(value, Enum):
+        return any(
+            issubclass(expected_type, Enum) and isinstance(value, expected_type)
+            for expected_type in allowed_types
+        )
     return isinstance(value, allowed_types)
 
 
