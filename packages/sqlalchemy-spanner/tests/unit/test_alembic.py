@@ -124,9 +124,14 @@ class TestAlembicTest(fixtures.TestBase):
         with mock.patch.dict(sys.modules, {"alembic.ddl.base": None}):
             module = importlib.util.module_from_spec(sqlalchemy_spanner.__spec__)
             sqlalchemy_spanner.__spec__.loader.exec_module(module)
-            # Executing the module registers module.reset_connection on the shared
-            # SQLAlchemy Pool class via @listens_for(Pool, "reset"); remove that
-            # temporary listener so global Pool state stays clean for other tests.
+            # Executing the module registers pool listeners on the shared
+            # SQLAlchemy Pool class via @listens_for(Pool, ...); remove those
+            # temporary listeners so global Pool state stays clean for other tests.
+            event.remove(
+                sqlalchemy_spanner.Pool,
+                "connect",
+                module._record_initial_connection_state,
+            )
             event.remove(sqlalchemy_spanner.Pool, "reset", module.reset_connection)
             assert not module.HAS_ALEMBIC_INSTALLED
             assert not hasattr(module, "visit_column_nullable")

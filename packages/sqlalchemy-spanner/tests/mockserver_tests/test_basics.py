@@ -18,10 +18,12 @@ import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.type as spanner_type
 import pytest
 from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
+from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
 from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import (
     CreateSessionRequest,
     ExecuteSqlRequest,
+    RequestOptions,
     TypeCode,
 )
 from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
@@ -497,3 +499,119 @@ class TestBasics(MockServerTestBase):
             "STRING",
             execute_request.param_types["table_names"].array_element_type.code.name,
         )
+
+    def test_pooled_reset_aborts_abandoned_dml_batch(self):
+        insert_sql = "INSERT INTO singers (id, name) VALUES (1, 'Alice')"
+        add_update_count(insert_sql, 1)
+        engine = create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            connect_args={"client": self.client, "logger": MockServerTestBase.logger},
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+        )
+        try:
+            # Checkout 1 opens a DML batch and returns without RUN/ABORT BATCH.
+            with engine.connect() as conn:
+                raw_conn = conn.connection.connection
+                conn.execute(text("START BATCH DML"))
+                conn.execute(text(insert_sql))
+                eq_(raw_conn._batch_mode, BatchMode.DML)
+
+            # Checkout 2 must not have its DML swallowed into Checkout 1's batch.
+            self.spanner_service.clear_requests()
+            with engine.begin() as conn:
+                assert conn.connection.connection is raw_conn
+                eq_(raw_conn._batch_mode, BatchMode.NONE)
+                conn.execute(text(insert_sql))
+
+            execute_requests = [
+                req
+                for req in self.spanner_service.requests
+                if isinstance(req, ExecuteSqlRequest)
+            ]
+            eq_(1, len(execute_requests))
+            eq_(insert_sql, execute_requests[0].sql)
+        finally:
+            engine.dispose()
+
+    def test_pooled_reset_restores_mutable_connection_settings(self):
+        engine = create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            connect_args={"client": self.client, "logger": MockServerTestBase.logger},
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+        )
+        try:
+            with engine.connect().execution_options(
+                isolation_level="AUTOCOMMIT",
+                ignore_transaction_warnings=True,
+                request_priority=RequestOptions.Priority.PRIORITY_HIGH,
+                transaction_tag="leaked-tag",
+            ) as conn:
+                raw_conn = conn.connection.connection
+                conn.execute(text("SET AUTOCOMMIT_DML_MODE = PARTITIONED_NON_ATOMIC"))
+                conn.execute(text("SET DATA_BOOST_ENABLED = TRUE"))
+                conn.execute(text("SET AUTO_PARTITION_MODE = TRUE"))
+                # Confirm all mutable settings are dirty before returning to pool.
+                eq_(
+                    raw_conn.autocommit_dml_mode,
+                    AutocommitDmlMode.PARTITIONED_NON_ATOMIC,
+                )
+                eq_(raw_conn.data_boost_enabled, True)
+                eq_(raw_conn.auto_partition_mode, True)
+                eq_(
+                    raw_conn.request_priority,
+                    RequestOptions.Priority.PRIORITY_HIGH,
+                )
+                eq_(raw_conn.transaction_tag, "leaked-tag")
+                eq_(raw_conn._ignore_transaction_warnings, True)
+
+            with engine.connect() as conn:
+                assert conn.connection.connection is raw_conn
+                eq_(raw_conn.autocommit_dml_mode, AutocommitDmlMode.TRANSACTIONAL)
+                eq_(raw_conn.data_boost_enabled, False)
+                eq_(raw_conn.auto_partition_mode, False)
+                assert raw_conn.request_priority is None
+                assert raw_conn.transaction_tag is None
+                eq_(raw_conn._ignore_transaction_warnings, False)
+                assert raw_conn._transaction is None
+                assert raw_conn._snapshot is None
+        finally:
+            engine.dispose()
+
+    def test_pooled_reset_preserves_connect_args_defaults(self):
+        add_select1_result()
+        engine = create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            connect_args={
+                "client": self.client,
+                "logger": MockServerTestBase.logger,
+                "data_boost_enabled": True,
+                "auto_partition_mode": True,
+                "ignore_transaction_warnings": True,
+            },
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+        )
+        try:
+            with engine.connect().execution_options(
+                ignore_transaction_warnings=False
+            ) as conn:
+                raw_conn = conn.connection.connection
+                conn.execute(text("SET DATA_BOOST_ENABLED = FALSE"))
+                conn.execute(text("SET AUTO_PARTITION_MODE = FALSE"))
+                conn.execute(text("select 1")).fetchall()
+                eq_(raw_conn.data_boost_enabled, False)
+                eq_(raw_conn.auto_partition_mode, False)
+                eq_(raw_conn._ignore_transaction_warnings, False)
+
+            with engine.connect() as conn:
+                assert conn.connection.connection is raw_conn
+                eq_(raw_conn.data_boost_enabled, True)
+                eq_(raw_conn.auto_partition_mode, True)
+                eq_(raw_conn._ignore_transaction_warnings, True)
+        finally:
+            engine.dispose()

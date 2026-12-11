@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import warnings
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -19,7 +20,9 @@ import pytest
 import sqlalchemy as sa
 import sqlparse
 from google.cloud.spanner_dbapi import parse_utils
-from google.cloud.spanner_v1 import param_types
+from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
+from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
+from google.cloud.spanner_v1 import RequestOptions, TransactionOptions, param_types
 from sqlalchemy.engine.base import Connection, Engine
 from sqlalchemy.engine.reflection import ObjectKind
 from sqlalchemy.exc import NoSuchTableError
@@ -34,6 +37,8 @@ from google.cloud import spanner_dbapi
 from google.cloud.sqlalchemy_spanner.sqlalchemy_spanner import (
     SpannerDialect,
     _escape_json_path_key,
+    _record_initial_connection_state,
+    reset_connection,
 )
 
 
@@ -1593,3 +1598,118 @@ class TestSpannerDialect(fixtures.TestBase):
             call_args.kwargs["params"],
             {"table_schema": malicious_schema, "table_names": [malicious_table]},
         )
+
+    def test_reset_connection_aborts_dml_batch_and_resets_mutable_settings(self):
+        """reset_connection aborts active batches and clears mutable DBAPI state."""
+        conn = spanner_dbapi.Connection(MagicMock(), MagicMock(), timeout=42.0)
+        record = SimpleNamespace(info={})
+        _record_initial_connection_state(conn, record)
+
+        conn.start_batch_dml(MagicMock())
+        conn._autocommit_dml_mode = AutocommitDmlMode.PARTITIONED_NON_ATOMIC
+        conn.data_boost_enabled = True
+        conn.auto_partition_mode = True
+        conn.request_priority = RequestOptions.Priority.PRIORITY_HIGH
+        conn.transaction_tag = "borrower-1-tag"
+        conn._connection_variables["ignore_transaction_warnings"] = True
+        conn._transaction = MagicMock()
+        conn._snapshot = MagicMock()
+        conn.staleness = {"exact_staleness": {"seconds": 15}}
+        conn.read_only = True
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            reset_connection(conn, record)
+
+        eq_(caught, [])
+        eq_(conn._batch_mode, BatchMode.NONE)
+        assert conn._batch_dml_executor is None
+        eq_(conn.autocommit_dml_mode, AutocommitDmlMode.TRANSACTIONAL)
+        eq_(conn.data_boost_enabled, False)
+        eq_(conn.auto_partition_mode, False)
+        assert conn.request_priority is None
+        assert conn.transaction_tag is None
+        assert "ignore_transaction_warnings" not in conn._connection_variables
+        assert conn._transaction is None
+        assert conn._snapshot is None
+        eq_(conn.staleness, {})
+        eq_(conn.read_only, False)
+        eq_(conn.timeout, 42.0)
+
+    def test_reset_connection_restores_connect_time_defaults(self):
+        """Connect-time DataBoost, auto-partition, and warning flags are preserved."""
+        conn = spanner_dbapi.Connection(
+            MagicMock(),
+            MagicMock(),
+            data_boost_enabled=True,
+            auto_partition_mode=True,
+            ignore_transaction_warnings=True,
+        )
+        record = SimpleNamespace(info={})
+        _record_initial_connection_state(conn, record)
+
+        conn.data_boost_enabled = False
+        conn.auto_partition_mode = False
+        conn._connection_variables["ignore_transaction_warnings"] = False
+
+        reset_connection(conn, record)
+
+        eq_(conn.data_boost_enabled, True)
+        eq_(conn.auto_partition_mode, True)
+        eq_(conn._connection_variables["ignore_transaction_warnings"], True)
+
+    @pytest.mark.parametrize("scenario", ["ro_snapshot", "queued_ddl", "begin_marked"])
+    def test_reset_connection_rolls_back_pending_state_without_deprecation(
+        self, scenario
+    ):
+        """reset_connection rolls back RO snapshots, queued DDL, and BEGIN markers."""
+        conn = spanner_dbapi.Connection(MagicMock(), MagicMock())
+        conn.autocommit = False
+        stale_tx = MagicMock()
+        stale_tx.committed = "2026-01-01T00:00:00Z"
+        stale_tx.rolled_back = False
+
+        if scenario == "ro_snapshot":
+            conn.read_only = True
+            conn.staleness = {"exact_staleness": {"seconds": 15}}
+            conn._transaction = None
+            conn._snapshot = MagicMock()
+            conn._spanner_transaction_started = True
+        elif scenario == "queued_ddl":
+            conn._transaction = stale_tx
+            conn._ddl_statements = ["CREATE TABLE leaked (id INT64) PRIMARY KEY (id)"]
+        else:
+            conn._transaction = stale_tx
+            conn.begin(
+                isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ
+            )
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            reset_connection(conn, None)
+
+        eq_(caught, [])
+        stale_tx.rollback.assert_not_called()
+        eq_(conn._spanner_transaction_started, False)
+        eq_(conn._transaction_begin_marked, False)
+        assert conn._transaction_isolation_level is None
+        eq_(conn._ddl_statements, [])
+        assert conn._transaction is None
+        assert conn._snapshot is None
+        eq_(conn.read_only, False)
+        eq_(conn.staleness, {})
+
+    def test_reset_connection_skips_closed_and_non_spanner_connections(self):
+        """Closed connections and non-Spanner connections are safely ignored."""
+        conn = spanner_dbapi.Connection(MagicMock(), MagicMock())
+        conn.start_batch_dml(MagicMock())
+        conn.is_closed = True
+        conn.abort_batch = MagicMock()
+        conn.rollback = MagicMock()
+
+        reset_connection(conn, None)
+        conn.abort_batch.assert_not_called()
+        conn.rollback.assert_not_called()
+
+        other_conn = SimpleNamespace()
+        reset_connection(other_conn, None)
