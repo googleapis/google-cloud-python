@@ -54,7 +54,7 @@ except ImportError:  # pragma: NO COVER
 
 {% macro create_metadata(method) %}
     {% if not method.client_streaming %}
-    {% if method.explicit_routing %}
+    {% if method.explicit_routing and method.routing_rule %}
         header_params: dict[str, str] = {}
         {% for routing_param in method.routing_rule.routing_parameters %}
         {% if routing_param.path_template %} {# Need to match. #}
@@ -77,7 +77,7 @@ except ImportError:  # pragma: NO COVER
                 gapic_v1.routing_header.to_grpc_metadata(header_params),
             )
 
-    {% elif method.field_headers %}{# implicit routing #}
+    {% elif method.field_headers and not method.explicit_routing %}{# implicit routing #}
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
