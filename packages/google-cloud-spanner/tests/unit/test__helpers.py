@@ -3753,6 +3753,29 @@ class TestRetryDelayHelpers:
         )
         assert _helpers._extract_server_retry_delay(Aborted("no metadata")) is None
 
+    def test_extract_server_retry_delay_require_positive_rejects_zero_and_falls_back(
+        self,
+    ):
+        zero_retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=0))
+        positive_retry_info = RetryInfo(retry_delay=Duration(seconds=3, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", positive_retry_info.SerializeToString()),
+        )
+        exception = Aborted("aborted", errors=[cause], details=[zero_retry_info])
+        assert _helpers._extract_server_retry_delay(exception) == 0.0
+        assert (
+            _helpers._extract_server_retry_delay(exception, require_positive=True)
+            == 3.0
+        )
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("zero only", details=[zero_retry_info]),
+                require_positive=True,
+            )
+            is None
+        )
+
     @pytest.mark.parametrize(
         "retry_info",
         [
