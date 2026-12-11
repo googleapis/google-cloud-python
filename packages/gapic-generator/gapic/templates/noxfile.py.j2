@@ -62,10 +62,9 @@ if (CURRENT_DIRECTORY / "testing").exists():
         _nox_core.get_constraints_path(
             CURRENT_DIRECTORY / "testing",
             LOWEST_PYTHON,
-            lowest_python_version=LOWEST_PYTHON,
             include_default=False,
         )
-        or (CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt")
+        or CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt"
     )
 else:
     LOWER_BOUND_CONSTRAINTS_FILE = CURRENT_DIRECTORY / "constraints.txt"
@@ -292,7 +291,6 @@ def unit(session, protobuf_implementation):
     constraints_path = _nox_core.get_constraints_path(
         CURRENT_DIRECTORY / "testing",
         session.python,
-        lowest_python_version=LOWEST_PYTHON,
     )
     if constraints_path is None:
         session.log(
@@ -362,7 +360,6 @@ def system(session):
     constraints_path = _nox_core.get_constraints_path(
         CURRENT_DIRECTORY / "testing",
         session.python,
-        lowest_python_version=LOWEST_PYTHON,
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")

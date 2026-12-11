@@ -169,10 +169,14 @@ class FragTester:
                 # This is needed to recreate the issue reported in
                 # https://github.com/googleapis/gapic-generator-python/issues/1748
                 # The ads templates do not have constraints files.
-                constraints_path = str(
-                    f"{tmp_dir}/testing/constraints-{self.session.python}.txt"
+                constraints_path = _nox_core.get_constraints_path(
+                    Path(tmp_dir) / "testing",
+                    self.session.python,
                 )
-                self.session.install(tmp_dir, "-e", ".", "-qqq", "-r", constraints_path)
+                constraints_args = (
+                    ("-r", str(constraints_path)) if constraints_path else ()
+                )
+                self.session.install(tmp_dir, "-e", ".", "-qqq", *constraints_args)
 
             # Run the fragment's generated unit tests.
             # Don't bother parallelizing them: we already parallelize
@@ -410,23 +414,33 @@ def showcase_library(
             # supported version of a dependency.
             # This is needed to recreate the issue reported in
             # https://github.com/googleapis/google-cloud-python/issues/12254
-            constraints_path = str(
-                f"{tmp_dir}/testing/constraints-{session.python}.txt"
+            testing_dir = Path(tmp_dir) / "testing"
+            constraints_path = _nox_core.get_constraints_path(
+                testing_dir,
+                session.python,
             )
             extras = ""
             if rest_async_io_enabled or install_async_rest_extra:
                 extras = "[async_rest]"
-                async_rest_constraints_path = str(
-                    f"{tmp_dir}/testing/constraints-{session.python}-async-rest.txt"
+                async_rest_candidates = [
+                    testing_dir / f"constraints-{session.python}-async-rest.txt",
+                ]
+                if session.python == _nox_core.LOWEST_PYTHON:
+                    async_rest_candidates.append(
+                        testing_dir / "constraints-lowest-async-rest.txt"
+                    )
+                async_rest_constraints_path = next(
+                    (p for p in async_rest_candidates if p.is_file()), None
                 )
-                if os.path.exists(async_rest_constraints_path):
+                if async_rest_constraints_path is not None:
                     # use async-rest constraints if available
                     constraints_path = async_rest_constraints_path
                 else:
                     session.log(
-                        f"{async_rest_constraints_path} not found. Using base constraints file"
+                        f"No async-rest constraints file found in {testing_dir} for Python {session.python}. Using base constraints file"
                     )
-            session.install("-e", f"{tmp_dir}{extras}", "-r", constraints_path)
+            constraints_args = ("-r", str(constraints_path)) if constraints_path else ()
+            session.install("-e", f"{tmp_dir}{extras}", *constraints_args)
         else:
             # The ads templates do not have constraints files.
             # See https://github.com/googleapis/gapic-generator-python/issues/1788
