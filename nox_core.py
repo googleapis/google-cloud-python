@@ -30,3 +30,25 @@ PREVIEW_PYTHON_VERSION: str = "3.15"
 ALL_PYTHON: tuple[str, ...] = BASE_PYTHON
 
 SYSTEM_TEST_PYTHON_VERSIONS: tuple[str, ...] = ALL_PYTHON
+
+
+def get_constraints_path(
+    testing_dir: pathlib.Path,
+    python_version: str,
+    lowest_python_version: str = ALL_PYTHON[0],
+) -> pathlib.Path | None:
+    """Return the highest-priority constraints file that exists."""
+    version_file = testing_dir / f"constraints-{python_version}.txt"
+    if version_file.exists():
+        return version_file
+
+    if python_version == lowest_python_version:
+        lowest_file = testing_dir / "constraints-lowest.txt"
+        if lowest_file.exists():
+            return lowest_file
+
+    default_file = testing_dir / "constraints-default.txt"
+    if default_file.exists():
+        return default_file
+
+    return None

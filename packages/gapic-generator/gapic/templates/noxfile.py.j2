@@ -57,7 +57,10 @@ MYPY_CONFIG_FILE = next(
 
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", ALL_PYTHON[0], ALL_PYTHON[0]
+        )
+        or (CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt")
     )
 else:
     LOWER_BOUND_CONSTRAINTS_FILE = CURRENT_DIRECTORY / "constraints.txt"
@@ -281,10 +284,11 @@ def install_unittest_dependencies(session, *constraints):
 def unit(session, protobuf_implementation):
     # Install all test dependencies, then install this package in-place.
 
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python, ALL_PYTHON[0]
     )
-    install_unittest_dependencies(session, "-c", constraints_path)
+    constraints_args = ("-c", str(constraints_path)) if constraints_path else ()
+    install_unittest_dependencies(session, *constraints_args)
 
     # Run py.test against the unit tests.
     session.run(
@@ -344,8 +348,8 @@ def install_systemtest_dependencies(session, *constraints):
 @nox.session(python=SYSTEM_TEST_PYTHON_VERSIONS)
 def system(session):
     """Run the system test suite."""
-    constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+    constraints_path = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing", session.python, ALL_PYTHON[0]
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")
@@ -363,7 +367,8 @@ def system(session):
     if not system_test_exists and not system_test_folder_exists:
         session.skip("System tests were not found")
 
-    install_systemtest_dependencies(session, "-c", constraints_path)
+    constraints_args = ("-c", str(constraints_path)) if constraints_path else ()
+    install_systemtest_dependencies(session, *constraints_args)
 
     # Run py.test against the system tests.
     if system_test_exists:
@@ -504,7 +509,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        LOWER_BOUND_CONSTRAINTS_FILE,
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -623,7 +628,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        LOWER_BOUND_CONSTRAINTS_FILE,
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
