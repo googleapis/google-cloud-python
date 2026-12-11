@@ -25,6 +25,7 @@ env:
   # Note: PARALLEL_WORKERS must remain "1" for unit tests because running pytest concurrently
   # on the same runner VM can cause socket/IPC/process deadlocks across packages.
   PARALLEL_WORKERS: "1"
+  CONTINUE_ON_ERROR: "true"
 
 jobs:
   initialize:
@@ -84,7 +85,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
-        python-version: "3.10"
+        python-version: "3.14"
     - name: Get package shards
       id: set-matrix
       env:
@@ -104,9 +105,9 @@ jobs:
     if: needs.initialize.outputs.matrix != '[]' && needs.initialize.outputs.matrix != ''
     runs-on: ubuntu-22.04
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
-        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         package_shard: ${{ fromJson(needs.initialize.outputs.matrix) }}
     name: ${{ matrix.package_shard.is_sharded && format('unit ({0}, {1})', matrix.python, matrix.package_shard.name) || format('unit ({0})', matrix.python) }}
     steps:
@@ -153,7 +154,7 @@ jobs:
     if: needs.initialize.outputs.matrix != '[]' && needs.initialize.outputs.matrix != ''
     runs-on: ubuntu-22.04
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         python: ["3.14"]
         package_shard: ${{ fromJson(needs.initialize.outputs.matrix) }}
@@ -230,7 +231,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
-        python-version: "3.10"
+        python-version: "3.14"
     - name: Install coverage
       if: ${{ needs.initialize.outputs.packages != '' }}
       run: |

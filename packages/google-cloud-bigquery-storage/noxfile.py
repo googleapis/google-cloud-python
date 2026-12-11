@@ -31,7 +31,6 @@ if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
 ALL_PYTHON = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -432,7 +431,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docs(session):
     """Build the docs for this library."""
 
@@ -467,7 +466,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

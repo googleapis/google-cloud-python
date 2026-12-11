@@ -51,7 +51,7 @@ dependencies = [
     "proto-plus >= 1.26.1, <2.0.0",
     "protobuf >= 6.33.5, < 8.0.0",
 ]
-extras = {"pandas": "pandas >= 1.3.4"}
+extras = {"pandas": "pandas >= 1.5.3"}
 
 url = "https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-monitoring"
 
@@ -82,7 +82,6 @@ setuptools.setup(
         "License :: OSI Approved :: Apache Software License",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
@@ -93,7 +92,7 @@ setuptools.setup(
     ],
     platforms="Posix; MacOS X; Windows",
     packages=packages,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     install_requires=dependencies,
     extras_require=extras,
     include_package_data=True,

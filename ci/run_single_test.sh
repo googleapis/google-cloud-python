@@ -16,7 +16,7 @@
 
 # This script requires the following environment variables to be set:
 # `TEST_TYPE` should be one of ["lint", "lint_setup_py", "docs", "docfx", "prerelease"]
-# `PY_VERSION` should be one of ["3.10", "3.11", "3.12", "3.13"]
+# `PY_VERSION` should be one of ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 # This script is called by the `ci/run_conditional_tests.sh` script.
 # A specific `nox` session will be run, depending on the value of
@@ -82,10 +82,6 @@ case ${TEST_TYPE} in
         ;;
     unit)
         case ${PY_VERSION} in
-        "3.10")
-            nox --stop-on-first-error -s unit-3.10
-            retval=$?
-            ;;
         "3.11")
             nox --stop-on-first-error -s unit-3.11
             retval=$?

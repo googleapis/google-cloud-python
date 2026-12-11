@@ -58,7 +58,6 @@ from __future__ import annotations
 
 import functools
 import inspect
-import sys
 import time
 import warnings
 from typing import TYPE_CHECKING, Any, Callable, Iterable, TypeVar
@@ -72,10 +71,7 @@ from google.api_core.retry.retry_base import (
 )
 
 if TYPE_CHECKING:
-    if sys.version_info >= (3, 10):
-        from typing import ParamSpec
-    else:
-        from typing_extensions import ParamSpec
+    from typing import ParamSpec
 
     _P = ParamSpec("_P")  # target function call parameters
     _R = TypeVar("_R")  # target function returned value
