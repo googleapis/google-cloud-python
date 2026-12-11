@@ -80,13 +80,19 @@ except ImportError:  # pragma: NO COVER
     {% elif method.field_headers %}{# implicit routing #}
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 {% for field_header in method.field_headers %}
                 ("{{ field_header.raw }}", request.{{ field_header.disambiguated }}),
                 {% endfor %}{# for field_header in method.field_headers #}
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
     {% endif %}{# method.explicit_routing #}
     {% endif %}{# not method.client_streaming #}
 {% endmacro %}{# create_metadata #}
