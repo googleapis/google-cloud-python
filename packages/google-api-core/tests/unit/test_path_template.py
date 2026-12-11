@@ -976,3 +976,59 @@ def test_transcode_routing_with_path_traversal_fallback():
         path_template.transcode(
             http_options, None, name="projects/my-project/locations/."
         )
+
+
+@pytest.mark.parametrize(
+    "tmpl, args, kwargs",
+    [
+        # Single-segment wildcard given multi-segment dot path (re.fullmatch is None)
+        (
+            "/v1/projects/{project}/resources/{id}",
+            [],
+            {"project": "p", "id": "a/../../other"},
+        ),
+        ("/v1/*", ["a/../b"], {}),
+        (
+            "/v1/{name=projects/*/locations/*}",
+            [],
+            {"name": "projects/my-project/../../other"},
+        ),
+        # Percent-encoded dot segments
+        ("/v1/{name}", [], {"name": "%2e"}),
+        ("/v1/{name}", [], {"name": "%2E"}),
+        ("/v1/{name}", [], {"name": "%2e%2e"}),
+        ("/v1/{name}", [], {"name": "%2E%2E"}),
+        ("/v1/{name}", [], {"name": ".%2e"}),
+        ("/v1/{name}", [], {"name": "%2e."}),
+        ("/v1/{name=**}", [], {"name": "a/%2e%2e/b"}),
+        # Percent-encoded separators with dot segments
+        ("/v1/{name}", [], {"name": "..%2f.."}),
+        ("/v1/{name}", [], {"name": "..%2F.."}),
+        ("/v1/{name}", [], {"name": "a%2f..%2fother"}),
+        ("/v1/{name}", [], {"name": "..%5c.."}),
+        ("/v1/{name}", [], {"name": "..%5C.."}),
+        # Backslash separators
+        ("/v1/{name}", [], {"name": r"..\.."}),
+        ("/v1/{name=**}", [], {"name": r"a\..\b"}),
+        ("/v1/{name=**}", [], {"name": r"a\.\b"}),
+    ],
+)
+def test_dot_segment_variants_rejected(tmpl, args, kwargs):
+    with pytest.raises(ValueError):
+        path_template.expand(tmpl, *args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "tmpl, kwargs, expected_result",
+    [
+        ("/v1/{name}", {"name": "file%20name.txt"}, "/v1/file%20name.txt"),
+        ("/v1/{name}", {"name": "%2ehidden"}, "/v1/%2ehidden"),
+        (
+            "/v1/{name=**}",
+            {"name": "a/file%20name.tar.gz/b"},
+            "/v1/a/file%20name.tar.gz/b",
+        ),
+    ],
+)
+def test_valid_percent_encoded_dot_containing_names(tmpl, kwargs, expected_result):
+    assert path_template.expand(tmpl, **kwargs) == expected_result
