@@ -19,7 +19,9 @@
 
 from __future__ import absolute_import
 
+import importlib.util
 import os
+import pathlib
 import shutil
 import sys
 import tempfile
@@ -30,6 +32,20 @@ from os import path
 from pathlib import Path
 
 import nox  # type: ignore
+
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(p / "nox_core.py")
+        for p in pathlib.Path(__file__).resolve().parents
+        if (p / "nox_core.py").exists()
+    ),
+    str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
+)
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
 
 nox.options.error_on_missing_interpreters = True
 
@@ -56,14 +72,7 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
-ALL_PYTHON = (
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-)
+ALL_PYTHON = list(_nox_core.ALL_PYTHON)
 
 NEWEST_PYTHON = ALL_PYTHON[-2]
 
