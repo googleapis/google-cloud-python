@@ -16,6 +16,8 @@ import os
 
 REQ_ID_VERSION = 1  # The version of the x-goog-spanner-request-id spec.
 REQ_ID_HEADER_KEY = "x-goog-spanner-request-id"
+# Python clients always report channel 1.
+REQ_CHANNEL_ID = 1
 
 
 def generate_rand_uint64():

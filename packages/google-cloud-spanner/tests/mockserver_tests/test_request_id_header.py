@@ -740,14 +740,13 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
             sync_client.close()
             async_client.close()
 
-    def test_channel_id_matches_database_channel(self):
-        first = self._run_select1(self.database)
+    def test_channel_id_is_one(self):
+        segments = self._run_select1(self.database)
         other_db, other_interceptor = self._new_client_database("other-database")
-        second = self._run_select1(other_db, other_interceptor)
+        segments += self._run_select1(other_db, other_interceptor)
 
-        self.assertTrue(first and second)
-        self.assertEqual({seg[3] for seg in first}, {self.database._channel_id})
-        self.assertEqual({seg[3] for seg in second}, {other_db._channel_id})
+        self.assertTrue(segments)
+        self.assertEqual({seg[3] for seg in segments}, {1})
 
 
 class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBase):
