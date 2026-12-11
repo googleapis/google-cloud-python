@@ -100,7 +100,6 @@ class TestAsyncGrpcClient:
             host="storage.googleapis.com",
             quota_project_id=None,
             attempt_direct_path=True,
-            attempt_direct_path_xds_over_interconnect=False,
             credentials=mock_creds,
             options=expected_options,
         )
@@ -136,7 +135,6 @@ class TestAsyncGrpcClient:
             host="storage.googleapis.com",
             quota_project_id=None,
             attempt_direct_path=True,
-            attempt_direct_path_xds_over_interconnect=False,
             credentials=mock_creds,
             options=expected_options,
         )
@@ -170,7 +168,6 @@ class TestAsyncGrpcClient:
             host="custom-endpoint.com",
             quota_project_id="my-quota-project",
             attempt_direct_path=True,
-            attempt_direct_path_xds_over_interconnect=False,
             credentials=mock_creds,
             options=expected_options,
         )
@@ -198,7 +195,6 @@ class TestAsyncGrpcClient:
             host="storage.googleapis.com",
             quota_project_id=None,
             attempt_direct_path=False,
-            attempt_direct_path_xds_over_interconnect=False,
             credentials=mock_creds,
             options=expected_options,
         )
@@ -348,7 +344,6 @@ class TestAsyncGrpcClient:
             host="storage.googleapis.com",
             quota_project_id=None,
             attempt_direct_path=mock_attempt_direct_path,
-            attempt_direct_path_xds_over_interconnect=False,
             credentials=mock_creds,
             options=expected_options,
         )
@@ -794,7 +789,6 @@ class TestAsyncGrpcClient:
             host="storage.googleapis.com",
             quota_project_id=None,
             attempt_direct_path=True,
-            attempt_direct_path_xds_over_interconnect=False,
             credentials=mock_creds,
             options=expected_options,
         )
@@ -921,6 +915,9 @@ class TestAsyncGrpcClient:
                 "storage-direct.googleapis.com",
                 id="argument_w_invalid_env_var",
             ),
+            pytest.param(
+                False, {}, False, "storage.googleapis.com", id="argument_false"
+            ),
         ],
     )
     @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
@@ -933,8 +930,8 @@ class TestAsyncGrpcClient:
                 attempt_direct_path_xds_over_interconnect=option,
             )
 
-        # The resolved value is always passed, so that google-api-core does not
-        # read the variable itself.
+        # The resolved value is passed explicitly, so that google-api-core does
+        # not read the variable itself.
         mock_transport_cls.create_channel.assert_called_once()
         channel_kwargs = mock_transport_cls.create_channel.call_args.kwargs
         assert channel_kwargs["host"] == expected_host
@@ -1062,20 +1059,28 @@ class TestAsyncGrpcClient:
         assert channel_kwargs["attempt_direct_path_xds_over_interconnect"] is False
 
     @pytest.mark.parametrize(
-        "kwargs, env",
+        "kwargs, env, expected_interconnect_kwargs",
         [
-            pytest.param({}, {}, id="defaults"),
-            pytest.param({}, {_INTERCONNECT_ENV: "false"}, id="env_var_false"),
+            # Neither the argument nor the variable is set, so the keyword is
+            # left out. google-api-core then has no variable to read.
+            pytest.param({}, {}, {}, id="defaults"),
+            pytest.param(
+                {},
+                {_INTERCONNECT_ENV: "false"},
+                {"attempt_direct_path_xds_over_interconnect": False},
+                id="env_var_false",
+            ),
             pytest.param(
                 {"attempt_direct_path_xds_over_interconnect": False},
                 {_INTERCONNECT_ENV: "true"},
+                {"attempt_direct_path_xds_over_interconnect": False},
                 id="argument_false_over_env_var_true",
             ),
         ],
     )
     @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
     def test_no_interconnect_request_outside_default_universe_is_silent(
-        self, mock_async_storage_client, kwargs, env
+        self, mock_async_storage_client, kwargs, env, expected_interconnect_kwargs
     ):
         with mock.patch.dict("os.environ", env), warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -1087,7 +1092,12 @@ class TestAsyncGrpcClient:
         channel_kwargs = mock_transport_cls.create_channel.call_args.kwargs
         assert channel_kwargs["host"] == "storage.example.com"
         assert channel_kwargs["attempt_direct_path"] is False
-        assert channel_kwargs["attempt_direct_path_xds_over_interconnect"] is False
+        interconnect_kwargs = {
+            key: value
+            for key, value in channel_kwargs.items()
+            if key == "attempt_direct_path_xds_over_interconnect"
+        }
+        assert interconnect_kwargs == expected_interconnect_kwargs
 
     @pytest.mark.parametrize("universe_domain", [None, "example.com"])
     @pytest.mark.parametrize("value", ["invalid", ""])

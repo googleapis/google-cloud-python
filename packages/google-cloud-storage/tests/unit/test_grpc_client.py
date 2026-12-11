@@ -80,7 +80,6 @@ class TestGrpcClient(unittest.TestCase):
             host="test.endpoint",
             credentials=mock_creds,
             attempt_direct_path=True,
-            attempt_direct_path_xds_over_interconnect=False,
         )
 
         # 3. Assert the GAPIC client was created with the correct options.
@@ -115,7 +114,6 @@ class TestGrpcClient(unittest.TestCase):
             host="storage.googleapis.com",
             credentials=mock_creds,
             attempt_direct_path=False,
-            attempt_direct_path_xds_over_interconnect=False,
         )
 
     @mock.patch("google.cloud.storage.grpc_client.ClientWithProject")
@@ -601,7 +599,6 @@ def test_grpc_client_unconfigured_mock_credentials_allowed(mock_storage_client):
         host="storage.googleapis.com",
         credentials=mock_creds,
         attempt_direct_path=True,
-        attempt_direct_path_xds_over_interconnect=False,
     )
 
 
@@ -618,7 +615,6 @@ def test_grpc_client_none_effective_credentials(mock_storage_client, mock_base_i
         host="storage.googleapis.com",
         credentials=None,
         attempt_direct_path=True,
-        attempt_direct_path_xds_over_interconnect=False,
     )
 
 
@@ -674,6 +670,7 @@ def test_resolve_direct_path_interconnect_w_false_env_value(monkeypatch, value):
             "storage-direct.googleapis.com",
             id="argument_w_invalid_env_var",
         ),
+        pytest.param(False, {}, False, "storage.googleapis.com", id="argument_false"),
     ],
 )
 @mock.patch("google.cloud._storage_v2.StorageClient")
@@ -685,7 +682,7 @@ def test_interconnect_argument_takes_precedence_over_env_var(
             mock_storage_client, attempt_direct_path_xds_over_interconnect=option
         )
 
-    # The resolved value is always passed, so that google-api-core does not
+    # The resolved value is passed explicitly, so that google-api-core does not
     # read the variable itself.
     mock_transport_cls.create_channel.assert_called_once_with(
         host=expected_host,
@@ -826,20 +823,28 @@ def test_interconnect_outside_default_universe_warns(
 
 
 @pytest.mark.parametrize(
-    "kwargs, env",
+    "kwargs, env, expected_interconnect_kwargs",
     [
-        pytest.param({}, {}, id="defaults"),
-        pytest.param({}, {_INTERCONNECT_ENV: "false"}, id="env_var_false"),
+        # Neither the argument nor the variable is set, so the keyword is left
+        # out. google-api-core then has no variable to read.
+        pytest.param({}, {}, {}, id="defaults"),
+        pytest.param(
+            {},
+            {_INTERCONNECT_ENV: "false"},
+            {"attempt_direct_path_xds_over_interconnect": False},
+            id="env_var_false",
+        ),
         pytest.param(
             {"attempt_direct_path_xds_over_interconnect": False},
             {_INTERCONNECT_ENV: "true"},
+            {"attempt_direct_path_xds_over_interconnect": False},
             id="argument_false_over_env_var_true",
         ),
     ],
 )
 @mock.patch("google.cloud._storage_v2.StorageClient")
 def test_no_interconnect_request_outside_default_universe_is_silent(
-    mock_storage_client, kwargs, env
+    mock_storage_client, kwargs, env, expected_interconnect_kwargs
 ):
     with mock.patch.dict("os.environ", env), warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -851,7 +856,7 @@ def test_no_interconnect_request_outside_default_universe_is_silent(
         host="storage.example.com",
         credentials=mock.ANY,
         attempt_direct_path=False,
-        attempt_direct_path_xds_over_interconnect=False,
+        **expected_interconnect_kwargs,
     )
 
 

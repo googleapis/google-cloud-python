@@ -136,9 +136,12 @@ def _resolve_grpc_config(
     variable is also read when ``attempt_direct_path`` is ``False``, which
     google-api-core does not do.
 
-    The returned Interconnect flag is always a ``bool``. The clients pass it to
-    ``create_channel`` in every case. google-api-core reads the environment
-    variable itself when the argument is not passed.
+    The returned Interconnect flag is the value for ``create_channel``. It is a
+    ``bool`` when the argument or the environment variable sets it. The clients
+    then pass it explicitly, because google-api-core reads the environment
+    variable itself when the keyword is left out. It is ``None`` when neither
+    sets it. The clients then leave the keyword out, which has the same result
+    and also works with a google-api-core that does not know the keyword.
     """
     universe_domain = _resolve_universe_domain(client_options)
     use_dp_interconnect, source = _resolve_direct_path_interconnect(
@@ -166,7 +169,7 @@ def _resolve_grpc_config(
         host,
         _get_option(client_options, "quota_project_id"),
         attempt_direct_path,
-        use_dp_interconnect,
+        use_dp_interconnect if source is not None else None,
     )
 
 
@@ -351,10 +354,11 @@ class GrpcClient(ClientWithProject):
             "host": host,
             "credentials": credentials,
             "attempt_direct_path": attempt_direct_path,
-            # Always explicit. google-api-core reads the environment variable
-            # itself when this argument is not passed.
-            "attempt_direct_path_xds_over_interconnect": use_dp_interconnect,
         }
+        if use_dp_interconnect is not None:
+            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
+                use_dp_interconnect
+            )
         if quota_project_id is not None:
             channel_kwargs["quota_project_id"] = quota_project_id
 

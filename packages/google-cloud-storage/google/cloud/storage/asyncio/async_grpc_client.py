@@ -250,12 +250,14 @@ class AsyncGrpcClient:
             "host": host,
             "quota_project_id": quota_project_id,
             "attempt_direct_path": attempt_direct_path,
-            # Always explicit. google-api-core reads the environment variable
-            # itself when this argument is not passed.
-            "attempt_direct_path_xds_over_interconnect": use_dp_interconnect,
             "credentials": credentials,
             "options": channel_options,
         }
+
+        if use_dp_interconnect is not None:
+            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
+                use_dp_interconnect
+            )
 
         channel = transport_cls.create_channel(**channel_kwargs)
         transport = transport_cls(host=host, channel=channel)
