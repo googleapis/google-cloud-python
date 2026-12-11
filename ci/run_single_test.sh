@@ -82,10 +82,6 @@ case ${TEST_TYPE} in
         ;;
     unit)
         case ${PY_VERSION} in
-        "3.10")
-            nox --stop-on-first-error -s unit-3.10
-            retval=$?
-            ;;
         "3.11")
             nox --stop-on-first-error -s unit-3.11
             retval=$?
