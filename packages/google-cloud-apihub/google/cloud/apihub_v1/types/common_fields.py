@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
+import google.protobuf.struct_pb2 as struct_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
 
@@ -27,10 +28,14 @@ __protobuf__ = proto.module(
         "Linter",
         "Severity",
         "AuthType",
+        "DataSource",
+        "AddonState",
         "PluginCategory",
+        "SpecContentType",
         "Api",
         "Version",
         "Spec",
+        "AdditionalSpecContent",
         "Deployment",
         "ApiOperation",
         "Definition",
@@ -39,6 +44,9 @@ __protobuf__ = proto.module(
         "SpecDetails",
         "OpenApiSpecDetails",
         "OperationDetails",
+        "OperationSchema",
+        "McpTool",
+        "ToolAnnotations",
         "HttpOperation",
         "Path",
         "Schema",
@@ -153,6 +161,48 @@ class AuthType(proto.Enum):
     OAUTH2_CLIENT_CREDENTIALS = 5
 
 
+class DataSource(proto.Enum):
+    r"""The data source on which the addon operates.
+
+    Values:
+        DATA_SOURCE_UNSPECIFIED (0):
+            The data source of the addon is not
+            specified.
+        PLUGIN_INSTANCE (1):
+            Addon operates on data collected from
+            specific plugin instances.
+        ALL_DATA (2):
+            Addon operates on all data in the API hub.
+    """
+
+    DATA_SOURCE_UNSPECIFIED = 0
+    PLUGIN_INSTANCE = 1
+    ALL_DATA = 2
+
+
+class AddonState(proto.Enum):
+    r"""The state of the addon.
+
+    Values:
+        ADDON_STATE_UNSPECIFIED (0):
+            The addon state is not specified.
+        ACTIVE (1):
+            The addon is active.
+        UPDATING (2):
+            The addon is being updated.
+        ERROR (3):
+            The addon is in error state.
+        INACTIVE (4):
+            The addon is inactive.
+    """
+
+    ADDON_STATE_UNSPECIFIED = 0
+    ACTIVE = 1
+    UPDATING = 2
+    ERROR = 3
+    INACTIVE = 4
+
+
 class PluginCategory(proto.Enum):
     r"""Enum for the plugin category.
 
@@ -170,6 +220,27 @@ class PluginCategory(proto.Enum):
     PLUGIN_CATEGORY_UNSPECIFIED = 0
     API_GATEWAY = 1
     API_PRODUCER = 2
+
+
+class SpecContentType(proto.Enum):
+    r"""Enumerations of the spec content types.
+    More values may be added in the future.
+
+    Values:
+        SPEC_CONTENT_TYPE_UNSPECIFIED (0):
+            Unspecified spec content type.
+            Defaults to spec content uploaded by the user.
+        BOOSTED_SPEC_CONTENT (1):
+            The spec content type for boosted spec.
+        GATEWAY_OPEN_API_SPEC (2):
+            The spec content type for OpenAPI spec. This
+            enum is used for OpenAPI specs ingested via
+            APIGEE X Gateway.
+    """
+
+    SPEC_CONTENT_TYPE_UNSPECIFIED = 0
+    BOOSTED_SPEC_CONTENT = 1
+    GATEWAY_OPEN_API_SPEC = 2
 
 
 class Api(proto.Message):
@@ -257,7 +328,7 @@ class Api(proto.Message):
             ``projects/{project}/locations/{location}/apis/{api}/versions/{version}``
         api_requirements (google.cloud.apihub_v1.types.AttributeValues):
             Optional. The api requirement doc associated with the API
-            resource. Carinality is 1 for this attribute. This maps to
+            resource. Cardinality is 1 for this attribute. This maps to
             the following system defined attribute:
             ``projects/{project}/locations/{location}/attributes/system-api-requirements``
             attribute. The value of the attribute should be a proper
@@ -265,12 +336,15 @@ class Api(proto.Message):
             Cloud Storage object, not a directory.
         fingerprint (str):
             Optional. Fingerprint of the API resource.
+            This must be unique for each API resource. It
+            can neither be unset nor be updated to an
+            existing fingerprint of another API resource.
         source_metadata (MutableSequence[google.cloud.apihub_v1.types.SourceMetadata]):
             Output only. The list of sources and metadata
             from the sources of the API resource.
         api_functional_requirements (google.cloud.apihub_v1.types.AttributeValues):
             Optional. The api functional requirements associated with
-            the API resource. Carinality is 1 for this attribute. This
+            the API resource. Cardinality is 1 for this attribute. This
             maps to the following system defined attribute:
             ``projects/{project}/locations/{location}/attributes/system-api-functional-requirements``
             attribute. The value of the attribute should be a proper
@@ -278,12 +352,19 @@ class Api(proto.Message):
             Cloud Storage object, not a directory.
         api_technical_requirements (google.cloud.apihub_v1.types.AttributeValues):
             Optional. The api technical requirements associated with the
-            API resource. Carinality is 1 for this attribute. This maps
+            API resource. Cardinality is 1 for this attribute. This maps
             to the following system defined attribute:
             ``projects/{project}/locations/{location}/attributes/system-api-technical-requirements``
             attribute. The value of the attribute should be a proper
             URI, and in case of Cloud Storage URI, it should point to a
             Cloud Storage object, not a directory.
+        service_type (google.cloud.apihub_v1.types.AttributeValues):
+            Optional. The type of the service. This maps to the
+            following system defined attribute:
+            ``projects/{project}/locations/{location}/attributes/system-service-type``
+            attribute. The cardinality of this attribute is 1. All
+            values should be from the list of allowed values defined for
+            the attribute.
     """
 
     name: str = proto.Field(
@@ -381,6 +462,11 @@ class Api(proto.Message):
         number=20,
         message="AttributeValues",
     )
+    service_type: "AttributeValues" = proto.Field(
+        proto.MESSAGE,
+        number=21,
+        message="AttributeValues",
+    )
 
 
 class Version(proto.Message):
@@ -415,10 +501,12 @@ class Version(proto.Message):
             spec is added or when an existing spec is updated. Format is
             ``projects/{project}/locations/{location}/apis/{api}/versions/{version}/definitions/{definition}``
         deployments (MutableSequence[str]):
-            Optional. The deployments linked to this API version. Note:
-            A particular API version could be deployed to multiple
-            deployments (for dev deployment, UAT deployment, etc) Format
-            is
+            Optional. The deployments linked directly to this API
+            version. Only directly-linked deployments are returned;
+            deployments linked to this version's specs or operations are
+            not included. Note: A particular API version could be
+            deployed to multiple deployments (for dev deployment, UAT
+            deployment, etc) Format is
             ``projects/{project}/locations/{location}/deployments/{deployment}``
         create_time (google.protobuf.timestamp_pb2.Timestamp):
             Output only. The time at which the version
@@ -602,6 +690,13 @@ class Spec(proto.Message):
         source_metadata (MutableSequence[google.cloud.apihub_v1.types.SourceMetadata]):
             Output only. The list of sources and metadata
             from the sources of the spec.
+        additional_spec_contents (MutableSequence[google.cloud.apihub_v1.types.AdditionalSpecContent]):
+            Output only. The additional spec contents for
+            the spec.
+        deployments (MutableSequence[str]):
+            Optional. The deployments linked directly to this spec.
+            Format is
+            ``projects/{project}/locations/{location}/deployments/{deployment}``
     """
 
     class ParsingMode(proto.Enum):
@@ -693,6 +788,65 @@ class Spec(proto.Message):
         proto.MESSAGE,
         number=13,
         message="SourceMetadata",
+    )
+    additional_spec_contents: MutableSequence["AdditionalSpecContent"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=14,
+            message="AdditionalSpecContent",
+        )
+    )
+    deployments: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=15,
+    )
+
+
+class AdditionalSpecContent(proto.Message):
+    r"""The additional spec content for the spec.
+    This contains the metadata and the last update time for the
+    additional spec content.
+
+    Attributes:
+        spec_content_type (google.cloud.apihub_v1.types.SpecContentType):
+            Required. The type of the spec content.
+        spec_contents (google.cloud.apihub_v1.types.SpecContents):
+            Optional. The additional spec contents.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time at which the spec
+            content was created.
+        update_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time at which the spec
+            content was last updated.
+        labels (MutableMapping[str, str]):
+            Optional. The labels of the spec content e.g.
+            specboost addon version.
+    """
+
+    spec_content_type: "SpecContentType" = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum="SpecContentType",
+    )
+    spec_contents: "SpecContents" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="SpecContents",
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+    update_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=timestamp_pb2.Timestamp,
+    )
+    labels: MutableMapping[str, str] = proto.MapField(
+        proto.STRING,
+        proto.STRING,
+        number=5,
     )
 
 
@@ -795,14 +949,29 @@ class Deployment(proto.Message):
             to a Cloud Storage object, not a directory.
         source_project (str):
             Optional. The project to which the deployment
-            belongs. For GCP gateways, this will refer to
-            the project identifier. For others like
+            belongs. For Google Cloud gateways, this will
+            refer to the project identifier. For others like
             Edge/OPDK, this will refer to the org
             identifier.
         source_environment (str):
             Optional. The environment at source for the
             deployment. For example: prod, dev, staging,
             etc.
+        specs (MutableSequence[str]):
+            Output only. The specs linked directly to
+            this deployment. Note: a deployment could serve
+            multiple specs (e.g., across different revisions
+            of the same underlying gateway configuration).
+        api_operations (MutableSequence[str]):
+            Output only. The API operations linked
+            directly to this deployment.
+        source_revision (str):
+            Optional. A revision identifier for the
+            underlying gateway configuration that this
+            deployment serves. For Apigee gateway variants,
+            this is typically the proxy revision number
+            populated automatically when the deployment is
+            discovered.
     """
 
     name: str = proto.Field(
@@ -888,6 +1057,18 @@ class Deployment(proto.Message):
         proto.STRING,
         number=18,
     )
+    specs: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=19,
+    )
+    api_operations: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=20,
+    )
+    source_revision: str = proto.Field(
+        proto.STRING,
+        number=21,
+    )
 
 
 class ApiOperation(proto.Message):
@@ -936,6 +1117,13 @@ class ApiOperation(proto.Message):
         source_metadata (MutableSequence[google.cloud.apihub_v1.types.SourceMetadata]):
             Output only. The list of sources and metadata
             from the sources of the API operation.
+        deployments (MutableSequence[str]):
+            Optional. The deployments linked directly to this API
+            operation. For operations parsed from a spec,
+            ``UpdateApiOperation`` returns ``FAILED_PRECONDITION``; link
+            the parent spec to the deployment via ``Spec.deployments``
+            instead. Format is
+            ``projects/{project}/locations/{location}/deployments/{deployment}``
     """
 
     name: str = proto.Field(
@@ -971,6 +1159,10 @@ class ApiOperation(proto.Message):
         proto.MESSAGE,
         number=7,
         message="SourceMetadata",
+    )
+    deployments: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=8,
     )
 
 
@@ -1215,8 +1407,8 @@ class Attribute(proto.Message):
                   handle conflict resolution by adding a system generated
                   suffix in case of duplicates.
 
-                This value should be 4-63 characters, and valid characters
-                are /[a-z][0-9]-/.
+                This value should be 3-500 characters, and valid characters
+                are /[a-z][A-Z][0-9]-\_/.
             display_name (str):
                 Required. The display name of the allowed
                 value.
@@ -1303,7 +1495,10 @@ class SpecContents(proto.Message):
 
     Attributes:
         contents (bytes):
-            Required. The contents of the spec.
+            Required. The contents of the spec. The
+            contents should be base64 encoded when calling
+            methods such as CreateSpec, UpdateSpec and
+            CollectApiData.
         mime_type (str):
             Required. The mime type of the content for
             example application/json, application/yaml,
@@ -1407,11 +1602,20 @@ class OpenApiSpecDetails(proto.Message):
 class OperationDetails(proto.Message):
     r"""The operation details parsed from the spec.
 
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
     .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
     Attributes:
         http_operation (google.cloud.apihub_v1.types.HttpOperation):
             The HTTP Operation.
+
+            This field is a member of `oneof`_ ``operation``.
+        mcp_tool (google.cloud.apihub_v1.types.McpTool):
+            The MCP Tool Operation.
 
             This field is a member of `oneof`_ ``operation``.
         description (str):
@@ -1434,6 +1638,12 @@ class OperationDetails(proto.Message):
         oneof="operation",
         message="HttpOperation",
     )
+    mcp_tool: "McpTool" = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        oneof="operation",
+        message="McpTool",
+    )
     description: str = proto.Field(
         proto.STRING,
         number=1,
@@ -1446,6 +1656,143 @@ class OperationDetails(proto.Message):
     deprecated: bool = proto.Field(
         proto.BOOL,
         number=3,
+    )
+
+
+class OperationSchema(proto.Message):
+    r"""The operation schema needed for an operation.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        json_schema (google.protobuf.struct_pb2.Struct):
+            The JSON schema. Only valid JSON is accepted
+            but semantic validation of schema is not
+            supported right now.
+
+            This field is a member of `oneof`_ ``value``.
+    """
+
+    json_schema: struct_pb2.Struct = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="value",
+        message=struct_pb2.Struct,
+    )
+
+
+class McpTool(proto.Message):
+    r"""Details describing an MCP Tool.
+
+    Attributes:
+        name (str):
+            Required. The name of the tool, unique within
+            its parent scope (version).
+        title (str):
+            Optional. Optional title for the tool.
+        description (str):
+            Optional. Description of what the tool does.
+        annotations (google.cloud.apihub_v1.types.ToolAnnotations):
+            Optional. Optional annotations for the tool.
+        input_schema (google.cloud.apihub_v1.types.OperationSchema):
+            Optional. Input schema for the operation.
+            This can be parsed only from MCP schema type.
+        output_schema (google.cloud.apihub_v1.types.OperationSchema):
+            Optional. Output schema for the operation.
+            This can be parsed only from MCP schema type.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    title: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    description: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    annotations: "ToolAnnotations" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message="ToolAnnotations",
+    )
+    input_schema: "OperationSchema" = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message="OperationSchema",
+    )
+    output_schema: "OperationSchema" = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message="OperationSchema",
+    )
+
+
+class ToolAnnotations(proto.Message):
+    r"""Annotations for a Tool.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        title (str):
+            Optional. A human-readable title for the tool
+            (if different from Tool.title).
+        read_only_hint (bool):
+            Optional. Hint indicating if the tool is
+            read-only.
+
+            This field is a member of `oneof`_ ``_read_only_hint``.
+        destructive_hint (bool):
+            Optional. Hint indicating if the tool may
+            have destructive side effects.
+
+            This field is a member of `oneof`_ ``_destructive_hint``.
+        idempotent_hint (bool):
+            Optional. Hint indicating if the tool is
+            idempotent.
+
+            This field is a member of `oneof`_ ``_idempotent_hint``.
+        open_world_hint (bool):
+            Optional. Hint indicating if the tool
+            interacts with the open world (e.g., internet).
+
+            This field is a member of `oneof`_ ``_open_world_hint``.
+        additional_hints (MutableMapping[str, str]):
+            Optional. Additional hints which may help
+            tools and not covered in defaults.
+    """
+
+    title: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    read_only_hint: bool = proto.Field(
+        proto.BOOL,
+        number=2,
+        optional=True,
+    )
+    destructive_hint: bool = proto.Field(
+        proto.BOOL,
+        number=3,
+        optional=True,
+    )
+    idempotent_hint: bool = proto.Field(
+        proto.BOOL,
+        number=4,
+        optional=True,
+    )
+    open_world_hint: bool = proto.Field(
+        proto.BOOL,
+        number=5,
+        optional=True,
+    )
+    additional_hints: MutableMapping[str, str] = proto.MapField(
+        proto.STRING,
+        proto.STRING,
+        number=6,
     )
 
 
@@ -2224,6 +2571,10 @@ class ApiHubInstance(proto.Message):
                 Optional. Encryption type for the region. If the encryption
                 type is CMEK, the cmek_key_name must be provided. If no
                 encryption type is provided, GMEK will be used.
+            agent_registry_sync_config (google.cloud.apihub_v1.types.ApiHubInstance.Config.AgentRegistrySyncConfig):
+                Optional. The configuration for syncing MCP
+                data in the API Hub instance to the Agent
+                Registry.
         """
 
         class EncryptionType(proto.Enum):
@@ -2244,6 +2595,21 @@ class ApiHubInstance(proto.Message):
             GMEK = 1
             CMEK = 2
 
+        class AgentRegistrySyncConfig(proto.Message):
+            r"""The configuration for Agent Registry sync.
+
+            Attributes:
+                disabled (bool):
+                    Optional. If true, the MCP data sync to the
+                    Agent Registry will be disabled. The default
+                    value is false.
+            """
+
+            disabled: bool = proto.Field(
+                proto.BOOL,
+                number=1,
+            )
+
         cmek_key_name: str = proto.Field(
             proto.STRING,
             number=1,
@@ -2260,6 +2626,13 @@ class ApiHubInstance(proto.Message):
             proto.ENUM,
             number=4,
             enum="ApiHubInstance.Config.EncryptionType",
+        )
+        agent_registry_sync_config: "ApiHubInstance.Config.AgentRegistrySyncConfig" = (
+            proto.Field(
+                proto.MESSAGE,
+                number=5,
+                message="ApiHubInstance.Config.AgentRegistrySyncConfig",
+            )
         )
 
     name: str = proto.Field(
@@ -2312,11 +2685,11 @@ class ExternalApi(proto.Message):
             ``projects/{project}/locations/{location}/externalApi/{externalApi}``.
         display_name (str):
             Required. Display name of the external API.
-            Max length is 63 characters (Unicode Code
+            Max length is 500 characters (Unicode Code
             Points).
         description (str):
             Optional. Description of the external API.
-            Max length is 2000 characters (Unicode Code
+            Max length is 500000 characters (Unicode Code
             Points).
         endpoints (MutableSequence[str]):
             Optional. List of endpoints on which this API
@@ -2979,7 +3352,8 @@ class DiscoveredApiObservation(proto.Message):
             Operations.
         origin (str):
             Optional. For an observation pushed from a
-            gcp resource, this would be the gcp project id.
+            Google Cloud resource, this would be the Google
+            Cloud project id.
         source_types (MutableSequence[google.cloud.apihub_v1.types.DiscoveredApiObservation.SourceType]):
             Optional. The type of the source from which
             the observation was collected.
@@ -3027,9 +3401,9 @@ class DiscoveredApiObservation(proto.Message):
             SOURCE_TYPE_UNSPECIFIED (0):
                 Source type not specified.
             GCP_XLB (1):
-                GCP external load balancer.
+                Google Cloud external load balancer.
             GCP_ILB (2):
-                GCP internal load balancer.
+                Google Cloud internal load balancer.
         """
 
         SOURCE_TYPE_UNSPECIFIED = 0

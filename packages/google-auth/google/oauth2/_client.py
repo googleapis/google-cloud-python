@@ -34,6 +34,7 @@ from google.auth import (
     _helpers,
     credentials,
     exceptions,
+    iam,
     jwt,
     metrics,
     transport,
@@ -355,11 +356,16 @@ def call_iam_generate_id_token_endpoint(
     """
     body = {"audience": audience, "includeEmail": "true", "useEmailAzp": "true"}
 
+    if iam_id_token_endpoint == iam._IAM_IDTOKEN_ENDPOINT:
+        endpoint = iam._build_iam_endpoint(
+            signer_email, universe_domain, None, "generateIdToken"
+        )
+    else:
+        endpoint = iam_id_token_endpoint.format(signer_email)
+
     response_data = _token_endpoint_request(
         request,
-        iam_id_token_endpoint.replace(
-            credentials.DEFAULT_UNIVERSE_DOMAIN, universe_domain
-        ).format(signer_email),
+        endpoint,
         body,
         access_token=access_token,
         use_json=True,

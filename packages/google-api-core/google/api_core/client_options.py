@@ -48,9 +48,11 @@ You can also pass a mapping object.
 
 """
 
+import copy
 import typing
 import warnings
-from typing import Callable, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping
+from typing import Any, Callable, Optional, Sequence, Tuple
 
 if typing.TYPE_CHECKING:
     import opentelemetry.trace
@@ -166,3 +168,55 @@ def from_dict(options: Mapping[str, object]) -> ClientOptions:
             raise ValueError("ClientOptions does not accept an option '" + key + "'")
 
     return client_options
+
+
+@typing.overload
+def normalize_client_options(client_options: None) -> None:
+    # Overload stub only; never executed at runtime.
+    ...  # pragma: NO COVER
+
+
+@typing.overload
+def normalize_client_options(
+    client_options: ClientOptions | Mapping[str, Any],
+) -> ClientOptions:
+    # Overload stub only; never executed at runtime.
+    ...  # pragma: NO COVER
+
+
+@typing.overload
+def normalize_client_options(
+    client_options: ClientOptions | Mapping[str, Any] | None,
+) -> ClientOptions | None:
+    # Overload stub only; never executed at runtime.
+    ...  # pragma: NO COVER
+
+
+def normalize_client_options(
+    client_options: ClientOptions | Mapping[str, Any] | None,
+) -> ClientOptions | None:
+    """Normalize ``client_options`` to a ``ClientOptions`` shallow copy or ``None``.
+
+    Args:
+        client_options: A ``ClientOptions`` instance, ``Mapping``, or ``None``.
+
+    Returns:
+        A ``ClientOptions`` shallow copy, or ``None`` if ``client_options`` is
+        ``None``.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+        ValueError: If ``client_options`` is a ``Mapping`` containing an
+            unrecognized option name.
+    """
+    if client_options is None:
+        return None
+    if isinstance(client_options, Mapping):
+        return from_dict(client_options)
+    if isinstance(client_options, ClientOptions):
+        return copy.copy(client_options)
+    raise TypeError(
+        "client_options must be a ClientOptions instance, Mapping, or None; "
+        f"got {type(client_options).__name__}"
+    )

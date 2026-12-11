@@ -6110,6 +6110,10 @@ def test_create_cluster_rest_call_success(request_type):
                     "node_group_id": "node_group_id_value",
                 }
             ],
+            "scheduling_config": {
+                "scheduling_timeout": {},
+                "requested_run_duration": {},
+            },
             "master_flexible_config": {
                 "num_instances": 1399,
                 "core_count": 1073,
@@ -6552,6 +6556,10 @@ def test_update_cluster_rest_call_success(request_type):
                     "node_group_id": "node_group_id_value",
                 }
             ],
+            "scheduling_config": {
+                "scheduling_timeout": {},
+                "requested_run_duration": {},
+            },
             "master_flexible_config": {
                 "num_instances": 1399,
                 "core_count": 1073,

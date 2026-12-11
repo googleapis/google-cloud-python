@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-documentai-toolbox/#history
 
+## [0.17.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-documentai-toolbox-v0.17.6...google-cloud-documentai-toolbox-v0.17.7) (2026-12-07)
+
+
+### Bug Fixes
+
+* **documentai-toolbox:** honor universe_domain and client_options for regional Document AI endpoints ([#19296](https://github.com/googleapis/google-cloud-python/issues/19296)) ([7cba315](https://github.com/googleapis/google-cloud-python/commit/7cba31573865da7adc2c223ad9911ac7cc290dee))
+
+## [0.17.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-documentai-toolbox-v0.17.5...google-cloud-documentai-toolbox-v0.17.6) (2026-12-02)
+
+
+### Features
+
+* **documentai-toolbox:** drop Python 3.10 support ([#19128](https://github.com/googleapis/google-cloud-python/issues/19128)) ([f6d50d7](https://github.com/googleapis/google-cloud-python/commit/f6d50d758cb550789ada4b6553d18e13710f8858))
+
 ## [0.17.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-documentai-toolbox-v0.17.4...google-cloud-documentai-toolbox-v0.17.5) (2026-10-22)
 
 

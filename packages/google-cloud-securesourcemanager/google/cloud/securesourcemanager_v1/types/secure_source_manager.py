@@ -711,6 +711,9 @@ class Repository(proto.Message):
         Attributes:
             secret_scan_config (google.cloud.securesourcemanager_v1.types.Repository.ScanConfig.SecretScanConfig):
                 Optional. Configuration for secret scanning.
+            vulnerability_scan_config (google.cloud.securesourcemanager_v1.types.Repository.ScanConfig.VulnerabilityScanConfig):
+                Optional. Configuration for vulnerability
+                scanning.
         """
 
         class SecretScanConfig(proto.Message):
@@ -734,10 +737,31 @@ class Repository(proto.Message):
                 number=2,
             )
 
+        class VulnerabilityScanConfig(proto.Message):
+            r"""Configuration for vulnerability scanning.
+
+            Attributes:
+                enabled (bool):
+                    Optional. Enables vulnerability scanning for
+                    the repository.
+            """
+
+            enabled: bool = proto.Field(
+                proto.BOOL,
+                number=1,
+            )
+
         secret_scan_config: "Repository.ScanConfig.SecretScanConfig" = proto.Field(
             proto.MESSAGE,
             number=1,
             message="Repository.ScanConfig.SecretScanConfig",
+        )
+        vulnerability_scan_config: "Repository.ScanConfig.VulnerabilityScanConfig" = (
+            proto.Field(
+                proto.MESSAGE,
+                number=2,
+                message="Repository.ScanConfig.VulnerabilityScanConfig",
+            )
         )
 
     name: str = proto.Field(
@@ -818,6 +842,10 @@ class Hook(proto.Message):
         sensitive_query_string (str):
             Optional. The sensitive query string to be
             appended to the target URI.
+        service_account_auth (bool):
+            Optional. Determines if the hook uses the
+            Repository Service Account to generate an OIDC
+            ID Token for webhook authentication.
     """
 
     class HookEventType(proto.Enum):
@@ -897,6 +925,10 @@ class Hook(proto.Message):
     sensitive_query_string: str = proto.Field(
         proto.STRING,
         number=10,
+    )
+    service_account_auth: bool = proto.Field(
+        proto.BOOL,
+        number=11,
     )
 
 

@@ -1223,6 +1223,35 @@ class DataformGrpcTransport(DataformTransport):
         return self._stubs["create_workspace"]
 
     @property
+    def create_workspace_long_running(
+        self,
+    ) -> Callable[[dataform.CreateWorkspaceRequest], operations_pb2.Operation]:
+        r"""Return a callable for the create workspace long running method over gRPC.
+
+        Creates a new Workspace in a given Repository
+        asynchronously.
+
+        Returns:
+            Callable[[~.CreateWorkspaceRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_workspace_long_running" not in self._stubs:
+            self._stubs["create_workspace_long_running"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/CreateWorkspaceLongRunning",
+                    request_serializer=dataform.CreateWorkspaceRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_workspace_long_running"]
+
+    @property
     def delete_workspace(
         self,
     ) -> Callable[[dataform.DeleteWorkspaceRequest], empty_pb2.Empty]:

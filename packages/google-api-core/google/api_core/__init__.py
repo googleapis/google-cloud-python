@@ -27,6 +27,8 @@ __version__ = api_core_version.__version__
 # manually in those artifacts.
 
 # expose dependency checks for external callers
+# TODO(b/593183278): Remove check_python_version once generated GAPIC clients
+# stop calling api_core.check_python_version(...) at import time.
 check_python_version = _python_version_support.check_python_version
 check_dependency_versions = _python_package_support.check_dependency_versions
 parse_version_to_tuple = _python_package_support.parse_version_to_tuple
@@ -35,6 +37,5 @@ warn_deprecation_for_versions_less_than = (
 )
 DependencyConstraint = _python_package_support.DependencyConstraint
 
-# perform version checks against api_core, and emit warnings if needed
-check_python_version(package="google.api_core")
+# perform dependency version checks against api_core, and emit warnings if needed
 check_dependency_versions("google.api_core")

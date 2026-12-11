@@ -82,6 +82,9 @@ class McpServer(proto.Message):
             annotations (google.cloud.agentregistry_v1.types.McpServer.Tool.Annotations):
                 Output only. Annotations associated with the
                 tool.
+            meta (google.protobuf.struct_pb2.Struct):
+                Output only. Protocol-level tool metadata conforming to MCP
+                \_meta specification. Output only.
         """
 
         class Annotations(proto.Message):
@@ -147,6 +150,11 @@ class McpServer(proto.Message):
             proto.MESSAGE,
             number=3,
             message="McpServer.Tool.Annotations",
+        )
+        meta: struct_pb2.Struct = proto.Field(
+            proto.MESSAGE,
+            number=4,
+            message=struct_pb2.Struct,
         )
 
     name: str = proto.Field(

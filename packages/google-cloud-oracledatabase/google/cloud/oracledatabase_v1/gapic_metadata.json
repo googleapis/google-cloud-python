@@ -530,6 +530,11 @@
                 "update_goldengate_deployment"
               ]
             },
+            "UpdateOdbDnsZone": {
+              "methods": [
+                "update_odb_dns_zone"
+              ]
+            },
             "UpdateOdbNetwork": {
               "methods": [
                 "update_odb_network"
@@ -1065,6 +1070,11 @@
                 "update_goldengate_deployment"
               ]
             },
+            "UpdateOdbDnsZone": {
+              "methods": [
+                "update_odb_dns_zone"
+              ]
+            },
             "UpdateOdbNetwork": {
               "methods": [
                 "update_odb_network"
@@ -1598,6 +1608,11 @@
             "UpdateGoldengateDeployment": {
               "methods": [
                 "update_goldengate_deployment"
+              ]
+            },
+            "UpdateOdbDnsZone": {
+              "methods": [
+                "update_odb_dns_zone"
               ]
             },
             "UpdateOdbNetwork": {

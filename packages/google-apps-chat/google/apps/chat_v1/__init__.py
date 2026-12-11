@@ -232,7 +232,11 @@ from .types.space_read_state import (
     UpdateSpaceReadStateRequest,
 )
 from .types.space_setup import SetUpSpaceRequest
-from .types.thread_read_state import GetThreadReadStateRequest, ThreadReadState
+from .types.thread_read_state import (
+    GetThreadReadStateRequest,
+    ThreadReadState,
+    UpdateThreadReadStateRequest,
+)
 from .types.user import User
 from .types.widgets import WidgetMarkup
 
@@ -381,6 +385,7 @@ __all__ = (
     "UpdateSpaceNotificationSettingRequest",
     "UpdateSpaceReadStateRequest",
     "UpdateSpaceRequest",
+    "UpdateThreadReadStateRequest",
     "UploadAttachmentRequest",
     "UploadAttachmentResponse",
     "User",

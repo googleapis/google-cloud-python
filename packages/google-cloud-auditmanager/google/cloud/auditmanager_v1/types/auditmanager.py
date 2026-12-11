@@ -29,6 +29,7 @@ __protobuf__ = proto.module(
         "OperationState",
         "ComplianceState",
         "ScheduleState",
+        "ReportExportFormat",
         "EnrollResourceRequest",
         "GenerateAuditScopeReportRequest",
         "GenerateAuditReportRequest",
@@ -157,6 +158,20 @@ class ScheduleState(proto.Enum):
     SCHEDULE_STATE_FAILED_SETUP = 4
     SCHEDULE_STATE_ERROR = 5
     SCHEDULE_STATE_DELETED = 6
+
+
+class ReportExportFormat(proto.Enum):
+    r"""Additional formats in which the audit report can be exported.
+
+    Values:
+        REPORT_EXPORT_FORMAT_UNSPECIFIED (0):
+            Default value. This value is unused.
+        REPORT_EXPORT_FORMAT_PDF (1):
+            Portable Document Format (PDF).
+    """
+
+    REPORT_EXPORT_FORMAT_UNSPECIFIED = 0
+    REPORT_EXPORT_FORMAT_PDF = 1
 
 
 class EnrollResourceRequest(proto.Message):
@@ -384,6 +399,10 @@ class GenerateAuditReportRequest(proto.Message):
               and parameters safely without triggering expensive
               Long-Running Operations (LROs) or consuming resource
               quotas.
+        report_export_formats (MutableSequence[google.cloud.auditmanager_v1.types.ReportExportFormat]):
+            Optional. Formats in which to export the
+            audit report, in addition to the ODF report.
+            Each format can be listed only once.
     """
 
     class AuditReportFormat(proto.Enum):
@@ -432,6 +451,11 @@ class GenerateAuditReportRequest(proto.Message):
     validate_only: bool = proto.Field(
         proto.BOOL,
         number=8,
+    )
+    report_export_formats: MutableSequence["ReportExportFormat"] = proto.RepeatedField(
+        proto.ENUM,
+        number=9,
+        enum="ReportExportFormat",
     )
 
 
@@ -985,6 +1009,9 @@ class AuditReport(proto.Message):
             Output only. Parameter values provided by the
             user and values for tunable parameters, stored
             in the DB, keyed by control name.
+        report_export_formats (MutableSequence[google.cloud.auditmanager_v1.types.ReportExportFormat]):
+            Output only. Additional formats in which the
+            audit report was requested to be exported.
     """
 
     class ReportGenerationState(proto.Enum):
@@ -1007,6 +1034,11 @@ class AuditReport(proto.Message):
                 The process completed, but the report
                 summary's status is unknown. This state isn't
                 used for new reports.
+            DONE_WITH_ERRORS (5):
+                The process completed and the mandatory report was
+                generated, but an optional additional report export (for
+                example, PDF) failed. The operation state is
+                ``OPERATION_STATE_DONE``.
         """
 
         REPORT_GENERATION_STATE_UNSPECIFIED = 0
@@ -1014,6 +1046,7 @@ class AuditReport(proto.Message):
         COMPLETED = 2
         FAILED = 3
         SUMMARY_UNKNOWN = 4
+        DONE_WITH_ERRORS = 5
 
     name: str = proto.Field(
         proto.STRING,
@@ -1071,6 +1104,11 @@ class AuditReport(proto.Message):
         proto.MESSAGE,
         number=16,
         message=parameters.CloudControlParameterStates,
+    )
+    report_export_formats: MutableSequence["ReportExportFormat"] = proto.RepeatedField(
+        proto.ENUM,
+        number=17,
+        enum="ReportExportFormat",
     )
 
 
@@ -1344,11 +1382,12 @@ class CreateAuditScheduleRequest(proto.Message):
 
     Attributes:
         parent (str):
-            Required. Project or folder that this audit schedule is for,
-            in one of the following formats:
+            Required. Project, folder, or organization that this audit
+            schedule is for, in one of the following formats:
 
             - ``projects/{project}/locations/{location}``
             - ``folders/{folder}/locations/{location}``
+            - ``organizations/{organization}/locations/{location}``
         audit_schedule (google.cloud.auditmanager_v1.types.AuditSchedule):
             Required. Audit schedule to create.
         audit_schedule_id (str):
@@ -1535,6 +1574,7 @@ class AuditSchedule(proto.Message):
 
     - ``projects/{project}/locations/{location}/auditSchedules/{audit_schedule}``
     - ``folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}``
+    - ``organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}``
 
     Attributes:
         name (str):
@@ -1583,6 +1623,10 @@ class AuditSchedule(proto.Message):
             Optional. Maps dynamic parameter overrides by Cloud Control
             resource name at execution time. For example,
             ``{"organizations/123/locations/global/cloudControls/control-1": {parameters: [...]}}``
+        report_export_formats (MutableSequence[google.cloud.auditmanager_v1.types.ReportExportFormat]):
+            Optional. Formats in which to export each
+            scheduled audit report, in addition to the ODF
+            report. Each format can be listed only once.
     """
 
     class AuditReportFormat(proto.Enum):
@@ -1660,6 +1704,11 @@ class AuditSchedule(proto.Message):
             number=14,
             message=parameters.ParameterOverrides,
         )
+    )
+    report_export_formats: MutableSequence["ReportExportFormat"] = proto.RepeatedField(
+        proto.ENUM,
+        number=15,
+        enum="ReportExportFormat",
     )
 
 

@@ -287,12 +287,19 @@ class DataPoint(proto.Message):
             Format:
             ``users/{user}/dataTypes/{data_type}/dataPoints/{data_point}``
 
-            Example:
-            ``users/abcd1234/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+            Examples:
+            ---------
 
-            The ``{user}`` ID is a system-generated identifier, as
-            described in
-            [Identity.health_user_id][google.devicesandservices.health.v4.Identity.health_user_id].
+            ``users/me/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            ``users/1234567890/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID, which can be
+            retrieved by calling
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]
+            (see
+            [Identity.health_user_id][google.devicesandservices.health.v4.Identity.health_user_id]).
 
             The ``{data_type}`` ID corresponds to the kebab-case version
             of the field names in the [DataPoint
@@ -766,12 +773,19 @@ class ReconciledDataPoint(proto.Message):
             Format:
             ``users/{user}/dataTypes/{data_type}/dataPoints/{data_point}``
 
-            Example:
-            ``users/abcd1234/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+            Examples:
+            ---------
 
-            The ``{user}`` ID is a system-generated identifier, as
-            described in
-            [Identity.health_user_id][google.devicesandservices.health.v4.Identity.health_user_id].
+            ``users/me/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            ``users/1234567890/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID, which can be
+            retrieved by calling
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]
+            (see
+            [Identity.health_user_id][google.devicesandservices.health.v4.Identity.health_user_id]).
 
             The ``{data_type}`` ID corresponds to the kebab-case version
             of the field names in the [DataPoint
@@ -1619,6 +1633,17 @@ class GetDataPointRequest(proto.Message):
             Format:
             ``users/{user}/dataTypes/{data_type}/dataPoints/{data_point}``
 
+            Examples:
+            ---------
+
+            ``users/me/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            ``users/1234567890/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
+
             See
             [DataPoint.name][google.devicesandservices.health.v4.DataPoint.name]
             for examples and possible values.
@@ -1637,10 +1662,16 @@ class ListDataPointsRequest(proto.Message):
         parent (str):
             Required. Parent data type of the Data Point collection.
 
-            Format: ``users/me/dataTypes/{data_type}``, e.g.:
+            Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
 
             - ``users/me/dataTypes/steps``
+            - ``users/1234567890/dataTypes/steps``
             - ``users/me/dataTypes/weight``
+            - ``users/1234567890/dataTypes/weight``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
             For a list of the supported data types see the [DataPoint
             data][google.devicesandservices.health.v4.DataPoint] union
@@ -1771,6 +1802,57 @@ class ListDataPointsRequest(proto.Message):
 
             Data points in the response will be ordered by the interval
             start time in descending order.
+        data_source_family (str):
+            Optional. The data source family name to filter by.
+
+            If empty, data points from all available data sources will
+            be returned.
+
+            Format:
+            ``users/{user}/dataSourceFamilies/{data_source_family}``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID, retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]
+            (e.g. ``users/me/dataSourceFamilies/...`` or
+            ``users/1234567890/dataSourceFamilies/...``).
+
+            The supported values are:
+
+            - ``users/{user}/dataSourceFamilies/all-sources`` - Default
+              value. Includes data from all available data sources.
+            - ``users/{user}/dataSourceFamilies/google-wearables`` -
+              Includes data from Google and Fitbit tracker devices (such
+              as Fitbit trackers and Pixel Watch). Excludes manually
+              logged data.
+            - ``users/{user}/dataSourceFamilies/google-sources`` -
+              Includes first-party Google data, such as data from
+              tracker devices, manually logged data, and Health Connect.
+            - ``users/{user}/dataSourceFamilies/self-sources`` -
+              Includes only the data the calling client wrote through
+              this API, that is, data points whose data source was
+              registered through this API with the same OAuth client ID
+              as the caller.
+
+            Callers that were only granted write scopes for the
+            requested data types may only read the data they wrote
+            themselves: their requests are implicitly restricted to
+            ``self-sources``, and requesting any other data source
+            family fails with ``PERMISSION_DENIED``.
+
+            If no data point matches the requested data source family,
+            the response is an empty list rather than an error.
+
+            Filtering by data source family is not supported for the
+            ``sleep``, ``food`` and ``food-measurement-unit`` data
+            types, because the underlying listing implementation cannot
+            restrict results by data source. Such requests fail with
+            ``INVALID_ARGUMENT`` when the data source family is set
+            explicitly, and with ``PERMISSION_DENIED`` when the
+            restriction is only implied by the caller's scopes. For
+            ``sleep``, use
+            [ReconcileDataPoints][google.devicesandservices.health.v4.DataPointsService.ReconcileDataPoints]
+            instead.
     """
 
     parent: str = proto.Field(
@@ -1788,6 +1870,10 @@ class ListDataPointsRequest(proto.Message):
     filter: str = proto.Field(
         proto.STRING,
         number=4,
+    )
+    data_source_family: str = proto.Field(
+        proto.STRING,
+        number=5,
     )
 
 
@@ -1823,7 +1909,16 @@ class CreateDataPointRequest(proto.Message):
     Attributes:
         parent (str):
             Required. The parent resource name where the data point will
-            be created. Format: ``users/{user}/dataTypes/{data_type}``
+            be created.
+
+            Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
+
+            - ``users/me/dataTypes/steps``
+            - ``users/1234567890/dataTypes/steps``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
         data_point (google.devicesandservices.health_v4.types.DataPoint):
             Required. The data point to create.
     """
@@ -1855,6 +1950,17 @@ class UpdateDataPointRequest(proto.Message):
 
             Format:
             ``users/{user}/dataTypes/{data_type}/dataPoints/{data_point}``
+
+            Examples:
+            ---------
+
+            ``users/me/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            ``users/1234567890/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
     """
 
     data_point: "DataPoint" = proto.Field(
@@ -1874,10 +1980,17 @@ class BatchDeleteDataPointsRequest(proto.Message):
     Attributes:
         parent (str):
             Optional. Parent (data type) for the Data Point collection
-            Format: ``users/me/dataTypes/{data_type}``, e.g.:
+
+            Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
 
             - ``users/me/dataTypes/steps``
+            - ``users/1234567890/dataTypes/steps``
             - ``users/me/dataTypes/-``
+            - ``users/1234567890/dataTypes/-``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
             For a list of the supported data types see the [DataPoint
             data][google.devicesandservices.health.v4.DataPoint] union
@@ -1945,10 +2058,16 @@ class ReconcileDataPointsRequest(proto.Message):
         parent (str):
             Required. Parent data type of the Data Point collection.
 
-            Format: ``users/me/dataTypes/{data_type}``, e.g.:
+            Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
 
             - ``users/me/dataTypes/steps``
+            - ``users/1234567890/dataTypes/steps``
             - ``users/me/dataTypes/heart-rate``
+            - ``users/1234567890/dataTypes/heart-rate``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
             For a list of the supported data types see the [DataPoint
             data][google.devicesandservices.health.v4.DataPoint] union
@@ -1976,22 +2095,31 @@ class ReconcileDataPointsRequest(proto.Message):
             If empty, data points from all data sources will be
             reconciled.
 
-            Format: ``users/me/dataSourceFamilies/{data_source_family}``
+            Format:
+            ``users/{user}/dataSourceFamilies/{data_source_family}``
 
-            - ``users/me/dataSourceFamilies/all-sources`` - Default
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID, retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]
+            (e.g. ``users/me/dataSourceFamilies/...`` or
+            ``users/1234567890/dataSourceFamilies/...``).
+
+            The supported values are:
+
+            - ``users/{user}/dataSourceFamilies/all-sources`` - Default
               value. Includes data from all available data sources.
-            - ``users/me/dataSourceFamilies/google-wearables`` -
+            - ``users/{user}/dataSourceFamilies/google-wearables`` -
               Includes data from Google and Fitbit tracker devices (such
               as Fitbit trackers and Pixel Watch). Excludes manually
               logged data.
-            - ``users/me/dataSourceFamilies/google-sources`` - Includes
-              first-party Google data, such as data from tracker
-              devices, manually logged data, and Health Connect.
-            - ``users/me/dataSourceFamilies/self-sources`` - Includes
-              only the data the calling client wrote through this API,
-              that is, data points whose data source was registered
-              through this API with the same OAuth client ID as the
-              caller.
+            - ``users/{user}/dataSourceFamilies/google-sources`` -
+              Includes first-party Google data, such as data from
+              tracker devices, manually logged data, and Health Connect.
+            - ``users/{user}/dataSourceFamilies/self-sources`` -
+              Includes only the data the calling client wrote through
+              this API, that is, data points whose data source was
+              registered through this API with the same OAuth client ID
+              as the caller.
 
             Callers that were only granted write scopes for the
             requested data type may only read the data they wrote
@@ -2061,7 +2189,13 @@ class RollUpDataPointsRequest(proto.Message):
             Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
 
             - ``users/me/dataTypes/steps``
+            - ``users/1234567890/dataTypes/steps``
             - ``users/me/dataTypes/distance``
+            - ``users/1234567890/dataTypes/distance``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
             For a list of the supported data types see the
             [RollupDataPoint
@@ -2098,24 +2232,31 @@ class RollUpDataPointsRequest(proto.Message):
             If empty, data points from all available data sources will
             be rolled up.
 
-            Format: ``users/me/dataSourceFamilies/{data_source_family}``
+            Format:
+            ``users/{user}/dataSourceFamilies/{data_source_family}``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID, retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]
+            (e.g. ``users/me/dataSourceFamilies/...`` or
+            ``users/1234567890/dataSourceFamilies/...``).
 
             The supported values are:
 
-            - ``users/me/dataSourceFamilies/all-sources`` - Default
+            - ``users/{user}/dataSourceFamilies/all-sources`` - Default
               value. Includes data from all available data sources.
-            - ``users/me/dataSourceFamilies/google-wearables`` -
+            - ``users/{user}/dataSourceFamilies/google-wearables`` -
               Includes data from Google and Fitbit tracker devices (such
               as Fitbit trackers and Pixel Watch). Excludes manually
               logged data.
-            - ``users/me/dataSourceFamilies/google-sources`` - Includes
-              first-party Google data, such as data from tracker
-              devices, manually logged data, and Health Connect.
-            - ``users/me/dataSourceFamilies/self-sources`` - Includes
-              only the data the calling client wrote through this API,
-              that is, data points whose data source was registered
-              through this API with the same OAuth client ID as the
-              caller.
+            - ``users/{user}/dataSourceFamilies/google-sources`` -
+              Includes first-party Google data, such as data from
+              tracker devices, manually logged data, and Health Connect.
+            - ``users/{user}/dataSourceFamilies/self-sources`` -
+              Includes only the data the calling client wrote through
+              this API, that is, data points whose data source was
+              registered through this API with the same OAuth client ID
+              as the caller.
 
             Callers that were only granted write scopes for the
             requested data type may only read the data they wrote
@@ -2192,7 +2333,13 @@ class DailyRollUpDataPointsRequest(proto.Message):
             Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
 
             - ``users/me/dataTypes/steps``
+            - ``users/1234567890/dataTypes/steps``
             - ``users/me/dataTypes/distance``
+            - ``users/1234567890/dataTypes/distance``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
             For a list of the supported data types see the
             [DailyRollupDataPoint
@@ -2214,38 +2361,46 @@ class DailyRollUpDataPointsRequest(proto.Message):
             be truncated at the upper endpoint of the range and will
             cover a duration shorter than ``window_size_days``.
         page_size (int):
-            Optional. The maximum number of data points
-            to return. If unspecified, at most 1440 data
-            points will be returned. The maximum page size
-            is 10000; values above that will be truncated
-            accordingly.
+            Optional. The maximum number of data points to return. If
+            unspecified, at most ``90`` data points will be returned.
+            The maximum page size is ``90``. For
+            ``calories-in-heart-rate-zone``, ``heart-rate``,
+            ``active-minutes``, and ``total-calories``, the default and
+            maximum page size is ``14``.
         page_token (str):
-            Optional. The ``next_page_token`` from a previous request,
-            if any. All other request fields need to be the same as in
-            the initial request when the page token is specified.
+            Optional. The next_page_token from a previous request, if
+            any. All other request fields need to be the same as in the
+            initial request when the page token is specified.
         data_source_family (str):
             Optional. The data source family name to roll up. If empty,
             data points from all available data sources will be rolled
             up.
 
-            Format: ``users/me/dataSourceFamilies/{data_source_family}``
+            Format:
+            ``users/{user}/dataSourceFamilies/{data_source_family}``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID, retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]
+            (e.g. ``users/me/dataSourceFamilies/...`` or
+            ``users/1234567890/dataSourceFamilies/...``).
 
             The supported values are:
 
-            - ``users/me/dataSourceFamilies/all-sources`` - Default
+            - ``users/{user}/dataSourceFamilies/all-sources`` - Default
               value. Includes data from all available data sources.
-            - ``users/me/dataSourceFamilies/google-wearables`` -
+            - ``users/{user}/dataSourceFamilies/google-wearables`` -
               Includes data from Google and Fitbit tracker devices (such
               as Fitbit trackers and Pixel Watch). Excludes manually
               logged data.
-            - ``users/me/dataSourceFamilies/google-sources`` - Includes
-              first-party Google data, such as data from tracker
-              devices, manually logged data, and Health Connect.
-            - ``users/me/dataSourceFamilies/self-sources`` - Includes
-              only the data the calling client wrote through this API,
-              that is, data points whose data source was registered
-              through this API with the same OAuth client ID as the
-              caller.
+            - ``users/{user}/dataSourceFamilies/google-sources`` -
+              Includes first-party Google data, such as data from
+              tracker devices, manually logged data, and Health Connect.
+            - ``users/{user}/dataSourceFamilies/self-sources`` -
+              Includes only the data the calling client wrote through
+              this API, that is, data points whose data source was
+              registered through this API with the same OAuth client ID
+              as the caller.
 
             Callers that were only granted write scopes for the
             requested data type may only read the data they wrote
@@ -2290,12 +2445,24 @@ class DailyRollUpDataPointsResponse(proto.Message):
     Attributes:
         rollup_data_points (MutableSequence[google.devicesandservices.health_v4.types.DailyRollupDataPoint]):
             Values for each aggregation time window.
+        next_page_token (str):
+            A token, which can be sent as ``page_token`` to retrieve the
+            next page. If this field is omitted, there are no subsequent
+            pages.
     """
+
+    @property
+    def raw_page(self):
+        return self
 
     rollup_data_points: MutableSequence["DailyRollupDataPoint"] = proto.RepeatedField(
         proto.MESSAGE,
         number=1,
         message="DailyRollupDataPoint",
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
     )
 
 
@@ -2311,7 +2478,14 @@ class DataType(proto.Message):
         name (str):
             Identifier. The resource name of the data type.
 
-            Format: ``users/{user}/dataTypes/{data_type}``
+            Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
+
+            - ``users/me/dataTypes/steps``
+            - ``users/1234567890/dataTypes/steps``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
             See
             [DataPoint.name][google.devicesandservices.health.v4.DataPoint.name]
@@ -2334,12 +2508,17 @@ class ExportExerciseTcxRequest(proto.Message):
 
             Format:
             ``users/{user}/dataTypes/exercise/dataPoints/{data_point}``
-            Example:
-            ``users/me/dataTypes/exercise/dataPoints/2026443605080188808``
 
-            The ``{user}`` is the alias ``"me"`` currently. Future
-            versions may support user IDs. The ``{data_point}`` ID maps
-            to the exercise ID, which is a long integer.
+            Examples:
+
+            - ``users/me/dataTypes/exercise/dataPoints/2026443605080188808``
+            - ``users/1234567890/dataTypes/exercise/dataPoints/2026443605080188808``
+
+            The ``{user}`` can be either the alias ``me`` or the
+            authenticated user's numeric Health User ID (retrieved via
+            [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
+            The ``{data_point}`` ID maps to the exercise ID, which is a
+            long integer.
         partial_data (bool):
             Optional. Indicates whether to include the TCX data points
             when the GPS data is not available. If not specified,

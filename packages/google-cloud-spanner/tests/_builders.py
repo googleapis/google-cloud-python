@@ -11,14 +11,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import contextlib
 import inspect
+import os
 from datetime import datetime
 from logging import Logger
 from typing import Mapping
 
 from google.auth.credentials import Credentials, Scoped
 from google.cloud._helpers import _datetime_to_pb_timestamp
-from mock import create_autospec
+from mock import create_autospec, patch
 
 from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_dbapi import Connection
@@ -275,3 +277,29 @@ def build_spanner_api() -> SpannerClient:
     api.create_session.return_value = build_session_pb()
 
     return api
+
+
+_AMBIENT_ENDPOINT_ENV_VARS = (
+    "GOOGLE_CLOUD_UNIVERSE_DOMAIN",
+    "GOOGLE_API_USE_MTLS_ENDPOINT",
+    "SPANNER_EMULATOR_HOST",
+)
+
+
+@contextlib.contextmanager
+def hermetic_endpoint_env(row_env=None):
+    """Pin endpoint-affecting env vars so only ``row_env`` influences routing."""
+    row_env = row_env or {}
+    with patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "SPANNER_DISABLE_BUILTIN_METRICS": "true",
+            **row_env,
+        },
+        clear=False,
+    ):
+        for name in _AMBIENT_ENDPOINT_ENV_VARS:
+            if name not in row_env:
+                os.environ.pop(name, None)
+        yield

@@ -21,6 +21,8 @@ import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
 
+from google.cloud.dataproc_v1.types import spark_common
+
 __protobuf__ = proto.module(
     package="google.cloud.dataproc.v1",
     manifest={
@@ -43,6 +45,7 @@ __protobuf__ = proto.module(
         "AutotuningConfig",
         "RepositoryConfig",
         "PyPiRepositoryConfig",
+        "SparkApplication",
     },
 )
 
@@ -1049,6 +1052,33 @@ class PyPiRepositoryConfig(proto.Message):
     pypi_repository: str = proto.Field(
         proto.STRING,
         number=1,
+    )
+
+
+class SparkApplication(proto.Message):
+    r"""A summary of Spark Application
+
+    Attributes:
+        name (str):
+            Identifier. Name of the Spark application. Note:
+            ``SearchSparkApplications`` and
+            ``SearchSessionSparkApplications`` populate this field with
+            the human-readable Spark application display name; construct
+            the full resource name for per-application RPCs as
+            ``{parent}/sparkApplications/{application.application_id}``.
+        application (google.cloud.dataproc_v1.types.ApplicationInfo):
+            Output only. High level information
+            corresponding to an application.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    application: spark_common.ApplicationInfo = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=spark_common.ApplicationInfo,
     )
 
 

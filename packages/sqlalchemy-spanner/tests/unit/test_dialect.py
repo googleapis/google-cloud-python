@@ -20,6 +20,7 @@ import sqlalchemy as sa
 import sqlparse
 from google.cloud.spanner_dbapi import parse_utils
 from google.cloud.spanner_v1 import param_types
+from sqlalchemy.engine.base import Connection, Engine
 from sqlalchemy.engine.reflection import ObjectKind
 from sqlalchemy.exc import NoSuchTableError
 from sqlalchemy.schema import CreateTable
@@ -580,6 +581,68 @@ class TestSpannerDialect(fixtures.TestBase):
             "FROM records \n"
             "WHERE JSON_VALUE(records.data, :data_1) IS NULL",
         )
+
+    @staticmethod
+    def _mock_connection_with_rows(rows):
+        mock_connection = MagicMock(spec=Connection)
+        mock_snapshot = MagicMock()
+        mock_snapshot.execute_sql.return_value = rows
+        snapshot_cm = mock_connection.connection.database.snapshot.return_value
+        snapshot_cm.__enter__.return_value = mock_snapshot
+        return mock_connection
+
+    def test_engine_to_connection_closes_connection_on_return(self):
+        """Test that engine_to_connection closes the temporary connection on return."""
+        dialect = SpannerDialect()
+        mock_engine = MagicMock(spec=Engine)
+        mock_connection = self._mock_connection_with_rows([(True,)])
+        mock_engine.connect.return_value = mock_connection
+
+        assert dialect.has_table(mock_engine, "my_table") is True
+        mock_engine.connect.assert_called_once_with()
+        mock_connection.close.assert_called_once_with()
+
+    def test_engine_to_connection_closes_connection_on_exception(self):
+        """Test that engine_to_connection closes the temporary connection on error."""
+        dialect = SpannerDialect()
+        mock_engine = MagicMock(spec=Engine)
+        mock_connection = self._mock_connection_with_rows([])
+        mock_engine.connect.return_value = mock_connection
+
+        with pytest.raises(NoSuchTableError, match=r"\.missing_view"):
+            dialect.get_view_definition(mock_engine, "missing_view")
+
+        mock_engine.connect.assert_called_once_with()
+        mock_connection.close.assert_called_once_with()
+
+    def test_engine_to_connection_does_not_close_existing_connection(self):
+        """Test that engine_to_connection leaves caller-owned Connections open."""
+        dialect = SpannerDialect()
+        mock_connection = self._mock_connection_with_rows([])
+
+        assert dialect.has_table(mock_connection, "my_table") is False
+        mock_connection.close.assert_not_called()
+
+        with pytest.raises(NoSuchTableError, match=r"\.missing_view"):
+            dialect.get_view_definition(mock_connection, "missing_view")
+
+        mock_connection.close.assert_not_called()
+
+    def test_engine_to_connection_nested_calls_open_and_close_once(self):
+        """Test nested decorated calls reuse the opened connection and close once."""
+        dialect = SpannerDialect()
+        mock_engine = MagicMock(spec=Engine)
+        mock_connection = self._mock_connection_with_rows([])
+        mock_engine.connect.return_value = mock_connection
+
+        eq_(dialect.get_columns(mock_engine, "my_table"), [])
+        mock_engine.connect.assert_called_once_with()
+        mock_connection.close.assert_called_once_with()
+
+    def test_engine_to_connection_preserves_metadata(self):
+        """Test that engine_to_connection preserves wrapped method metadata."""
+        eq_(SpannerDialect.has_table.__name__, "has_table")
+        assert "Check if the given table exists." in SpannerDialect.has_table.__doc__
 
     def test_post_create_table_quotes_primary_key_columns(self):
         """Test that PRIMARY KEY columns are quoted when required."""
@@ -1295,11 +1358,12 @@ class TestSpannerDialect(fixtures.TestBase):
             with pytest.raises(ValueError, match=expected_message):
                 preparer.unformat_identifiers(malformed)
 
-        # Non-string inputs fail with TypeError across preparer entrypoints
+        # Non-string inputs fail with TypeError across preparer entrypoints.
+        # Spanner-owned methods raise Spanner's message; inherited SQLAlchemy
+        # entrypoints may raise upstream TypeErrors before delegating to Spanner
+        # hooks (e.g. SQLAlchemy 2.0.59+ / 2.1.10+ reserved-token checks).
         for invalid_value in (None, 123, b"bytes"):
             for preparer_method in (
-                preparer.quote,
-                preparer.quote_identifier,
                 preparer.format_collation,
                 preparer._escape_identifier,
                 preparer._unescape_identifier,
@@ -1309,6 +1373,13 @@ class TestSpannerDialect(fixtures.TestBase):
             ):
                 with pytest.raises(TypeError, match="Identifier must be a string"):
                     preparer_method(invalid_value)
+
+            for inherited_method in (
+                preparer.quote,
+                preparer.quote_identifier,
+            ):
+                with pytest.raises(TypeError):
+                    inherited_method(invalid_value)
 
     def _create_mock_connection(self, rows=None):
         connection = MagicMock()

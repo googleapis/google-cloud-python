@@ -815,6 +815,81 @@
         }
       }
     },
+    "FolderRolloutPlans": {
+      "apiVersion": "2026-10-01-preview",
+      "clients": {
+        "rest": {
+          "libraryClient": "FolderRolloutPlansClient",
+          "rpcs": {
+            "Delete": {
+              "methods": [
+                "delete"
+              ]
+            },
+            "Get": {
+              "methods": [
+                "get"
+              ]
+            },
+            "Insert": {
+              "methods": [
+                "insert"
+              ]
+            },
+            "List": {
+              "methods": [
+                "list"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "FolderRollouts": {
+      "apiVersion": "2026-10-01-preview",
+      "clients": {
+        "rest": {
+          "libraryClient": "FolderRolloutsClient",
+          "rpcs": {
+            "Advance": {
+              "methods": [
+                "advance"
+              ]
+            },
+            "Cancel": {
+              "methods": [
+                "cancel"
+              ]
+            },
+            "Delete": {
+              "methods": [
+                "delete"
+              ]
+            },
+            "Get": {
+              "methods": [
+                "get"
+              ]
+            },
+            "List": {
+              "methods": [
+                "list"
+              ]
+            },
+            "Pause": {
+              "methods": [
+                "pause"
+              ]
+            },
+            "Resume": {
+              "methods": [
+                "resume"
+              ]
+            }
+          }
+        }
+      }
+    },
     "FolderZoneVmExtensionPolicies": {
       "apiVersion": "2026-10-01-preview",
       "clients": {
@@ -2839,6 +2914,26 @@
             "TestIamPermissions": {
               "methods": [
                 "test_iam_permissions"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "NetworkLocationBindings": {
+      "apiVersion": "2026-10-01-preview",
+      "clients": {
+        "rest": {
+          "libraryClient": "NetworkLocationBindingsClient",
+          "rpcs": {
+            "Get": {
+              "methods": [
+                "get"
+              ]
+            },
+            "List": {
+              "methods": [
+                "list"
               ]
             }
           }

@@ -32,7 +32,14 @@ import google.auth.credentials
 import google.auth.transport._custom_tls_signer
 import google.auth.transport._mtls_helper
 import google.auth.transport.requests
-from google.auth import environment_vars, exceptions
+from google.auth import (
+    _agent_identity_utils,
+    _helpers,
+    crypt,
+    environment_vars,
+    exceptions,
+    jwt,
+)
 from google.oauth2 import service_account
 from tests.transport import compliance
 
@@ -394,6 +401,63 @@ class TestRequestResponse(compliance.RequestResponseTests):
         )
         assert mock_send.call_args.kwargs["verify"] is False
 
+    @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
+    @mock.patch.object(requests.adapters.HTTPAdapter, "send", autospec=True)
+    def test_mtls_spiffe_poll_timeout_waits_once_and_recovers(
+        self, mock_send, mock_sleep, tmp_path, monkeypatch
+    ):
+        mock_send.return_value = make_response()
+        spiffe_dir = tmp_path / "workload-spiffe-credentials"
+        spiffe_dir.mkdir()
+        cert_file = spiffe_dir / "certificates.pem"
+        key_file = spiffe_dir / "private_key.pem"
+        config_file = spiffe_dir / "credentials.json"
+        monkeypatch.setattr(
+            _agent_identity_utils, "_WELL_KNOWN_CERT_PATH", str(cert_file)
+        )
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_API_CERTIFICATE_CONFIG, str(config_file)
+        )
+
+        request = google.auth.transport.requests.Request(requests.Session())
+        url = "https://iamcredentials.mtls.googleapis.com/v1/token"
+
+        with pytest.raises(exceptions.TransportError) as first_exc:
+            request(url)
+        assert isinstance(first_exc.value.__cause__, exceptions.ClientCertError)
+        assert "not ready after 30s" in str(first_exc.value.__cause__)
+        assert mock_sleep.call_count == len(_agent_identity_utils._POLLING_INTERVALS)
+        assert request._mtls_unavailable is False
+
+        with pytest.raises(exceptions.TransportError) as second_exc:
+            request(url)
+        assert isinstance(second_exc.value.__cause__, exceptions.ClientCertError)
+        assert "still not ready" in str(second_exc.value.__cause__)
+        assert mock_sleep.call_count == len(_agent_identity_utils._POLLING_INTERVALS)
+
+        cert_file.write_bytes(pytest.public_cert_bytes)
+        key_file.write_bytes(pytest.private_key_bytes)
+        config_file.write_text(
+            json.dumps(
+                {
+                    "cert_configs": {
+                        "workload": {
+                            "cert_path": str(cert_file),
+                            "key_path": str(key_file),
+                        }
+                    }
+                }
+            )
+        )
+
+        response = request(url)
+        assert response.status == http_client.OK
+        assert isinstance(
+            request._mtls_adapter,
+            google.auth.transport.requests._MutualTlsAdapter,
+        )
+        assert mock_send.call_args.args[0] is request._mtls_adapter
+
 
 class TestTimeoutGuard(object):
     def make_guard(self, *args, **kwargs):
@@ -749,6 +813,174 @@ class TestAuthorizedSession(object):
         authed_session.credentials._create_self_signed_jwt.assert_called_once_with(
             "https://{}/".format(default_host)
         )
+
+    def test_authorized_session_non_default_universe_domain_without_default_host(self):
+        """AuthorizedSession derives JWT audience from URL if default_host is unset."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        auth_request = mock.create_autospec(
+            google.auth.transport.Request, instance=True
+        )
+        token_response = mock.create_autospec(
+            google.auth.transport.Response, instance=True
+        )
+        token_response.status = http_client.OK
+        token_response.data = json.dumps(
+            {"access_token": "token", "expires_in": 3600}
+        ).encode("utf-8")
+        auth_request.return_value = token_response
+
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        response = make_response()
+        adapter = AdapterStub([response])
+
+        authed_session = google.auth.transport.requests.AuthorizedSession(
+            credentials, auth_request=auth_request
+        )
+        authed_session.mount("https://", adapter)
+
+        result = authed_session.request("GET", target_url)
+
+        assert result == response
+        auth_request.assert_not_called()
+        assert len(adapter.requests) == 1
+        auth_header = adapter.requests[0].headers["authorization"]
+        assert auth_header.startswith("Bearer ")
+        payload = jwt.decode(auth_header.split(" ", 1)[1], pytest.public_cert_bytes)
+        assert payload["aud"] == "https://storage.universe.foo/"
+
+    @pytest.mark.parametrize(
+        "universe_domain,always_use_jwt_access,target_url,expected_aud",
+        [
+            (
+                "universe.foo",
+                False,
+                "https://storage.universe.foo/storage/v1/b",
+                "https://storage.universe.foo/",
+            ),
+            (
+                google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN,
+                True,
+                "https://storage.googleapis.com/storage/v1/b",
+                "https://storage.googleapis.com/",
+            ),
+        ],
+    )
+    def test_authorized_session_url_jwt_401_retries_with_fresh_jwt(
+        self, universe_domain, always_use_jwt_access, target_url, expected_aud
+    ):
+        """AuthorizedSession refreshes URL-derived JWT on 401 without calling refresh()."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            always_use_jwt_access=always_use_jwt_access,
+            universe_domain=universe_domain,
+        )
+        auth_request = mock.create_autospec(
+            google.auth.transport.Request, instance=True
+        )
+        token_response = mock.create_autospec(
+            google.auth.transport.Response, instance=True
+        )
+        token_response.status = http_client.OK
+        token_response.data = json.dumps(
+            {"access_token": "token", "expires_in": 3600}
+        ).encode("utf-8")
+        auth_request.return_value = token_response
+
+        unauthorized = make_response(status=http_client.UNAUTHORIZED)
+        ok_response = make_response(status=http_client.OK)
+        adapter = AdapterStub([unauthorized, ok_response])
+
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=30)]
+        original_send = adapter.send
+
+        def send_and_tick(request, **kwargs):
+            resp = original_send(request, **kwargs)
+            current_time[0] = real_now
+            return resp
+
+        adapter.send = send_and_tick
+
+        authed_session = google.auth.transport.requests.AuthorizedSession(
+            credentials, auth_request=auth_request
+        )
+        authed_session.mount("https://", adapter)
+
+        with mock.patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]):
+            result = authed_session.request("GET", target_url)
+
+        assert result == ok_response
+        auth_request.assert_not_called()
+        assert len(adapter.requests) == 2
+        first_token = adapter.requests[0].headers["authorization"].split(" ", 1)[1]
+        second_token = adapter.requests[1].headers["authorization"].split(" ", 1)[1]
+        assert first_token != second_token
+        first_payload = jwt.decode(first_token, pytest.public_cert_bytes)
+        second_payload = jwt.decode(second_token, pytest.public_cert_bytes)
+        assert first_payload["aud"] == expected_aud
+        assert second_payload["aud"] == expected_aud
+        assert second_payload["iat"] > first_payload["iat"]
+
+    def test_authorized_session_url_jwt_401_exhausts_retries(self):
+        """Persistent 401 surfaces the final 401 after max_refresh_attempts."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        auth_request = mock.create_autospec(
+            google.auth.transport.Request, instance=True
+        )
+        authed_session = google.auth.transport.requests.AuthorizedSession(
+            credentials, auth_request=auth_request
+        )
+        expected_attempts = authed_session._max_refresh_attempts + 1
+        responses = [
+            make_response(status=http_client.UNAUTHORIZED)
+            for _ in range(expected_attempts)
+        ]
+        final_response = responses[-1]
+        adapter = AdapterStub(list(responses))
+
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=60)]
+        original_send = adapter.send
+
+        def send_and_tick(request, **kwargs):
+            resp = original_send(request, **kwargs)
+            current_time[0] += datetime.timedelta(seconds=10)
+            return resp
+
+        adapter.send = send_and_tick
+        authed_session.mount("https://", adapter)
+
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        with mock.patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]):
+            result = authed_session.request("GET", target_url)
+
+        assert result is final_response
+        assert result.status_code == http_client.UNAUTHORIZED
+        auth_request.assert_not_called()
+        assert len(adapter.requests) == expected_attempts
+        tokens = [
+            req.headers["authorization"].split(" ", 1)[1] for req in adapter.requests
+        ]
+        assert len(set(tokens)) == expected_attempts
+        payloads = [jwt.decode(token, pytest.public_cert_bytes) for token in tokens]
+        assert all(p["aud"] == "https://storage.universe.foo/" for p in payloads)
+        assert [p["iat"] for p in payloads] == sorted(p["iat"] for p in payloads)
+        assert len({p["iat"] for p in payloads}) == expected_attempts
 
     def test_configure_mtls_channel_with_callback(self):
         mock_callback = mock.Mock()

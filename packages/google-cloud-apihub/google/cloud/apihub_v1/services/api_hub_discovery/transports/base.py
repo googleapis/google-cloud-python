@@ -39,7 +39,11 @@ DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 class ApiHubDiscoveryTransport(abc.ABC):
     """Abstract transport class for ApiHubDiscovery."""
 
-    AUTH_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+    AUTH_SCOPES = (
+        "https://www.googleapis.com/auth/apihub.readonly",
+        "https://www.googleapis.com/auth/apihub.readwrite",
+        "https://www.googleapis.com/auth/cloud-platform",
+    )
 
     DEFAULT_HOST: str = "apihub.googleapis.com"
 

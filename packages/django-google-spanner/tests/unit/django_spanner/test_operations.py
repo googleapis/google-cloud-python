@@ -4,6 +4,7 @@
 # license that can be found in the LICENSE file or at
 # https://developers.google.com/open-source/licenses/bsd
 
+import re
 import uuid
 from base64 import b64encode
 from datetime import timedelta
@@ -11,11 +12,11 @@ from decimal import Decimal
 from unittest import mock
 
 import sqlparse
-from django.conf import settings
 from django.core.management.color import no_style
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import JSONField
-from django.db.utils import DatabaseError
+from django.db.utils import DatabaseError, OperationalError
+from django.test import override_settings
 from django.utils.safestring import mark_safe
 from google.cloud.spanner_dbapi.parse_utils import classify_statement
 from google.cloud.spanner_dbapi.types import DateStr
@@ -535,72 +536,122 @@ class TestOperations(SpannerSimpleTestClass):
             ("EXTRACT(dayofweek FROM dummy_field)", None),
         )
 
+    @override_settings(USE_TZ=True)
     def test_datetime_extract_sql(self):
-        settings.USE_TZ = True
         self.assertEqual(
             self.db_operations.datetime_extract_sql(
                 "dayofweek", "dummy_field", None, "IST"
             ),
             (
-                'EXTRACT(dayofweek FROM dummy_field AT TIME ZONE "IST")',
-                None,
+                "EXTRACT(dayofweek FROM dummy_field AT TIME ZONE %s)",
+                ("IST",),
+            ),
+        )
+        self.assertEqual(
+            self.db_operations.datetime_extract_sql(
+                "dayofweek", "dummy_field", None, None
+            ),
+            (
+                "EXTRACT(dayofweek FROM dummy_field AT TIME ZONE %s)",
+                ("UTC",),
             ),
         )
 
+    @override_settings(USE_TZ=False)
     def test_datetime_extract_sql_use_tz_false(self):
-        settings.USE_TZ = False
         self.assertEqual(
             self.db_operations.datetime_extract_sql(
                 "dayofweek", "dummy_field", None, "IST"
             ),
             (
-                'EXTRACT(dayofweek FROM dummy_field AT TIME ZONE "UTC")',
-                None,
+                "EXTRACT(dayofweek FROM dummy_field AT TIME ZONE %s)",
+                ("UTC",),
             ),
         )
-        settings.USE_TZ = True  # reset changes.
+        self.assertEqual(
+            self.db_operations.datetime_extract_sql(
+                "dayofweek", "dummy_field", None, None
+            ),
+            (
+                "EXTRACT(dayofweek FROM dummy_field AT TIME ZONE %s)",
+                ("UTC",),
+            ),
+        )
 
     def test_time_extract_sql(self):
         self.assertEqual(
             self.db_operations.time_extract_sql("dayofweek", "dummy_field"),
             (
-                'EXTRACT(dayofweek FROM dummy_field AT TIME ZONE "UTC")',
+                "EXTRACT(dayofweek FROM dummy_field AT TIME ZONE 'UTC')",
                 None,
             ),
         )
 
-    def test_time_trunc_sql(self):
+    @override_settings(USE_TZ=True)
+    def test_time_trunc_sql_use_tz_true(self):
         self.assertEqual(
             self.db_operations.time_trunc_sql("dayofweek", "dummy_field", None),
-            ('TIMESTAMP_TRUNC(dummy_field, dayofweek, "UTC")', None),
+            ("TIMESTAMP_TRUNC(dummy_field, dayofweek, %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.time_trunc_sql(
+                "dayofweek", "dummy_field", None, tzname="UTC"
+            ),
+            ("TIMESTAMP_TRUNC(dummy_field, dayofweek, %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.time_trunc_sql(
+                "dayofweek", "dummy_field", None, tzname="America/New_York"
+            ),
+            ("TIMESTAMP_TRUNC(dummy_field, dayofweek, %s)", ("America/New_York",)),
         )
 
+    @override_settings(USE_TZ=False)
+    def test_time_trunc_sql_use_tz_false(self):
+        self.assertEqual(
+            self.db_operations.time_trunc_sql("dayofweek", "dummy_field", None),
+            ("TIMESTAMP_TRUNC(dummy_field, dayofweek, %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.time_trunc_sql(
+                "dayofweek", "dummy_field", None, tzname="America/New_York"
+            ),
+            ("TIMESTAMP_TRUNC(dummy_field, dayofweek, %s)", ("UTC",)),
+        )
+
+    @override_settings(USE_TZ=True)
     def test_datetime_cast_date_sql(self):
         self.assertEqual(
             self.db_operations.datetime_cast_date_sql("dummy_field", None, "IST"),
-            ('DATE(dummy_field, "IST")', None),
+            ("DATE(dummy_field, %s)", ("IST",)),
         )
 
+    @override_settings(USE_TZ=True)
     def test_datetime_cast_time_sql(self):
-        settings.USE_TZ = True
         self.assertEqual(
             self.db_operations.datetime_cast_time_sql("dummy_field", None, "IST"),
             (
-                "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', dummy_field, 'IST'))",
-                None,
+                "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', dummy_field, %s))",
+                ("IST",),
             ),
         )
 
+    @override_settings(USE_TZ=False)
     def test_datetime_cast_time_sql_use_tz_false(self):
-        settings.USE_TZ = False
         self.assertEqual(
             self.db_operations.datetime_cast_time_sql("dummy_field", None, "IST"),
             (
-                "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', dummy_field, 'UTC'))",
-                None,
+                "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', dummy_field, %s))",
+                ("UTC",),
             ),
         )
-        settings.USE_TZ = True  # reset changes.
+        self.assertEqual(
+            self.db_operations.datetime_cast_time_sql("dummy_field", None, None),
+            (
+                "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', dummy_field, %s))",
+                ("UTC",),
+            ),
+        )
 
     def test_date_interval_sql(self):
         self.assertEqual(
@@ -737,29 +788,547 @@ class TestOperations(SpannerSimpleTestClass):
         sql = self.db_operations.bulk_insert_sql(fields, [["%s", "%s"], ["%s", "%s"]])
         self.assertEqual(sql, "VALUES (%s, %s), (%s, %s)")
 
+    @override_settings(USE_TZ=True)
     def test_date_and_time_trunc_sql(self):
         sql, params = self.db_operations.date_trunc_sql("year", "field", None)
         self.assertEqual(sql, "DATE_TRUNC(CAST(field AS DATE), year)")
         self.assertIsNone(params)
 
-        sql, params = self.db_operations.time_trunc_sql("hour", "field", None)
-        self.assertEqual(sql, 'TIMESTAMP_TRUNC(field, hour, "UTC")')
+        sql, params = self.db_operations.date_extract_sql("year", "field", None)
+        self.assertEqual(sql, "EXTRACT(year FROM field)")
         self.assertIsNone(params)
+
+        sql, params = self.db_operations.time_extract_sql("hour", "field", None)
+        self.assertEqual(sql, "EXTRACT(hour FROM field AT TIME ZONE 'UTC')")
+        self.assertIsNone(params)
+
+        sql, params = self.db_operations.time_trunc_sql("hour", "field", None)
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, hour, %s)")
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.time_trunc_sql(
+            "hour", "field", None, tzname="America/New_York"
+        )
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, hour, %s)")
+        self.assertEqual(params, ("America/New_York",))
+
+        sql, params = self.db_operations.datetime_trunc_sql(
+            "day", "field", None, tzname=None
+        )
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, day, %s)")
+        self.assertEqual(params, ("UTC",))
 
         sql, params = self.db_operations.datetime_trunc_sql(
             "day", "field", None, tzname="UTC"
         )
-        self.assertEqual(sql, 'TIMESTAMP_TRUNC(field, day, "UTC")')
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, day, %s)")
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.date_trunc_sql("week", "field", None)
+        self.assertEqual(
+            sql,
+            "DATE_ADD(CAST(DATE_TRUNC(CAST(DATE_SUB(CAST(field AS DATE), INTERVAL 1 DAY) AS DATE), week) AS DATE), INTERVAL 1 DAY)",
+        )
         self.assertIsNone(params)
 
+        sql, params = self.db_operations.datetime_trunc_sql(
+            "week", "field", None, tzname=None
+        )
+        self.assertEqual(
+            sql,
+            "TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(field, INTERVAL 1 DAY), week, %s), INTERVAL 1 DAY)",
+        )
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.datetime_trunc_sql(
+            "week", "field", None, tzname="UTC"
+        )
+        self.assertEqual(
+            sql,
+            "TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(field, INTERVAL 1 DAY), week, %s), INTERVAL 1 DAY)",
+        )
+        self.assertEqual(params, ("UTC",))
+
+    @override_settings(USE_TZ=True)
     def test_datetime_cast_sql(self):
+        for tzname in (None, ""):
+            sql, params = self.db_operations.datetime_cast_date_sql(
+                "field", None, tzname
+            )
+            self.assertEqual(sql, "DATE(field, %s)")
+            self.assertEqual(params, ("UTC",))
+
+            sql, params = self.db_operations.datetime_cast_time_sql(
+                "field", None, tzname
+            )
+            self.assertEqual(
+                sql,
+                "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', field, %s))",
+            )
+            self.assertEqual(params, ("UTC",))
+
         sql, params = self.db_operations.datetime_cast_date_sql("field", None, "UTC")
-        self.assertEqual(sql, 'DATE(field, "UTC")')
-        self.assertIsNone(params)
+        self.assertEqual(sql, "DATE(field, %s)")
+        self.assertEqual(params, ("UTC",))
 
         sql, params = self.db_operations.datetime_cast_time_sql("field", None, "UTC")
         self.assertEqual(
             sql,
-            "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', field, 'UTC'))",
+            "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', field, %s))",
         )
-        self.assertIsNone(params)
+        self.assertEqual(params, ("UTC",))
+
+    @override_settings(USE_TZ=False)
+    def test_datetime_trunc_and_cast_sql_use_tz_false(self):
+        sql, params = self.db_operations.datetime_trunc_sql(
+            "day", "field", None, tzname="America/New_York"
+        )
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, day, %s)")
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.datetime_trunc_sql(
+            "day", "field", None, tzname=None
+        )
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, day, %s)")
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.datetime_cast_date_sql(
+            "field", None, tzname="America/New_York"
+        )
+        self.assertEqual(sql, "DATE(field, %s)")
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.datetime_cast_date_sql(
+            "field", None, tzname=None
+        )
+        self.assertEqual(sql, "DATE(field, %s)")
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.datetime_cast_time_sql(
+            "field", None, tzname="America/New_York"
+        )
+        self.assertEqual(
+            sql,
+            "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', field, %s))",
+        )
+        self.assertEqual(params, ("UTC",))
+
+        sql, params = self.db_operations.datetime_cast_time_sql(
+            "field", None, tzname=None
+        )
+        self.assertEqual(
+            sql,
+            "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', field, %s))",
+        )
+        self.assertEqual(params, ("UTC",))
+
+    @override_settings(USE_TZ=True)
+    def test_extract_lookup_type_validation(self):
+        valid_lookups = [
+            "year",
+            "DAY",
+            "month",
+            "day",
+            "hour",
+            "minute",
+            "second",
+            "isoweek",
+            "Iso_Week",
+            "_",
+            "___",
+            mark_safe("year"),
+        ]
+        for lookup_type in valid_lookups:
+            with self.subTest(valid_lookup=lookup_type):
+                self.db_operations._validate_lookup_type(lookup_type)
+
+        self.assertEqual(
+            self.db_operations.date_extract_sql("iso_year", "field"),
+            ("EXTRACT(isoyear FROM field)", None),
+        )
+        self.assertEqual(
+            self.db_operations.date_extract_sql("WEEK", "field"),
+            ("EXTRACT(WEEK FROM field)", None),
+        )
+        self.assertEqual(
+            self.db_operations.datetime_extract_sql("week_day", "field", None, "UTC"),
+            ("EXTRACT(dayofweek FROM field AT TIME ZONE %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.datetime_extract_sql("WEEK", "field", None, "UTC"),
+            ("EXTRACT(WEEK FROM field AT TIME ZONE %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.time_extract_sql("week_day", "field"),
+            ("EXTRACT(dayofweek FROM field AT TIME ZONE 'UTC')", None),
+        )
+        self.assertEqual(
+            self.db_operations.time_extract_sql("WEEK", "field"),
+            ("EXTRACT(WEEK FROM field AT TIME ZONE 'UTC')", None),
+        )
+
+        invalid_lookups = [
+            "year' OR 1=1--",
+            '"year"',
+            "`year`",
+            "day; DROP TABLE students;",
+            "week(monday)",
+            "foo bar",
+            "",
+            "year\x00",
+            "year\n",
+            "year\r",
+            "year\t",
+            "year\x1f",
+            "year\x7f",
+            "year%s",
+            "year@a0",
+            r"year\n",
+            "year/*",
+            "year#",
+            "yéar",
+            "ſ",
+            "K",
+            "İ",
+            "year1",
+            " day",
+            "day ",
+            mark_safe("year'; DROP TABLE students; --"),
+        ]
+        for lookup_type in invalid_lookups:
+            expected_message = rf"^Invalid lookup type: {re.escape(repr(lookup_type))}$"
+            with self.subTest(invalid_lookup=lookup_type):
+                with self.assertRaisesRegex(ValueError, expected_message):
+                    self.db_operations._validate_lookup_type(lookup_type)
+                with self.assertRaisesRegex(ValueError, expected_message):
+                    self.db_operations.date_extract_sql(lookup_type, "field")
+                with self.assertRaisesRegex(ValueError, expected_message):
+                    self.db_operations.datetime_extract_sql(
+                        lookup_type, "field", None, "UTC"
+                    )
+                with self.assertRaisesRegex(ValueError, expected_message):
+                    self.db_operations.time_extract_sql(lookup_type, "field")
+
+        for lookup_type in (None, 123, True, False, 1.5, b"year", ["day"], {"a": 1}):
+            expected_message = rf"^Expected lookup_type to be a str, got {re.escape(type(lookup_type).__name__)}$"
+            with self.subTest(invalid_type=lookup_type):
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations._validate_lookup_type(lookup_type)
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations.date_extract_sql(lookup_type, "field")
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations.datetime_extract_sql(
+                        lookup_type, "field", None, "UTC"
+                    )
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations.time_extract_sql(lookup_type, "field")
+
+    def test_trunc_lookup_type_validation(self):
+        valid_lookups = [
+            "year",
+            "DAY",
+            "quarter",
+            "month",
+            "week",
+            "iso_week",
+            "day",
+            "hour",
+            "minute",
+            "second",
+            "_",
+            "___",
+            mark_safe("day"),
+        ]
+        for lookup_type in valid_lookups:
+            with self.subTest(valid_lookup=lookup_type):
+                self.db_operations._validate_lookup_type(
+                    lookup_type, error_class=OperationalError
+                )
+
+        invalid_lookups = [
+            "year' OR 1=1--",
+            '"year"',
+            "`year`",
+            "day; DROP TABLE students;",
+            "week(monday)",
+            "foo bar",
+            "",
+            "year\x00",
+            "year\n",
+            "year\r",
+            "year\t",
+            "year\x1f",
+            "year\x7f",
+            "year%s",
+            "year@a0",
+            r"year\n",
+            "year/*",
+            "year#",
+            "yéar",
+            "ſ",
+            "K",
+            "İ",
+            "year1",
+            " day",
+            "day ",
+            mark_safe("day'; DROP TABLE students; --"),
+        ]
+        for lookup_type in invalid_lookups:
+            expected_message = rf"^Invalid lookup type: {re.escape(repr(lookup_type))}$"
+            with self.subTest(invalid_lookup=lookup_type):
+                with self.assertRaisesRegex(OperationalError, expected_message):
+                    self.db_operations._validate_lookup_type(
+                        lookup_type, error_class=OperationalError
+                    )
+                with self.assertRaisesRegex(OperationalError, expected_message):
+                    self.db_operations.date_trunc_sql(lookup_type, "field", None)
+                with self.assertRaisesRegex(OperationalError, expected_message):
+                    self.db_operations.datetime_trunc_sql(
+                        lookup_type, "field", None, tzname="UTC"
+                    )
+                with self.assertRaisesRegex(OperationalError, expected_message):
+                    self.db_operations.time_trunc_sql(lookup_type, "field", None)
+
+        for lookup_type in (None, 123, True, False, 1.5, b"year", ["day"], {"a": 1}):
+            expected_message = rf"^Expected lookup_type to be a str, got {re.escape(type(lookup_type).__name__)}$"
+            with self.subTest(invalid_type=lookup_type):
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations._validate_lookup_type(
+                        lookup_type, error_class=OperationalError
+                    )
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations.date_trunc_sql(lookup_type, "field", None)
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations.datetime_trunc_sql(
+                        lookup_type, "field", None, tzname="UTC"
+                    )
+                with self.assertRaisesRegex(TypeError, expected_message):
+                    self.db_operations.time_trunc_sql(lookup_type, "field", None)
+
+    @override_settings(USE_TZ=True)
+    def test_timezone_methods_preserve_existing_params(self):
+        existing_params = ["param1", "param2"]
+
+        sql, params = self.db_operations.date_extract_sql(
+            "year", "COALESCE(field, %s)", existing_params
+        )
+        self.assertEqual(sql, "EXTRACT(year FROM COALESCE(field, %s))")
+        self.assertEqual(params, ["param1", "param2"])
+
+        sql, params = self.db_operations.time_extract_sql(
+            "hour", "COALESCE(field, %s)", existing_params
+        )
+        self.assertEqual(
+            sql, "EXTRACT(hour FROM COALESCE(field, %s) AT TIME ZONE 'UTC')"
+        )
+        self.assertEqual(params, ["param1", "param2"])
+
+        sql, params = self.db_operations.date_trunc_sql(
+            "year", "COALESCE(field, %s)", existing_params
+        )
+        self.assertEqual(sql, "DATE_TRUNC(CAST(COALESCE(field, %s) AS DATE), year)")
+        self.assertEqual(params, ["param1", "param2"])
+
+        sql, params = self.db_operations.date_trunc_sql(
+            "week", "COALESCE(field, %s)", existing_params
+        )
+        self.assertEqual(
+            sql,
+            "DATE_ADD(CAST(DATE_TRUNC(CAST(DATE_SUB(CAST(COALESCE(field, %s) AS DATE), "
+            "INTERVAL 1 DAY) AS DATE), week) AS DATE), INTERVAL 1 DAY)",
+        )
+        self.assertEqual(params, ["param1", "param2"])
+
+        sql, params = self.db_operations.datetime_extract_sql(
+            "hour", "field", existing_params, "UTC"
+        )
+        self.assertEqual(sql, "EXTRACT(hour FROM field AT TIME ZONE %s)")
+        self.assertEqual(params, ("param1", "param2", "UTC"))
+
+        sql, params = self.db_operations.datetime_extract_sql(
+            "hour", "field", existing_params, ""
+        )
+        self.assertEqual(sql, "EXTRACT(hour FROM field AT TIME ZONE %s)")
+        self.assertEqual(params, ("param1", "param2", "UTC"))
+
+        sql, params = self.db_operations.datetime_trunc_sql(
+            "hour", "field", existing_params, tzname="UTC"
+        )
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, hour, %s)")
+        self.assertEqual(params, ("param1", "param2", "UTC"))
+
+        sql, params = self.db_operations.datetime_trunc_sql(
+            "week", "field", existing_params, tzname=""
+        )
+        self.assertEqual(
+            sql,
+            "TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(field, INTERVAL 1 DAY), "
+            "week, %s), INTERVAL 1 DAY)",
+        )
+        self.assertEqual(params, ("param1", "param2", "UTC"))
+
+        sql, params = self.db_operations.time_trunc_sql(
+            "hour", "field", existing_params, tzname=""
+        )
+        self.assertEqual(sql, "TIMESTAMP_TRUNC(field, hour, %s)")
+        self.assertEqual(params, ("param1", "param2", "UTC"))
+
+        sql, params = self.db_operations.datetime_cast_date_sql(
+            "field", existing_params, "UTC"
+        )
+        self.assertEqual(sql, "DATE(field, %s)")
+        self.assertEqual(params, ("param1", "param2", "UTC"))
+
+        sql, params = self.db_operations.datetime_cast_time_sql(
+            "field", existing_params, "UTC"
+        )
+        self.assertEqual(
+            sql,
+            "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', field, %s))",
+        )
+        self.assertEqual(params, ("param1", "param2", "UTC"))
+        self.assertEqual(existing_params, ["param1", "param2"])
+
+        for input_params, expected_params in (
+            (("param1", "param2"), ("param1", "param2", "America/New_York")),
+            ([], ("America/New_York",)),
+            ((item for item in ("param1",)), ("param1", "America/New_York")),
+        ):
+            with self.subTest(expected_params=expected_params):
+                sql, params = self.db_operations.datetime_cast_date_sql(
+                    "field", input_params, "America/New_York"
+                )
+                self.assertEqual(sql, "DATE(field, %s)")
+                self.assertEqual(params, expected_params)
+
+    @override_settings(USE_TZ=True)
+    def test_tzname_sql_injection_defense(self):
+        payloads = (
+            "UTC'; DROP TABLE students; --",
+            'UTC"; DROP TABLE students; --',
+            "UTC%s%(foo)s%%",
+            "UTC@a0",
+            r"UTC\'; DROP TABLE students; --",
+            "UTC\x00\n\r",
+        )
+        for malicious_tzname in payloads:
+            with self.subTest(malicious_tzname=malicious_tzname):
+                self.assertEqual(
+                    self.db_operations.datetime_extract_sql(
+                        "hour", "field", None, malicious_tzname
+                    ),
+                    (
+                        "EXTRACT(hour FROM field AT TIME ZONE %s)",
+                        (malicious_tzname,),
+                    ),
+                )
+                self.assertEqual(
+                    self.db_operations.date_trunc_sql(
+                        "day", "field", None, tzname=malicious_tzname
+                    ),
+                    ("DATE_TRUNC(CAST(field AS DATE), day)", None),
+                )
+                self.assertEqual(
+                    self.db_operations.datetime_trunc_sql(
+                        "hour", "field", None, tzname=malicious_tzname
+                    ),
+                    ("TIMESTAMP_TRUNC(field, hour, %s)", (malicious_tzname,)),
+                )
+                self.assertEqual(
+                    self.db_operations.datetime_trunc_sql(
+                        "week", "field", None, tzname=malicious_tzname
+                    ),
+                    (
+                        "TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(field, INTERVAL 1 DAY), "
+                        "week, %s), INTERVAL 1 DAY)",
+                        (malicious_tzname,),
+                    ),
+                )
+                self.assertEqual(
+                    self.db_operations.time_trunc_sql(
+                        "hour", "field", None, tzname=malicious_tzname
+                    ),
+                    ("TIMESTAMP_TRUNC(field, hour, %s)", (malicious_tzname,)),
+                )
+                self.assertEqual(
+                    self.db_operations.datetime_cast_date_sql(
+                        "field", None, malicious_tzname
+                    ),
+                    ("DATE(field, %s)", (malicious_tzname,)),
+                )
+                self.assertEqual(
+                    self.db_operations.datetime_cast_time_sql(
+                        "field", None, malicious_tzname
+                    ),
+                    (
+                        "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', field, %s))",
+                        (malicious_tzname,),
+                    ),
+                )
+
+        # Non-string tzname values remain safely bound or fall back to UTC if falsy.
+        self.assertEqual(
+            self.db_operations.datetime_extract_sql("hour", "field", None, 123),
+            ("EXTRACT(hour FROM field AT TIME ZONE %s)", (123,)),
+        )
+        for falsy_tzname in (0, False):
+            with self.subTest(falsy_tzname=falsy_tzname):
+                self.assertEqual(
+                    self.db_operations.datetime_extract_sql(
+                        "hour", "field", None, falsy_tzname
+                    ),
+                    ("EXTRACT(hour FROM field AT TIME ZONE %s)", ("UTC",)),
+                )
+
+    @override_settings(USE_TZ=False)
+    def test_tzname_sql_injection_defense_use_tz_false(self):
+        malicious_tzname = "UTC'; DROP TABLE students; --"
+        self.assertEqual(
+            self.db_operations.datetime_extract_sql(
+                "hour", "field", None, malicious_tzname
+            ),
+            ("EXTRACT(hour FROM field AT TIME ZONE %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.datetime_trunc_sql(
+                "hour", "field", None, tzname=malicious_tzname
+            ),
+            ("TIMESTAMP_TRUNC(field, hour, %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.datetime_trunc_sql(
+                "week", "field", None, tzname=malicious_tzname
+            ),
+            (
+                "TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(field, INTERVAL 1 DAY), "
+                "week, %s), INTERVAL 1 DAY)",
+                ("UTC",),
+            ),
+        )
+        self.assertEqual(
+            self.db_operations.time_trunc_sql(
+                "hour", "field", None, tzname=malicious_tzname
+            ),
+            ("TIMESTAMP_TRUNC(field, hour, %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.datetime_cast_date_sql("field", None, malicious_tzname),
+            ("DATE(field, %s)", ("UTC",)),
+        )
+        self.assertEqual(
+            self.db_operations.datetime_cast_time_sql("field", None, malicious_tzname),
+            (
+                "TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', field, %s))",
+                ("UTC",),
+            ),
+        )
+
+    @override_settings(USE_TZ=True)
+    def test_datetime_cast_time_sql_pyformat_escaping(self):
+        sql, params = self.db_operations.datetime_cast_time_sql(
+            "field", None, "America/New_York"
+        )
+        self.assertEqual(
+            sql % params,
+            "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', field, America/New_York))",
+        )

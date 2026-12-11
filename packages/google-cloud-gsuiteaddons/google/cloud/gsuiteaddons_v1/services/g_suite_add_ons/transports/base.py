@@ -38,7 +38,10 @@ DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 class GSuiteAddOnsTransport(abc.ABC):
     """Abstract transport class for GSuiteAddOns."""
 
-    AUTH_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+    AUTH_SCOPES = (
+        "https://www.googleapis.com/auth/cloud-platform",
+        "https://www.googleapis.com/auth/cloud-platform.read-only",
+    )
 
     DEFAULT_HOST: str = "gsuiteaddons.googleapis.com"
 
@@ -186,6 +189,16 @@ class GSuiteAddOnsTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.get_chat_app_config: gapic_v1.method.wrap_method(
+                self.get_chat_app_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_chat_app_config: gapic_v1.method.wrap_method(
+                self.update_chat_app_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
         }
 
     def close(self):
@@ -278,6 +291,24 @@ class GSuiteAddOnsTransport(abc.ABC):
     ) -> Callable[
         [gsuiteaddons.GetInstallStatusRequest],
         Union[gsuiteaddons.InstallStatus, Awaitable[gsuiteaddons.InstallStatus]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_chat_app_config(
+        self,
+    ) -> Callable[
+        [gsuiteaddons.GetChatAppConfigRequest],
+        Union[gsuiteaddons.ChatAppConfig, Awaitable[gsuiteaddons.ChatAppConfig]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_chat_app_config(
+        self,
+    ) -> Callable[
+        [gsuiteaddons.UpdateChatAppConfigRequest],
+        Union[gsuiteaddons.ChatAppConfig, Awaitable[gsuiteaddons.ChatAppConfig]],
     ]:
         raise NotImplementedError()
 

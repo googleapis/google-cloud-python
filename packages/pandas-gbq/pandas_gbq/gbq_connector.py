@@ -4,16 +4,19 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 import typing
 import warnings
+from collections.abc import Mapping
 from typing import Any, Dict, Optional, Union
 
 # Only import at module-level at type checking time to avoid circular
 # dependencies in the pandas package, which has an optional dependency on
 # pandas-gbq.
 if typing.TYPE_CHECKING:  # pragma: NO COVER
+    import google.api_core.client_options
     import pandas
 
 import pandas_gbq.constants
@@ -52,6 +55,9 @@ class GbqConnector:
         user_agent=None,
         rfc9110_delimiter=False,
         bigquery_client=None,
+        client_options: (
+            google.api_core.client_options.ClientOptions | Mapping[str, Any] | None
+        ) = None,
     ):
         from pandas_gbq import auth
 
@@ -69,6 +75,7 @@ class GbqConnector:
         self.user_agent = user_agent
         self.rfc9110_delimiter = rfc9110_delimiter
         self.use_bqstorage_api = use_bqstorage_api
+        self.client_options = client_options
 
         if bigquery_client is not None:
             # If a bq client is already provided, use it to populate auth fields.
@@ -114,7 +121,11 @@ class GbqConnector:
             context.project = self.project_id
 
         self.client = _get_client(
-            self.user_agent, self.rfc9110_delimiter, self.project_id, self.credentials
+            self.user_agent,
+            self.rfc9110_delimiter,
+            self.project_id,
+            self.credentials,
+            client_options=self.client_options,
         )
 
     def _start_timer(self):
@@ -129,21 +140,14 @@ class GbqConnector:
             logger.info("{} {} {}".format(prefix, sec, postfix))
 
     def get_client(self):
-        import google.api_core.client_info
-
-        bigquery = FEATURES.bigquery_try_import()
-
-        user_agent = create_user_agent(
-            user_agent=self.user_agent, rfc9110_delimiter=self.rfc9110_delimiter
-        )
-
-        client_info = google.api_core.client_info.ClientInfo(
-            user_agent=user_agent,
-        )
-        return bigquery.Client(
-            project=self.project_id,
-            credentials=self.credentials,
-            client_info=client_info,
+        if self.client is not None:
+            return self.client
+        return _get_client(
+            self.user_agent,
+            self.rfc9110_delimiter,
+            self.project_id,
+            self.credentials,
+            client_options=self.client_options,
         )
 
     @staticmethod
@@ -302,7 +306,54 @@ class GbqConnector:
             self.process_http_error(ex)
 
 
-def _get_client(user_agent, rfc9110_delimiter, project_id, credentials):
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.api_core.client_options.normalize_client_options once available and
+# minimum allowed google-api-core version exceeds that release.
+def _normalize_client_options(
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, Any] | None
+    ),
+) -> google.api_core.client_options.ClientOptions | None:
+    """Normalize ``client_options`` to a fresh ``ClientOptions`` copy or ``None``.
+
+    Args:
+        client_options: Optional ``ClientOptions`` instance, ``Mapping``, or
+            ``None``.
+
+    Returns:
+        A fresh ``ClientOptions`` copy, or ``None`` if ``client_options`` is
+        ``None``.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+        ValueError: If ``client_options`` is a ``Mapping`` containing an
+            unrecognized option name.
+    """
+    if client_options is None:
+        return None
+
+    import google.api_core.client_options as client_options_lib
+
+    if isinstance(client_options, Mapping):
+        return client_options_lib.from_dict(client_options)
+    if isinstance(client_options, client_options_lib.ClientOptions):
+        return copy.copy(client_options)
+    raise TypeError(
+        "client_options must be a ClientOptions instance, Mapping, or None; "
+        f"got {type(client_options).__name__}"
+    )
+
+
+def _get_client(
+    user_agent,
+    rfc9110_delimiter,
+    project_id,
+    credentials,
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, Any] | None
+    ) = None,
+):
     import google.api_core.client_info
 
     bigquery = FEATURES.bigquery_try_import()
@@ -314,10 +365,15 @@ def _get_client(user_agent, rfc9110_delimiter, project_id, credentials):
     client_info = google.api_core.client_info.ClientInfo(
         user_agent=user_agent,
     )
+    kwargs: dict[str, Any] = {}
+    normalized_options = _normalize_client_options(client_options)
+    if normalized_options is not None:
+        kwargs["client_options"] = normalized_options
     return bigquery.Client(
         project=project_id,
         credentials=credentials,
         client_info=client_info,
+        **kwargs,
     )
 
 
