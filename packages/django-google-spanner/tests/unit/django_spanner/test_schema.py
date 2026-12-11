@@ -1741,7 +1741,7 @@ class TestUtils(SpannerSimpleTestClass):
                 "((CASE WHEN text LIKE '50%' THEN 1 ELSE 0 END)) STORED, "
                 "CONSTRAINT safe_text_check CHECK ("
                 r"(text = 'x\\\') OR (TRUE) --' AND "
-                r"REGEXP_CONTAINS(CAST(text AS STRING), '50%\'\\\\') AND "
+                r"STRPOS(CAST(text AS STRING), CAST('50%\'\\' AS STRING)) > 0 AND "
                 "created_date >= DATE '2020-01-01')"
                 ")) PRIMARY KEY(id);"
             ],
