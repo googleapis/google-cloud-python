@@ -11,7 +11,15 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from unittest import mock
+
 from google.api_core import exceptions
+from google.protobuf import any_pb2
+from google.protobuf.duration_pb2 import Duration
+from google.rpc import code_pb2, status_pb2
+from google.rpc.error_details_pb2 import RetryInfo
+from grpc_status._common import code_to_grpc_status_code
+from grpc_status.rpc_status import _Status
 from test_utils import retry
 
 from google.cloud.spanner_v1 import (
@@ -53,6 +61,22 @@ retry_maybe_aborted_txn = retry.RetryErrors(
     delay=0,
     backoff=1,
 )
+
+
+def _aborted_status_with_details_retry_info(nanos: int) -> _Status:
+    retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=nanos))
+    packed_detail = any_pb2.Any()
+    packed_detail.Pack(retry_info)
+    error = status_pb2.Status(
+        code=code_pb2.ABORTED,
+        message="Transaction was aborted.",
+        details=[packed_detail],
+    )
+    return _Status(
+        code=code_to_grpc_status_code(error.code),
+        details=error.message,
+        trailing_metadata=(("grpc-status-details-bin", error.SerializeToString()),),
+    )
 
 
 class TestAbortedTransaction(MockServerTestBase):
@@ -219,6 +243,15 @@ class TestAbortedTransaction(MockServerTestBase):
             transaction.commit()
 
         do_commit()
+
+    def test_run_in_transaction_aborted_honors_grpc_status_details_retry_info(self):
+        add_error(
+            SpannerServicer.Commit.__name__,
+            _aborted_status_with_details_retry_info(nanos=60_000_000),
+        )
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            self.database.run_in_transaction(_insert_mutations)
+        sleep_mock.assert_called_once_with(0.06)
 
     def test_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
         self,
@@ -417,6 +450,21 @@ class TestAbortedTransactionAsync(AsyncMockServerTestBase):
             [CommitRequest, CommitRequest],
             TransactionType.READ_WRITE,
         )
+
+    async def test_async_run_in_transaction_aborted_honors_grpc_status_details_retry_info(
+        self,
+    ):
+        add_error(
+            SpannerServicer.Commit.__name__,
+            _aborted_status_with_details_retry_info(nanos=60_000_000),
+        )
+        database = await self.get_database()
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+            new_callable=mock.AsyncMock,
+        ) as sleep_mock:
+            await database.run_in_transaction(_async_insert_mutations)
+        sleep_mock.assert_awaited_once_with(0.06)
 
     async def test_async_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
         self,
