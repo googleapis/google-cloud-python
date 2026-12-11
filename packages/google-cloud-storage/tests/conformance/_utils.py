@@ -1,5 +1,4 @@
 import os
-import socket
 import subprocess
 import time
 import traceback
@@ -10,52 +9,7 @@ import requests
 DEFAULT_TESTBENCH_IMAGE = (
     "gcr.io/cloud-devrel-public-resources/storage-testbench:latest"
 )
-
-
-def get_container_docker_network() -> Optional[str]:
-    """Return a shared user-defined Docker network (e.g. 'cloudbuild') when
-    running inside a container attached to one, or None on a regular host.
-    """
-    if not os.path.exists("/.dockerenv"):
-        return None
-    hostname = socket.gethostname()
-    try:
-        result = subprocess.run(
-            [
-                "docker",
-                "inspect",
-                "-f",
-                "{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}",
-                hostname,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if result.returncode == 0:
-            networks = [
-                net
-                for net in result.stdout.strip().split()
-                if net and net not in ("bridge", "host", "none")
-            ]
-            if "cloudbuild" in networks:
-                return "cloudbuild"
-            if networks:
-                return networks[0]
-        # Fallback if container hostname was overridden from container ID.
-        cb_check = subprocess.run(
-            ["docker", "network", "inspect", "cloudbuild"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-            check=False,
-        )
-        if cb_check.returncode == 0:
-            return "cloudbuild"
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return None
+TESTBENCH_DOCKER_NETWORK_ENV = "STORAGE_TESTBENCH_DOCKER_NETWORK"
 
 
 def pull_testbench(image: str = DEFAULT_TESTBENCH_IMAGE) -> None:
@@ -97,19 +51,26 @@ def start_testbench(
     image: str = DEFAULT_TESTBENCH_IMAGE,
     ready_timeout: float = 30.0,
     pull: bool = True,
+    docker_network: Optional[str] = None,
 ) -> Tuple[str, Optional[str]]:
     """Pull and start storage-testbench, returning (http_endpoint, grpc_endpoint).
 
-    When running inside a container on a Docker network (such as Cloud Build's
-    'cloudbuild' network), attaches the testbench to that same network and
-    returns container-DNS endpoints; otherwise publishes host ports on localhost
-    (passing ``host_http_port=0`` lets Docker allocate an ephemeral localhost port).
+    When ``docker_network`` is provided or ``STORAGE_TESTBENCH_DOCKER_NETWORK``
+    is set (e.g. ``cloudbuild`` when running inside a container on a shared
+    Docker network), attaches the testbench to that network and returns
+    container-DNS endpoints; otherwise publishes host ports on localhost
+    (passing ``host_http_port=0`` lets Docker allocate an ephemeral localhost
+    port).
     """
     if pull:
         pull_testbench(image)
     stop_testbench(container_name)
 
-    network = get_container_docker_network()
+    network = (
+        docker_network
+        if docker_network is not None
+        else os.environ.get(TESTBENCH_DOCKER_NETWORK_ENV, "")
+    ).strip() or None
     if network:
         cmd = [
             "docker",
