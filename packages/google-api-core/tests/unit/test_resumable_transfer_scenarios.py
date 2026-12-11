@@ -118,7 +118,7 @@ def test_full_chunk_recovery_transmits_subsequent_chunks_sync():
     # Total payload: 200 bytes across two 100-byte chunks.
     payload = b"A" * 100 + b"B" * 100
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(chunk_size=100),
         transport=transport,
     )
@@ -172,7 +172,7 @@ async def test_full_chunk_recovery_transmits_subsequent_chunks_async():
 
     payload = b"A" * 100 + b"B" * 100
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(chunk_size=100),
         transport=transport,
     )
@@ -241,7 +241,7 @@ def test_partial_chunk_recovery_does_not_finalize_prematurely_sync():
     # Total payload: 200 bytes across two 100-byte chunks.
     payload = b"A" * 100 + b"B" * 100
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(chunk_size=100),
         transport=transport,
     )
@@ -292,7 +292,7 @@ async def test_partial_chunk_recovery_does_not_finalize_prematurely_async():
 
     payload = b"A" * 100 + b"B" * 100
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(chunk_size=100),
         transport=transport,
     )
@@ -347,7 +347,7 @@ async def test_sync_async_return_type_parity():
     )
     transport_sync.request.side_effect = [start_sync, chunk_sync]
     sync_session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(),
         response_type=bytes,
         transport=transport_sync,
@@ -371,7 +371,7 @@ async def test_sync_async_return_type_parity():
     )
     transport_async.request.side_effect = [start_async, chunk_async]
     async_session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(),
         response_type=bytes,
         transport=transport_async,
@@ -419,7 +419,7 @@ async def test_sync_async_custom_retry_parity():
     )
     transport_sync.request.side_effect = [start_sync, chunk_sync]
     sync_session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(),
         transport=transport_sync,
     )
@@ -439,7 +439,7 @@ async def test_sync_async_custom_retry_parity():
     chunk_async = _MockAiohttpResp(200, {"X-Goog-Upload-Status": "final"}, b"ok")
     transport_async.request.side_effect = [start_async, chunk_async]
     async_session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(),
         transport=transport_async,
     )
@@ -468,7 +468,7 @@ async def test_sync_async_error_retry_parity():
     transport_sync = mock.Mock()
     transport_sync.request.side_effect = ValueError("fatal configuration issue")
     sync_session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(),
         transport=transport_sync,
     )
@@ -480,7 +480,7 @@ async def test_sync_async_error_retry_parity():
     transport_async = mock.Mock()
     transport_async.request.side_effect = ValueError("fatal configuration issue")
     async_session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(),
         transport=transport_async,
     )
@@ -512,7 +512,7 @@ def test_iterable_stream_incremental_consumption_sync():
             yield b"X" * 1024
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(chunk_size=1024),
     )
     # Stream preparation must wrap the generator lazily without advancing it.
@@ -535,7 +535,7 @@ def test_timezone_naive_deadline_handling():
     """
     future_naive = datetime.datetime.now() + datetime.timedelta(hours=1)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(deadline=future_naive),
     )
     remaining = session._get_deadline_remaining()
@@ -603,7 +603,7 @@ def test_single_layer_backoff_coordination():
         "time.sleep", side_effect=lambda duration: sleep_durations.append(duration)
     ):
         session = ResumableUploadSession(
-            upload_url="https://api.example.com/init",
+            upload_url="https://upload.example.com/init",
             config=ResumableUploadConfig(chunk_size=100),
             transport=transport,
         )
@@ -663,7 +663,7 @@ def test_connection_recovery_with_custom_retry_predicate():
         )
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(chunk_size=100),
         transport=transport,
     )
@@ -736,7 +736,7 @@ def test_precondition_failed_response_triggers_offset_query():
         deadline=0.05,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(chunk_size=100),
         transport=transport,
     )
@@ -796,7 +796,7 @@ def test_socket_timeout_initiates_recovery():
     ]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(
             chunk_size=100, stall_minimum_rate=0, stall_timeout=0.0
         ),
@@ -849,7 +849,7 @@ async def test_async_upload_cancellation_does_not_deadlock():
 
     transport = HangingTransport()
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=transport,
     )
 

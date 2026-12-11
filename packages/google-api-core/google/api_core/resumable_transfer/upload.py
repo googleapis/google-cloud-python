@@ -150,6 +150,7 @@ class ResumableUploadSession:
         self._state = upload_state._ProtocolState(
             upload_url=upload_url,
             chunk_size=self._config.chunk_size,
+            allowed_upload_hosts=self._config.allowed_upload_hosts,
         )
 
         # In-memory zero-copy buffer (never discard chunk until confirmed)
@@ -1036,6 +1037,7 @@ class ResumableUploadSession:
         if chunk_size is not None:
             self._state._chunk_size = chunk_size
 
+        self._state._validate_upload_url(actual_url)
         self._state._upload_url = actual_url
         progress_queue: List[UploadProgress] = []
         try:
