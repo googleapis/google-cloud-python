@@ -20,7 +20,7 @@ version = "0.4.4"
 
 DEPENDENCIES = [
     "google-auth >= 2.14.1, <3.0.0",
-    "httplib2 >= 0.20.4,<1.0.0",
+    "httplib2 >= 0.31.1,<1.0.0",
 ]
 
 with io.open("README.rst", "r") as fh:
