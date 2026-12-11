@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import importlib.util
 import os
 import pathlib
 import re
@@ -22,6 +23,25 @@ from typing import Dict, List
 
 import nox
 
+CURRENT_DIRECTORY = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = next(
+    (
+        parent
+        for parent in CURRENT_DIRECTORY.parents
+        if (parent / "nox_core.py").exists()
+    ),
+    CURRENT_DIRECTORY.parent.parent,
+)
+
+_spec = importlib.util.spec_from_file_location("nox_core", REPO_ROOT / "nox_core.py")
+if _spec is not None and _spec.loader is not None:
+    nox_core = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(nox_core)
+else:
+    raise ImportError(f"Could not load nox_core from {REPO_ROOT}")
+
+nox_core.register_sessions(globals())
+
 RUFF_VERSION = "ruff==0.14.14"
 
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
@@ -30,20 +50,12 @@ LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
-ALL_PYTHON = [
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+ALL_PYTHON = list(nox_core.ALL_PYTHON)
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = nox_core.DEFAULT_PYTHON_VERSION
 
-PREVIEW_PYTHON_VERSION = "3.15"
+PREVIEW_PYTHON_VERSION = nox_core.PREVIEW_PYTHON_VERSION
 
-CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
 MYPY_CONFIG_FILE = next(
@@ -236,13 +248,6 @@ def format(session):
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
-
-
-@nox.session(python=DEFAULT_PYTHON_VERSION)
-def lint_setup_py(session):
-    """Verify that setup.py is valid (including RST check)."""
-    session.install("setuptools", "docutils", "pygments")
-    session.run("python", "setup.py", "check", "--restructuredtext", "--strict")
 
 
 def install_unittest_dependencies(session, *constraints):

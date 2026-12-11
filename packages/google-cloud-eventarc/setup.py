@@ -19,6 +19,7 @@ import re
 
 import setuptools  # type: ignore
 
+# Temporary no-op comment to trigger CI for a non-nox_core package.
 package_root = os.path.abspath(os.path.dirname(__file__))
 
 name = "google-cloud-eventarc"
@@ -55,6 +56,7 @@ dependencies = [
 extras = {}
 url = "https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-eventarc"
 
+# Temporary no-op comment to trigger CI for a non-nox_core package.
 package_root = os.path.abspath(os.path.dirname(__file__))
 
 readme_filename = os.path.join(package_root, "README.rst")
