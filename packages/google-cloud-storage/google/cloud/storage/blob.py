@@ -489,6 +489,14 @@ class Blob(_PropertyMixin):
             you can use a standard service account from a JSON file rather
             than a GCE service account.
 
+        .. warning::
+
+            The legacy V2 signing process isn't considered secure and lacks the
+            security protections of V4 signing. For stronger security, use the
+            V4 signing process
+            (https://cloud.google.com/storage/docs/access-control/signed-urls)
+            instead and migrate any existing V2 signed URL workflows to V4.
+
         If you have a blob that you want to allow access to for a set
         amount of time, you can use this method to generate a URL that
         is only valid within a certain time period.
@@ -571,7 +579,9 @@ class Blob(_PropertyMixin):
         :type version: str
         :param version:
             (Optional) The version of signed credential to create.  Must be one
-            of 'v2' | 'v4'.
+            of ``'v2'`` | ``'v4'``. Defaults to ``'v2'`` (the legacy V2 signing
+            process, which isn't considered secure; see the warning above and
+            use ``'v4'`` instead).
 
         :type service_account_email: str
         :param service_account_email:
