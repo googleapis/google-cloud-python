@@ -44,6 +44,8 @@ _nox_core_spec.loader.exec_module(_nox_core)
 
 ALL_PYTHON = list(_nox_core.ALL_PYTHON)
 
+LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
+
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
 PREVIEW_PYTHON_VERSION = _nox_core.PREVIEW_PYTHON_VERSION
@@ -58,7 +60,10 @@ MYPY_CONFIG_FILE = next(
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (
         _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing", ALL_PYTHON[0], ALL_PYTHON[0]
+            CURRENT_DIRECTORY / "testing",
+            LOWEST_PYTHON,
+            lowest_python_version=LOWEST_PYTHON,
+            include_default=False,
         )
         or (CURRENT_DIRECTORY / "testing" / "constraints-lowest.txt")
     )
@@ -285,8 +290,14 @@ def unit(session, protobuf_implementation):
     # Install all test dependencies, then install this package in-place.
 
     constraints_path = _nox_core.get_constraints_path(
-        CURRENT_DIRECTORY / "testing", session.python, ALL_PYTHON[0]
+        CURRENT_DIRECTORY / "testing",
+        session.python,
+        lowest_python_version=LOWEST_PYTHON,
     )
+    if constraints_path is None:
+        session.log(
+            f"WARNING: No constraints file found in {CURRENT_DIRECTORY / 'testing'} for Python {session.python}; installing unconstrained."
+        )
     constraints_args = ("-c", str(constraints_path)) if constraints_path else ()
     install_unittest_dependencies(session, *constraints_args)
 
@@ -349,7 +360,9 @@ def install_systemtest_dependencies(session, *constraints):
 def system(session):
     """Run the system test suite."""
     constraints_path = _nox_core.get_constraints_path(
-        CURRENT_DIRECTORY / "testing", session.python, ALL_PYTHON[0]
+        CURRENT_DIRECTORY / "testing",
+        session.python,
+        lowest_python_version=LOWEST_PYTHON,
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")
@@ -367,6 +380,10 @@ def system(session):
     if not system_test_exists and not system_test_folder_exists:
         session.skip("System tests were not found")
 
+    if constraints_path is None:
+        session.log(
+            f"WARNING: No constraints file found in {CURRENT_DIRECTORY / 'testing'} for Python {session.python}; installing unconstrained."
+        )
     constraints_args = ("-c", str(constraints_path)) if constraints_path else ()
     install_systemtest_dependencies(session, *constraints_args)
 
