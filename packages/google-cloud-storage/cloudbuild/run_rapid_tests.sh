@@ -18,7 +18,7 @@ pip install -e .
 echo '--- Setting up environment variables on VM ---'
 export RAPID_BUCKET=${_RAPID_BUCKET}
 export CROSS_REGION_BUCKET=${CROSS_REGION_BUCKET:-}
-export RUN_RAPID_SYSTEM_TESTS=True
+export RUN_GRPC_SYSTEM_TESTS=True
 export GCE_METADATA_MTLS_MODE=None
 CURRENT_ULIMIT=$(ulimit -n)
 echo '--- Running Rapid tests on VM with ulimit set to ---' $CURRENT_ULIMIT
