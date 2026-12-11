@@ -80,6 +80,8 @@ def run_batch_dml(cursor: "Cursor", statements: List[Statement]):
 
     :type statements: List[Statement]
     :param statements: list of statements to execute in batch
+
+    :raises: :class:`ProgrammingError`: if the connection is in read-only mode.
     """
     from google.cloud.spanner_dbapi import OperationalError, ProgrammingError
 

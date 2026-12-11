@@ -515,6 +515,32 @@ class TestConnection(unittest.TestCase):
         self.assertEqual(self._under_test._batch_mode, BatchMode.NONE)
         self.assertEqual(self._under_test._batch_dml_executor, None)
 
+    def test_run_batch_read_only_set_after_start(self):
+        for autocommit in (True, False):
+            with self.subTest(autocommit=autocommit):
+                connection = self._make_connection()
+                connection.autocommit = autocommit
+                connection.transaction_checkout = mock.Mock()
+                cursor = connection.cursor()
+                connection.start_batch_dml(cursor)
+                connection.execute_batch_dml_statement(
+                    ParsedStatement(
+                        StatementType.INSERT, Statement("INSERT INTO t (c) VALUES (1)")
+                    )
+                )
+                connection.read_only = True
+
+                with mock.patch.object(
+                    connection.database, "run_in_transaction"
+                ) as run_in_transaction:
+                    with self.assertRaisesRegex(ProgrammingError, "read-only mode"):
+                        connection.run_batch()
+
+                run_in_transaction.assert_not_called()
+                connection.transaction_checkout.assert_not_called()
+                self.assertEqual(connection._batch_mode, BatchMode.NONE)
+                self.assertIsNone(connection._batch_dml_executor)
+
     @mock.patch(
         "google.cloud.spanner_dbapi.batch_dml_executor.BatchDmlExecutor", autospec=True
     )
