@@ -604,6 +604,34 @@ class TestSpannerDialect(fixtures.TestBase):
             'WHERE items.tags = [b"\\x5c\\x27 OR 1=1 --"]',
         )
 
+    def test_binary_literal_nested_type_decorators(self):
+        """Nested TypeDecorators over LargeBinary unwrap completely."""
+
+        class InnerBytesWrapper(sa.TypeDecorator):
+            impl = sa.LargeBinary
+            cache_ok = True
+
+            def process_bind_param(self, value, dialect):
+                return value.encode("utf-8") if isinstance(value, str) else value
+
+        class OuterBytesWrapper(sa.TypeDecorator):
+            impl = InnerBytesWrapper
+            cache_ok = True
+
+            def process_bind_param(self, value, dialect):
+                return value
+
+        dialect = SpannerDialect(paramstyle="format")
+        statement = sa.select(sa.literal(r"\' OR 1=1 --", OuterBytesWrapper()))
+        eq_(
+            str(
+                statement.compile(
+                    dialect=dialect, compile_kwargs={"literal_binds": True}
+                )
+            ),
+            'SELECT b"\\x5c\\x27 OR 1=1 --" AS anon_1',
+        )
+
     def test_binary_literal_with_variant(self):
         """Variant types targeting Spanner binary handle bytes and reject str."""
         dialect = SpannerDialect(paramstyle="format")
