@@ -88,7 +88,7 @@ def get_pytest_env_vars() -> Dict[str, str]:
 
 # DO NOT EDIT - automatically generated.
 # All versions used to test samples.
-ALL_PYTHON = ["3.11", "3.12", "3.13"]
+ALL_PYTHON = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 # Any default versions that should be ignored.
 IGNORED_VERSIONS = TEST_CONFIG["ignored_versions"]
