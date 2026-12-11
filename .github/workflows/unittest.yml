@@ -25,6 +25,7 @@ env:
   # Note: PARALLEL_WORKERS must remain "1" for unit tests because running pytest concurrently
   # on the same runner VM can cause socket/IPC/process deadlocks across packages.
   PARALLEL_WORKERS: "1"
+  CONTINUE_ON_ERROR: "true"
 
 jobs:
   initialize:
@@ -104,7 +105,7 @@ jobs:
     if: needs.initialize.outputs.matrix != '[]' && needs.initialize.outputs.matrix != ''
     runs-on: ubuntu-22.04
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         package_shard: ${{ fromJson(needs.initialize.outputs.matrix) }}
@@ -153,7 +154,7 @@ jobs:
     if: needs.initialize.outputs.matrix != '[]' && needs.initialize.outputs.matrix != ''
     runs-on: ubuntu-22.04
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         python: ["3.14"]
         package_shard: ${{ fromJson(needs.initialize.outputs.matrix) }}
