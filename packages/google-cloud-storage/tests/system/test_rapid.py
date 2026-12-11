@@ -6,7 +6,7 @@ RUN_RCU_SYSTEM_TESTS=True RCU_BUCKET=<bucket_name> RUN_SYSTEM_TESTS_ON_PREPROD=T
 
 and for Rapid Buckets:
 
-RUN_RAPID_SYSTEM_TESTS=True RAPID_BUCKET=<> CROSS_REGION_BUCKET=<> pytest packages/google-cloud-storage/tests/system/test_rapid.py
+RUN_GRPC_SYSTEM_TESTS=True RAPID_BUCKET=<> CROSS_REGION_BUCKET=<> pytest packages/google-cloud-storage/tests/system/test_rapid.py
 """
 
 # py standard imports
@@ -44,7 +44,7 @@ PREPROD_GRPC_ENDPOINT = "storage-preprod-test-grpc.googleusercontent.com:443"
 # Run system test for either Rapid or RCU. But not both => XOR
 pytestmark = pytest.mark.skipif(
     not (
-        _parse_bool_env("RUN_RAPID_SYSTEM_TESTS", default=False)
+        _parse_bool_env("RUN_GRPC_SYSTEM_TESTS", default=False)
         ^ _parse_bool_env("RUN_RCU_SYSTEM_TESTS", default=False)
     ),
     reason="Any one of Rapid or RCU system tests need to be explicitly enabled. This helps scheduling tests in Kokoro and Cloud Build.",
