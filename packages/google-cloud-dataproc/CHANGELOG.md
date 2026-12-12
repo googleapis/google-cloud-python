@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-dataproc/#history
 
+## [5.35.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dataproc-v5.34.0...google-cloud-dataproc-v5.35.0) (2026-12-10)
+
+
+### Features
+
+* update API sources and regenerate ([#19416](https://github.com/googleapis/google-cloud-python/issues/19416)) ([1518fd2](https://github.com/googleapis/google-cloud-python/commit/1518fd2ca965a0e64ca66de6d25d4697d192d13e))
+
 ## [5.34.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dataproc-v5.33.0...google-cloud-dataproc-v5.34.0) (2026-12-07)
 
 

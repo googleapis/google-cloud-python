@@ -20,7 +20,7 @@ import functools
 import logging
 import re
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 import google.auth.credentials
 import grpc
@@ -44,6 +44,14 @@ from google.cloud.spanner_admin_database_v1 import (
     Database as DatabasePB,
 )
 from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+from google.cloud.spanner_v1._async._database_dialect import (
+    _DATABASE_DIALECT_QUERY,
+    _compute_deadline,
+    _DatabaseDialectCache,
+    _is_resolved_dialect,
+    _parse_database_dialect_row,
+    _require_remaining_timeout,
+)
 from google.cloud.spanner_v1._async.batch import Batch, MutationGroups
 from google.cloud.spanner_v1._async.database_sessions_manager import (
     DatabaseSessionsManager,
@@ -416,6 +424,82 @@ class Database(object):
         :returns: the statements
         """
         return self._ddl_statements
+
+    def _get_client_dialect_cache(self) -> Optional[_DatabaseDialectCache]:
+        """Return the owning client's dialect cache when available."""
+        client = getattr(self._instance, "_client", None)
+        client_cache = getattr(client, "_database_dialect_cache", None)
+        if isinstance(client_cache, _DatabaseDialectCache):
+            return client_cache
+        return None
+
+    @CrossSync.convert
+    async def get_database_dialect(
+        self,
+        *,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = gapic_v1.method.DEFAULT,
+    ) -> DatabaseDialect:
+        """Resolve and cache the database dialect via a single-use data-plane query.
+
+        Queries ``information_schema.database_options`` lazily on first call
+        without invoking the DatabaseAdmin API, storing the confirmed dialect
+        solely in the owning client's cache (keyed by database name and shared
+        across all ``database_role`` handles on that client). Concurrent calls
+        for the same database coalesce into a single query, while calls for
+        different databases execute independently.
+
+        Failed lookups are not cached. If this instance already has a resolved
+        ``database_dialect`` (for example, supplied to the constructor or loaded
+        via :meth:`reload`), that value is returned immediately without issuing
+        a query or populating the shared client cache. Finite numeric
+        ``timeout`` values below ``threading.TIMEOUT_MAX`` bound waiting on an
+        in-flight lookup and the query execution call (with remaining budget
+        recomputed after snapshot checkout), but do not bound session checkout.
+
+        :type retry: :class:`~google.api_core.retry.Retry`
+        :param retry: (Optional) Retry configuration for the dialect query.
+
+        :type timeout: float
+        :param timeout: (Optional) Timeout, in seconds, for waiting on an
+            in-flight lookup and executing the dialect query.
+
+        :rtype: :class:`google.cloud.spanner_admin_database_v1.types.DatabaseDialect`
+        :returns: The resolved database dialect, defaulting to
+            ``DatabaseDialect.GOOGLE_STANDARD_SQL`` when no row is returned.
+
+        :raises TypeError: if ``timeout`` is a :class:`bool`.
+        :raises google.api_core.exceptions.DeadlineExceeded: if a numeric
+            ``timeout`` expires before the query executes.
+        :raises ValueError: if ``timeout`` is NaN, or if the query returns more
+            than one row, a malformed or non-string value,
+            ``DATABASE_DIALECT_UNSPECIFIED``, or an unrecognized dialect name.
+        """
+        deadline = _compute_deadline(timeout)
+        current_dialect = self._database_dialect
+        if _is_resolved_dialect(current_dialect):
+            return DatabaseDialect(current_dialect)
+
+        database_name = self.name
+        client_cache = self._get_client_dialect_cache()
+
+        async def _load_dialect() -> DatabaseDialect:
+            async with self.snapshot() as snapshot:
+                call_timeout = _require_remaining_timeout(deadline, timeout)
+                results = await snapshot.execute_sql(
+                    sql=_DATABASE_DIALECT_QUERY,
+                    retry=retry,
+                    timeout=call_timeout,
+                )
+                row = await results.one_or_none()
+            return _parse_database_dialect_row(row)
+
+        if client_cache is None:
+            _require_remaining_timeout(deadline, None)
+            return await _load_dialect()
+        return await client_cache.resolve(
+            database_name, _load_dialect, deadline=deadline
+        )
 
     @property
     def database_dialect(self):
@@ -863,10 +947,17 @@ class Database(object):
         """
         api = self._instance._client.database_admin_api
         metadata = _metadata_with_prefix(self.name)
-        await api.drop_database(
-            database=self.name,
-            metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
-        )
+        try:
+            await api.drop_database(
+                database=self.name,
+                metadata=self.metadata_with_request_id(
+                    self._next_nth_request, 1, metadata
+                ),
+            )
+        finally:
+            client_cache = self._get_client_dialect_cache()
+            if client_cache is not None:
+                client_cache.evict_database(self.name)
 
     @CrossSync.convert
     async def execute_partitioned_dml(

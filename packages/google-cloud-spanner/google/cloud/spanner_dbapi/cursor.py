@@ -505,12 +505,13 @@ class Cursor(object):
             # For every operation, we've got to ensure that any prior DDL
             # statements were run.
             self.connection.run_prior_DDL_statements()
+            statement_type = self._parsed_statement.statement_type
             # Treat UNKNOWN statements as if they are DML and let the server
-            # determine what is wrong with it.
-            if self._parsed_statement.statement_type in (
-                StatementType.INSERT,
-                StatementType.UPDATE,
-                StatementType.UNKNOWN,
+            # determine what is wrong with it. In read-only mode, they are
+            # executed one by one in a read-only transaction instead.
+            if statement_type in (StatementType.INSERT, StatementType.UPDATE) or (
+                statement_type == StatementType.UNKNOWN
+                and not self.connection.read_only
             ):
                 statements = []
                 for params in seq_of_params:

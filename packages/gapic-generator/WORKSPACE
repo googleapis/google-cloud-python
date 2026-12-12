@@ -24,14 +24,13 @@ http_archive(
 )
 
 # Load com_google_gapic_showcase used for testing
-_gapic_showcase_sha256 = "561af1e332a7c60644cba786fc8eb4f8fc4ea1f3abfe2bd2b8bd16da6fb245b5"
-_gapic_showcase_commit = "5158967e8a41c751b15776142d190428ddb7e99f"
+_gapic_showcase_version = "0.44.0"
+_gapic_showcase_sha256 = "ce84e2ecda862e5def6a1d3b0823ca1c378c3adef8e5fb38098c5ae64443487a"
 http_archive(
     name = "com_google_gapic_showcase",
     sha256 = _gapic_showcase_sha256,
     build_file = "//tests/integration:showcase.BUILD.bazel",
-    strip_prefix = "gapic-showcase-{}".format(_gapic_showcase_commit),
-    urls = ["https://github.com/googleapis/gapic-showcase/archive/{}.zip".format(_gapic_showcase_commit)],
+    urls = ["https://github.com/googleapis/gapic-showcase/releases/download/v{0}/gapic-showcase-{0}-protos.tar.gz".format(_gapic_showcase_version)],
 )
 
 # Load rules_gapic v1.0.0. We patch rules_gapic's .bzl files to inject the

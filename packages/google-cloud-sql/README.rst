@@ -3,7 +3,7 @@ Python Client for Cloud SQL Admin
 
 |preview| |pypi| |versions|
 
-`Cloud SQL Admin`_: Cloud SQL Admin API
+`Cloud SQL Admin`_: Cloud SQL Admin API.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
