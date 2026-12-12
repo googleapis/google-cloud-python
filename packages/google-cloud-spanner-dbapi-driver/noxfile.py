@@ -271,7 +271,9 @@ def unit(session):
     """Run the unit test suite."""
 
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 
@@ -320,7 +322,9 @@ def install_systemtest_dependencies(session, *constraints):
 @nox.session(python=ALL_PYTHON)
 def system(session):
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")
@@ -481,7 +485,9 @@ def prerelease_deps(session):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{PREVIEW_PYTHON_VERSION}.txt",
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", PREVIEW_PYTHON_VERSION
+        ),
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -557,7 +563,9 @@ def core_deps_from_source(session):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{DEFAULT_PYTHON_VERSION}.txt",
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", DEFAULT_PYTHON_VERSION
+        ),
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
