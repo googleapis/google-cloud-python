@@ -17,10 +17,31 @@ from unittest import mock
 
 import pytest
 
+_UNIVERSE_DOMAIN_ENV = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+_TEST_SCOPES = ["scopes"]
+_TEST_CLIENT_ID = "some-client-id"
+_TEST_CLIENT_SECRET = "shh-secret"
+_DEFAULT_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
+_DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token"
+_CUSTOM_AUTH_URI = "https://auth.example.com/o/oauth2/auth"
+_CUSTOM_TOKEN_URI = "https://oauth2.example.com/token"
+_ALT_CUSTOM_AUTH_URI = "https://custom.example.com/auth"
+_ALT_CUSTOM_TOKEN_URI = "https://custom.example.com/token"
+
 
 @pytest.fixture(autouse=True)
 def clear_universe_env(monkeypatch):
-    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    monkeypatch.delenv(_UNIVERSE_DOMAIN_ENV, raising=False)
+
+
+@pytest.fixture
+def mock_installed_app_flow():
+    from google_auth_oauthlib import flow
+
+    mock_flow_instance = mock.create_autospec(flow.InstalledAppFlow, instance=True)
+    with mock.patch.object(flow, "InstalledAppFlow", autospec=True) as mock_flow_cls:
+        mock_flow_cls.from_client_config.return_value = mock_flow_instance
+        yield mock_flow_cls, mock_flow_instance
 
 
 def test_find_open_port_finds_start_port(monkeypatch):
@@ -132,133 +153,159 @@ def test_get_user_credentials_raises_connectionerror(monkeypatch):
     mock_flow.run_local_server.assert_not_called()
 
 
-def test_get_user_credentials_custom_universe_with_endpoints():
-    from google_auth_oauthlib import flow
+@pytest.mark.parametrize(
+    "env_universe,universe_arg,auth_uri,token_uri,"
+    "expected_auth_uri,expected_token_uri,expected_universe",
+    [
+        pytest.param(
+            None,
+            " example.com ",
+            f" {_CUSTOM_AUTH_URI} ",
+            f" {_CUSTOM_TOKEN_URI} ",
+            _CUSTOM_AUTH_URI,
+            _CUSTOM_TOKEN_URI,
+            "example.com",
+            id="custom_universe_arg_strips_values",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            _CUSTOM_AUTH_URI,
+            _CUSTOM_TOKEN_URI,
+            _CUSTOM_AUTH_URI,
+            _CUSTOM_TOKEN_URI,
+            "example.com",
+            id="custom_universe_from_env",
+        ),
+        pytest.param(
+            "example.com",
+            "googleapis.com",
+            None,
+            None,
+            _DEFAULT_AUTH_URI,
+            _DEFAULT_TOKEN_URI,
+            "googleapis.com",
+            id="explicit_default_universe_overrides_env",
+        ),
+        pytest.param(
+            " googleapis.com ",
+            None,
+            None,
+            None,
+            _DEFAULT_AUTH_URI,
+            _DEFAULT_TOKEN_URI,
+            None,
+            id="env_default_universe_omits_universe_domain",
+        ),
+        pytest.param(
+            None,
+            None,
+            f" {_ALT_CUSTOM_AUTH_URI} ",
+            None,
+            _ALT_CUSTOM_AUTH_URI,
+            _DEFAULT_TOKEN_URI,
+            None,
+            id="default_universe_custom_auth_uri_only",
+        ),
+        pytest.param(
+            None,
+            None,
+            None,
+            f" {_ALT_CUSTOM_TOKEN_URI} ",
+            _DEFAULT_AUTH_URI,
+            _ALT_CUSTOM_TOKEN_URI,
+            None,
+            id="default_universe_custom_token_uri_only",
+        ),
+        pytest.param(
+            None,
+            None,
+            f" {_ALT_CUSTOM_AUTH_URI} ",
+            f" {_ALT_CUSTOM_TOKEN_URI} ",
+            _ALT_CUSTOM_AUTH_URI,
+            _ALT_CUSTOM_TOKEN_URI,
+            None,
+            id="default_universe_custom_both_endpoints",
+        ),
+    ],
+)
+def test_get_user_credentials_universe_and_endpoints(
+    monkeypatch,
+    mock_installed_app_flow,
+    env_universe,
+    universe_arg,
+    auth_uri,
+    token_uri,
+    expected_auth_uri,
+    expected_token_uri,
+    expected_universe,
+):
     from google_auth_oauthlib import interactive as module_under_test
 
-    mock_flow_instance = mock.create_autospec(flow.InstalledAppFlow, instance=True)
+    if env_universe is not None:
+        monkeypatch.setenv(_UNIVERSE_DOMAIN_ENV, env_universe)
+    mock_flow, mock_flow_instance = mock_installed_app_flow
 
-    with mock.patch(
-        "google_auth_oauthlib.flow.InstalledAppFlow", autospec=True
-    ) as mock_flow:
-        mock_flow.from_client_config.return_value = mock_flow_instance
-        module_under_test.get_user_credentials(
-            ["scopes"],
-            "some-client-id",
-            "shh-secret",
-            universe_domain=" example.com ",
-            auth_uri=" https://auth.example.com/o/oauth2/auth ",
-            token_uri=" https://oauth2.example.com/token ",
-        )
+    module_under_test.get_user_credentials(
+        _TEST_SCOPES,
+        _TEST_CLIENT_ID,
+        _TEST_CLIENT_SECRET,
+        universe_domain=universe_arg,
+        auth_uri=auth_uri,
+        token_uri=token_uri,
+    )
 
     actual = mock_flow.from_client_config.call_args[0][0]["installed"]
-    assert actual["auth_uri"] == "https://auth.example.com/o/oauth2/auth"
-    assert actual["token_uri"] == "https://oauth2.example.com/token"
-    assert actual["universe_domain"] == "example.com"
+    assert actual["auth_uri"] == expected_auth_uri
+    assert actual["token_uri"] == expected_token_uri
+    if expected_universe is None:
+        assert "universe_domain" not in actual
+    else:
+        assert actual["universe_domain"] == expected_universe
     mock_flow_instance.run_local_server.assert_called_once()
-
-
-def test_get_user_credentials_env_universe_with_endpoints(monkeypatch):
-    from google_auth_oauthlib import flow
-    from google_auth_oauthlib import interactive as module_under_test
-
-    monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "example.com")
-    mock_flow_instance = mock.create_autospec(flow.InstalledAppFlow, instance=True)
-
-    with mock.patch(
-        "google_auth_oauthlib.flow.InstalledAppFlow", autospec=True
-    ) as mock_flow:
-        mock_flow.from_client_config.return_value = mock_flow_instance
-        module_under_test.get_user_credentials(
-            ["scopes"],
-            "some-client-id",
-            "shh-secret",
-            auth_uri="https://auth.example.com/o/oauth2/auth",
-            token_uri="https://oauth2.example.com/token",
-        )
-
-    actual = mock_flow.from_client_config.call_args[0][0]["installed"]
-    assert actual["auth_uri"] == "https://auth.example.com/o/oauth2/auth"
-    assert actual["token_uri"] == "https://oauth2.example.com/token"
-    assert actual["universe_domain"] == "example.com"
-    mock_flow_instance.run_local_server.assert_called_once()
-
-
-def test_get_user_credentials_explicit_default_universe_overrides_env(monkeypatch):
-    from google_auth_oauthlib import flow
-    from google_auth_oauthlib import interactive as module_under_test
-
-    monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "example.com")
-    mock_flow_instance = mock.create_autospec(flow.InstalledAppFlow, instance=True)
-
-    with mock.patch(
-        "google_auth_oauthlib.flow.InstalledAppFlow", autospec=True
-    ) as mock_flow:
-        mock_flow.from_client_config.return_value = mock_flow_instance
-        module_under_test.get_user_credentials(
-            ["scopes"],
-            "some-client-id",
-            "shh-secret",
-            universe_domain="googleapis.com",
-        )
-
-    actual = mock_flow.from_client_config.call_args[0][0]["installed"]
-    assert actual["auth_uri"] == "https://accounts.google.com/o/oauth2/auth"
-    assert actual["token_uri"] == "https://oauth2.googleapis.com/token"
-    assert actual["universe_domain"] == "googleapis.com"
-    mock_flow_instance.run_local_server.assert_called_once()
-
-
-def test_get_user_credentials_default_universe_custom_endpoints():
-    from google_auth_oauthlib import flow
-    from google_auth_oauthlib import interactive as module_under_test
-
-    mock_flow_instance = mock.create_autospec(flow.InstalledAppFlow, instance=True)
-
-    with mock.patch(
-        "google_auth_oauthlib.flow.InstalledAppFlow", autospec=True
-    ) as mock_flow:
-        mock_flow.from_client_config.return_value = mock_flow_instance
-        module_under_test.get_user_credentials(
-            ["scopes"],
-            "some-client-id",
-            "shh-secret",
-            auth_uri=" https://custom.example.com/auth ",
-            token_uri=" https://custom.example.com/token ",
-        )
-
-    actual = mock_flow.from_client_config.call_args[0][0]["installed"]
-    assert actual["auth_uri"] == "https://custom.example.com/auth"
-    assert actual["token_uri"] == "https://custom.example.com/token"
-    assert "universe_domain" not in actual
 
 
 @pytest.mark.parametrize(
     "auth_uri,token_uri,match",
     [
-        ("", None, "auth_uri must be a non-empty string"),
-        ("   ", None, "auth_uri must be a non-empty string"),
-        (123, None, "auth_uri must be a non-empty string"),
-        (None, "", "token_uri must be a non-empty string"),
-        (None, "   ", "token_uri must be a non-empty string"),
-        (None, 123, "token_uri must be a non-empty string"),
+        pytest.param(
+            "", None, "auth_uri must be a non-empty string", id="empty_auth_uri"
+        ),
+        pytest.param(
+            "   ",
+            None,
+            "auth_uri must be a non-empty string",
+            id="whitespace_auth_uri",
+        ),
+        pytest.param(
+            123, None, "auth_uri must be a non-empty string", id="non_str_auth_uri"
+        ),
+        pytest.param(
+            None, "", "token_uri must be a non-empty string", id="empty_token_uri"
+        ),
+        pytest.param(
+            None,
+            "   ",
+            "token_uri must be a non-empty string",
+            id="whitespace_token_uri",
+        ),
+        pytest.param(
+            None, 123, "token_uri must be a non-empty string", id="non_str_token_uri"
+        ),
     ],
 )
 def test_get_user_credentials_default_universe_invalid_endpoints_raises(
-    auth_uri, token_uri, match
+    mock_installed_app_flow, auth_uri, token_uri, match
 ):
     from google_auth_oauthlib import interactive as module_under_test
 
-    with (
-        mock.patch(
-            "google_auth_oauthlib.flow.InstalledAppFlow", autospec=True
-        ) as mock_flow,
-        pytest.raises(ValueError, match=match),
-    ):
+    mock_flow, _ = mock_installed_app_flow
+
+    with pytest.raises(ValueError, match=match):
         module_under_test.get_user_credentials(
-            ["scopes"],
-            "some-client-id",
-            "shh-secret",
+            _TEST_SCOPES,
+            _TEST_CLIENT_ID,
+            _TEST_CLIENT_SECRET,
             auth_uri=auth_uri,
             token_uri=token_uri,
         )
@@ -269,31 +316,85 @@ def test_get_user_credentials_default_universe_invalid_endpoints_raises(
 @pytest.mark.parametrize(
     "universe_arg,env_universe,auth_uri,token_uri",
     [
-        ("example.com", None, None, None),
-        ("example.com", None, "https://auth.example.com/auth", None),
-        ("example.com", None, None, "https://oauth2.example.com/token"),
-        ("example.com", None, "   ", "https://oauth2.example.com/token"),
-        (None, "example.com", None, None),
+        pytest.param("example.com", None, None, None, id="arg_missing_both"),
+        pytest.param(
+            "example.com",
+            None,
+            _CUSTOM_AUTH_URI,
+            None,
+            id="arg_missing_token_uri",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            None,
+            _CUSTOM_TOKEN_URI,
+            id="arg_missing_auth_uri",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            "",
+            _CUSTOM_TOKEN_URI,
+            id="arg_empty_auth_uri",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            "   ",
+            _CUSTOM_TOKEN_URI,
+            id="arg_whitespace_auth_uri",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            123,
+            _CUSTOM_TOKEN_URI,
+            id="arg_non_str_auth_uri",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            _CUSTOM_AUTH_URI,
+            "",
+            id="arg_empty_token_uri",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            _CUSTOM_AUTH_URI,
+            "   ",
+            id="arg_whitespace_token_uri",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            _CUSTOM_AUTH_URI,
+            123,
+            id="arg_non_str_token_uri",
+        ),
+        pytest.param(None, "example.com", None, None, id="env_missing_both"),
     ],
 )
 def test_get_user_credentials_non_default_universe_requires_endpoints(
-    monkeypatch, universe_arg, env_universe, auth_uri, token_uri
+    monkeypatch,
+    mock_installed_app_flow,
+    universe_arg,
+    env_universe,
+    auth_uri,
+    token_uri,
 ):
     from google_auth_oauthlib import interactive as module_under_test
 
     if env_universe is not None:
-        monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
+        monkeypatch.setenv(_UNIVERSE_DOMAIN_ENV, env_universe)
+    mock_flow, _ = mock_installed_app_flow
 
-    with (
-        mock.patch(
-            "google_auth_oauthlib.flow.InstalledAppFlow", autospec=True
-        ) as mock_flow,
-        pytest.raises(ValueError, match="auth_uri and token_uri must be provided"),
-    ):
+    with pytest.raises(ValueError, match="auth_uri and token_uri must be provided"):
         module_under_test.get_user_credentials(
-            ["scopes"],
-            "some-client-id",
-            "shh-secret",
+            _TEST_SCOPES,
+            _TEST_CLIENT_ID,
+            _TEST_CLIENT_SECRET,
             universe_domain=universe_arg,
             auth_uri=auth_uri,
             token_uri=token_uri,
@@ -305,32 +406,37 @@ def test_get_user_credentials_non_default_universe_requires_endpoints(
 @pytest.mark.parametrize(
     "universe_arg,env_universe",
     [
-        ("", None),
-        ("   ", None),
-        ("bad domain", None),
-        ("example.com/path", None),
-        ("example..com", None),
-        ("exämple.com", None),
-        (123, None),
-        (None, ""),
-        (None, "   "),
-        (None, "bad domain"),
+        pytest.param("", None, id="arg_empty"),
+        pytest.param("   ", None, id="arg_whitespace"),
+        pytest.param("bad domain", None, id="arg_contains_space"),
+        pytest.param("example.com/path", None, id="arg_contains_path"),
+        pytest.param("example..com", None, id="arg_consecutive_dots"),
+        pytest.param(".example.com", None, id="arg_leading_dot"),
+        pytest.param("example.com.", None, id="arg_trailing_dot"),
+        pytest.param("exämple.com", None, id="arg_non_ascii"),
+        pytest.param(123, None, id="arg_non_str"),
+        pytest.param(None, "", id="env_empty"),
+        pytest.param(None, "   ", id="env_whitespace"),
+        pytest.param(None, "bad domain", id="env_contains_space"),
     ],
 )
 def test_get_user_credentials_invalid_universe_domain_raises(
-    monkeypatch, universe_arg, env_universe
+    monkeypatch, mock_installed_app_flow, universe_arg, env_universe
 ):
     from google_auth_oauthlib import interactive as module_under_test
 
     if env_universe is not None:
-        monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
+        monkeypatch.setenv(_UNIVERSE_DOMAIN_ENV, env_universe)
+    mock_flow, _ = mock_installed_app_flow
 
     with pytest.raises(
         ValueError, match="Universe domain must be a valid non-empty domain string."
     ):
         module_under_test.get_user_credentials(
-            ["scopes"],
-            "some-client-id",
-            "shh-secret",
+            _TEST_SCOPES,
+            _TEST_CLIENT_ID,
+            _TEST_CLIENT_SECRET,
             universe_domain=universe_arg,
         )
+
+    mock_flow.from_client_config.assert_not_called()
