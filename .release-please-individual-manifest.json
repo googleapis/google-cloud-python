@@ -37,6 +37,6 @@
   "packages/pandas-gbq+FILLER": "0.0.0",
   "packages/sqlalchemy-bigquery": "1.19.0",
   "packages/sqlalchemy-bigquery+FILLER": "0.0.0",
-  "packages/sqlalchemy-spanner": "1.21.1",
+  "packages/sqlalchemy-spanner": "1.21.2",
   "packages/sqlalchemy-spanner+FILLER": "0.0.0"
 }
