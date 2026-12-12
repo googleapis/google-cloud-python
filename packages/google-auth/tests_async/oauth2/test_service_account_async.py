@@ -13,11 +13,27 @@
 # limitations under the License.
 
 import datetime
+import http.client as http_client
+import json
 from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers, crypt, environment_vars, exceptions, jwt, transport
+from google.auth import _credentials_async as credentials_async
+from google.auth import (
+    _helpers,
+    _regional_access_boundary_utils,
+    crypt,
+    environment_vars,
+    exceptions,
+    iam,
+    jwt,
+    transport,
+)
+from google.auth.credentials import (
+    DEFAULT_UNIVERSE_DOMAIN,
+    CredentialsWithUniverseDomain,
+)
 from google.oauth2 import _service_account_async as service_account
 from tests.oauth2 import test_service_account
 
@@ -233,6 +249,34 @@ class TestCredentials(object):
 
     @mock.patch("google.oauth2._client_async.jwt_grant", autospec=True)
     @pytest.mark.asyncio
+    async def test_before_request_unscoped_non_default_universe_domain_derives_audience(
+        self, jwt_grant
+    ):
+        """Async unscoped non-default universe before_request derives URL audience."""
+        credentials = service_account.Credentials(
+            test_service_account.SIGNER,
+            self.SERVICE_ACCOUNT_EMAIL,
+            self.TOKEN_URI,
+            universe_domain="universe.foo",
+        )
+        request = mock.create_autospec(transport.Request, instance=True)
+        headers = {}
+
+        await credentials.before_request(
+            request, "GET", "https://storage.universe.foo/storage/v1/b", headers
+        )
+
+        jwt_grant.assert_not_called()
+        assert headers["authorization"].startswith("Bearer ")
+        payload = jwt.decode(
+            headers["authorization"].split(" ", 1)[1],
+            test_service_account.PUBLIC_CERT_BYTES,
+        )
+        assert payload["iss"] == self.SERVICE_ACCOUNT_EMAIL
+        assert payload["aud"] == "https://storage.universe.foo/"
+
+    @mock.patch("google.oauth2._client_async.jwt_grant", autospec=True)
+    @pytest.mark.asyncio
     async def test_refresh_unscoped_non_default_universe_domain_requires_self_signed_jwt(
         self, jwt_grant
     ):
@@ -346,6 +390,7 @@ class TestCredentials(object):
         )
         assert payload["scope"] == "https://www.googleapis.com/auth/cloud-platform"
         assert "aud" not in payload
+        assert not credentials._url_jwt_credentials_cache
 
     @mock.patch("google.oauth2._client_async.jwt_grant", autospec=True)
     @pytest.mark.asyncio
@@ -381,6 +426,7 @@ class TestCredentials(object):
             test_service_account.PUBLIC_CERT_BYTES,
         )
         assert payload["aud"] == explicit_audience
+        assert not credentials._url_jwt_credentials_cache
 
     @pytest.mark.asyncio
     async def test_before_request_triggers_rab_refresh(self, monkeypatch):
@@ -499,6 +545,72 @@ class TestCredentials(object):
             assert headers["x-allowed-locations"] == "0xA30"
 
     @pytest.mark.asyncio
+    async def test_rab_lookup_requires_explicit_default_universe_domain(
+        self, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        info_without_universe = test_service_account.SERVICE_ACCOUNT_INFO.copy()
+        info_without_universe.pop("universe_domain", None)
+        omitted_creds = service_account.Credentials.from_service_account_info(
+            info_without_universe
+        )
+
+        assert omitted_creds.universe_domain == _helpers.DEFAULT_UNIVERSE_DOMAIN
+        assert omitted_creds._is_regional_access_boundary_lookup_required() is False
+        assert (
+            omitted_creds.with_scopes(
+                ["email"]
+            )._is_regional_access_boundary_lookup_required()
+            is False
+        )
+        assert (
+            omitted_creds.with_quota_project(
+                "p"
+            )._is_regional_access_boundary_lookup_required()
+            is False
+        )
+
+        omitted_creds.token = "tok"
+        request = mock.AsyncMock(spec=["transport.Request"])
+        with mock.patch.object(
+            omitted_creds,
+            "_lookup_regional_access_boundary",
+            new_callable=mock.AsyncMock,
+        ) as mock_omitted_lookup:
+            await omitted_creds.before_request(
+                request, "GET", "https://storage.googleapis.com/bucket", {}
+            )
+            mock_omitted_lookup.assert_not_called()
+
+        info_with_universe = info_without_universe.copy()
+        info_with_universe["universe_domain"] = _helpers.DEFAULT_UNIVERSE_DOMAIN
+        explicit_creds = service_account.Credentials.from_service_account_info(
+            info_with_universe
+        )
+        assert explicit_creds._is_regional_access_boundary_lookup_required() is True
+
+        explicit_creds.token = "tok"
+        explicit_creds._set_blocking_regional_access_boundary_lookup()
+        headers = {}
+        with mock.patch.object(
+            explicit_creds,
+            "_lookup_regional_access_boundary",
+            new_callable=mock.AsyncMock,
+            return_value={
+                "locations": ["us-central1"],
+                "encodedLocations": "0xA30",
+            },
+        ) as mock_explicit_lookup:
+            await explicit_creds.before_request(
+                request, "GET", "https://storage.googleapis.com/bucket", headers
+            )
+            mock_explicit_lookup.assert_called_once_with(request, fail_fast=True)
+            assert headers["x-allowed-locations"] == "0xA30"
+
+    @pytest.mark.asyncio
     async def test_maybe_start_regional_access_boundary_refresh_async_invalid_url(self):
         credentials = self.make_credentials()
         request = mock.create_autospec(transport.Request)
@@ -536,6 +648,71 @@ class TestCredentials(object):
             _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager,
         )
 
+    def test_with_universe_domain(self):
+        """Async credentials cleanly inherit and process with_universe_domain copying."""
+        fake_rab_encoded_locations = "0xA30"
+        credentials = self.make_credentials()
+
+        credentials._rab_manager._data = _regional_access_boundary_utils._RegionalAccessBoundaryData(
+            encoded_locations=fake_rab_encoded_locations,
+            expiry=_helpers.utcnow() + datetime.timedelta(hours=1),
+            cooldown_expiry=None,
+            cooldown_duration=_regional_access_boundary_utils.DEFAULT_REGIONAL_ACCESS_BOUNDARY_COOLDOWN,
+        )
+
+        # 1. Assert that the original instance is an async credential object
+        assert isinstance(credentials, credentials_async.Credentials)
+        assert isinstance(credentials, CredentialsWithUniverseDomain)
+        assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert not credentials._always_use_jwt_access
+        assert (
+            credentials._rab_manager._data.encoded_locations
+            == fake_rab_encoded_locations
+        )
+
+        # 2. Staying within the default universe preserves RAB state and async refresh manager
+        same_default = credentials.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+        assert isinstance(same_default, service_account.Credentials)
+        assert isinstance(same_default, credentials_async.Credentials)
+        assert (
+            same_default._rab_manager._data.encoded_locations
+            == fake_rab_encoded_locations
+        )
+        assert isinstance(
+            same_default._rab_manager.refresh_manager,
+            _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager,
+        )
+
+        # 3. Transitioning to a custom universe clears RAB data while retaining async refresh manager
+        custom_creds = credentials.with_universe_domain("custom.universe.domain")
+        assert isinstance(custom_creds, service_account.Credentials)
+        assert isinstance(custom_creds, credentials_async.Credentials)
+        assert custom_creds.universe_domain == "custom.universe.domain"
+        assert custom_creds._always_use_jwt_access is True
+        assert isinstance(
+            custom_creds._rab_manager.refresh_manager,
+            _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager,
+        )
+        assert custom_creds._rab_manager._data.encoded_locations is None
+        assert custom_creds._rab_manager._data.expiry is None
+
+        # 4. Transitioning back to the default universe resets _always_use_jwt_access
+        # and keeps cleared RAB state (requiring a fresh lookup).
+        back_to_default = custom_creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+        assert isinstance(back_to_default, service_account.Credentials)
+        assert isinstance(back_to_default, credentials_async.Credentials)
+        assert back_to_default.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert back_to_default._always_use_jwt_access is False
+        assert back_to_default._rab_manager._data.encoded_locations is None
+
+        # 5. Reject None or empty universe domain
+        for invalid_ud in (None, "", "   "):
+            with pytest.raises(
+                exceptions.InvalidValue,
+                match="Universe domain must be a valid non-empty domain string.",
+            ):
+                credentials.with_universe_domain(invalid_ud)
+
 
 class TestIDTokenCredentials(object):
     SERVICE_ACCOUNT_EMAIL = "service-account@example.com"
@@ -543,12 +720,13 @@ class TestIDTokenCredentials(object):
     TARGET_AUDIENCE = "https://example.com"
 
     @classmethod
-    def make_credentials(cls):
+    def make_credentials(cls, **kwargs):
         return service_account.IDTokenCredentials(
             test_service_account.SIGNER,
             cls.SERVICE_ACCOUNT_EMAIL,
             cls.TOKEN_URI,
             cls.TARGET_AUDIENCE,
+            **kwargs,
         )
 
     def test_from_service_account_info(self):
@@ -616,6 +794,35 @@ class TestIDTokenCredentials(object):
         new_credentials = credentials.with_quota_project("project-foo")
         assert new_credentials._quota_project_id == "project-foo"
 
+    def test_with_universe_domain(self):
+        """Async IDTokenCredentials inherits CredentialsWithUniverseDomain."""
+        credentials = self.make_credentials()
+        assert isinstance(credentials, CredentialsWithUniverseDomain)
+        assert isinstance(credentials, credentials_async.Credentials)
+
+        custom = credentials.with_universe_domain("custom.universe.domain")
+        assert isinstance(custom, service_account.IDTokenCredentials)
+        assert isinstance(custom, credentials_async.Credentials)
+        assert custom.universe_domain == "custom.universe.domain"
+        assert custom._use_iam_endpoint is True
+        assert (
+            custom._iam_id_token_endpoint
+            == "https://iamcredentials.custom.universe.domain/v1/projects/-/serviceAccounts/{}:generateIdToken"
+        )
+
+        default = custom.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+        assert isinstance(default, service_account.IDTokenCredentials)
+        assert default.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert default._use_iam_endpoint is False
+        assert default._iam_id_token_endpoint == iam._IAM_IDTOKEN_ENDPOINT
+
+        for invalid_ud in (None, "", "   "):
+            with pytest.raises(
+                exceptions.InvalidValue,
+                match="Universe domain must be a valid non-empty domain string.",
+            ):
+                credentials.with_universe_domain(invalid_ud)
+
     def test__make_authorization_grant_assertion(self):
         credentials = self.make_credentials()
         token = credentials._make_authorization_grant_assertion()
@@ -682,4 +889,142 @@ class TestIDTokenCredentials(object):
         assert id_token_jwt_grant.called
 
         # Credentials should now be valid.
+        assert credentials.valid
+
+    @mock.patch("google.oauth2._client_async.id_token_jwt_grant", autospec=True)
+    @mock.patch(
+        "google.oauth2._client_async.call_iam_generate_id_token_endpoint",
+        autospec=True,
+    )
+    @pytest.mark.asyncio
+    async def test_refresh_iam_flow(
+        self, call_iam_generate_id_token_endpoint, id_token_jwt_grant
+    ):
+        credentials = self.make_credentials()
+        credentials._use_iam_endpoint = True
+        token = "id_token"
+        call_iam_generate_id_token_endpoint.return_value = (
+            token,
+            _helpers.utcnow() + datetime.timedelta(seconds=500),
+        )
+        request = mock.AsyncMock(spec=["transport.Request"])
+
+        await credentials.refresh(request)
+
+        id_token_jwt_grant.assert_not_called()
+        call_iam_generate_id_token_endpoint.assert_awaited_once()
+        (
+            req,
+            iam_endpoint,
+            signer_email,
+            target_audience,
+            access_token,
+            universe_domain,
+        ) = call_iam_generate_id_token_endpoint.call_args[0]
+        assert req == request
+        assert iam_endpoint == iam._IAM_IDTOKEN_ENDPOINT
+        assert signer_email == self.SERVICE_ACCOUNT_EMAIL
+        assert target_audience == self.TARGET_AUDIENCE
+        assert universe_domain == "googleapis.com"
+        decoded_access_token = jwt.decode(
+            access_token, test_service_account.PUBLIC_CERT_BYTES
+        )
+        assert decoded_access_token["scope"] == "https://www.googleapis.com/auth/iam"
+        assert "aud" not in decoded_access_token
+        assert credentials.token == token
+        assert credentials.valid
+
+    @pytest.mark.parametrize(
+        "universe_domain",
+        ["example.com", "my.googleapis.com.example.com"],
+    )
+    @mock.patch("google.oauth2._client_async.id_token_jwt_grant", autospec=True)
+    @mock.patch(
+        "google.oauth2._client_async.call_iam_generate_id_token_endpoint",
+        autospec=True,
+    )
+    @pytest.mark.asyncio
+    async def test_refresh_iam_flow_non_default_universe(
+        self,
+        call_iam_generate_id_token_endpoint,
+        id_token_jwt_grant,
+        universe_domain,
+    ):
+        credentials = self.make_credentials(universe_domain=universe_domain)
+        token = "id_token"
+        call_iam_generate_id_token_endpoint.return_value = (
+            token,
+            _helpers.utcnow() + datetime.timedelta(seconds=500),
+        )
+        request = mock.AsyncMock(spec=["transport.Request"])
+
+        await credentials.refresh(request)
+
+        id_token_jwt_grant.assert_not_called()
+        call_iam_generate_id_token_endpoint.assert_awaited_once()
+        (
+            req,
+            iam_endpoint,
+            signer_email,
+            target_audience,
+            access_token,
+            passed_universe,
+        ) = call_iam_generate_id_token_endpoint.call_args[0]
+        assert req == request
+        assert (
+            iam_endpoint == f"https://iamcredentials.{universe_domain}/v1/projects/-"
+            "/serviceAccounts/{}:generateIdToken"
+        )
+        assert signer_email == self.SERVICE_ACCOUNT_EMAIL
+        assert target_audience == self.TARGET_AUDIENCE
+        assert passed_universe == universe_domain
+        decoded_access_token = jwt.decode(
+            access_token, test_service_account.PUBLIC_CERT_BYTES
+        )
+        assert decoded_access_token["scope"] == "https://www.googleapis.com/auth/iam"
+        assert "aud" not in decoded_access_token
+        assert credentials.token == token
+        assert credentials.valid
+
+    @pytest.mark.asyncio
+    async def test_refresh_iam_flow_non_default_universe_end_to_end(self):
+        now = _helpers.utcnow()
+        id_token_exp = _helpers.datetime_to_secs(now + datetime.timedelta(seconds=500))
+        expected_id_token = jwt.encode(
+            test_service_account.SIGNER, {"exp": id_token_exp}
+        ).decode("utf-8")
+
+        response = mock.AsyncMock(spec=["transport.Response"])
+        response.status = http_client.OK
+        response.content = mock.AsyncMock(
+            return_value=json.dumps({"token": expected_id_token}).encode("utf-8")
+        )
+        request = mock.AsyncMock(spec=["transport.Request"], return_value=response)
+
+        credentials = self.make_credentials(universe_domain="example.com")
+        await credentials.refresh(request)
+
+        request.assert_awaited_once()
+        call_kwargs = request.call_args[1]
+        assert (
+            call_kwargs["url"] == "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/service-account@example.com:generateIdToken"
+        )
+        assert call_kwargs["method"] == "POST"
+        assert call_kwargs["headers"]["Content-Type"] == "application/json"
+        bearer_prefix = "Bearer "
+        auth_header = call_kwargs["headers"]["Authorization"]
+        assert auth_header.startswith(bearer_prefix)
+        decoded_access_token = jwt.decode(
+            auth_header[len(bearer_prefix) :], test_service_account.PUBLIC_CERT_BYTES
+        )
+        assert decoded_access_token["scope"] == "https://www.googleapis.com/auth/iam"
+        assert "aud" not in decoded_access_token
+        assert json.loads(call_kwargs["body"]) == {
+            "audience": self.TARGET_AUDIENCE,
+            "includeEmail": "true",
+            "useEmailAzp": "true",
+        }
+        assert credentials.token == expected_id_token
+        assert credentials.expiry == _helpers.utcfromtimestamp(id_token_exp)
         assert credentials.valid

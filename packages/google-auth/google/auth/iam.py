@@ -95,7 +95,7 @@ def _build_iam_endpoint(
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid
             when ``iam_endpoint_override`` is unset, or if
             ``iam_endpoint_override`` is not a valid HTTPS URL without
-            userinfo, fragments, whitespace, or control characters.
+            userinfo, fragments, backslashes, whitespace, or control characters.
     """
     if iam_endpoint_override is None or iam_endpoint_override == "":
         _helpers.validate_universe_domain(universe_domain)
@@ -111,6 +111,7 @@ def _build_iam_endpoint(
     if (
         not isinstance(iam_endpoint_override, str)
         or "#" in iam_endpoint_override
+        or "\\" in iam_endpoint_override
         or not iam_endpoint_override.isprintable()
         or any(ch.isspace() for ch in iam_endpoint_override)
     ):

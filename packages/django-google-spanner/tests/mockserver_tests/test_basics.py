@@ -13,19 +13,34 @@
 # limitations under the License.
 import datetime
 import uuid
+import warnings
+from contextlib import contextmanager
 from decimal import Decimal
 from unittest import mock
 
 import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.type as spanner_type
-from django.db import connection, models
+from django.db import connection, connections, models, transaction
+from google.auth.credentials import AnonymousCredentials
+from google.cloud.spanner_dbapi.connection import CLIENT_TRANSACTION_NOT_STARTED_WARNING
+from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import (
     BatchCreateSessionsRequest,
+    BeginTransactionRequest,
+    BurstyPool,
     CommitRequest,
     CreateSessionRequest,
+    DeleteSessionRequest,
     ExecuteSqlRequest,
+    FixedSizePool,
+    PartitionQueryRequest,
+    PingingPool,
+    ResultSet,
+    TransactionOptions,
     TypeCode,
 )
+from google.cloud.spanner_v1.types import spanner as spanner_types
 
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
@@ -35,8 +50,14 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_single_result,
     add_update_count,
 )
+from tests.mockserver_tests.mock_spanner import start_mock_server
 from tests.mockserver_tests.models import Detail, Singer
 from tests.settings import DATABASES
+
+_REMOVE = object()
+_CONFIGURED_TIMEOUT_SECONDS = 15.0
+# gRPC pads serialized deadlines slightly (observed ~100 ms) for clock granularity.
+_MAX_OBSERVED_DEADLINE_SECONDS = 16.0
 
 
 class TestBasics(MockServerTestBase):
@@ -500,3 +521,613 @@ class TestBasics(MockServerTestBase):
             self.assertNotIn("a1", exec_requests[0].param_types)
             self.assertNotIn("a2", exec_requests[0].param_types)
             self.assertEqual(exec_requests[1].params["a1"], -1.5)
+
+    def test_per_alias_project_and_client_options_without_prebuilt_client(self):
+        server_2 = None
+        connections["default"].close()
+        connections["secondary"].close()
+        try:
+            server_2, spanner_service_2, _, port_2 = start_mock_server()
+            endpoint_1 = f"localhost:{MockServerTestBase.port}"
+            endpoint_2 = f"localhost:{port_2}"
+
+            connections["default"].settings_dict["PROJECT"] = "mockserver-project-a"
+            connections["default"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_1},
+                "pool": PingingPool(size=2),
+            }
+            connections["secondary"].settings_dict["PROJECT"] = "mockserver-project-b"
+            connections["secondary"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_2},
+                "pool": PingingPool(size=2),
+            }
+
+            add_select1_result()
+            add_single_result(
+                "select 1",
+                "c",
+                TypeCode.INT64,
+                [("2",)],
+                spanner_service=spanner_service_2,
+            )
+
+            with connections["default"].cursor() as cursor_default:
+                cursor_default.execute("select 1")
+                self.assertEqual(cursor_default.fetchall(), [(1,)])
+
+            execute_requests_1 = [
+                request
+                for request in self.spanner_service.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_1), 1)
+            self.assertIn(
+                "projects/mockserver-project-a/instances/",
+                execute_requests_1[0].session,
+            )
+            self.assertEqual(len(spanner_service_2.requests), 0)
+
+            with connections["secondary"].cursor() as cursor_secondary:
+                cursor_secondary.execute("select 1")
+                self.assertEqual(cursor_secondary.fetchall(), [(2,)])
+
+            self.assertIsNot(
+                connections["default"].instance._client,
+                connections["secondary"].instance._client,
+            )
+            execute_requests_2 = [
+                request
+                for request in spanner_service_2.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_2), 1)
+            self.assertIn(
+                "projects/mockserver-project-b/instances/",
+                execute_requests_2[0].session,
+            )
+
+            # Mutating default's settings and reconnecting switches traffic to server_2.
+            connections["default"].close()
+            connections["default"].settings_dict["PROJECT"] = (
+                "mockserver-project-rebound"
+            )
+            connections["default"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_2},
+                "pool": PingingPool(size=2),
+            }
+            with connections["default"].cursor() as cursor_rebound:
+                cursor_rebound.execute("select 1")
+                self.assertEqual(cursor_rebound.fetchall(), [(2,)])
+
+            execute_requests_1_after = [
+                request
+                for request in self.spanner_service.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_1_after), 1)
+            execute_requests_2_after = [
+                request
+                for request in spanner_service_2.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_2_after), 2)
+            self.assertIn(
+                "projects/mockserver-project-rebound/instances/",
+                execute_requests_2_after[1].session,
+            )
+        finally:
+            connections["default"].close()
+            connections["secondary"].close()
+            if server_2 is not None:
+                server_2.stop(grace=None).wait()
+
+    def test_instance_after_close_uses_configured_project_and_endpoint(self):
+        server_2 = None
+        connections["default"].close()
+        try:
+            server_2, _, database_admin_service_2, port_2 = start_mock_server()
+            endpoint_1 = f"localhost:{MockServerTestBase.port}"
+            endpoint_2 = f"localhost:{port_2}"
+
+            connections["default"].settings_dict["PROJECT"] = "mockserver-ddl-project"
+            connections["default"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_1},
+                "pool": PingingPool(size=2),
+            }
+
+            add_select1_result()
+            with connections["default"].cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+
+            # Close connection, mutate both PROJECT and endpoint, and run DDL via .instance.
+            connections["default"].close()
+            connections["default"].settings_dict["PROJECT"] = "mockserver-ddl-rebound"
+            connections["default"].settings_dict["OPTIONS"]["client_options"] = {
+                "api_endpoint": endpoint_2
+            }
+            operation = (
+                connections["default"]
+                .instance.database("test-database")
+                .update_ddl(["CREATE TABLE Dummy (id INT64) PRIMARY KEY (id)"])
+            )
+            operation.result()
+
+            self.assertEqual(len(self.database_admin_service.requests), 0)
+            ddl_requests = database_admin_service_2.requests
+            self.assertEqual(len(ddl_requests), 1)
+            self.assertIn(
+                "projects/mockserver-ddl-rebound/instances/",
+                ddl_requests[0].database,
+            )
+        finally:
+            connections["default"].close()
+            if server_2 is not None:
+                server_2.stop(grace=None).wait()
+
+    def _requests_of_type(self, request_type):
+        return [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, request_type)
+        ]
+
+    def _assert_execute_deadlines(self, expected_count):
+        deadlines = self.spanner_service.execute_streaming_sql_deadlines
+        self.assertEqual(len(deadlines), expected_count)
+        for deadline in deadlines:
+            self.assertGreater(deadline, 0.0)
+            self.assertLessEqual(deadline, _MAX_OBSERVED_DEADLINE_SECONDS)
+
+    @contextmanager
+    def _override_connection_settings(self, alias, options=None, autocommit=None):
+        settings_dict = connections[alias].settings_dict
+        original_options = settings_dict["OPTIONS"]
+        original_autocommit = settings_dict["AUTOCOMMIT"]
+        original_results = self.spanner_service.mock_spanner.results.copy()
+        original_partition_results = (
+            self.spanner_service.mock_spanner.partition_results.copy()
+        )
+        connections[alias].close()
+        updated_options = original_options.copy()
+        if options is not None:
+            for key, value in options.items():
+                if value is _REMOVE:
+                    updated_options.pop(key, None)
+                else:
+                    updated_options[key] = value
+        settings_dict["OPTIONS"] = updated_options
+        if autocommit is not None:
+            settings_dict["AUTOCOMMIT"] = autocommit
+        try:
+            yield
+        finally:
+            try:
+                connections[alias].close()
+            finally:
+                settings_dict["OPTIONS"] = original_options
+                settings_dict["AUTOCOMMIT"] = original_autocommit
+                self.spanner_service.mock_spanner.results = original_results
+                self.spanner_service.mock_spanner.partition_results = (
+                    original_partition_results
+                )
+
+    def test_read_only_and_timeout_options_preserved_across_connect(self):
+        update_sql = "UPDATE tests_singer SET last_name = @a0 WHERE id = @a1"
+        ddl_sql = "CREATE TABLE blocked_table (id INT64) PRIMARY KEY (id)"
+        with self._override_connection_settings(
+            "default",
+            options={"read_only": True, "timeout": _CONFIGURED_TIMEOUT_SECONDS},
+        ):
+            add_update_count(update_sql, 0)
+            add_result(ddl_sql, ResultSet())
+
+            connections["default"].ensure_connection()
+            dbapi_connection = connections["default"].connection
+            self.assertTrue(dbapi_connection.read_only)
+            self.assertEqual(dbapi_connection.timeout, _CONFIGURED_TIMEOUT_SECONDS)
+            self.assertFalse(dbapi_connection._own_pool)
+            self.assertTrue(dbapi_connection.autocommit)
+
+            with connections["default"].cursor() as cursor:
+                cursor.execute(
+                    "UPDATE tests_singer SET last_name = %s WHERE id = %s",
+                    ["Blocked", 1],
+                )
+                cursor.execute(ddl_sql)
+
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 2)
+            for request in execute_requests:
+                self.assertIn("read_only", request.transaction.single_use)
+                self.assertNotIn("read_write", request.transaction.begin)
+            self.assertEqual(self._requests_of_type(CommitRequest), [])
+            self.assertEqual(self.database_admin_service.requests, [])
+
+            self._assert_execute_deadlines(2)
+
+            with dbapi_connection.cursor() as raw_cursor:
+                with self.assertRaisesRegex(
+                    ProgrammingError,
+                    "Cannot start a DML batch when the connection is in read-only mode",
+                ):
+                    dbapi_connection.start_batch_dml(raw_cursor)
+
+            with self.assertRaisesRegex(
+                ProgrammingError,
+                "Cannot set autocommit DML mode for a read-only connection.",
+            ):
+                dbapi_connection.set_autocommit_dml_mode(
+                    AutocommitDmlMode.PARTITIONED_NON_ATOMIC
+                )
+
+    def test_read_only_non_autocommit_uses_read_only_transaction(self):
+        with self._override_connection_settings(
+            "default", options={"read_only": True}, autocommit=False
+        ):
+            add_select1_result()
+
+            with connections["default"].cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+
+            self.assertTrue(connections["default"].connection.read_only)
+            self.assertFalse(connections["default"].connection.autocommit)
+            begin_requests = self._requests_of_type(BeginTransactionRequest)
+            self.assertEqual(len(begin_requests), 1)
+            self.assertIn("read_only", begin_requests[0].options)
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 1)
+            self.assertTrue(execute_requests[0].transaction.id)
+            self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+    def test_auto_partition_mode_and_data_boost_enabled_preserved(self):
+        shared_pool = FixedSizePool(size=2)
+        for data_boost_enabled in (True, False):
+            with self.subTest(data_boost_enabled=data_boost_enabled):
+                self.spanner_service.clear_requests()
+                with self._override_connection_settings(
+                    "default",
+                    options={
+                        "pool": shared_pool,
+                        "read_only": True,
+                        "auto_partition_mode": True,
+                        "data_boost_enabled": data_boost_enabled,
+                    },
+                ):
+                    partition_response = spanner_types.PartitionResponse(
+                        partitions=[
+                            spanner_types.Partition(
+                                partition_token=b"mock-token-auto-1"
+                            )
+                        ]
+                    )
+                    self.spanner_service.mock_spanner.add_partition_result(
+                        "select 1", partition_response
+                    )
+                    add_select1_result()
+
+                    with connections["default"].cursor() as cursor:
+                        cursor.execute("select 1")
+                        self.assertEqual(cursor.fetchall(), [[1]])
+
+                    dbapi_connection = connections["default"].connection
+                    self.assertTrue(dbapi_connection.auto_partition_mode)
+                    self.assertIs(
+                        dbapi_connection.data_boost_enabled, data_boost_enabled
+                    )
+
+                    partition_requests = self._requests_of_type(PartitionQueryRequest)
+                    self.assertEqual(len(partition_requests), 1)
+                    self.assertEqual(partition_requests[0].sql, "select 1")
+
+                    execute_requests = self._requests_of_type(ExecuteSqlRequest)
+                    self.assertEqual(len(execute_requests), 1)
+                    self.assertIs(
+                        execute_requests[0].data_boost_enabled, data_boost_enabled
+                    )
+                    self.assertEqual(
+                        execute_requests[0].partition_token, b"mock-token-auto-1"
+                    )
+
+    def test_ignore_transaction_warnings_preserved_in_autocommit_mode(self):
+        shared_pool = FixedSizePool(size=2)
+        cases = (
+            ("omitted", {}, True),
+            ("false", {"ignore_transaction_warnings": False}, True),
+            ("true", {"ignore_transaction_warnings": True}, False),
+        )
+        for label, options, expect_warning in cases:
+            with self.subTest(case=label):
+                with self._override_connection_settings(
+                    "default",
+                    options={"pool": shared_pool, **options},
+                    autocommit=True,
+                ):
+                    connections["default"].ensure_connection()
+                    dbapi_connection = connections["default"].connection
+                    self.assertTrue(dbapi_connection.autocommit)
+                    for method_name in ("commit", "rollback"):
+                        with warnings.catch_warnings(record=True) as recorded_warnings:
+                            warnings.simplefilter("always")
+                            getattr(dbapi_connection, method_name)()
+                        if expect_warning:
+                            self.assertEqual(len(recorded_warnings), 1)
+                            self.assertIs(recorded_warnings[0].category, UserWarning)
+                            self.assertEqual(
+                                str(recorded_warnings[0].message),
+                                CLIENT_TRANSACTION_NOT_STARTED_WARNING,
+                            )
+                        else:
+                            self.assertEqual(recorded_warnings, [])
+
+    def test_shared_pool_preserved_when_one_alias_closes(self):
+        shared_pool = BurstyPool(target_size=2)
+        with (
+            self._override_connection_settings(
+                "default", options={"pool": shared_pool}
+            ),
+            self._override_connection_settings(
+                "secondary", options={"pool": shared_pool}
+            ),
+            mock.patch(
+                "google.cloud.spanner_v1.database_sessions_manager.getenv",
+                return_value="false",
+            ),
+        ):
+            add_select1_result()
+
+            with connections["default"].cursor() as cursor_default:
+                cursor_default.execute("select 1")
+                self.assertEqual(cursor_default.fetchall(), [(1,)])
+
+            self.assertFalse(connections["default"].connection._own_pool)
+            self.assertEqual(shared_pool._sessions.qsize(), 1)
+            session_request_types = (BatchCreateSessionsRequest, CreateSessionRequest)
+            sessions_created_before_close = len(
+                self._requests_of_type(session_request_types)
+            )
+            self.assertEqual(sessions_created_before_close, 1)
+
+            with mock.patch.object(
+                shared_pool, "clear", wraps=shared_pool.clear
+            ) as mock_pool_clear:
+                connections["default"].close()
+                mock_pool_clear.assert_not_called()
+
+            self.assertEqual(shared_pool._sessions.qsize(), 1)
+            self.assertEqual(self._requests_of_type(DeleteSessionRequest), [])
+
+            with connections["secondary"].cursor() as cursor_secondary:
+                cursor_secondary.execute("select 1")
+                self.assertEqual(cursor_secondary.fetchall(), [(1,)])
+
+            self.assertFalse(connections["secondary"].connection._own_pool)
+            sessions_created_after_close = len(
+                self._requests_of_type(session_request_types)
+            )
+            self.assertEqual(
+                sessions_created_after_close, sessions_created_before_close
+            )
+
+    def test_owned_pool_cleared_on_close_not_on_connect(self):
+        original_clear = BurstyPool.clear
+        for autocommit in (True, False):
+            for pool_case, pool_value in (("omitted", _REMOVE), ("none", None)):
+                with self.subTest(autocommit=autocommit, pool_case=pool_case):
+                    self.spanner_service.clear_requests()
+                    with (
+                        self._override_connection_settings(
+                            "default",
+                            options={"pool": pool_value},
+                            autocommit=autocommit,
+                        ),
+                        mock.patch(
+                            "google.cloud.spanner_v1.database_sessions_manager.getenv",
+                            return_value="false",
+                        ),
+                        mock.patch.object(
+                            BurstyPool,
+                            "clear",
+                            autospec=True,
+                            side_effect=original_clear,
+                        ) as mock_pool_clear,
+                    ):
+                        add_select1_result()
+                        with connections["default"].cursor() as cursor:
+                            cursor.execute("select 1")
+                            self.assertEqual(cursor.fetchall(), [(1,)])
+                        if not autocommit:
+                            connections["default"].commit()
+
+                        dbapi_connection = connections["default"].connection
+                        owned_pool = dbapi_connection.database._sessions_manager._pool
+                        self.assertTrue(dbapi_connection._own_pool)
+                        mock_pool_clear.assert_not_called()
+                        self.assertEqual(
+                            self._requests_of_type(DeleteSessionRequest), []
+                        )
+                        self.assertEqual(owned_pool._sessions.qsize(), 1)
+
+                        connections["default"].close()
+                        mock_pool_clear.assert_called_once_with(owned_pool)
+                        self.assertEqual(
+                            len(self._requests_of_type(DeleteSessionRequest)), 1
+                        )
+                        self.assertEqual(owned_pool._sessions.qsize(), 0)
+
+    def test_non_autocommit_connection_variables_timeout_and_autocommit_preserved(self):
+        update_sql = "UPDATE tests_singer SET last_name = @a0 WHERE id = @a1"
+        with self._override_connection_settings(
+            "default",
+            options={
+                "transaction_tag": "django-tx-tag",
+                "isolation_level": TransactionOptions.IsolationLevel.REPEATABLE_READ,
+                "timeout": _CONFIGURED_TIMEOUT_SECONDS,
+            },
+            autocommit=False,
+        ):
+            add_update_count(update_sql, 1)
+
+            for updated_name in ("First", "Second"):
+                with connections["default"].cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE tests_singer SET last_name = %s WHERE id = %s",
+                        [updated_name, 1],
+                    )
+                self.assertFalse(connections["default"].connection.autocommit)
+                connections["default"].commit()
+
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 2)
+            self.assertEqual(
+                execute_requests[0].transaction.begin.isolation_level,
+                TransactionOptions.IsolationLevel.REPEATABLE_READ,
+            )
+            self.assertEqual(
+                execute_requests[0].request_options.transaction_tag,
+                "django-tx-tag",
+            )
+            self.assertEqual(
+                execute_requests[1].transaction.begin.isolation_level,
+                TransactionOptions.IsolationLevel.REPEATABLE_READ,
+            )
+            self.assertEqual(execute_requests[1].request_options.transaction_tag, "")
+
+            commit_requests = self._requests_of_type(CommitRequest)
+            self.assertEqual(len(commit_requests), 2)
+            self.assertEqual(
+                commit_requests[0].request_options.transaction_tag,
+                "django-tx-tag",
+            )
+            self.assertEqual(commit_requests[1].request_options.transaction_tag, "")
+
+            self._assert_execute_deadlines(2)
+
+    def test_transaction_atomic_and_reconnect_preserve_startup_options(self):
+        shared_pool = FixedSizePool(size=2)
+        update_sql = "UPDATE tests_singer SET last_name = @a0 WHERE id = @a1"
+        with self._override_connection_settings(
+            "default",
+            options={
+                "pool": shared_pool,
+                "isolation_level": TransactionOptions.IsolationLevel.REPEATABLE_READ,
+                "transaction_tag": "atomic-tx-tag",
+                "timeout": _CONFIGURED_TIMEOUT_SECONDS,
+            },
+            autocommit=True,
+        ):
+            add_update_count(update_sql, 1)
+
+            with transaction.atomic(using="default"):
+                with connections["default"].cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE tests_singer SET last_name = %s WHERE id = %s",
+                        ["Atomic", 1],
+                    )
+
+            first_connection = connections["default"].connection
+            self.assertTrue(first_connection.autocommit)
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 1)
+            self.assertEqual(
+                execute_requests[0].transaction.begin.isolation_level,
+                TransactionOptions.IsolationLevel.REPEATABLE_READ,
+            )
+            self.assertEqual(
+                execute_requests[0].request_options.transaction_tag,
+                "atomic-tx-tag",
+            )
+            commit_requests = self._requests_of_type(CommitRequest)
+            self.assertEqual(len(commit_requests), 1)
+            self.assertEqual(
+                commit_requests[0].request_options.transaction_tag,
+                "atomic-tx-tag",
+            )
+            self._assert_execute_deadlines(1)
+
+            # Mutate runtime properties, reconnect, and verify startup OPTIONS and pool survive on the wire.
+            first_connection.isolation_level = (
+                TransactionOptions.IsolationLevel.SERIALIZABLE
+            )
+            first_connection.timeout = 42.0
+            first_connection.read_only = True
+            connections["default"].close()
+            connections["default"].ensure_connection()
+
+            reconnected = connections["default"].connection
+            self.assertIsNot(reconnected, first_connection)
+            self.assertTrue(reconnected.autocommit)
+            self.assertFalse(reconnected.read_only)
+            self.assertEqual(reconnected.timeout, _CONFIGURED_TIMEOUT_SECONDS)
+            self.assertEqual(
+                reconnected.isolation_level,
+                TransactionOptions.IsolationLevel.REPEATABLE_READ,
+            )
+            self.assertEqual(reconnected.transaction_tag, "atomic-tx-tag")
+            self.assertFalse(reconnected._own_pool)
+            self.assertEqual(len(self._requests_of_type(BatchCreateSessionsRequest)), 1)
+            self.assertEqual(self._requests_of_type(DeleteSessionRequest), [])
+
+            with transaction.atomic(using="default"):
+                with connections["default"].cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE tests_singer SET last_name = %s WHERE id = %s",
+                        ["Reconnected", 1],
+                    )
+
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 2)
+            self.assertEqual(
+                execute_requests[1].transaction.begin.isolation_level,
+                TransactionOptions.IsolationLevel.REPEATABLE_READ,
+            )
+            self.assertEqual(
+                execute_requests[1].request_options.transaction_tag,
+                "atomic-tx-tag",
+            )
+            commit_requests = self._requests_of_type(CommitRequest)
+            self.assertEqual(len(commit_requests), 2)
+            self.assertEqual(
+                commit_requests[1].request_options.transaction_tag,
+                "atomic-tx-tag",
+            )
+            self._assert_execute_deadlines(2)
+
+    def test_falsy_default_options_preserved_across_connect(self):
+        update_sql = "UPDATE tests_singer SET last_name = @a0 WHERE id = @a1"
+        with self._override_connection_settings(
+            "default",
+            options={
+                "read_only": False,
+                "data_boost_enabled": False,
+                "auto_partition_mode": False,
+                "timeout": None,
+            },
+            autocommit=True,
+        ):
+            add_update_count(update_sql, 1)
+
+            with connections["default"].cursor() as cursor:
+                cursor.execute(
+                    "UPDATE tests_singer SET last_name = %s WHERE id = %s",
+                    ["Writable", 1],
+                )
+
+            dbapi_connection = connections["default"].connection
+            self.assertFalse(dbapi_connection.read_only)
+            self.assertFalse(dbapi_connection.data_boost_enabled)
+            self.assertFalse(dbapi_connection.auto_partition_mode)
+            self.assertIsNone(dbapi_connection.timeout)
+
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 1)
+            self.assertIn("read_write", execute_requests[0].transaction.begin)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+            deadlines = self.spanner_service.execute_streaming_sql_deadlines
+            self.assertEqual(len(deadlines), 1)
+            self.assertGreater(deadlines[0], 60.0)

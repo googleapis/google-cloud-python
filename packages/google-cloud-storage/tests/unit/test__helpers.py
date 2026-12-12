@@ -199,6 +199,75 @@ class Test__resolve_client_universe:
                 self._call_fut(client_options)
 
 
+class Test__validate_universe_domain:
+    @staticmethod
+    def _call_fut(universe_domain):
+        from google.cloud.storage._helpers import _validate_universe_domain
+
+        return _validate_universe_domain(universe_domain)
+
+    @pytest.mark.parametrize(
+        "universe_domain",
+        [
+            "googleapis.com",
+            "example.com",
+            "Example.COM",
+            "my-universe.example",
+            "my_universe.example",
+            "a.b.c.d.example",
+            "universe1.example2",
+            "localhost",
+        ],
+    )
+    def test_w_valid_universe_domain(self, universe_domain):
+        assert self._call_fut(universe_domain) is None
+
+    @pytest.mark.parametrize(
+        "universe_domain",
+        [
+            pytest.param(None, id="none"),
+            pytest.param("", id="empty"),
+            pytest.param(" ", id="space"),
+            pytest.param("\t", id="tab"),
+            pytest.param(123, id="not_a_string"),
+            pytest.param(b"example.com", id="bytes"),
+            pytest.param(["example.com"], id="list"),
+            pytest.param("  example.com  ", id="padded"),
+            pytest.param(" example.com", id="leading_space"),
+            pytest.param("example.com ", id="trailing_space"),
+            pytest.param("example.com\n", id="trailing_newline"),
+            pytest.param("\nexample.com", id="leading_newline"),
+            pytest.param("exa mple.com", id="inner_space"),
+            pytest.param("example.com/path", id="slash"),
+            pytest.param("example.com\\path", id="backslash"),
+            pytest.param("user@example.com", id="at_sign"),
+            pytest.param("example.com?query=1", id="question_mark"),
+            pytest.param("example.com#fragment", id="hash"),
+            pytest.param("example.com:443", id="port"),
+            pytest.param("https://example.com", id="scheme"),
+            pytest.param("example.com%2Fpath", id="percent"),
+            pytest.param("example..com", id="empty_label"),
+            pytest.param(".example.com", id="leading_dot"),
+            pytest.param("example.com.", id="trailing_dot"),
+            pytest.param(".", id="dot_only"),
+            pytest.param("ex\u00e4mple.com", id="non_ascii_letter"),
+            pytest.param("example\uff0ecom", id="fullwidth_dot"),
+            pytest.param("\u0661.example.com", id="non_ascii_digit"),
+        ],
+    )
+    def test_w_invalid_universe_domain(self, universe_domain):
+        from google.auth import exceptions
+
+        with pytest.raises(exceptions.InvalidValue) as exc_info:
+            self._call_fut(universe_domain)
+
+        assert isinstance(exc_info.value, ValueError)
+        assert (
+            str(exc_info.value)
+            == "Universe domain must be a valid non-empty domain string."
+        )
+
+
 class Test__validate_signing_credentials_universe_domain:
     @staticmethod
     def _call_fut(client, credentials, api_endpoint=None):

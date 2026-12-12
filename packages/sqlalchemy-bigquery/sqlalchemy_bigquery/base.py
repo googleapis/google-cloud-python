@@ -1357,6 +1357,7 @@ class BigQueryDialect(DefaultDialect):
         credentials_info=None,
         credentials_base64=None,
         list_tables_page_size=1000,
+        client_options=None,
         *args,
         **kwargs,
     ):
@@ -1371,6 +1372,7 @@ class BigQueryDialect(DefaultDialect):
         self.identifier_preparer = self.preparer(self)
         self.dataset_id = None
         self.list_tables_page_size = list_tables_page_size
+        self.client_options = client_options
 
     @classmethod
     def dbapi(cls):
@@ -1435,13 +1437,13 @@ class BigQueryDialect(DefaultDialect):
             # The user is expected to supply a client with
             # create_engine('...', connect_args={'client': bq_client})
             return ([], {})
-
         client = _helpers.create_bigquery_client(
             credentials_path=self.credentials_path,
             credentials_info=self.credentials_info,
             credentials_base64=self.credentials_base64,
             project_id=self.billing_project_id,
             location=self.location,
+            client_options=self.client_options,
         )
         # If the user specified `bigquery://` or `bigquery:///dataset` we need
         # to set the project_id from the client before constructing the job
