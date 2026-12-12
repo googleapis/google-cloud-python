@@ -914,7 +914,10 @@ class BigQueryDDLCompiler(DDLCompiler):
                 if field not in table.c:
                     raise NoSuchColumnError(field)
 
-            clauses.append(f"CLUSTER BY {', '.join(clustering_fields)}")
+            quoted_fields = [
+                self.preparer.format_column(table.c[f]) for f in clustering_fields
+            ]
+            clauses.append(f"CLUSTER BY {', '.join(quoted_fields)}")
 
         if ("description" in bq_opts) or table.comment:
             description = bq_opts.get("description", table.comment)
@@ -1000,7 +1003,7 @@ class BigQueryDDLCompiler(DDLCompiler):
         - Given a table with an 'event_timestamp' and setting time_partitioning.type
         as DAY and by setting 'time_partitioning.field' as 'event_timestamp', the
         function returns:
-        "PARTITION BY TIMESTAMP_TRUNC(event_timestamp, DAY)".
+        "PARTITION BY TIMESTAMP_TRUNC(`event_timestamp`, DAY)".
 
         Current inputs allowed by BQ and covered by this function include:
         * _PARTITIONDATE
@@ -1072,7 +1075,8 @@ class BigQueryDDLCompiler(DDLCompiler):
                 f"{allowed_partitions}, received {partitioning_period}."
             )
 
-        return f"PARTITION BY {trunc_fn}({field}, {partitioning_period})"
+        quoted_field = self.preparer.format_column(table.columns[field])
+        return f"PARTITION BY {trunc_fn}({quoted_field}, {partitioning_period})"
 
     def _process_range_partitioning(
         self, table: Table, range_partitioning: RangePartitioning
@@ -1094,7 +1098,7 @@ class BigQueryDDLCompiler(DDLCompiler):
         - TypeError: If the partitioning range start/end values are not integers.
 
         Example:
-            "PARTITION BY RANGE_BUCKET(zipcode, GENERATE_ARRAY(0, 100000, 10))"
+            "PARTITION BY RANGE_BUCKET(`zipcode`, GENERATE_ARRAY(0, 100000, 10))"
         """
         if range_partitioning.field is None:
             raise AttributeError(
@@ -1125,7 +1129,10 @@ class BigQueryDDLCompiler(DDLCompiler):
 
         default_interval = 1
 
-        return f"PARTITION BY RANGE_BUCKET({range_partitioning.field}, GENERATE_ARRAY({range_.start}, {range_.end}, {range_.interval or default_interval}))"
+        quoted_field = self.preparer.format_column(
+            table.columns[range_partitioning.field]
+        )
+        return f"PARTITION BY RANGE_BUCKET({quoted_field}, GENERATE_ARRAY({range_.start}, {range_.end}, {range_.interval or default_interval}))"
 
     def _process_option_value(self, value):
         """
