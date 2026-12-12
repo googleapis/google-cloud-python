@@ -12,16 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import importlib.util
 import pathlib
+import sys
 
 import pytest
 
-_NOX_CORE_PATH = pathlib.Path(__file__).resolve().parents[1] / "nox_core.py"
-_SPEC = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
-assert _SPEC is not None and _SPEC.loader is not None
-nox_core = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(nox_core)
+_REPO_ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+import nox_core  # noqa: E402
 
 
 def test_python_version_constants_invariants():
@@ -120,44 +120,3 @@ def test_get_constraints_path_ignores_directories(tmp_path: pathlib.Path):
 
     result = nox_core.get_constraints_path(tmp_path, "3.12")
     assert result == tmp_path / "constraints-default.txt"
-
-
-@pytest.mark.parametrize("depth", [1, 2, 6])
-def test_nox_core_loader_finds_ancestor(tmp_path: pathlib.Path, depth: int):
-    repo_root = tmp_path
-    root_nox_core = repo_root / "nox_core.py"
-    root_nox_core.write_text("VALUE = 42\n", encoding="utf-8")
-
-    nested = repo_root
-    for idx in range(depth):
-        nested = nested / f"dir_{idx}"
-    nested.mkdir(parents=True)
-
-    found = next(
-        (
-            parent / "nox_core.py"
-            for parent in [nested, *nested.parents]
-            if (parent / "nox_core.py").is_file()
-        ),
-        None,
-    )
-    assert found == root_nox_core
-
-    spec = importlib.util.spec_from_file_location("test_loaded_nox_core", found)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert mod.VALUE == 42
-
-
-def test_nox_core_loader_missing_raises(tmp_path: pathlib.Path):
-    found = next(
-        (
-            parent / "nox_core.py"
-            for parent in [tmp_path, *tmp_path.parents]
-            if (parent / "nox_core.py").is_file()
-        ),
-        None,
-    )
-    # Only assert missing within tmp_path subtree (repo_root is outside tmp_path).
-    assert found is None or tmp_path not in found.parents
