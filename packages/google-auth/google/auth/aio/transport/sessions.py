@@ -48,6 +48,7 @@ _LOGGER = logging.getLogger(__name__)
 # Tracks the internal aiohttp installation and usage
 try:
     from google.auth.aio.transport.aiohttp import Request as AiohttpRequest
+    from google.auth.aio.transport.aiohttp import _MutualTlsTCPConnector
 
     AIOHTTP_INSTALLED = True
 except ImportError:  # pragma: NO COVER
@@ -323,7 +324,8 @@ class AsyncAuthorizedSession:
         This method configures mTLS if client certificates are explicitly enabled
         (via GOOGLE_API_USE_CLIENT_CERTIFICATE=true) or auto-enabled (when the env
         variable is unset and workload certificates are discovered). In these cases,
-        the underlying transport will be reconfigured to use mTLS.
+        the underlying transport will be reconfigured to use mTLS for HTTPS mTLS
+        endpoints.
 
         Note: This function does nothing if the `aiohttp` library is not
         installed.
@@ -368,7 +370,7 @@ class AsyncAuthorizedSession:
                             ssl_context = await mtls._run_in_executor(
                                 mtls.make_client_cert_ssl_context, cert, key
                             )
-                            connector = aiohttp.TCPConnector(ssl=ssl_context)
+                            connector = _MutualTlsTCPConnector(ssl_context)
                             new_session = aiohttp.ClientSession(connector=connector)
 
                             old_auth_request = self._auth_request

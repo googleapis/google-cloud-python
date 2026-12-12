@@ -16,6 +16,7 @@
 
 import asyncio
 import logging
+import ssl
 from typing import TYPE_CHECKING, AsyncGenerator, Mapping, Optional, Union
 
 try:
@@ -28,6 +29,7 @@ except ImportError as caught_exc:  # pragma: NO COVER
 from google.auth import _helpers, exceptions
 from google.auth.aio import _helpers as _helpers_async
 from google.auth.aio import transport
+from google.auth.transport import _mtls_helper
 
 if TYPE_CHECKING:  # pragma: NO COVER
     from aiohttp import ClientTimeout  # type: ignore
@@ -39,6 +41,36 @@ else:
         ClientTimeout = None
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class _MutualTlsTCPConnector(aiohttp.TCPConnector):
+    """TCPConnector that applies a client certificate SSL context only to
+    HTTPS mTLS endpoints.
+
+    All other HTTPS requests use standard TLS verification (or any explicit
+    request-level or connector-level ``ssl`` configuration).
+
+    Args:
+        mtls_ssl_context (ssl.SSLContext): The SSL context configured with
+            the client certificate and private key for mTLS endpoints.
+        **kwargs: Additional keyword arguments forwarded to
+            :class:`aiohttp.TCPConnector`.
+    """
+
+    def __init__(self, mtls_ssl_context: ssl.SSLContext, **kwargs):
+        self._mtls_ssl_context = mtls_ssl_context
+        super().__init__(**kwargs)
+
+    def _get_ssl_context(
+        self, req: "aiohttp.ClientRequest"
+    ) -> Optional[ssl.SSLContext]:
+        if not req.is_ssl():
+            return None
+        if (req.ssl is None or req.ssl is True) and _mtls_helper.is_https_mtls_url(
+            str(req.url)
+        ):
+            return self._mtls_ssl_context
+        return super()._get_ssl_context(req)
 
 
 class Response(transport.Response):
@@ -209,9 +241,9 @@ class Request(transport.Request):
         Clones the connection settings, trace configurations, and session defaults
         (headers, cookies, basic auth, and timeouts).
 
-        Only standard `aiohttp.TCPConnector` and `aiohttp.UnixConnector` connectors
-        are supported. The DNS resolver is not copied to avoid closing shared resolver
-        resources.
+        Only standard `aiohttp.TCPConnector` (including internal mTLS TCP
+        connectors) and `aiohttp.UnixConnector` connectors are supported. The
+        DNS resolver is not copied to avoid closing shared resolver resources.
 
         Returns:
             google.auth.aio.transport.aiohttp.Request: A new request adapter.
@@ -242,13 +274,22 @@ class Request(transport.Request):
                 # We explicitly do not copy the resolver. The connector
                 # owns the resolver, and closing the cloned session would
                 # close the shared resolver, breaking the original session.
-                session_kwargs["connector"] = aiohttp.TCPConnector(
-                    ssl=getattr(orig_connector, "_ssl", None),  # type: ignore
-                    limit=getattr(orig_connector, "_limit", 100),
-                    limit_per_host=getattr(orig_connector, "_limit_per_host", 0),
-                    force_close=getattr(orig_connector, "_force_close", False),
-                    local_addr=_helpers_async._get_local_addr(orig_connector),
-                )
+                connector_kwargs: dict = {
+                    "ssl": getattr(orig_connector, "_ssl", None),
+                    "limit": getattr(orig_connector, "_limit", 100),
+                    "limit_per_host": getattr(orig_connector, "_limit_per_host", 0),
+                    "force_close": getattr(orig_connector, "_force_close", False),
+                    "local_addr": _helpers_async._get_local_addr(orig_connector),
+                }
+                if isinstance(orig_connector, _MutualTlsTCPConnector):
+                    session_kwargs["connector"] = _MutualTlsTCPConnector(
+                        orig_connector._mtls_ssl_context,
+                        **connector_kwargs,
+                    )
+                else:
+                    session_kwargs["connector"] = aiohttp.TCPConnector(
+                        **connector_kwargs
+                    )
             elif getattr(aiohttp, "UnixConnector", None) and isinstance(
                 orig_connector, getattr(aiohttp, "UnixConnector")
             ):

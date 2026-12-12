@@ -2927,3 +2927,42 @@ class TestSpiffeWorkloadPolling(object):
             _mtls_helper._get_workload_cert_and_key()
 
         mock_sleep.assert_not_called()
+
+
+class TestIsHttpsMtlsUrl(object):
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://storage.mtls.googleapis.com/v1",
+            "HTTPS://STORAGE.MTLS.GOOGLEAPIS.COM:443/v1",
+            "https://storage.mtls.googleapis.com./v1",
+            "https://iamcredentials.mtls.sandbox.googleapis.com/v1",
+            "https://storage.p.googleapis.com/b/bucket",
+            "https://service-123.us-central1.mtls.run.app/v1",
+            "https://mtls.googleapis.com/",
+        ],
+    )
+    def test_true_cases(self, url):
+        assert _mtls_helper.is_https_mtls_url(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://storage.mtls.googleapis.com/v1",
+            "wss://storage.mtls.googleapis.com/ws",
+            "https://storage.googleapis.com/v1",
+            "https://storage.googleapis.com/bucket/mtls.googleapis.com",
+            "https://notmtls.googleapis.com/v1",
+            "https://storage.mtls.googleapis.com.example.com/v1",
+            "https://storage.mtls.googleapis.com@example.com/v1",
+            "https://storage.custom-universe.example/v1",
+            "https://example.com/",
+            "https://[invalid",
+            "",
+            None,
+            123,
+            b"https://storage.mtls.googleapis.com/v1",
+        ],
+    )
+    def test_false_cases(self, url):
+        assert _mtls_helper.is_https_mtls_url(url) is False
