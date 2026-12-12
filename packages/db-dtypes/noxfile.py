@@ -231,7 +231,9 @@ def default(session, tests_path):
     # Install all test dependencies, then install this package in-place.
 
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 
@@ -256,7 +258,9 @@ def default(session, tests_path):
 
 def prerelease(session, tests_path):
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
 
     # PyArrow prerelease packages are published to an alternative PyPI host.
@@ -294,9 +298,12 @@ def prerelease(session, tests_path):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing",
+            UNIT_TEST_PYTHON_VERSIONS[0],
+            lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
+            include_default=False,
+        ),
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -388,7 +395,9 @@ def install_systemtest_dependencies(session, *constraints):
 def system(session):
     """Run the system test suite."""
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")
@@ -539,7 +548,9 @@ def core_deps_from_source(session, protobuf_implementation):
     rather than pulling the dependencies from PyPI.
     """
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 
