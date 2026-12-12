@@ -26,6 +26,7 @@ from google.cloud.spanner_v1 import (
 from google.cloud.spanner_v1._async.transaction import Transaction as AsyncTransaction
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.transaction import Transaction
+from tests._helpers import is_multiplexed_enabled
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
@@ -219,6 +220,56 @@ class TestAbortedTransaction(MockServerTestBase):
 
         do_commit()
 
+    def test_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
+        self,
+    ):
+        sql = "update my_table set my_col=1 where id=2"
+        add_update_count(sql, 1)
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+
+        attempts = 0
+
+        def _execute_update_with_pre_begin_abort(transaction: Transaction):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                add_error(SpannerServicer.ExecuteSql.__name__, aborted_status())
+            transaction.execute_update(sql)
+
+        self.database.run_in_transaction(_execute_update_with_pre_begin_abort)
+        self.assertEqual(attempts, 4)
+
+        commit_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, CommitRequest)
+        ]
+        execute_sql_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, ExecuteSqlRequest)
+        ]
+        self.assertEqual(len(commit_requests), 3)
+        self.assertEqual(len(execute_sql_requests), 4)
+
+        previous_ids = [
+            request.transaction.begin.read_write.multiplexed_session_previous_transaction_id
+            for request in execute_sql_requests
+        ]
+        if is_multiplexed_enabled(TransactionType.READ_WRITE):
+            self.assertEqual(
+                previous_ids,
+                [
+                    b"",
+                    commit_requests[0].transaction_id,
+                    commit_requests[0].transaction_id,
+                    commit_requests[1].transaction_id,
+                ],
+            )
+        else:
+            self.assertEqual(previous_ids, [b"", b"", b"", b""])
+
 
 class TestAbortedTransactionAsync(AsyncMockServerTestBase):
     async def test_async_run_in_transaction_commit_aborted(self):
@@ -366,6 +417,59 @@ class TestAbortedTransactionAsync(AsyncMockServerTestBase):
             [CommitRequest, CommitRequest],
             TransactionType.READ_WRITE,
         )
+
+    async def test_async_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
+        self,
+    ):
+        sql = "update my_table set my_col=1 where id=2"
+        add_update_count(sql, 1)
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+
+        attempts = 0
+
+        async def _async_execute_update_with_pre_begin_abort(
+            transaction: AsyncTransaction,
+        ):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                add_error(SpannerServicer.ExecuteSql.__name__, aborted_status())
+            await transaction.execute_update(sql)
+
+        database = await self.get_database()
+        await database.run_in_transaction(_async_execute_update_with_pre_begin_abort)
+        self.assertEqual(attempts, 4)
+
+        commit_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, CommitRequest)
+        ]
+        execute_sql_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, ExecuteSqlRequest)
+        ]
+        self.assertEqual(len(commit_requests), 3)
+        self.assertEqual(len(execute_sql_requests), 4)
+
+        previous_ids = [
+            request.transaction.begin.read_write.multiplexed_session_previous_transaction_id
+            for request in execute_sql_requests
+        ]
+        if is_multiplexed_enabled(TransactionType.READ_WRITE):
+            self.assertEqual(
+                previous_ids,
+                [
+                    b"",
+                    commit_requests[0].transaction_id,
+                    commit_requests[0].transaction_id,
+                    commit_requests[1].transaction_id,
+                ],
+            )
+        else:
+            self.assertEqual(previous_ids, [b"", b"", b"", b""])
 
 
 def _insert_mutations(transaction: Transaction):

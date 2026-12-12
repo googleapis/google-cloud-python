@@ -26,6 +26,11 @@ from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streamin
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.requests import AuthorizedSession  # type: ignore
+from google.cloud.location import locations_pb2  # type: ignore
+from google.iam.v1 import (
+    iam_policy_pb2,  # type: ignore
+    policy_pb2,  # type: ignore
+)
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
@@ -82,11 +87,27 @@ class CloudBuildRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_batch_create_bitbucket_server_connected_repositories(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_create_bitbucket_server_connected_repositories(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_cancel_build(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_cancel_build(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_create_bitbucket_server_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_bitbucket_server_config(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -106,6 +127,14 @@ class CloudBuildRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_git_hub_enterprise_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_git_hub_enterprise_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_create_worker_pool(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -114,15 +143,39 @@ class CloudBuildRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_delete_bitbucket_server_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_bitbucket_server_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_delete_build_trigger(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
+
+            def pre_delete_git_hub_enterprise_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_git_hub_enterprise_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
 
             def pre_delete_worker_pool(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_delete_worker_pool(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_bitbucket_server_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_bitbucket_server_config(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -150,11 +203,35 @@ class CloudBuildRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_git_hub_enterprise_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_git_hub_enterprise_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_worker_pool(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_get_worker_pool(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_bitbucket_server_configs(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_bitbucket_server_configs(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_bitbucket_server_repositories(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_bitbucket_server_repositories(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -174,6 +251,14 @@ class CloudBuildRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_git_hub_enterprise_configs(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_git_hub_enterprise_configs(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_worker_pools(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -182,6 +267,14 @@ class CloudBuildRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_receive_git_hub_dot_com_webhook(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def pre_receive_regional_webhook(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
             def pre_receive_trigger_webhook(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -189,6 +282,14 @@ class CloudBuildRestInterceptor:
             def post_receive_trigger_webhook(self, response):
                 logging.log(f"Received response: {response}")
                 return response
+
+            def pre_receive_webhook(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def pre_remove_bitbucket_server_connected_repository(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
 
             def pre_retry_build(self, request, metadata):
                 logging.log(f"Received request: {request}")
@@ -206,11 +307,27 @@ class CloudBuildRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_update_bitbucket_server_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_bitbucket_server_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_update_build_trigger(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_update_build_trigger(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_git_hub_enterprise_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_git_hub_enterprise_config(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -274,6 +391,55 @@ class CloudBuildRestInterceptor:
         """
         return response, metadata
 
+    def pre_batch_create_bitbucket_server_connected_repositories(
+        self,
+        request: cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_create_bitbucket_server_connected_repositories
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_batch_create_bitbucket_server_connected_repositories(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for batch_create_bitbucket_server_connected_repositories
+
+        DEPRECATED. Please use the `post_batch_create_bitbucket_server_connected_repositories_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_batch_create_bitbucket_server_connected_repositories` interceptor runs
+        before the `post_batch_create_bitbucket_server_connected_repositories_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_create_bitbucket_server_connected_repositories_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for batch_create_bitbucket_server_connected_repositories
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_batch_create_bitbucket_server_connected_repositories_with_metadata`
+        interceptor in new development instead of the `post_batch_create_bitbucket_server_connected_repositories` interceptor.
+        When both interceptors are used, this `post_batch_create_bitbucket_server_connected_repositories_with_metadata` interceptor runs after the
+        `post_batch_create_bitbucket_server_connected_repositories` interceptor. The (possibly modified) response returned by
+        `post_batch_create_bitbucket_server_connected_repositories` will be passed to
+        `post_batch_create_bitbucket_server_connected_repositories_with_metadata`.
+        """
+        return response, metadata
+
     def pre_cancel_build(
         self,
         request: cloudbuild.CancelBuildRequest,
@@ -315,6 +481,55 @@ class CloudBuildRestInterceptor:
         `post_cancel_build` interceptor. The (possibly modified) response returned by
         `post_cancel_build` will be passed to
         `post_cancel_build_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_create_bitbucket_server_config(
+        self,
+        request: cloudbuild.CreateBitbucketServerConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.CreateBitbucketServerConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_bitbucket_server_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_create_bitbucket_server_config(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for create_bitbucket_server_config
+
+        DEPRECATED. Please use the `post_create_bitbucket_server_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_create_bitbucket_server_config` interceptor runs
+        before the `post_create_bitbucket_server_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_bitbucket_server_config_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_bitbucket_server_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_create_bitbucket_server_config_with_metadata`
+        interceptor in new development instead of the `post_create_bitbucket_server_config` interceptor.
+        When both interceptors are used, this `post_create_bitbucket_server_config_with_metadata` interceptor runs after the
+        `post_create_bitbucket_server_config` interceptor. The (possibly modified) response returned by
+        `post_create_bitbucket_server_config` will be passed to
+        `post_create_bitbucket_server_config_with_metadata`.
         """
         return response, metadata
 
@@ -412,6 +627,55 @@ class CloudBuildRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_git_hub_enterprise_config(
+        self,
+        request: cloudbuild.CreateGitHubEnterpriseConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.CreateGitHubEnterpriseConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_git_hub_enterprise_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_create_git_hub_enterprise_config(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for create_git_hub_enterprise_config
+
+        DEPRECATED. Please use the `post_create_git_hub_enterprise_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_create_git_hub_enterprise_config` interceptor runs
+        before the `post_create_git_hub_enterprise_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_git_hub_enterprise_config_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_git_hub_enterprise_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_create_git_hub_enterprise_config_with_metadata`
+        interceptor in new development instead of the `post_create_git_hub_enterprise_config` interceptor.
+        When both interceptors are used, this `post_create_git_hub_enterprise_config_with_metadata` interceptor runs after the
+        `post_create_git_hub_enterprise_config` interceptor. The (possibly modified) response returned by
+        `post_create_git_hub_enterprise_config` will be passed to
+        `post_create_git_hub_enterprise_config_with_metadata`.
+        """
+        return response, metadata
+
     def pre_create_worker_pool(
         self,
         request: cloudbuild.CreateWorkerPoolRequest,
@@ -460,6 +724,55 @@ class CloudBuildRestInterceptor:
         """
         return response, metadata
 
+    def pre_delete_bitbucket_server_config(
+        self,
+        request: cloudbuild.DeleteBitbucketServerConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.DeleteBitbucketServerConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_bitbucket_server_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_delete_bitbucket_server_config(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_bitbucket_server_config
+
+        DEPRECATED. Please use the `post_delete_bitbucket_server_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_delete_bitbucket_server_config` interceptor runs
+        before the `post_delete_bitbucket_server_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_bitbucket_server_config_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_bitbucket_server_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_delete_bitbucket_server_config_with_metadata`
+        interceptor in new development instead of the `post_delete_bitbucket_server_config` interceptor.
+        When both interceptors are used, this `post_delete_bitbucket_server_config_with_metadata` interceptor runs after the
+        `post_delete_bitbucket_server_config` interceptor. The (possibly modified) response returned by
+        `post_delete_bitbucket_server_config` will be passed to
+        `post_delete_bitbucket_server_config_with_metadata`.
+        """
+        return response, metadata
+
     def pre_delete_build_trigger(
         self,
         request: cloudbuild.DeleteBuildTriggerRequest,
@@ -473,6 +786,55 @@ class CloudBuildRestInterceptor:
         before they are sent to the CloudBuild server.
         """
         return request, metadata
+
+    def pre_delete_git_hub_enterprise_config(
+        self,
+        request: cloudbuild.DeleteGitHubEnterpriseConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.DeleteGitHubEnterpriseConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_git_hub_enterprise_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_delete_git_hub_enterprise_config(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_git_hub_enterprise_config
+
+        DEPRECATED. Please use the `post_delete_git_hub_enterprise_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_delete_git_hub_enterprise_config` interceptor runs
+        before the `post_delete_git_hub_enterprise_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_git_hub_enterprise_config_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_git_hub_enterprise_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_delete_git_hub_enterprise_config_with_metadata`
+        interceptor in new development instead of the `post_delete_git_hub_enterprise_config` interceptor.
+        When both interceptors are used, this `post_delete_git_hub_enterprise_config_with_metadata` interceptor runs after the
+        `post_delete_git_hub_enterprise_config` interceptor. The (possibly modified) response returned by
+        `post_delete_git_hub_enterprise_config` will be passed to
+        `post_delete_git_hub_enterprise_config_with_metadata`.
+        """
+        return response, metadata
 
     def pre_delete_worker_pool(
         self,
@@ -519,6 +881,57 @@ class CloudBuildRestInterceptor:
         `post_delete_worker_pool` interceptor. The (possibly modified) response returned by
         `post_delete_worker_pool` will be passed to
         `post_delete_worker_pool_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_bitbucket_server_config(
+        self,
+        request: cloudbuild.GetBitbucketServerConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.GetBitbucketServerConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_bitbucket_server_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_get_bitbucket_server_config(
+        self, response: cloudbuild.BitbucketServerConfig
+    ) -> cloudbuild.BitbucketServerConfig:
+        """Post-rpc interceptor for get_bitbucket_server_config
+
+        DEPRECATED. Please use the `post_get_bitbucket_server_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_get_bitbucket_server_config` interceptor runs
+        before the `post_get_bitbucket_server_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_bitbucket_server_config_with_metadata(
+        self,
+        response: cloudbuild.BitbucketServerConfig,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.BitbucketServerConfig, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for get_bitbucket_server_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_get_bitbucket_server_config_with_metadata`
+        interceptor in new development instead of the `post_get_bitbucket_server_config` interceptor.
+        When both interceptors are used, this `post_get_bitbucket_server_config_with_metadata` interceptor runs after the
+        `post_get_bitbucket_server_config` interceptor. The (possibly modified) response returned by
+        `post_get_bitbucket_server_config` will be passed to
+        `post_get_bitbucket_server_config_with_metadata`.
         """
         return response, metadata
 
@@ -665,6 +1078,57 @@ class CloudBuildRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_git_hub_enterprise_config(
+        self,
+        request: cloudbuild.GetGitHubEnterpriseConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.GetGitHubEnterpriseConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_git_hub_enterprise_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_get_git_hub_enterprise_config(
+        self, response: cloudbuild.GitHubEnterpriseConfig
+    ) -> cloudbuild.GitHubEnterpriseConfig:
+        """Post-rpc interceptor for get_git_hub_enterprise_config
+
+        DEPRECATED. Please use the `post_get_git_hub_enterprise_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_get_git_hub_enterprise_config` interceptor runs
+        before the `post_get_git_hub_enterprise_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_git_hub_enterprise_config_with_metadata(
+        self,
+        response: cloudbuild.GitHubEnterpriseConfig,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.GitHubEnterpriseConfig, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for get_git_hub_enterprise_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_get_git_hub_enterprise_config_with_metadata`
+        interceptor in new development instead of the `post_get_git_hub_enterprise_config` interceptor.
+        When both interceptors are used, this `post_get_git_hub_enterprise_config_with_metadata` interceptor runs after the
+        `post_get_git_hub_enterprise_config` interceptor. The (possibly modified) response returned by
+        `post_get_git_hub_enterprise_config` will be passed to
+        `post_get_git_hub_enterprise_config_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_worker_pool(
         self,
         request: cloudbuild.GetWorkerPoolRequest,
@@ -710,6 +1174,110 @@ class CloudBuildRestInterceptor:
         `post_get_worker_pool` interceptor. The (possibly modified) response returned by
         `post_get_worker_pool` will be passed to
         `post_get_worker_pool_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_bitbucket_server_configs(
+        self,
+        request: cloudbuild.ListBitbucketServerConfigsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.ListBitbucketServerConfigsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_bitbucket_server_configs
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_list_bitbucket_server_configs(
+        self, response: cloudbuild.ListBitbucketServerConfigsResponse
+    ) -> cloudbuild.ListBitbucketServerConfigsResponse:
+        """Post-rpc interceptor for list_bitbucket_server_configs
+
+        DEPRECATED. Please use the `post_list_bitbucket_server_configs_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_list_bitbucket_server_configs` interceptor runs
+        before the `post_list_bitbucket_server_configs_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_bitbucket_server_configs_with_metadata(
+        self,
+        response: cloudbuild.ListBitbucketServerConfigsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.ListBitbucketServerConfigsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_bitbucket_server_configs
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_list_bitbucket_server_configs_with_metadata`
+        interceptor in new development instead of the `post_list_bitbucket_server_configs` interceptor.
+        When both interceptors are used, this `post_list_bitbucket_server_configs_with_metadata` interceptor runs after the
+        `post_list_bitbucket_server_configs` interceptor. The (possibly modified) response returned by
+        `post_list_bitbucket_server_configs` will be passed to
+        `post_list_bitbucket_server_configs_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_bitbucket_server_repositories(
+        self,
+        request: cloudbuild.ListBitbucketServerRepositoriesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.ListBitbucketServerRepositoriesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_bitbucket_server_repositories
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_list_bitbucket_server_repositories(
+        self, response: cloudbuild.ListBitbucketServerRepositoriesResponse
+    ) -> cloudbuild.ListBitbucketServerRepositoriesResponse:
+        """Post-rpc interceptor for list_bitbucket_server_repositories
+
+        DEPRECATED. Please use the `post_list_bitbucket_server_repositories_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_list_bitbucket_server_repositories` interceptor runs
+        before the `post_list_bitbucket_server_repositories_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_bitbucket_server_repositories_with_metadata(
+        self,
+        response: cloudbuild.ListBitbucketServerRepositoriesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.ListBitbucketServerRepositoriesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_bitbucket_server_repositories
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_list_bitbucket_server_repositories_with_metadata`
+        interceptor in new development instead of the `post_list_bitbucket_server_repositories` interceptor.
+        When both interceptors are used, this `post_list_bitbucket_server_repositories_with_metadata` interceptor runs after the
+        `post_list_bitbucket_server_repositories` interceptor. The (possibly modified) response returned by
+        `post_list_bitbucket_server_repositories` will be passed to
+        `post_list_bitbucket_server_repositories_with_metadata`.
         """
         return response, metadata
 
@@ -809,6 +1377,58 @@ class CloudBuildRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_git_hub_enterprise_configs(
+        self,
+        request: cloudbuild.ListGithubEnterpriseConfigsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.ListGithubEnterpriseConfigsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_git_hub_enterprise_configs
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_list_git_hub_enterprise_configs(
+        self, response: cloudbuild.ListGithubEnterpriseConfigsResponse
+    ) -> cloudbuild.ListGithubEnterpriseConfigsResponse:
+        """Post-rpc interceptor for list_git_hub_enterprise_configs
+
+        DEPRECATED. Please use the `post_list_git_hub_enterprise_configs_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_list_git_hub_enterprise_configs` interceptor runs
+        before the `post_list_git_hub_enterprise_configs_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_git_hub_enterprise_configs_with_metadata(
+        self,
+        response: cloudbuild.ListGithubEnterpriseConfigsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.ListGithubEnterpriseConfigsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_git_hub_enterprise_configs
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_list_git_hub_enterprise_configs_with_metadata`
+        interceptor in new development instead of the `post_list_git_hub_enterprise_configs` interceptor.
+        When both interceptors are used, this `post_list_git_hub_enterprise_configs_with_metadata` interceptor runs after the
+        `post_list_git_hub_enterprise_configs` interceptor. The (possibly modified) response returned by
+        `post_list_git_hub_enterprise_configs` will be passed to
+        `post_list_git_hub_enterprise_configs_with_metadata`.
+        """
+        return response, metadata
+
     def pre_list_worker_pools(
         self,
         request: cloudbuild.ListWorkerPoolsRequest,
@@ -858,6 +1478,32 @@ class CloudBuildRestInterceptor:
         `post_list_worker_pools_with_metadata`.
         """
         return response, metadata
+
+    def pre_receive_git_hub_dot_com_webhook(
+        self,
+        request: cloudbuild.WebhookRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[cloudbuild.WebhookRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for receive_git_hub_dot_com_webhook
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def pre_receive_regional_webhook(
+        self,
+        request: cloudbuild.RegionalWebhookRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.RegionalWebhookRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for receive_regional_webhook
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
 
     def pre_receive_trigger_webhook(
         self,
@@ -909,6 +1555,33 @@ class CloudBuildRestInterceptor:
         `post_receive_trigger_webhook_with_metadata`.
         """
         return response, metadata
+
+    def pre_receive_webhook(
+        self,
+        request: cloudbuild.WebhookRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[cloudbuild.WebhookRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for receive_webhook
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def pre_remove_bitbucket_server_connected_repository(
+        self,
+        request: cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for remove_bitbucket_server_connected_repository
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
 
     def pre_retry_build(
         self,
@@ -1004,6 +1677,55 @@ class CloudBuildRestInterceptor:
         """
         return response, metadata
 
+    def pre_update_bitbucket_server_config(
+        self,
+        request: cloudbuild.UpdateBitbucketServerConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.UpdateBitbucketServerConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_bitbucket_server_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_update_bitbucket_server_config(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for update_bitbucket_server_config
+
+        DEPRECATED. Please use the `post_update_bitbucket_server_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_update_bitbucket_server_config` interceptor runs
+        before the `post_update_bitbucket_server_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_bitbucket_server_config_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_bitbucket_server_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_update_bitbucket_server_config_with_metadata`
+        interceptor in new development instead of the `post_update_bitbucket_server_config` interceptor.
+        When both interceptors are used, this `post_update_bitbucket_server_config_with_metadata` interceptor runs after the
+        `post_update_bitbucket_server_config` interceptor. The (possibly modified) response returned by
+        `post_update_bitbucket_server_config` will be passed to
+        `post_update_bitbucket_server_config_with_metadata`.
+        """
+        return response, metadata
+
     def pre_update_build_trigger(
         self,
         request: cloudbuild.UpdateBuildTriggerRequest,
@@ -1049,6 +1771,55 @@ class CloudBuildRestInterceptor:
         `post_update_build_trigger` interceptor. The (possibly modified) response returned by
         `post_update_build_trigger` will be passed to
         `post_update_build_trigger_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_git_hub_enterprise_config(
+        self,
+        request: cloudbuild.UpdateGitHubEnterpriseConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloudbuild.UpdateGitHubEnterpriseConfigRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_git_hub_enterprise_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_update_git_hub_enterprise_config(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for update_git_hub_enterprise_config
+
+        DEPRECATED. Please use the `post_update_git_hub_enterprise_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code. This `post_update_git_hub_enterprise_config` interceptor runs
+        before the `post_update_git_hub_enterprise_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_git_hub_enterprise_config_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_git_hub_enterprise_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudBuild server but before it is returned to user code.
+
+        We recommend only using this `post_update_git_hub_enterprise_config_with_metadata`
+        interceptor in new development instead of the `post_update_git_hub_enterprise_config` interceptor.
+        When both interceptors are used, this `post_update_git_hub_enterprise_config_with_metadata` interceptor runs after the
+        `post_update_git_hub_enterprise_config` interceptor. The (possibly modified) response returned by
+        `post_update_git_hub_enterprise_config` will be passed to
+        `post_update_git_hub_enterprise_config_with_metadata`.
         """
         return response, metadata
 
@@ -1099,6 +1870,54 @@ class CloudBuildRestInterceptor:
         `post_update_worker_pool_with_metadata`.
         """
         return response, metadata
+
+    def pre_cancel_operation(
+        self,
+        request: operations_pb2.CancelOperationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        operations_pb2.CancelOperationRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for cancel_operation
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_cancel_operation(self, response: None) -> None:
+        """Post-rpc interceptor for cancel_operation
+
+        Override in a subclass to manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code.
+        """
+        return response
+
+    def pre_get_operation(
+        self,
+        request: operations_pb2.GetOperationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        operations_pb2.GetOperationRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_operation
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudBuild server.
+        """
+        return request, metadata
+
+    def post_get_operation(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for get_operation
+
+        Override in a subclass to manipulate the response
+        after it is returned by the CloudBuild server but before
+        it is returned to user code.
+        """
+        return response
 
 
 @dataclasses.dataclass
@@ -1401,6 +2220,166 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                 )
             return resp
 
+    class _BatchCreateBitbucketServerConnectedRepositories(
+        _BaseCloudBuildRestTransport._BaseBatchCreateBitbucketServerConnectedRepositories,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CloudBuildRestTransport.BatchCreateBitbucketServerConnectedRepositories"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the batch create bitbucket
+            server connected repositories method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest):
+                        The request object. RPC request object accepted by
+                    BatchCreateBitbucketServerConnectedRepositories
+                    RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseBatchCreateBitbucketServerConnectedRepositories._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_batch_create_bitbucket_server_connected_repositories(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseBatchCreateBitbucketServerConnectedRepositories,
+                    "_BaseBatchCreateBitbucketServerConnectedRepositories__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.BatchCreateBitbucketServerConnectedRepositories",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "BatchCreateBitbucketServerConnectedRepositories",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._BatchCreateBitbucketServerConnectedRepositories._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_batch_create_bitbucket_server_connected_repositories(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_create_bitbucket_server_connected_repositories_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.batch_create_bitbucket_server_connected_repositories",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "BatchCreateBitbucketServerConnectedRepositories",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _CancelBuild(
         _BaseCloudBuildRestTransport._BaseCancelBuild, CloudBuildRestStub
     ):
@@ -1565,6 +2544,161 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                     extra={
                         "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
                         "rpcName": "CancelBuild",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _CreateBitbucketServerConfig(
+        _BaseCloudBuildRestTransport._BaseCreateBitbucketServerConfig,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.CreateBitbucketServerConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.CreateBitbucketServerConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the create bitbucket server
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.CreateBitbucketServerConfigRequest):
+                        The request object. RPC request object accepted by the
+                    CreateBitbucketServerConfig RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseCreateBitbucketServerConfig._get_http_options()
+            request, metadata = self._interceptor.pre_create_bitbucket_server_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseCreateBitbucketServerConfig,
+                    "_BaseCreateBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.CreateBitbucketServerConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "CreateBitbucketServerConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._CreateBitbucketServerConfig._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_create_bitbucket_server_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_create_bitbucket_server_config_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.create_bitbucket_server_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "CreateBitbucketServerConfig",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -1871,6 +3005,161 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                 )
             return resp
 
+    class _CreateGitHubEnterpriseConfig(
+        _BaseCloudBuildRestTransport._BaseCreateGitHubEnterpriseConfig,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.CreateGitHubEnterpriseConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.CreateGitHubEnterpriseConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the create git hub enterprise
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.CreateGitHubEnterpriseConfigRequest):
+                        The request object. RPC request object accepted by
+                    CreateGitHubEnterpriseConfig RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseCreateGitHubEnterpriseConfig._get_http_options()
+            request, metadata = self._interceptor.pre_create_git_hub_enterprise_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseCreateGitHubEnterpriseConfig,
+                    "_BaseCreateGitHubEnterpriseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.CreateGitHubEnterpriseConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "CreateGitHubEnterpriseConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._CreateGitHubEnterpriseConfig._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_create_git_hub_enterprise_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_create_git_hub_enterprise_config_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.create_git_hub_enterprise_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "CreateGitHubEnterpriseConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _CreateWorkerPool(
         _BaseCloudBuildRestTransport._BaseCreateWorkerPool, CloudBuildRestStub
     ):
@@ -2021,6 +3310,159 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                 )
             return resp
 
+    class _DeleteBitbucketServerConfig(
+        _BaseCloudBuildRestTransport._BaseDeleteBitbucketServerConfig,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.DeleteBitbucketServerConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.DeleteBitbucketServerConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete bitbucket server
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.DeleteBitbucketServerConfigRequest):
+                        The request object. RPC request object accepted by
+                    DeleteGitHubEnterpriseConfig RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseDeleteBitbucketServerConfig._get_http_options()
+            request, metadata = self._interceptor.pre_delete_bitbucket_server_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseDeleteBitbucketServerConfig,
+                    "_BaseDeleteBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.DeleteBitbucketServerConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "DeleteBitbucketServerConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._DeleteBitbucketServerConfig._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_delete_bitbucket_server_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_delete_bitbucket_server_config_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.delete_bitbucket_server_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "DeleteBitbucketServerConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteBuildTrigger(
         _BaseCloudBuildRestTransport._BaseDeleteBuildTrigger, CloudBuildRestStub
     ):
@@ -2129,6 +3571,159 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
             # subclass.
             if response.status_code >= 400:
                 raise core_exceptions.from_http_response(response)
+
+    class _DeleteGitHubEnterpriseConfig(
+        _BaseCloudBuildRestTransport._BaseDeleteGitHubEnterpriseConfig,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.DeleteGitHubEnterpriseConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.DeleteGitHubEnterpriseConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete git hub enterprise
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.DeleteGitHubEnterpriseConfigRequest):
+                        The request object. RPC request object accepted by
+                    DeleteGitHubEnterpriseConfig RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseDeleteGitHubEnterpriseConfig._get_http_options()
+            request, metadata = self._interceptor.pre_delete_git_hub_enterprise_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseDeleteGitHubEnterpriseConfig,
+                    "_BaseDeleteGitHubEnterpriseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.DeleteGitHubEnterpriseConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "DeleteGitHubEnterpriseConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._DeleteGitHubEnterpriseConfig._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_delete_git_hub_enterprise_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_delete_git_hub_enterprise_config_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.delete_git_hub_enterprise_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "DeleteGitHubEnterpriseConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
 
     class _DeleteWorkerPool(
         _BaseCloudBuildRestTransport._BaseDeleteWorkerPool, CloudBuildRestStub
@@ -2272,6 +3867,157 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                     extra={
                         "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
                         "rpcName": "DeleteWorkerPool",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetBitbucketServerConfig(
+        _BaseCloudBuildRestTransport._BaseGetBitbucketServerConfig, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.GetBitbucketServerConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.GetBitbucketServerConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloudbuild.BitbucketServerConfig:
+            r"""Call the get bitbucket server
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.GetBitbucketServerConfigRequest):
+                        The request object. RPC request object accepted by the
+                    GetBitbucketServerConfig RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.cloudbuild.BitbucketServerConfig:
+                        BitbucketServerConfig represents the
+                    configuration for a Bitbucket Server.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseGetBitbucketServerConfig._get_http_options()
+            request, metadata = self._interceptor.pre_get_bitbucket_server_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseGetBitbucketServerConfig,
+                    "_BaseGetBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.GetBitbucketServerConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "GetBitbucketServerConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._GetBitbucketServerConfig._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloudbuild.BitbucketServerConfig()
+            pb_resp = cloudbuild.BitbucketServerConfig.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_bitbucket_server_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_bitbucket_server_config_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cloudbuild.BitbucketServerConfig.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.get_bitbucket_server_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "GetBitbucketServerConfig",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -2743,6 +4489,160 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                 )
             return resp
 
+    class _GetGitHubEnterpriseConfig(
+        _BaseCloudBuildRestTransport._BaseGetGitHubEnterpriseConfig, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.GetGitHubEnterpriseConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.GetGitHubEnterpriseConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloudbuild.GitHubEnterpriseConfig:
+            r"""Call the get git hub enterprise
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.GetGitHubEnterpriseConfigRequest):
+                        The request object. RPC request object accepted by
+                    GetGitHubEnterpriseConfig RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.cloudbuild.GitHubEnterpriseConfig:
+                        GitHubEnterpriseConfig represents a
+                    configuration for a GitHub Enterprise
+                    server.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseGetGitHubEnterpriseConfig._get_http_options()
+            request, metadata = self._interceptor.pre_get_git_hub_enterprise_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseGetGitHubEnterpriseConfig,
+                    "_BaseGetGitHubEnterpriseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.GetGitHubEnterpriseConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "GetGitHubEnterpriseConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._GetGitHubEnterpriseConfig._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloudbuild.GitHubEnterpriseConfig()
+            pb_resp = cloudbuild.GitHubEnterpriseConfig.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_git_hub_enterprise_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_get_git_hub_enterprise_config_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cloudbuild.GitHubEnterpriseConfig.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.get_git_hub_enterprise_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "GetGitHubEnterpriseConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetWorkerPool(
         _BaseCloudBuildRestTransport._BaseGetWorkerPool, CloudBuildRestStub
     ):
@@ -2897,6 +4797,323 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                     extra={
                         "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
                         "rpcName": "GetWorkerPool",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListBitbucketServerConfigs(
+        _BaseCloudBuildRestTransport._BaseListBitbucketServerConfigs, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.ListBitbucketServerConfigs")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.ListBitbucketServerConfigsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloudbuild.ListBitbucketServerConfigsResponse:
+            r"""Call the list bitbucket server
+            configs method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.ListBitbucketServerConfigsRequest):
+                        The request object. RPC request object accepted by
+                    ListBitbucketServerConfigs RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.cloudbuild.ListBitbucketServerConfigsResponse:
+                        RPC response object returned by
+                    ListBitbucketServerConfigs RPC method.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseListBitbucketServerConfigs._get_http_options()
+            request, metadata = self._interceptor.pre_list_bitbucket_server_configs(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseListBitbucketServerConfigs,
+                    "_BaseListBitbucketServerConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.ListBitbucketServerConfigs",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ListBitbucketServerConfigs",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._ListBitbucketServerConfigs._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloudbuild.ListBitbucketServerConfigsResponse()
+            pb_resp = cloudbuild.ListBitbucketServerConfigsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_bitbucket_server_configs(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_list_bitbucket_server_configs_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        cloudbuild.ListBitbucketServerConfigsResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.list_bitbucket_server_configs",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ListBitbucketServerConfigs",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListBitbucketServerRepositories(
+        _BaseCloudBuildRestTransport._BaseListBitbucketServerRepositories,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.ListBitbucketServerRepositories")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.ListBitbucketServerRepositoriesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloudbuild.ListBitbucketServerRepositoriesResponse:
+            r"""Call the list bitbucket server
+            repositories method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.ListBitbucketServerRepositoriesRequest):
+                        The request object. RPC request object accepted by
+                    ListBitbucketServerRepositories RPC
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.cloudbuild.ListBitbucketServerRepositoriesResponse:
+                        RPC response object returned by the
+                    ListBitbucketServerRepositories RPC
+                    method.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseListBitbucketServerRepositories._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_list_bitbucket_server_repositories(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseListBitbucketServerRepositories,
+                    "_BaseListBitbucketServerRepositories__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.ListBitbucketServerRepositories",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ListBitbucketServerRepositories",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._ListBitbucketServerRepositories._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloudbuild.ListBitbucketServerRepositoriesResponse()
+            pb_resp = cloudbuild.ListBitbucketServerRepositoriesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_bitbucket_server_repositories(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_list_bitbucket_server_repositories_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        cloudbuild.ListBitbucketServerRepositoriesResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.list_bitbucket_server_repositories",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ListBitbucketServerRepositories",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -3195,6 +5412,162 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                 )
             return resp
 
+    class _ListGitHubEnterpriseConfigs(
+        _BaseCloudBuildRestTransport._BaseListGitHubEnterpriseConfigs,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.ListGitHubEnterpriseConfigs")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.ListGithubEnterpriseConfigsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloudbuild.ListGithubEnterpriseConfigsResponse:
+            r"""Call the list git hub enterprise
+            configs method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.ListGithubEnterpriseConfigsRequest):
+                        The request object. RPC request object accepted by
+                    ListGithubEnterpriseConfigs RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.cloudbuild.ListGithubEnterpriseConfigsResponse:
+                        RPC response object returned by
+                    ListGithubEnterpriseConfigs RPC method.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseListGitHubEnterpriseConfigs._get_http_options()
+            request, metadata = self._interceptor.pre_list_git_hub_enterprise_configs(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseListGitHubEnterpriseConfigs,
+                    "_BaseListGitHubEnterpriseConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.ListGitHubEnterpriseConfigs",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ListGitHubEnterpriseConfigs",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._ListGitHubEnterpriseConfigs._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloudbuild.ListGithubEnterpriseConfigsResponse()
+            pb_resp = cloudbuild.ListGithubEnterpriseConfigsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_git_hub_enterprise_configs(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_list_git_hub_enterprise_configs_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        cloudbuild.ListGithubEnterpriseConfigsResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.list_git_hub_enterprise_configs",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ListGitHubEnterpriseConfigs",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListWorkerPools(
         _BaseCloudBuildRestTransport._BaseListWorkerPools, CloudBuildRestStub
     ):
@@ -3343,6 +5716,229 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                     },
                 )
             return resp
+
+    class _ReceiveGitHubDotComWebhook(
+        _BaseCloudBuildRestTransport._BaseReceiveGitHubDotComWebhook, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.ReceiveGitHubDotComWebhook")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.WebhookRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the receive git hub dot com
+            webhook method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.WebhookRequest):
+                        The request object. RPC request object accepted by the
+                    ReceiveWebhook RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseReceiveGitHubDotComWebhook._get_http_options()
+            request, metadata = self._interceptor.pre_receive_git_hub_dot_com_webhook(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseReceiveGitHubDotComWebhook,
+                    "_BaseReceiveGitHubDotComWebhook__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.ReceiveGitHubDotComWebhook",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ReceiveGitHubDotComWebhook",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._ReceiveGitHubDotComWebhook._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+    class _ReceiveRegionalWebhook(
+        _BaseCloudBuildRestTransport._BaseReceiveRegionalWebhook, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.ReceiveRegionalWebhook")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.RegionalWebhookRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the receive regional webhook method over HTTP.
+
+            Args:
+                request (~.cloudbuild.RegionalWebhookRequest):
+                    The request object. RPC request object accepted by the
+                ReceiveRegionalWebhook RPC method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseReceiveRegionalWebhook._get_http_options()
+            request, metadata = self._interceptor.pre_receive_regional_webhook(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseReceiveRegionalWebhook,
+                    "_BaseReceiveRegionalWebhook__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.ReceiveRegionalWebhook",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ReceiveRegionalWebhook",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._ReceiveRegionalWebhook._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
 
     class _ReceiveTriggerWebhook(
         _BaseCloudBuildRestTransport._BaseReceiveTriggerWebhook, CloudBuildRestStub
@@ -3496,6 +6092,233 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                     },
                 )
             return resp
+
+    class _ReceiveWebhook(
+        _BaseCloudBuildRestTransport._BaseReceiveWebhook, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.ReceiveWebhook")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.WebhookRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the receive webhook method over HTTP.
+
+            Args:
+                request (~.cloudbuild.WebhookRequest):
+                    The request object. RPC request object accepted by the
+                ReceiveWebhook RPC method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = (
+                _BaseCloudBuildRestTransport._BaseReceiveWebhook._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_receive_webhook(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseReceiveWebhook,
+                    "_BaseReceiveWebhook__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.ReceiveWebhook",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "ReceiveWebhook",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._ReceiveWebhook._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+    class _RemoveBitbucketServerConnectedRepository(
+        _BaseCloudBuildRestTransport._BaseRemoveBitbucketServerConnectedRepository,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "CloudBuildRestTransport.RemoveBitbucketServerConnectedRepository"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the remove bitbucket server
+            connected repository method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest):
+                        The request object. RPC request object accepted by
+                    RemoveBitbucketServerConnectedRepository
+                    RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseRemoveBitbucketServerConnectedRepository._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_remove_bitbucket_server_connected_repository(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseRemoveBitbucketServerConnectedRepository,
+                    "_BaseRemoveBitbucketServerConnectedRepository__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.RemoveBitbucketServerConnectedRepository",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "RemoveBitbucketServerConnectedRepository",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._RemoveBitbucketServerConnectedRepository._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
 
     class _RetryBuild(_BaseCloudBuildRestTransport._BaseRetryBuild, CloudBuildRestStub):
         def __hash__(self):
@@ -3794,6 +6617,161 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                 )
             return resp
 
+    class _UpdateBitbucketServerConfig(
+        _BaseCloudBuildRestTransport._BaseUpdateBitbucketServerConfig,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.UpdateBitbucketServerConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.UpdateBitbucketServerConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the update bitbucket server
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.UpdateBitbucketServerConfigRequest):
+                        The request object. RPC request object accepted by the
+                    UpdateBitbucketServerConfig RPC method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseUpdateBitbucketServerConfig._get_http_options()
+            request, metadata = self._interceptor.pre_update_bitbucket_server_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseUpdateBitbucketServerConfig,
+                    "_BaseUpdateBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.UpdateBitbucketServerConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "UpdateBitbucketServerConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._UpdateBitbucketServerConfig._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_bitbucket_server_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_update_bitbucket_server_config_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.update_bitbucket_server_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "UpdateBitbucketServerConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateBuildTrigger(
         _BaseCloudBuildRestTransport._BaseUpdateBuildTrigger, CloudBuildRestStub
     ):
@@ -3940,6 +6918,162 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
                     extra={
                         "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
                         "rpcName": "UpdateBuildTrigger",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _UpdateGitHubEnterpriseConfig(
+        _BaseCloudBuildRestTransport._BaseUpdateGitHubEnterpriseConfig,
+        CloudBuildRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.UpdateGitHubEnterpriseConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: cloudbuild.UpdateGitHubEnterpriseConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the update git hub enterprise
+            config method over HTTP.
+
+                Args:
+                    request (~.cloudbuild.UpdateGitHubEnterpriseConfigRequest):
+                        The request object. RPC request object accepted by
+                    UpdateGitHubEnterpriseConfigRequest RPC
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseCloudBuildRestTransport._BaseUpdateGitHubEnterpriseConfig._get_http_options()
+            request, metadata = self._interceptor.pre_update_git_hub_enterprise_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseUpdateGitHubEnterpriseConfig,
+                    "_BaseUpdateGitHubEnterpriseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.UpdateGitHubEnterpriseConfig",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "UpdateGitHubEnterpriseConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudBuildRestTransport._UpdateGitHubEnterpriseConfig._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_git_hub_enterprise_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_update_git_hub_enterprise_config_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildClient.update_git_hub_enterprise_config",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "UpdateGitHubEnterpriseConfig",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -4105,12 +7239,37 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         return self._ApproveBuild(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def batch_create_bitbucket_server_connected_repositories(
+        self,
+    ) -> Callable[
+        [cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest],
+        operations_pb2.Operation,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchCreateBitbucketServerConnectedRepositories(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def cancel_build(
         self,
     ) -> Callable[[cloudbuild.CancelBuildRequest], cloudbuild.Build]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._CancelBuild(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def create_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.CreateBitbucketServerConfigRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateBitbucketServerConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def create_build(
@@ -4129,12 +7288,36 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         return self._CreateBuildTrigger(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def create_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.CreateGitHubEnterpriseConfigRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateGitHubEnterpriseConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def create_worker_pool(
         self,
     ) -> Callable[[cloudbuild.CreateWorkerPoolRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._CreateWorkerPool(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def delete_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.DeleteBitbucketServerConfigRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteBitbucketServerConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def delete_build_trigger(
@@ -4145,12 +7328,36 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         return self._DeleteBuildTrigger(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def delete_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.DeleteGitHubEnterpriseConfigRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteGitHubEnterpriseConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def delete_worker_pool(
         self,
     ) -> Callable[[cloudbuild.DeleteWorkerPoolRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteWorkerPool(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def get_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.GetBitbucketServerConfigRequest], cloudbuild.BitbucketServerConfig
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetBitbucketServerConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def get_build(self) -> Callable[[cloudbuild.GetBuildRequest], cloudbuild.Build]:
@@ -4179,12 +7386,50 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         )  # type: ignore
 
     @property
+    def get_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.GetGitHubEnterpriseConfigRequest], cloudbuild.GitHubEnterpriseConfig
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetGitHubEnterpriseConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def get_worker_pool(
         self,
     ) -> Callable[[cloudbuild.GetWorkerPoolRequest], cloudbuild.WorkerPool]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetWorkerPool(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def list_bitbucket_server_configs(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListBitbucketServerConfigsRequest],
+        cloudbuild.ListBitbucketServerConfigsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListBitbucketServerConfigs(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def list_bitbucket_server_repositories(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListBitbucketServerRepositoriesRequest],
+        cloudbuild.ListBitbucketServerRepositoriesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListBitbucketServerRepositories(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def list_builds(
@@ -4205,6 +7450,19 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         return self._ListBuildTriggers(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def list_git_hub_enterprise_configs(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListGithubEnterpriseConfigsRequest],
+        cloudbuild.ListGithubEnterpriseConfigsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListGitHubEnterpriseConfigs(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def list_worker_pools(
         self,
     ) -> Callable[
@@ -4213,6 +7471,26 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListWorkerPools(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def receive_git_hub_dot_com_webhook(
+        self,
+    ) -> Callable[[cloudbuild.WebhookRequest], empty_pb2.Empty]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ReceiveGitHubDotComWebhook(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def receive_regional_webhook(
+        self,
+    ) -> Callable[[cloudbuild.RegionalWebhookRequest], empty_pb2.Empty]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ReceiveRegionalWebhook(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def receive_trigger_webhook(
@@ -4224,6 +7502,24 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ReceiveTriggerWebhook(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def receive_webhook(self) -> Callable[[cloudbuild.WebhookRequest], empty_pb2.Empty]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ReceiveWebhook(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def remove_bitbucket_server_connected_repository(
+        self,
+    ) -> Callable[
+        [cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest], empty_pb2.Empty
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._RemoveBitbucketServerConnectedRepository(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def retry_build(
@@ -4242,6 +7538,18 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         return self._RunBuildTrigger(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def update_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.UpdateBitbucketServerConfigRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateBitbucketServerConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def update_build_trigger(
         self,
     ) -> Callable[[cloudbuild.UpdateBuildTriggerRequest], cloudbuild.BuildTrigger]:
@@ -4250,12 +7558,282 @@ class CloudBuildRestTransport(_BaseCloudBuildRestTransport):
         return self._UpdateBuildTrigger(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def update_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.UpdateGitHubEnterpriseConfigRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateGitHubEnterpriseConfig(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def update_worker_pool(
         self,
     ) -> Callable[[cloudbuild.UpdateWorkerPoolRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateWorkerPool(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def cancel_operation(self):
+        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+
+    class _CancelOperation(
+        _BaseCloudBuildRestTransport._BaseCancelOperation, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.CancelOperation")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: operations_pb2.CancelOperationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> None:
+            r"""Call the cancel operation method over HTTP.
+
+            Args:
+                request (operations_pb2.CancelOperationRequest):
+                    The request object for CancelOperation method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = (
+                _BaseCloudBuildRestTransport._BaseCancelOperation._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_cancel_operation(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = json_format.MessageToJson(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.CancelOperation",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "CancelOperation",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._CancelOperation._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            return self._interceptor.post_cancel_operation(None)
+
+    @property
+    def get_operation(self):
+        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+
+    class _GetOperation(
+        _BaseCloudBuildRestTransport._BaseGetOperation, CloudBuildRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudBuildRestTransport.GetOperation")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: operations_pb2.GetOperationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the get operation method over HTTP.
+
+            Args:
+                request (operations_pb2.GetOperationRequest):
+                    The request object for GetOperation method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                operations_pb2.Operation: Response from GetOperation method.
+            """
+
+            http_options = (
+                _BaseCloudBuildRestTransport._BaseGetOperation._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_operation(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudBuildRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = json_format.MessageToJson(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.devtools.cloudbuild_v1.CloudBuildClient.GetOperation",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "GetOperation",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudBuildRestTransport._GetOperation._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            content = response.content.decode("utf-8")
+            resp = operations_pb2.Operation()
+            resp = json_format.Parse(content, resp)
+            resp = self._interceptor.post_get_operation(resp)
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.devtools.cloudbuild_v1.CloudBuildAsyncClient.GetOperation",
+                    extra={
+                        "serviceName": "google.devtools.cloudbuild.v1.CloudBuild",
+                        "rpcName": "GetOperation",
+                        "httpResponse": http_response,
+                        "metadata": http_response["headers"],
+                    },
+                )
+            return resp
 
     @property
     def kind(self) -> str:

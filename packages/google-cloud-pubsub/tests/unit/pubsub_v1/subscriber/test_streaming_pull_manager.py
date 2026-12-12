@@ -1323,12 +1323,11 @@ def test_open(heartbeater, dispatcher, leaser, background_consumer, resumable_bi
     leaser.return_value.start.assert_called_once()
     assert manager.leaser == leaser.return_value
 
-    if streaming_pull_manager._SHOULD_USE_ON_FATAL_ERROR_CALLBACK:
-        background_consumer.assert_called_once_with(
-            manager._rpc, manager._on_response, manager._on_fatal_exception
-        )
-    else:
-        background_consumer.assert_called_once_with(manager._rpc, manager._on_response)
+    background_consumer.assert_called_once_with(
+        manager._rpc,
+        manager._on_response,
+        on_fatal_exception=manager._on_fatal_exception,
+    )
 
     background_consumer.return_value.start.assert_called_once()
     assert manager._consumer == background_consumer.return_value
@@ -1370,6 +1369,40 @@ def test_open_has_been_closed():
 
     with pytest.raises(ValueError, match="closed"):
         manager.open(mock.sentinel.callback, mock.sentinel.on_callback_error)
+
+
+@mock.patch("google.api_core.bidi.ResumableBidiRpc", autospec=True)
+@mock.patch("google.api_core.bidi.BackgroundConsumer", autospec=True)
+@mock.patch("google.cloud.pubsub_v1.subscriber._protocol.leaser.Leaser", autospec=True)
+@mock.patch(
+    "google.cloud.pubsub_v1.subscriber._protocol.dispatcher.Dispatcher", autospec=True
+)
+@mock.patch(
+    "google.cloud.pubsub_v1.subscriber._protocol.heartbeater.Heartbeater", autospec=True
+)
+def test_open_fatal_error_during_consumer_start(
+    heartbeater, dispatcher, leaser, background_consumer, resumable_bidi_rpc
+):
+    manager = make_manager()
+    shutdown_done = threading.Event()
+    close_callback = mock.Mock(side_effect=lambda *_: shutdown_done.set())
+    manager.add_close_callback(close_callback)
+    startup_error = RuntimeError("fatal startup error")
+
+    def fail_immediately():
+        on_fatal = background_consumer.call_args.kwargs["on_fatal_exception"]
+        on_fatal(startup_error)
+        assert shutdown_done.wait(timeout=3)
+
+    background_consumer.return_value.start.side_effect = fail_immediately
+
+    manager.open(mock.sentinel.callback, mock.sentinel.on_callback_error)
+
+    leaser.return_value.start.assert_called_once()
+    leaser.return_value.stop.assert_called_once()
+    heartbeater.return_value.start.assert_called_once()
+    heartbeater.return_value.stop.assert_called_once()
+    close_callback.assert_called_once_with(manager, startup_error)
 
 
 def make_running_manager(
@@ -1437,20 +1470,101 @@ def test_closes_on_fatal_consumer_error():
         heartbeater,
         scheduler,
     ) = make_running_manager()
+    shutdown_done = threading.Event()
+    close_callback = mock.Mock(side_effect=lambda *_: shutdown_done.set())
+    manager.add_close_callback(close_callback)
 
-    if streaming_pull_manager._SHOULD_USE_ON_FATAL_ERROR_CALLBACK:
-        error = ValueError("some fatal exception")
+    error = ValueError("some fatal exception")
+    manager._on_fatal_exception(error)
+
+    assert shutdown_done.wait(timeout=3)
+
+    consumer.stop.assert_called_once()
+    leaser.stop.assert_called_once()
+    dispatcher.stop.assert_called_once()
+    heartbeater.stop.assert_called_once()
+    scheduler.shutdown.assert_called_once()
+    close_callback.assert_called_once_with(manager, error)
+
+    assert manager.is_active is False
+
+
+def test__on_fatal_exception_uses_dedicated_error_thread():
+    manager, _, _, _, _, _ = make_running_manager()
+    shutdown_done = threading.Event()
+    thread_names = []
+
+    def close_callback(mgr, reason):
+        thread_names.append(threading.current_thread().name)
+        shutdown_done.set()
+
+    manager.add_close_callback(close_callback)
+    manager._on_fatal_exception(ValueError("boom"))
+
+    assert shutdown_done.wait(timeout=3)
+    assert thread_names == [streaming_pull_manager._FATAL_ERROR_THREAD_NAME]
+    assert manager._regular_shutdown_thread is None
+
+
+def test_closes_on_fatal_consumer_grpc_error_wrapped(caplog):
+    class FakeGrpcError(grpc.RpcError):
+        def code(self):
+            return grpc.StatusCode.FAILED_PRECONDITION
+
+        def details(self):
+            return "subscription precondition failed"
+
+        def trailing_metadata(self):
+            return ()
+
+    manager, _, _, _, _, _ = make_running_manager()
+    shutdown_done = threading.Event()
+    close_callback = mock.Mock(side_effect=lambda *_: shutdown_done.set())
+    manager.add_close_callback(close_callback)
+
+    error = FakeGrpcError()
+    with caplog.at_level(logging.INFO):
         manager._on_fatal_exception(error)
+        assert shutdown_done.wait(timeout=3)
 
-        await_manager_shutdown(manager, timeout=3)
+    close_callback.assert_called_once()
+    called_manager, reason = close_callback.call_args.args
+    assert called_manager is manager
+    assert isinstance(reason, exceptions.FailedPrecondition)
+    assert reason.response is error
+    assert reason.errors == [error]
+    assert manager.is_active is False
+    assert "400 subscription precondition failed" in caplog.text
 
-        consumer.stop.assert_called_once()
-        leaser.stop.assert_called_once()
-        dispatcher.stop.assert_called_once()
-        heartbeater.stop.assert_called_once()
-        scheduler.shutdown.assert_called_once()
 
-        assert manager.is_active is False
+@mock.patch("google.api_core.bidi.ResumableBidiRpc", autospec=True)
+@mock.patch("google.cloud.pubsub_v1.subscriber._protocol.leaser.Leaser", autospec=True)
+@mock.patch(
+    "google.cloud.pubsub_v1.subscriber._protocol.dispatcher.Dispatcher", autospec=True
+)
+@mock.patch(
+    "google.cloud.pubsub_v1.subscriber._protocol.heartbeater.Heartbeater", autospec=True
+)
+def test_real_background_consumer_fatal_error_resolves_future(
+    heartbeater, dispatcher, leaser, resumable_bidi_rpc
+):
+    manager = make_manager()
+    future = futures.StreamingPullFuture(manager)
+
+    rpc = resumable_bidi_rpc.return_value
+    rpc.is_active = True
+    rpc.recv.return_value = mock.sentinel.response
+
+    fatal_error = RuntimeError("unexpected response processing error")
+    with mock.patch.object(manager, "_on_response", side_effect=fatal_error):
+        manager.open(mock.sentinel.callback, mock.sentinel.on_callback_error)
+        with pytest.raises(
+            RuntimeError, match="unexpected response processing error"
+        ) as exc_info:
+            future.result(timeout=3)
+
+    assert exc_info.value is fatal_error
+    assert manager.is_active is False
 
 
 def test_close_inactive_consumer():

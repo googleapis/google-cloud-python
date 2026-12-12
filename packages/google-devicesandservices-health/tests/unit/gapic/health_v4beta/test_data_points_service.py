@@ -7580,6 +7580,28 @@ def test_create_data_point_rest_call_success(request_type):
                 }
             ],
         },
+        "mindfulness_session": {
+            "interval": {},
+            "heart_rate_summary": {
+                "average_beats_per_minute": 2528,
+                "start_beats_per_minute": 2355,
+                "end_beats_per_minute": 2108,
+            },
+            "pause_intervals": [{"start_time": {}, "end_time": {}}],
+        },
+        "speed": {"sample_time": {}, "millimeters_per_second": 2344},
+        "step_cadence": {"sample_time": {}, "steps_per_minute": 1734},
+        "stride_length": {"sample_time": {}, "millimeters": 1191},
+        "running_vertical_oscillation": {
+            "sample_time": {},
+            "millimeters": 0.11910000000000001,
+        },
+        "heart_rate_notification": {
+            "interval": {},
+            "notification_type": 1,
+            "threshold_beats_per_minute": 2770,
+            "trigger_value_beats_per_minute": 3189,
+        },
         "name": "name_value",
         "data_source": {
             "recording_method": 1,
@@ -8134,6 +8156,28 @@ def test_update_data_point_rest_call_success(request_type):
                     },
                 }
             ],
+        },
+        "mindfulness_session": {
+            "interval": {},
+            "heart_rate_summary": {
+                "average_beats_per_minute": 2528,
+                "start_beats_per_minute": 2355,
+                "end_beats_per_minute": 2108,
+            },
+            "pause_intervals": [{"start_time": {}, "end_time": {}}],
+        },
+        "speed": {"sample_time": {}, "millimeters_per_second": 2344},
+        "step_cadence": {"sample_time": {}, "steps_per_minute": 1734},
+        "stride_length": {"sample_time": {}, "millimeters": 1191},
+        "running_vertical_oscillation": {
+            "sample_time": {},
+            "millimeters": 0.11910000000000001,
+        },
+        "heart_rate_notification": {
+            "interval": {},
+            "notification_type": 1,
+            "threshold_beats_per_minute": 2770,
+            "trigger_value_beats_per_minute": 3189,
         },
         "name": "users/sample1/dataTypes/sample2/dataPoints/sample3",
         "data_source": {

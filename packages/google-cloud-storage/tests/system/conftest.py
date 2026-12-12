@@ -245,7 +245,9 @@ def signing_bucket_name():
 
 
 @pytest.fixture(scope="session")
-def signing_bucket(storage_client, signing_bucket_name):
+def signing_bucket(storage_client, signing_bucket_name, service_account):
+    # Depend on service_account so signing bucket creation is skipped when no
+    # static signing key is available (e.g. keyless GCE/Cloud Build ADC).
     bucket = storage_client.bucket(signing_bucket_name)
     # Create the bucket only if it doesn't yet exist.
     try:
