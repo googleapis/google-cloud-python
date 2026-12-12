@@ -4,6 +4,19 @@
 
 [1]: https://pypi.org/project/google-cloud-storage/#history
 
+## [3.18.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.1...google-cloud-storage-v3.18.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **storage:** require a universe domain for IAM signBlob signing ([22bea1a](https://github.com/googleapis/google-cloud-python/commit/22bea1ab3f78bdb6e38c1f5c7026f9cf573fb9fb))
+
+
+### Documentation
+
+* **storage:** use Markdown link in V2 signed URL warning ([#19485](https://github.com/googleapis/google-cloud-python/issues/19485)) ([7087058](https://github.com/googleapis/google-cloud-python/commit/7087058dd03fd6509043c3ec17a285e8724bc03a))
+* **storage:** warn to migrate from legacy V2 to V4 signed URLs ([#19482](https://github.com/googleapis/google-cloud-python/issues/19482)) ([a138dc1](https://github.com/googleapis/google-cloud-python/commit/a138dc1977393f36dbc66b121ab54dd835e12cf5))
+
 ## [3.18.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.0...google-cloud-storage-v3.18.1) (2026-12-10)
 
 
