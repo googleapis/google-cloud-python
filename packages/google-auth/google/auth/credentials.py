@@ -50,7 +50,7 @@ def _get_explicit_universe_domain(creds):
     universe_domain = getattr(creds, "universe_domain", DEFAULT_UNIVERSE_DOMAIN)
     if universe_domain != DEFAULT_UNIVERSE_DOMAIN:
         return universe_domain or None
-    if isinstance(creds, Credentials):
+    if isinstance(creds, _BaseCredentials):
         return getattr(creds, "_universe_domain", None) or None
     return None
 

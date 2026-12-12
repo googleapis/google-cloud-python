@@ -14,6 +14,7 @@
 
 import pytest  # type: ignore
 
+from google.auth import credentials as sync_credentials
 from google.auth import exceptions
 from google.auth.aio import credentials
 
@@ -23,8 +24,11 @@ class CredentialsImpl(credentials.Credentials):
 
 
 def test_credentials_constructor():
-    credentials = CredentialsImpl()
-    assert not credentials.token
+    creds = CredentialsImpl()
+    assert not creds.token
+    assert creds.universe_domain == sync_credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert creds._universe_domain is None
+    assert sync_credentials._get_explicit_universe_domain(creds) is None
 
 
 @pytest.mark.asyncio
@@ -54,6 +58,54 @@ async def test_before_request():
 async def test_static_credentials_ctor():
     static_creds = credentials.StaticCredentials(token="orchid")
     assert static_creds.token == "orchid"
+    assert static_creds.universe_domain == sync_credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert static_creds._universe_domain is None
+    assert sync_credentials._get_explicit_universe_domain(static_creds) is None
+
+
+@pytest.mark.asyncio
+async def test_static_credentials_universe_domain():
+    static_creds = credentials.StaticCredentials(
+        token="orchid", universe_domain="custom.example"
+    )
+    assert static_creds.token == "orchid"
+    assert static_creds.universe_domain == "custom.example"
+    assert static_creds._universe_domain == "custom.example"
+    assert (
+        sync_credentials._get_explicit_universe_domain(static_creds) == "custom.example"
+    )
+
+    explicit_default = credentials.StaticCredentials(
+        token="orchid", universe_domain=sync_credentials.DEFAULT_UNIVERSE_DOMAIN
+    )
+    assert explicit_default.universe_domain == sync_credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert (
+        sync_credentials._get_explicit_universe_domain(explicit_default)
+        == sync_credentials.DEFAULT_UNIVERSE_DOMAIN
+    )
+
+    updated = static_creds.with_universe_domain("other.example")
+    assert updated is not static_creds
+    assert updated.token == "orchid"
+    assert updated.universe_domain == "other.example"
+    assert updated._universe_domain == "other.example"
+    assert static_creds.universe_domain == "custom.example"
+
+
+@pytest.mark.parametrize("invalid_universe", ["", "bad domain", 123])
+def test_static_credentials_invalid_universe_domain(invalid_universe):
+    with pytest.raises(exceptions.InvalidValue):
+        credentials.StaticCredentials(token="orchid", universe_domain=invalid_universe)
+
+    static_creds = credentials.StaticCredentials(token="orchid")
+    with pytest.raises(exceptions.InvalidValue):
+        static_creds.with_universe_domain(invalid_universe)
+
+
+def test_static_credentials_with_universe_domain_rejects_none():
+    static_creds = credentials.StaticCredentials(token="orchid")
+    with pytest.raises(exceptions.InvalidValue):
+        static_creds.with_universe_domain(None)
 
 
 @pytest.mark.asyncio
@@ -104,6 +156,8 @@ async def test_static_credentials_refresh():
 async def test_anonymous_credentials_ctor():
     anon = credentials.AnonymousCredentials()
     assert anon.token is None
+    assert anon.universe_domain == sync_credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert anon._universe_domain is None
 
 
 @pytest.mark.asyncio

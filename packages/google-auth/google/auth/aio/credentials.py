@@ -40,6 +40,14 @@ class Credentials(_BaseCredentials):
 
     def __init__(self):
         super(Credentials, self).__init__()
+        self._universe_domain = None
+
+    @property
+    def universe_domain(self):
+        """The universe domain value."""
+        return (
+            getattr(self, "_universe_domain", None) or _helpers.DEFAULT_UNIVERSE_DOMAIN
+        )
 
     async def apply(self, headers, token=None):
         """Apply the token to the authentication header.
@@ -94,13 +102,39 @@ class StaticCredentials(Credentials):
     refresh the token.
     """
 
-    def __init__(self, token):
+    def __init__(self, token, universe_domain=None):
         """
         Args:
             token (str): The access token.
+            universe_domain (Optional[str]): The universe domain. The default
+                universe domain is googleapis.com.
+
+        Raises:
+            google.auth.exceptions.InvalidValue: If ``universe_domain`` is
+                provided and is not a valid domain string.
         """
         super(StaticCredentials, self).__init__()
+        if universe_domain is not None:
+            _helpers.validate_universe_domain(universe_domain)
         self.token = token
+        self._universe_domain = universe_domain
+
+    def with_universe_domain(self, universe_domain):
+        """Returns a copy of these credentials with a modified universe domain.
+
+        Args:
+            universe_domain (str): The universe domain to use.
+
+        Returns:
+            google.auth.aio.credentials.StaticCredentials: A new credentials
+                instance.
+
+        Raises:
+            google.auth.exceptions.InvalidValue: If ``universe_domain`` is not
+                a valid domain string.
+        """
+        _helpers.validate_universe_domain(universe_domain)
+        return self.__class__(token=self.token, universe_domain=universe_domain)
 
     @_helpers.copy_docstring(Credentials)
     async def refresh(self, request):

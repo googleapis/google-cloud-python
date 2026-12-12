@@ -165,6 +165,15 @@ class _SyncCredentialsAdapter(Credentials):
     def expired(self):
         return self._credentials.expired
 
+    @property
+    @_helpers.copy_docstring(google.auth.credentials.Credentials)
+    def universe_domain(self):
+        return self._credentials.universe_domain
+
+    @property
+    def _universe_domain(self):
+        return getattr(self._credentials, "_universe_domain", None)
+
     async def _refresh_shared(self):
         """Refreshes the wrapped credentials, joining a refresh already in flight.
 
