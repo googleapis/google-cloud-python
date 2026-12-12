@@ -142,8 +142,12 @@ def default(session):
     Python corresponding to the ``nox`` binary the ``PATH`` can
     run the tests.
     """
-    constraints_path = os.path.join(
-        CURRENT_DIRECTORY, "testing", "constraints-{}.txt".format(session.python)
+    constraints_path = str(
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing",
+            session.python,
+            lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
+        )
     )
 
     # Install all test dependencies, then install local packages in-place.
@@ -293,7 +297,12 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        f"{CURRENT_DIRECTORY}/testing/constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing",
+            UNIT_TEST_PYTHON_VERSIONS[0],
+            lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
+            include_default=False,
+        ),
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -380,7 +389,12 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        f"{CURRENT_DIRECTORY}/testing/constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing",
+            UNIT_TEST_PYTHON_VERSIONS[0],
+            lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
+            include_default=False,
+        ),
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
