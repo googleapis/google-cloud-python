@@ -690,6 +690,10 @@ def to_gbq(
             # Convert original schema (the schema that already exists) to pandas-gbq API format
             original_schema = pandas_gbq.schema.to_pandas_gbq(table.schema)
 
+            # Sending the table's own policy tags back in the load job can
+            # fail with a 403 error, so leave them out.
+            original_schema = pandas_gbq.schema.remove_policy_tags(original_schema)
+
             # Update the local `table_schema` so mode (NULLABLE/REQUIRED)
             # matches. See: https://github.com/pydata/pandas-gbq/issues/315
             table_schema = pandas_gbq.schema.update_schema(

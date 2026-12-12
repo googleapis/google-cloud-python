@@ -18,7 +18,7 @@ __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.session"
 import time
 from datetime import datetime, timezone
 from functools import total_ordering
-from typing import MutableMapping, Optional
+from typing import Any, MutableMapping, Optional
 
 from google.api_core.exceptions import Aborted, GoogleAPICallError, NotFound
 from google.api_core.gapic_v1 import method
@@ -506,8 +506,23 @@ class Session(object):
 
         return Batch(self)
 
-    def transaction(self, client_context=None) -> Transaction:
-        """Create a transaction to perform a set of reads with shared staleness.
+    def transaction(
+        self,
+        client_context: Any = None,
+        *,
+        _previous_transaction_id: Optional[bytes] = None,
+    ) -> Transaction:
+        """Create a transaction to perform a set of reads and writes.
+
+        :type client_context: :class:`~google.cloud.spanner_v1.types.RequestOptions.ClientContext` or :class:`dict`
+        :param client_context: (Optional) client context to use for the transaction.
+
+        :type _previous_transaction_id: Optional[bytes]
+        :param _previous_transaction_id:
+            (Optional) Internal parameter intended for libraries such as
+            ``spanner_dbapi``. Identifier of the previous aborted transaction
+            when retrying on a multiplexed session, used by the server to
+            preserve lock priority. Ignored for non-multiplexed sessions.
 
         :rtype: :class:`~google.cloud.spanner_v1.transaction.Transaction`
         :returns: a transaction bound to this session
@@ -517,7 +532,11 @@ class Session(object):
         if self._session_id is None:
             raise ValueError("Session has not been created.")
 
-        return Transaction(self, client_context=client_context)
+        return Transaction(
+            self,
+            client_context=client_context,
+            _previous_transaction_id=_previous_transaction_id,
+        )
 
     def _create_transaction_for_attempt(
         self,
@@ -530,7 +549,7 @@ class Session(object):
     ) -> Transaction:
         """Create and configure a transaction instance for a single attempt.
 
-        :type client_context: :class:`~google.cloud.spanner_v1.client_context.ClientContext`
+        :type client_context: :class:`~google.cloud.spanner_v1.types.RequestOptions.ClientContext` or :class:`dict`
         :param client_context: (Optional) client context to use for the transaction.
 
         :type transaction_tag: str
@@ -551,16 +570,14 @@ class Session(object):
         :rtype: :class:`~google.cloud.spanner_v1.transaction.Transaction`
         :returns: A configured Transaction instance.
         """
-        transaction = self.transaction(client_context=client_context)
+        transaction = self.transaction(
+            client_context=client_context,
+            _previous_transaction_id=previous_transaction_id,
+        )
         transaction.transaction_tag = transaction_tag
         transaction.exclude_txn_from_change_streams = exclude_txn_from_change_streams
         transaction.isolation_level = isolation_level
         transaction.read_lock_mode = read_lock_mode
-
-        if self.is_multiplexed:
-            transaction._multiplexed_session_previous_transaction_id = (
-                previous_transaction_id
-            )
         return transaction
 
     @CrossSync.convert
@@ -697,7 +714,8 @@ class Session(object):
                 )
 
             except Aborted as exc:
-                previous_transaction_id = transaction._transaction_id
+                if transaction._transaction_id:
+                    previous_transaction_id = transaction._transaction_id
                 await self._handle_aborted(
                     exc,
                     span,
@@ -734,7 +752,8 @@ class Session(object):
                 )
 
             except Aborted as exc:
-                previous_transaction_id = transaction._transaction_id
+                if transaction._transaction_id:
+                    previous_transaction_id = transaction._transaction_id
                 await self._handle_aborted(
                     exc,
                     span,

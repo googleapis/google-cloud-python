@@ -145,9 +145,19 @@
                 "fetch_application_assessment_report"
               ]
             },
+            "FetchCatalogTemplateRevisionAssessmentReport": {
+              "methods": [
+                "fetch_catalog_template_revision_assessment_report"
+              ]
+            },
             "FetchFrameworks": {
               "methods": [
                 "fetch_frameworks"
+              ]
+            },
+            "FetchSharedTemplateRevisionAssessmentReport": {
+              "methods": [
+                "fetch_shared_template_revision_assessment_report"
               ]
             },
             "GenerateApplicationAssessmentReport": {
@@ -550,9 +560,19 @@
                 "fetch_application_assessment_report"
               ]
             },
+            "FetchCatalogTemplateRevisionAssessmentReport": {
+              "methods": [
+                "fetch_catalog_template_revision_assessment_report"
+              ]
+            },
             "FetchFrameworks": {
               "methods": [
                 "fetch_frameworks"
+              ]
+            },
+            "FetchSharedTemplateRevisionAssessmentReport": {
+              "methods": [
+                "fetch_shared_template_revision_assessment_report"
               ]
             },
             "GenerateApplicationAssessmentReport": {
@@ -955,9 +975,19 @@
                 "fetch_application_assessment_report"
               ]
             },
+            "FetchCatalogTemplateRevisionAssessmentReport": {
+              "methods": [
+                "fetch_catalog_template_revision_assessment_report"
+              ]
+            },
             "FetchFrameworks": {
               "methods": [
                 "fetch_frameworks"
+              ]
+            },
+            "FetchSharedTemplateRevisionAssessmentReport": {
+              "methods": [
+                "fetch_shared_template_revision_assessment_report"
               ]
             },
             "GenerateApplicationAssessmentReport": {
