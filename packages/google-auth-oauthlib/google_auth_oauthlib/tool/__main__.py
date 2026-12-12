@@ -94,25 +94,23 @@ def main(client_secrets, scope, save, credentials):
 
     creds = flow.run_local_server()
 
+    creds_data = {
+        "token": creds.token,
+        "refresh_token": creds.refresh_token,
+        "client_id": creds.client_id,
+        "client_secret": creds.client_secret,
+        "scopes": creds.scopes,
+    }
+
     if isinstance(creds, external_account_authorized_user.Credentials):
-        creds_data = {
-            "token": creds.token,
-            "refresh_token": creds.refresh_token,
-            "token_url": creds.token_url,
-            "token_info_url": creds.token_info_url,
-            "client_id": creds.client_id,
-            "client_secret": creds.client_secret,
-            "scopes": creds.scopes,
-        }
+        creds_data.update(
+            {
+                "token_url": creds.token_url,
+                "token_info_url": creds.token_info_url,
+            }
+        )
     else:
-        creds_data = {
-            "token": creds.token,
-            "refresh_token": creds.refresh_token,
-            "token_uri": creds.token_uri,
-            "client_id": creds.client_id,
-            "client_secret": creds.client_secret,
-            "scopes": creds.scopes,
-        }
+        creds_data["token_uri"] = creds.token_uri
 
     universe_domain = getattr(creds, "universe_domain", None)
     if universe_domain is not None:
