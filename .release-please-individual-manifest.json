@@ -27,7 +27,7 @@
   "packages/google-cloud-pubsub+FILLER": "0.0.0",
   "packages/google-cloud-spanner": "3.72.3",
   "packages/google-cloud-spanner+FILLER": "0.0.0",
-  "packages/google-cloud-spanner-dbapi-driver": "0.0.0",
+  "packages/google-cloud-spanner-dbapi-driver": "0.1.0",
   "packages/google-cloud-spanner-dbapi-driver+FILLER": "0.0.0",
   "packages/google-cloud-storage": "3.18.1",
   "packages/google-cloud-storage+FILLER": "0.0.0",
