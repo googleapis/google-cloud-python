@@ -200,7 +200,9 @@ def system_test(session, django_version="5.2"):
     django_dep = _resolve_django_dependency(session, django_version)
 
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")

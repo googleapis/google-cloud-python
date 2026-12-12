@@ -66,8 +66,11 @@ MYPY_CONFIG_FILE = next(
 )
 
 if (CURRENT_DIRECTORY / "testing").exists():
-    LOWER_BOUND_CONSTRAINTS_FILE = (
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt"
+    LOWER_BOUND_CONSTRAINTS_FILE = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        ALL_PYTHON[0],
+        lowest_python_version=ALL_PYTHON[0],
+        include_default=False,
     )
 else:
     LOWER_BOUND_CONSTRAINTS_FILE = CURRENT_DIRECTORY / "constraints.txt"
@@ -305,7 +308,9 @@ def unit(session, protobuf_implementation):
             "Skipping 3.15 until compatible wheels are available for google-crc32c"
         )
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 
@@ -373,7 +378,9 @@ def system(session, test_type):
         return
 
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
     """Run the system test suite."""
     rerun_count = 0
@@ -445,7 +452,9 @@ def conftest_retry(session):
         session.skip("Conformance tests were not found")
 
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
 
     # Install all test dependencies and pytest plugin to run tests in parallel.
@@ -479,7 +488,9 @@ def conftest_retry_bidi(session):
     """Run the retry conformance test suite."""
 
     constraints_path = str(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing", str(session.python)
+        )
     )
 
     # Install all test dependencies and pytest plugin to run tests in parallel.
@@ -714,7 +725,12 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        _nox_core.get_constraints_path(
+            CURRENT_DIRECTORY / "testing",
+            ALL_PYTHON[0],
+            lowest_python_version=ALL_PYTHON[0],
+            include_default=False,
+        ),
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
