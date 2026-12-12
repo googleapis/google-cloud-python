@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-api-core/#history
 
+## [2.46.2](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.46.1...google-api-core-v2.46.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **api_core:** resolve universe_domain in operations_v1 REST clients ([#19348](https://github.com/googleapis/google-cloud-python/issues/19348)) ([5aaad55](https://github.com/googleapis/google-cloud-python/commit/5aaad55a8adcffa26539f4a7b1f9d5af68a7dad1))
+
 ## [2.46.1](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.46.0...google-api-core-v2.46.1) (2026-12-10)
 
 
