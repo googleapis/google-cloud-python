@@ -543,3 +543,143 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res_info["project"], self.instance._client.project)
             self.assertEqual(res_info["instance"], "i")
             self.assertIsNone(getattr(res_info, "_client_attributes", None))
+
+    async def test_async_omni_spanner_api_attaches_metrics_interceptor_all_rpc_types(
+        self,
+    ):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1._async.client import Client
+        from google.cloud.spanner_v1.metrics.metrics_interceptor import (
+            AsyncMetricsInterceptor,
+        )
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        self.patcher.stop()
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            client = Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": meter_provider},
+            )
+            db = await client.instance("omni-inst").database("omni-db")
+            api = db.spanner_api
+            channel = api.transport.grpc_channel
+            for attr in (
+                "_unary_unary_interceptors",
+                "_unary_stream_interceptors",
+                "_stream_unary_interceptors",
+                "_stream_stream_interceptors",
+            ):
+                interceptors = getattr(channel, attr)
+                self.assertTrue(
+                    any(isinstance(i, AsyncMetricsInterceptor) for i in interceptors),
+                    f"Missing AsyncMetricsInterceptor in {attr}",
+                )
+            await channel.close()
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+
+    async def test_async_database_resource_info_carries_client_factory(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1._async.client import Client
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            client = Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": meter_provider},
+            )
+            db = await client.instance("omni-inst").database("omni-db")
+            res_info = db._resource_info
+            self.assertIs(
+                res_info._metrics_tracer_factory, client._metrics_tracer_factory
+            )
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+
+    async def test_async_database_resource_info_default_singleton_observes_reset(self):
+        import os
+
+        from google.auth import credentials as ga_credentials
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1._async.client import Client
+        from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        creds = mock.create_autospec(ga_credentials.Credentials, instance=True)
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            with mock.patch.dict(
+                os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"}
+            ):
+                client = Client(project="proj-cloud", credentials=creds)
+            self.assertIsNone(client._metrics_tracer_factory)
+
+            # Seed an initial singleton before caching database._resource_info.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=True)
+            db = await client.instance("cloud-inst").database("cloud-db")
+            res_info = db._resource_info
+            self.assertIsNone(res_info._metrics_tracer_factory)
+            self.assertEqual(res_info._client_attributes["database"], "cloud-db")
+
+            # Resetting the global singleton must be observed on subsequent captures.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            with mock.patch(
+                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
+                return_value=meter_provider,
+            ):
+                with MetricsCapture(db._resource_info):
+                    tracer = SpannerMetricsTracerFactory.get_current_tracer()
+                    self.assertIsNotNone(tracer)
+                    tracer.record_attempt_start()
+                    tracer.record_attempt_completion()
+
+            data = reader.get_metrics_data()
+            self.assertIsNotNone(data)
+            op_points = [
+                dp
+                for rm in data.resource_metrics
+                for sm in rm.scope_metrics
+                for metric in sm.metrics
+                if metric.name == "operation_count"
+                for dp in metric.data.data_points
+            ]
+            self.assertEqual(len(op_points), 1)
+            self.assertEqual(op_points[0].value, 1)
+            self.assertEqual(op_points[0].attributes["database"], "cloud-db")
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

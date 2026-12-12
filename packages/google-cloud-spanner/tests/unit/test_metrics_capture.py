@@ -245,3 +245,52 @@ def test_metrics_capture_exit_error_resets_token(mock_tracer_factory):
             raise RuntimeError("User code failure")
 
     assert SpannerMetricsTracerFactory.get_current_tracer() is None
+
+
+def test_metrics_capture_resolves_per_client_factory():
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+    reader = InMemoryMetricReader()
+    mp = MeterProvider(metric_readers=[reader])
+    try:
+        SpannerMetricsTracerFactory._metrics_tracer_factory = None
+        SpannerMetricsTracerFactory(enabled=False)
+
+        enabled_client_factory = (
+            SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False, custom_meter_provider=mp
+            )
+        )
+        enabled_info = enabled_client_factory.create_resource_info(
+            project="p", instance="i", database="client-db"
+        )
+        with MetricsCapture(enabled_info):
+            tracer = SpannerMetricsTracerFactory.get_current_tracer()
+            assert tracer is not None
+            assert tracer.enabled is True
+
+        data = reader.get_metrics_data()
+        assert data is not None
+        names = {
+            m.name
+            for rm in data.resource_metrics
+            for sm in rm.scope_metrics
+            for m in sm.metrics
+        }
+        assert "operation_count" in names
+
+        # Disabled per-client factory skips capture even when global singleton is enabled.
+        SpannerMetricsTracerFactory(enabled=True)
+        disabled_client_factory = (
+            SpannerMetricsTracerFactory.create_metrics_tracer_factory(csm_enabled=False)
+        )
+        disabled_info = disabled_client_factory.create_resource_info(
+            project="p", instance="i", database="disabled-db"
+        )
+        with MetricsCapture(disabled_info):
+            assert SpannerMetricsTracerFactory.get_current_tracer() is None
+    finally:
+        mp.shutdown()
+        SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

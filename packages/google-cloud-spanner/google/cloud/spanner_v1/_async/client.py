@@ -85,6 +85,7 @@ from google.cloud.spanner_v1.metrics.metrics_exporter import (
 )
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
+    _extract_custom_meter_provider,
 )
 from google.cloud.spanner_v1.transaction import DefaultTransactionOptions
 from google.cloud.spanner_v1.types.spanner import ExecuteSqlRequest
@@ -278,8 +279,12 @@ class Client(ClientWithProject):
 
     :type observability_options: dict (str -> any) or None
     :param observability_options: (Optional) the configuration to control
-           the tracer's behavior.
-           tracer_provider is the injected tracer provider
+           tracing and metrics behavior.
+           tracer_provider is the injected tracer provider.
+           meter_provider is an optional OpenTelemetry MeterProvider used to
+           export Spanner built-in metrics (sole sink on Spanner Omni or when
+           default Cloud Monitoring is disabled; additive alongside default
+           Cloud Monitoring on Cloud Spanner; disabled on Emulator).
            enable_extended_tracing: :type:boolean when set to true will allow for
            spans that issue SQL statements to be annotated with SQL.
            Default `True`, please set it to `False` to turn it off
@@ -340,7 +345,9 @@ class Client(ClientWithProject):
         username=None,
         password=None,
     ):
-        self._emulator_host = _get_spanner_emulator_host()
+        custom_meter_provider = _extract_custom_meter_provider(observability_options)
+        env_emulator_host = _get_spanner_emulator_host()
+        self._emulator_host = env_emulator_host
         self._use_plain_text = use_plain_text
         self._ca_certificate = ca_certificate
         self._client_certificate = client_certificate
@@ -448,19 +455,43 @@ class Client(ClientWithProject):
         ):
             warnings.warn(_EMULATOR_HOST_HTTP_SCHEME)
         self._disable_builtin_metrics = disable_builtin_metrics
-        if (
-            _get_spanner_enable_builtin_metrics_env()
-            and not disable_builtin_metrics
-            and HAS_GOOGLE_CLOUD_MONITORING_INSTALLED
+        self._metrics_tracer_factory = None
+        # Only an env-configured emulator or a custom meter provider selects a
+        # disabled per-client factory; AnonymousCredentials with a custom
+        # endpoint and no custom meter provider keeps the process-wide built-in
+        # metrics path.
+        if env_emulator_host or (
+            self._emulator_host and custom_meter_provider is not None
         ):
-            _initialize_metrics(
-                self.project,
-                self._credentials,
-                self._emulator_host,
-                client_options=self._client_options,
+            self._metrics_tracer_factory = (
+                SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                    csm_enabled=False
+                )
             )
         else:
-            SpannerMetricsTracerFactory(enabled=False)
+            csm_enabled = (
+                self._instance_type != "omni"
+                and _get_spanner_enable_builtin_metrics_env()
+                and not disable_builtin_metrics
+                and HAS_GOOGLE_CLOUD_MONITORING_INSTALLED
+            )
+            if csm_enabled:
+                _initialize_metrics(
+                    self.project,
+                    self._credentials,
+                    self._emulator_host,
+                    client_options=self._client_options,
+                )
+            if custom_meter_provider is not None or self._instance_type == "omni":
+                self._metrics_tracer_factory = (
+                    SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                        csm_enabled=csm_enabled,
+                        metrics_initialized=_metrics_monitor_initialized,
+                        custom_meter_provider=custom_meter_provider,
+                    )
+                )
+            elif not csm_enabled:
+                SpannerMetricsTracerFactory(enabled=False)
 
         self._route_to_leader_enabled = route_to_leader_enabled
         self._directed_read_options = directed_read_options

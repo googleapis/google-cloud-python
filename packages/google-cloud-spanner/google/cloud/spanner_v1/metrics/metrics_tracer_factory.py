@@ -14,7 +14,8 @@
 
 """Factory for creating MetricTracer instances, facilitating metrics collection and tracing."""
 
-from typing import Dict, Optional
+import logging
+from typing import Any, Dict, Optional, Sequence
 
 from google.cloud.spanner_v1.metrics.constants import (
     BUILT_IN_METRICS_METER_NAME,
@@ -47,11 +48,64 @@ except ImportError:  # pragma: NO COVER
 
 from google.cloud.spanner_v1.gapic_version import __version__
 
+log = logging.getLogger(__name__)
+
+
+class _CompositeHistogram:
+    """Fan-out Histogram wrapper that isolates per-sink recording errors.
+
+    Forwards caller arguments verbatim so the wrapper matches the wrapped
+    OpenTelemetry instrument's signature across every supported
+    ``opentelemetry-api`` version (including older versions such as the 1.22.0
+    floor that do not accept a ``context`` keyword argument).
+    """
+
+    __slots__ = ("_instruments", "_warned")
+
+    def __init__(self, instruments: Sequence[Any]):
+        self._instruments = tuple(instruments)
+        self._warned = False
+
+    def record(self, *args, **kwargs):
+        for instrument in self._instruments:
+            try:
+                instrument.record(*args, **kwargs)
+            except Exception as exc:
+                if not self._warned:
+                    self._warned = True
+                    log.warning("Failed to record histogram metric to sink: %s", exc)
+
+
+class _CompositeCounter:
+    """Fan-out Counter wrapper that isolates per-sink recording errors.
+
+    Forwards caller arguments verbatim so the wrapper matches the wrapped
+    OpenTelemetry instrument's signature across every supported
+    ``opentelemetry-api`` version (including older versions such as the 1.22.0
+    floor that do not accept a ``context`` keyword argument).
+    """
+
+    __slots__ = ("_instruments", "_warned")
+
+    def __init__(self, instruments: Sequence[Any]):
+        self._instruments = tuple(instruments)
+        self._warned = False
+
+    def add(self, *args, **kwargs):
+        for instrument in self._instruments:
+            try:
+                instrument.add(*args, **kwargs)
+            except Exception as exc:
+                if not self._warned:
+                    self._warned = True
+                    log.warning("Failed to record counter metric to sink: %s", exc)
+
 
 class _ResourceInfo(dict):
     """Resource info dictionary containing pre-merged client attributes for metrics."""
 
     _client_attributes: Optional[Dict[str, str]] = None
+    _metrics_tracer_factory: Optional["MetricsTracerFactory"] = None
 
 
 class MetricsTracerFactory:
@@ -84,17 +138,27 @@ class MetricsTracerFactory:
     def instrument_operation_counter(self) -> "Counter":
         return self._instrument_operation_counter
 
-    def __init__(self, enabled: bool, service_name: str):
+    def __init__(
+        self,
+        enabled: bool,
+        service_name: str,
+        meter_providers: Optional[Sequence[Any]] = None,
+    ):
         """Initialize a MetricsTracerFactory instance with the given parameters.
 
-        This constructor initializes a MetricsTracerFactory instance with the provided service name, project, instance, instance configuration, location, client hash, client UID, client name, and database. It sets up the necessary metric instruments and client attributes for metrics tracing.
+        This constructor initializes a MetricsTracerFactory instance with the provided service name
+        and optional OpenTelemetry MeterProviders. It sets up the necessary metric instruments and
+        client attributes for metrics tracing.
 
         Args:
+            enabled (bool): Whether metrics recording is enabled for this factory.
             service_name (str): The name of the service for which metrics are being traced.
-            project (str): The project ID for the monitored resource.
+            meter_providers (Sequence, optional): Explicit MeterProviders to bind instruments to.
+                Defaults to None, which binds to the global OpenTelemetry MeterProvider.
+                Pass an empty sequence ``()`` to disable instrument creation.
         """
         self.enabled = enabled
-        self._create_metric_instruments(service_name)
+        self._create_metric_instruments(service_name, meter_providers=meter_providers)
         self._client_attributes = {}
 
     @property
@@ -318,6 +382,7 @@ class MetricsTracerFactory:
             instance=instance,
             database=database,
         )
+        info._metrics_tracer_factory = self
         if HAS_OPENTELEMETRY_INSTALLED:
             client_attributes = self._client_attributes.copy()
             if project and MONITORED_RES_LABEL_KEY_PROJECT not in client_attributes:
@@ -329,68 +394,116 @@ class MetricsTracerFactory:
             info._client_attributes = client_attributes
         return info
 
-    def _create_metric_instruments(self, service_name: str) -> None:
-        """
-        Creates and sets up metric instruments for the given service name.
-
-        This method initializes and configures metric instruments for attempt latency, attempt counter,
-        operation latency, and operation counter. These instruments are used to measure and track
-        metrics related to attempts and operations within the service.
+    def _create_metric_instruments(
+        self,
+        service_name: str,
+        meter_providers: Optional[Sequence[Any]] = None,
+    ) -> None:
+        """Creates and sets up metric instruments for the given service name.
 
         Args:
             service_name (str): The name of the service for which metric instruments are being created.
+            meter_providers (Sequence, optional): Explicit MeterProviders to bind instruments to.
+                Defaults to None (global MeterProvider). An empty sequence leaves instruments as None.
         """
         if not HAS_OPENTELEMETRY_INSTALLED:  # pragma: NO COVER
             return
 
-        meter_provider = get_meter_provider()
-        meter = meter_provider.get_meter(
-            name=BUILT_IN_METRICS_METER_NAME, version=__version__
-        )
+        if meter_providers is None:
+            unique_providers = [get_meter_provider()]
+        else:
+            # Deduplicate by object identity while preserving caller order so passing
+            # the same MeterProvider twice does not double-record every metric.
+            unique_providers = []
+            for provider in meter_providers:
+                if not any(provider is existing for existing in unique_providers):
+                    unique_providers.append(provider)
 
-        self._instrument_attempt_latency = meter.create_histogram(
+        if not unique_providers:
+            self._instrument_attempt_latency = None
+            self._instrument_attempt_counter = None
+            self._instrument_operation_latency = None
+            self._instrument_operation_counter = None
+            self._instrument_gfe_latency = None
+            self._instrument_gfe_connectivity_error_count = None
+            self._instrument_afe_latency = None
+            self._instrument_afe_connectivity_error_count = None
+            return
+
+        meters = [
+            provider.get_meter(name=BUILT_IN_METRICS_METER_NAME, version=__version__)
+            for provider in unique_providers
+        ]
+
+        def _make_histogram(name: str, unit: str, description: str):
+            if len(meters) == 1:
+                return meters[0].create_histogram(
+                    name=name, unit=unit, description=description
+                )
+            return _CompositeHistogram(
+                [
+                    meter.create_histogram(
+                        name=name, unit=unit, description=description
+                    )
+                    for meter in meters
+                ]
+            )
+
+        def _make_counter(name: str, unit: str, description: str):
+            if len(meters) == 1:
+                return meters[0].create_counter(
+                    name=name, unit=unit, description=description
+                )
+            return _CompositeCounter(
+                [
+                    meter.create_counter(name=name, unit=unit, description=description)
+                    for meter in meters
+                ]
+            )
+
+        self._instrument_attempt_latency = _make_histogram(
             name=METRIC_NAME_ATTEMPT_LATENCIES,
             unit="ms",
             description="Time an individual attempt took.",
         )
 
-        self._instrument_attempt_counter = meter.create_counter(
+        self._instrument_attempt_counter = _make_counter(
             name=METRIC_NAME_ATTEMPT_COUNT,
             unit="1",
             description="Number of attempts.",
         )
 
-        self._instrument_operation_latency = meter.create_histogram(
+        self._instrument_operation_latency = _make_histogram(
             name=METRIC_NAME_OPERATION_LATENCIES,
             unit="ms",
             description="Total time until final operation success or failure, including retries and backoff.",
         )
 
-        self._instrument_operation_counter = meter.create_counter(
+        self._instrument_operation_counter = _make_counter(
             name=METRIC_NAME_OPERATION_COUNT,
             unit="1",
             description="Number of operations.",
         )
 
-        self._instrument_gfe_latency = meter.create_histogram(
+        self._instrument_gfe_latency = _make_histogram(
             name=METRIC_NAME_GFE_LATENCY,
             unit="ms",
             description="GFE Latency.",
         )
 
-        self._instrument_gfe_connectivity_error_count = meter.create_counter(
+        self._instrument_gfe_connectivity_error_count = _make_counter(
             name=METRIC_NAME_GFE_CONNECTIVITY_ERROR_COUNT,
             unit="1",
             description="GFE connectivity error count.",
         )
 
-        self._instrument_afe_latency = meter.create_histogram(
+        self._instrument_afe_latency = _make_histogram(
             name=METRIC_NAME_AFE_LATENCY,
             unit="ms",
             description="AFE Latency.",
         )
 
-        self._instrument_afe_connectivity_error_count = meter.create_counter(
+        self._instrument_afe_connectivity_error_count = _make_counter(
             name=METRIC_NAME_AFE_CONNECTIVITY_ERROR_COUNT,
             unit="1",
             description="AFE connectivity error count.",

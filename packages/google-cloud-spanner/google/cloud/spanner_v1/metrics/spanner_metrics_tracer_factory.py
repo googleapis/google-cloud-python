@@ -18,13 +18,16 @@
 import contextvars
 import logging
 import os
-from typing import Optional
+import threading
+from collections.abc import Mapping
+from typing import Any, Optional, Tuple
 
 from .constants import SPANNER_SERVICE_NAME
 from .metrics_tracer_factory import MetricsTracerFactory
 
 try:
     import mmh3
+    from opentelemetry import metrics as otel_metrics
 
     logging.getLogger("opentelemetry.resourcedetector.gcp_resource_detector").setLevel(
         logging.ERROR
@@ -32,6 +35,7 @@ try:
 
     HAS_OPENTELEMETRY_INSTALLED = True
 except ImportError:  # pragma: NO COVER
+    otel_metrics = None
     HAS_OPENTELEMETRY_INSTALLED = False
 
 from uuid import uuid4
@@ -51,6 +55,34 @@ class SpannerMetricsTracerFactory(MetricsTracerFactory):
     _current_metrics_tracer_ctx = contextvars.ContextVar(
         "current_metrics_tracer", default=None
     )
+    _process_identity_lock = threading.Lock()
+    _process_client_uid: Optional[str] = None
+    _process_client_hash: Optional[str] = None
+
+    @classmethod
+    def _get_process_client_identity(cls) -> Tuple[str, str]:
+        """Return process-scoped (client_uid, client_hash), generating once."""
+        with cls._process_identity_lock:
+            if cls._process_client_uid is None:
+                client_uid = cls._generate_client_uid()
+                cls._process_client_uid = client_uid
+                cls._process_client_hash = cls._generate_client_hash(client_uid)
+            return cls._process_client_uid, cls._process_client_hash
+
+    @classmethod
+    def _populate_client_attributes(
+        cls, factory: MetricsTracerFactory
+    ) -> MetricsTracerFactory:
+        """Populate process-shared client identity attributes on a factory."""
+        if not HAS_OPENTELEMETRY_INSTALLED:
+            return factory
+        client_uid, client_hash = cls._get_process_client_identity()
+        factory.set_client_uid(client_uid)
+        factory.set_instance_config(cls._get_instance_config())
+        factory.set_client_name(cls._get_client_name())
+        factory.set_client_hash(client_hash)
+        factory.set_location(_get_cloud_region())
+        return factory
 
     def __new__(cls, enabled: Optional[bool] = None) -> "SpannerMetricsTracerFactory":
         """
@@ -70,20 +102,9 @@ class SpannerMetricsTracerFactory(MetricsTracerFactory):
         """
         if cls._metrics_tracer_factory is None:
             init_enabled = True if enabled is None else enabled
-            cls._metrics_tracer_factory = MetricsTracerFactory(
-                init_enabled, SPANNER_SERVICE_NAME
+            cls._metrics_tracer_factory = cls._populate_client_attributes(
+                MetricsTracerFactory(init_enabled, SPANNER_SERVICE_NAME)
             )
-            if not HAS_OPENTELEMETRY_INSTALLED:
-                return cls._metrics_tracer_factory
-
-            client_uid = cls._generate_client_uid()
-            cls._metrics_tracer_factory.set_client_uid(client_uid)
-            cls._metrics_tracer_factory.set_instance_config(cls._get_instance_config())
-            cls._metrics_tracer_factory.set_client_name(cls._get_client_name())
-            cls._metrics_tracer_factory.set_client_hash(
-                cls._generate_client_hash(client_uid)
-            )
-            cls._metrics_tracer_factory.set_location(_get_cloud_region())
         elif enabled is not None and cls._metrics_tracer_factory.enabled != enabled:
             cls._metrics_tracer_factory.enabled = enabled
 
@@ -160,3 +181,74 @@ class SpannerMetricsTracerFactory(MetricsTracerFactory):
 
         # Return as 6 digit zero padded hex string
         return f"{sig_figs:06x}"
+
+    @classmethod
+    def create_metrics_tracer_factory(
+        cls,
+        *,
+        csm_enabled: bool,
+        metrics_initialized: bool = False,
+        custom_meter_provider: Any = None,
+    ) -> MetricsTracerFactory:
+        """Create a client-scoped MetricsTracerFactory without touching the global singleton.
+
+        Composes the active global Client Side Metrics (CSM) MeterProvider (when enabled,
+        initialized, and non-NoOp) with ``custom_meter_provider`` (when provided). When
+        neither is active, returns a disabled factory with no instruments. Reuses the
+        process-level client_uid/client_hash so per-client factories do not multiply
+        monitored-resource time series.
+        """
+        if not HAS_OPENTELEMETRY_INSTALLED or otel_metrics is None:
+            return MetricsTracerFactory(
+                False,
+                SPANNER_SERVICE_NAME,
+                meter_providers=(),
+            )
+        providers = []
+        if csm_enabled and metrics_initialized:
+            builtin_provider = otel_metrics.get_meter_provider()
+            if not _is_noop_meter_provider(builtin_provider):
+                providers.append(builtin_provider)
+        if custom_meter_provider is not None:
+            providers.append(custom_meter_provider)
+        factory = MetricsTracerFactory(
+            bool(providers),
+            SPANNER_SERVICE_NAME,
+            meter_providers=tuple(providers),
+        )
+        return cls._populate_client_attributes(factory)
+
+    @classmethod
+    def resolve_factory(cls, resource_info: Any) -> MetricsTracerFactory:
+        """Resolve the owning MetricsTracerFactory from resource_info or fall back to singleton."""
+        factory = getattr(resource_info, "_metrics_tracer_factory", None)
+        if isinstance(factory, MetricsTracerFactory):
+            return factory
+        return cls()
+
+
+def _is_noop_meter_provider(provider: Any) -> bool:
+    """Return True if provider is None or an OpenTelemetry NoOpMeterProvider.
+
+    Preserves OpenTelemetry's global proxy provider as a valid provider.
+    """
+    if provider is None:
+        return True
+    return HAS_OPENTELEMETRY_INSTALLED and isinstance(
+        provider, otel_metrics.NoOpMeterProvider
+    )
+
+
+def _extract_custom_meter_provider(observability_options: Any) -> Any:
+    """Extract and validate observability_options['meter_provider'] eagerly."""
+    if not isinstance(observability_options, Mapping):
+        return None
+    provider = observability_options.get("meter_provider")
+    if _is_noop_meter_provider(provider):
+        return None
+    if not callable(getattr(provider, "get_meter", None)):
+        raise TypeError(
+            "observability_options['meter_provider'] must provide a callable "
+            "get_meter method"
+        )
+    return provider

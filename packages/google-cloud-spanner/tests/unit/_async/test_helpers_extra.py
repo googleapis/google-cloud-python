@@ -500,3 +500,54 @@ class TestDrainStreamAsync(unittest.IsolatedAsyncioTestCase):
 
         MUT._PENDING_DRAIN_TASKS.clear()
         self.assertEqual(len(MUT._PENDING_DRAIN_TASKS), 0)
+
+    async def test_create_spanner_omni_transport_metrics_interceptor(self):
+        from google.cloud.spanner_admin_instance_v1.services.instance_admin.transports.grpc_asyncio import (
+            InstanceAdminGrpcAsyncIOTransport,
+        )
+        from google.cloud.spanner_v1.metrics.metrics_interceptor import (
+            AsyncMetricsInterceptor,
+            MetricsInterceptor,
+        )
+        from google.cloud.spanner_v1.services.spanner.transports.grpc_asyncio import (
+            SpannerGrpcAsyncIOTransport,
+        )
+
+        transport = MUT._create_spanner_omni_transport(
+            SpannerGrpcAsyncIOTransport,
+            "omni.example:15000",
+            use_plain_text=True,
+            ca_certificate=None,
+            client_certificate=None,
+            client_key=None,
+            metrics_interceptor=MetricsInterceptor(),
+        )
+        channel = transport.grpc_channel
+        try:
+            for attr in (
+                "_unary_unary_interceptors",
+                "_unary_stream_interceptors",
+                "_stream_unary_interceptors",
+                "_stream_stream_interceptors",
+            ):
+                interceptors = getattr(channel, attr)
+                self.assertTrue(
+                    any(isinstance(i, AsyncMetricsInterceptor) for i in interceptors),
+                    f"Missing AsyncMetricsInterceptor in {attr}",
+                )
+        finally:
+            await channel.close()
+
+        # Admin transports reject metrics_interceptor, so omitting/None must not forward it.
+        admin_transport = MUT._create_spanner_omni_transport(
+            InstanceAdminGrpcAsyncIOTransport,
+            "omni.example:15000",
+            use_plain_text=True,
+            ca_certificate=None,
+            client_certificate=None,
+            client_key=None,
+        )
+        try:
+            self.assertIsInstance(admin_transport, InstanceAdminGrpcAsyncIOTransport)
+        finally:
+            await admin_transport.grpc_channel.close()

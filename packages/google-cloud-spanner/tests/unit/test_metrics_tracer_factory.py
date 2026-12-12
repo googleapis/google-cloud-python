@@ -154,3 +154,146 @@ def test_create_resource_info_does_not_overwrite_existing_attributes():
     assert resource_info._client_attributes["project_id"] == "factory_proj"
     assert resource_info._client_attributes["instance_id"] == "factory_inst"
     assert resource_info._client_attributes["database"] == "factory_db"
+
+
+def test_composite_instruments_fanout_and_warn_once_isolation(caplog):
+    import logging
+
+    from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+        _CompositeCounter,
+        _CompositeHistogram,
+    )
+
+    bad_hist = mock.Mock()
+    bad_hist.record.side_effect = RuntimeError("hist sink failed")
+    good_hist = mock.Mock()
+    comp_hist = _CompositeHistogram((bad_hist, good_hist))
+
+    bad_cnt = mock.Mock()
+    bad_cnt.add.side_effect = RuntimeError("counter sink failed")
+    good_cnt = mock.Mock()
+    comp_cnt = _CompositeCounter((bad_cnt, good_cnt))
+
+    with caplog.at_level(logging.WARNING):
+        comp_hist.record(1.5, attributes={"k": "v"})
+        comp_hist.record(2.5, attributes={"k": "v"})
+        comp_cnt.add(1, attributes={"k": "v"})
+        comp_cnt.add(2, attributes={"k": "v"})
+
+    assert good_hist.record.call_count == 2
+    assert good_cnt.add.call_count == 2
+    # Each composite wrapper logs at most once across repeated failures.
+    hist_warnings = [r for r in caplog.records if "hist sink failed" in r.getMessage()]
+    cnt_warnings = [
+        r for r in caplog.records if "counter sink failed" in r.getMessage()
+    ]
+    assert len(hist_warnings) == 1
+    assert len(cnt_warnings) == 1
+
+
+def test_meter_providers_empty_single_multi_and_dedup():
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+        _CompositeCounter,
+        _CompositeHistogram,
+    )
+
+    empty_factory = MetricsTracerFactory(
+        enabled=False, service_name="test_service", meter_providers=()
+    )
+    assert empty_factory._instrument_attempt_latency is None
+    assert empty_factory._instrument_attempt_counter is None
+    assert empty_factory._instrument_operation_latency is None
+    assert empty_factory._instrument_operation_counter is None
+    assert empty_factory._instrument_gfe_latency is None
+    assert empty_factory._instrument_gfe_connectivity_error_count is None
+    assert empty_factory._instrument_afe_latency is None
+    assert empty_factory._instrument_afe_connectivity_error_count is None
+
+    mp1 = MeterProvider(metric_readers=[InMemoryMetricReader()])
+    mp2 = MeterProvider(metric_readers=[InMemoryMetricReader()])
+    try:
+        single_factory = MetricsTracerFactory(
+            enabled=True, service_name="test_service", meter_providers=(mp1,)
+        )
+        assert not isinstance(
+            single_factory._instrument_operation_latency, _CompositeHistogram
+        )
+        assert not isinstance(
+            single_factory._instrument_operation_counter, _CompositeCounter
+        )
+
+        # Duplicate provider deduplicates by identity to a single direct instrument.
+        dedup_factory = MetricsTracerFactory(
+            enabled=True, service_name="test_service", meter_providers=(mp1, mp1)
+        )
+        assert not isinstance(
+            dedup_factory._instrument_operation_latency, _CompositeHistogram
+        )
+
+        multi_factory = MetricsTracerFactory(
+            enabled=True, service_name="test_service", meter_providers=(mp1, mp2)
+        )
+        assert isinstance(
+            multi_factory._instrument_operation_latency, _CompositeHistogram
+        )
+        assert isinstance(
+            multi_factory._instrument_operation_counter, _CompositeCounter
+        )
+
+        # create_resource_info binds _metrics_tracer_factory unconditionally.
+        with mock.patch(
+            "google.cloud.spanner_v1.metrics.metrics_tracer_factory.HAS_OPENTELEMETRY_INSTALLED",
+            False,
+        ):
+            info = single_factory.create_resource_info(
+                project="p", instance="i", database="d"
+            )
+            assert info._metrics_tracer_factory is single_factory
+    finally:
+        mp1.shutdown()
+        mp2.shutdown()
+
+
+def test_composite_instruments_forward_verbatim_to_strict_two_arg_sinks(caplog):
+    import logging
+
+    from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+        _CompositeCounter,
+        _CompositeHistogram,
+    )
+
+    class _StrictHistogram:
+        def __init__(self):
+            self.calls = []
+
+        def record(self, amount, attributes=None):
+            self.calls.append((amount, attributes))
+
+    class _StrictCounter:
+        def __init__(self):
+            self.calls = []
+
+        def add(self, amount, attributes=None):
+            self.calls.append((amount, attributes))
+
+    h1, h2 = _StrictHistogram(), _StrictHistogram()
+    c1, c2 = _StrictCounter(), _StrictCounter()
+    hist = _CompositeHistogram((h1, h2))
+    counter = _CompositeCounter((c1, c2))
+
+    with caplog.at_level(
+        logging.WARNING,
+        logger="google.cloud.spanner_v1.metrics.metrics_tracer_factory",
+    ):
+        hist.record(amount=1.5, attributes={"k": "v"})
+        counter.add(amount=1, attributes={"k": "v"})
+        counter.add(2, attributes={"k": "v"})
+
+    assert h1.calls == [(1.5, {"k": "v"})]
+    assert h2.calls == [(1.5, {"k": "v"})]
+    assert c1.calls == [(1, {"k": "v"}), (2, {"k": "v"})]
+    assert c2.calls == [(1, {"k": "v"}), (2, {"k": "v"})]
+    assert caplog.records == []

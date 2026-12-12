@@ -60,8 +60,8 @@ class MetricsCapture:
         if not HAS_OPENTELEMETRY_INSTALLED:
             return self
 
-        # Short circuit out if metrics are disabled
-        factory = SpannerMetricsTracerFactory()
+        # Short circuit out if metrics are disabled for the owning client/global factory
+        factory = SpannerMetricsTracerFactory.resolve_factory(self._resource_info)
         if not factory.enabled:
             return self
 

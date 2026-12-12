@@ -84,3 +84,78 @@ class TestSpannerMetricsTracerFactory:
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
         factory = SpannerMetricsTracerFactory(enabled=True)
         assert factory is not None
+
+    def test_create_metrics_tracer_factory_and_resolve_factory(self):
+        from unittest import mock
+
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        mp = MeterProvider(metric_readers=[InMemoryMetricReader()])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+
+            cf1 = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False, custom_meter_provider=mp
+            )
+            cf2 = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False
+            )
+            assert SpannerMetricsTracerFactory._metrics_tracer_factory is None
+            assert cf1 is not cf2
+            assert cf1.enabled is True
+            assert cf2.enabled is False
+            assert (
+                cf1.client_attributes["client_uid"]
+                == cf2.client_attributes["client_uid"]
+            )
+            assert (
+                cf1.client_attributes["client_hash"]
+                == cf2.client_attributes["client_hash"]
+            )
+
+            # Global singleton shares the same process-level client_uid / client_hash.
+            singleton = SpannerMetricsTracerFactory(enabled=True)
+            assert (
+                singleton.client_attributes["client_uid"]
+                == cf1.client_attributes["client_uid"]
+            )
+            assert (
+                singleton.client_attributes["client_hash"]
+                == cf1.client_attributes["client_hash"]
+            )
+
+            # resolve_factory prefers per-client factory on _ResourceInfo and falls back to singleton.
+            info = cf1.create_resource_info(project="p", instance="i", database="d")
+            assert SpannerMetricsTracerFactory.resolve_factory(info) is cf1
+            assert SpannerMetricsTracerFactory.resolve_factory(None) is singleton
+            assert (
+                SpannerMetricsTracerFactory.resolve_factory({"database": "d"})
+                is singleton
+            )
+            assert (
+                SpannerMetricsTracerFactory.resolve_factory(mock.MagicMock())
+                is singleton
+            )
+        finally:
+            mp.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+
+    def test_create_metrics_tracer_factory_without_opentelemetry(self, monkeypatch):
+        from unittest import mock
+
+        import google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory as mod
+
+        monkeypatch.setattr(mod, "HAS_OPENTELEMETRY_INSTALLED", False)
+        monkeypatch.setattr(mod, "otel_metrics", None)
+        duck_mp = mock.Mock()
+        duck_mp.get_meter = mock.Mock()
+
+        factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+            csm_enabled=True,
+            metrics_initialized=True,
+            custom_meter_provider=duck_mp,
+        )
+        assert factory.enabled is False
+        duck_mp.get_meter.assert_not_called()

@@ -155,3 +155,64 @@ def test_metrics_emission_with_failure_attempt(patched_client):
     tracer = captured_tracer_list[0]
     assert tracer is not None
     # ... (no change needed if not found, but I must be sure)
+
+
+def test_omni_custom_meter_provider_records_operation_and_attempt_metrics():
+    import grpc
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+
+    saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+    reader = InMemoryMetricReader()
+    meter_provider = MeterProvider(metric_readers=[reader])
+    try:
+        SpannerMetricsTracerFactory._metrics_tracer_factory = None
+        SpannerMetricsTracerFactory(enabled=False)
+
+        omni = Client(
+            instance_type="omni",
+            client_options={"api_endpoint": "omni.example:15000"},
+            username="u",
+            password="p",
+            use_plain_text=True,
+            observability_options={"meter_provider": meter_provider},
+        )
+        database = omni.instance("omni-inst").database("omni-e2e-db")
+        transport = database.spanner_api._transport
+        interceptor = transport._metrics_interceptor
+        assert interceptor is not None
+
+        mock_response = MagicMock()
+        mock_response.initial_metadata.return_value = []
+        mock_response.trailing_metadata.return_value = []
+        mock_response.code.return_value = grpc.StatusCode.OK
+
+        call_details = MagicMock(
+            method="/google.spanner.v1.Spanner/ExecuteSql",
+            metadata=[],
+        )
+
+        with MetricsCapture(database._resource_info):
+            interceptor.intercept(
+                invoked_method=MagicMock(return_value=mock_response),
+                request_or_iterator=MagicMock(),
+                call_details=call_details,
+            )
+
+        data = reader.get_metrics_data()
+        assert data is not None
+        metric_names = {
+            m.name
+            for rm in data.resource_metrics
+            for sm in rm.scope_metrics
+            for m in sm.metrics
+        }
+        assert "operation_count" in metric_names
+        assert "operation_latencies" in metric_names
+        assert "attempt_count" in metric_names
+        assert "attempt_latencies" in metric_names
+    finally:
+        meter_provider.shutdown()
+        SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

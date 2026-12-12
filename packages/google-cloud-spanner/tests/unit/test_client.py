@@ -1679,3 +1679,843 @@ class TestInitializeMetrics(unittest.TestCase):
             )
         finally:
             MUT._metrics_monitor_initialized = False
+
+    @staticmethod
+    def _collect_metric_points(reader):
+        """Return mapping of metric name -> list of (value, attributes) from reader."""
+        data = reader.get_metrics_data()
+        result = {}
+        if data is None:
+            return result
+        for rm in data.resource_metrics:
+            for sm in rm.scope_metrics:
+                for metric in sm.metrics:
+                    points = []
+                    for dp in metric.data.data_points:
+                        value = getattr(dp, "value", getattr(dp, "count", None))
+                        points.append((value, dict(dp.attributes)))
+                    result[metric.name] = points
+        return result
+
+    @staticmethod
+    def _record_sample_operation(database):
+        from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        with MetricsCapture(database._resource_info):
+            tracer = SpannerMetricsTracerFactory.get_current_tracer()
+            if tracer is not None:
+                tracer.record_attempt_start()
+                tracer.record_attempt_completion()
+            return tracer
+
+    def test_omni_without_meter_provider_preserves_cloud_global_factory(self):
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        try:
+            # Order 1: Cloud first, then Omni without meter_provider.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}
+                ),
+                mock.patch("google.cloud.spanner_v1.client.metrics"),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ) as mock_exporter,
+                mock.patch(
+                    "google.cloud.spanner_v1.client.PeriodicExportingMetricReader"
+                ),
+                mock.patch("google.cloud.spanner_v1.client.MeterProvider"),
+            ):
+                cloud = MUT.Client(
+                    project="proj-cloud", credentials=build_scoped_credentials()
+                )
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                mock_exporter.reset_mock()
+
+                omni = MUT.Client(
+                    instance_type="omni",
+                    client_options={"api_endpoint": "omni.example:15000"},
+                    username="u",
+                    password="p",
+                    use_plain_text=True,
+                )
+                mock_exporter.assert_not_called()
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                self.assertIsNotNone(omni._metrics_tracer_factory)
+                self.assertFalse(omni._metrics_tracer_factory.enabled)
+
+                omni_db = omni.instance("omni-inst").database("omni-db")
+                cloud_db = cloud.instance("cloud-inst").database("cloud-db")
+                self.assertIsNone(self._record_sample_operation(omni_db))
+                cloud_tracer = self._record_sample_operation(cloud_db)
+                self.assertIsNotNone(cloud_tracer)
+                self.assertTrue(cloud_tracer.enabled)
+
+            # Order 2: Omni first, then Cloud.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}
+                ),
+                mock.patch("google.cloud.spanner_v1.client.metrics"),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ) as mock_exporter,
+                mock.patch(
+                    "google.cloud.spanner_v1.client.PeriodicExportingMetricReader"
+                ),
+                mock.patch("google.cloud.spanner_v1.client.MeterProvider"),
+            ):
+                omni = MUT.Client(
+                    instance_type="omni",
+                    client_options={"api_endpoint": "omni.example:15000"},
+                    username="u",
+                    password="p",
+                    use_plain_text=True,
+                )
+                mock_exporter.assert_not_called()
+                self.assertIsNone(SpannerMetricsTracerFactory._metrics_tracer_factory)
+                self.assertFalse(MUT._metrics_monitor_initialized)
+
+                MUT.Client(project="proj-cloud", credentials=build_scoped_credentials())
+                mock_exporter.assert_called_once()
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_omni_with_meter_provider_skips_gcm_and_records_metrics(self):
+        from google.auth.credentials import AnonymousCredentials
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        try:
+            for auth_kwargs in (
+                {"username": "u", "password": "p"},
+                {"credentials": AnonymousCredentials()},
+            ):
+                SpannerMetricsTracerFactory._metrics_tracer_factory = None
+                MUT._metrics_monitor_initialized = False
+                reader = InMemoryMetricReader()
+                meter_provider = MeterProvider(metric_readers=[reader])
+                with (
+                    mock.patch.dict(
+                        os.environ,
+                        {
+                            "SPANNER_DISABLE_BUILTIN_METRICS": "false",
+                            "SPANNER_MONITORING_HOST": "monitoring.internal:443",
+                        },
+                    ),
+                    mock.patch(
+                        "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                    ) as mock_exporter,
+                ):
+                    omni = MUT.Client(
+                        instance_type="omni",
+                        client_options={"api_endpoint": "omni.example:15000"},
+                        use_plain_text=True,
+                        observability_options={"meter_provider": meter_provider},
+                        **auth_kwargs,
+                    )
+                    mock_exporter.assert_not_called()
+                    self.assertIsNone(
+                        SpannerMetricsTracerFactory._metrics_tracer_factory
+                    )
+                    self.assertFalse(MUT._metrics_monitor_initialized)
+                    self.assertTrue(omni._metrics_tracer_factory.enabled)
+
+                    db = omni.instance("omni-inst").database("omni-db")
+                    tracer = self._record_sample_operation(db)
+                    self.assertIsNotNone(tracer)
+                    self.assertTrue(tracer.enabled)
+
+                    points = self._collect_metric_points(reader)
+                    self.assertIn("operation_count", points)
+                    self.assertIn("operation_latencies", points)
+                    self.assertIn("attempt_count", points)
+                    self.assertIn("attempt_latencies", points)
+                    op_val, op_attrs = points["operation_count"][0]
+                    self.assertEqual(op_val, 1)
+                    self.assertEqual(op_attrs["database"], "omni-db")
+                    self.assertTrue(op_attrs["client_uid"])
+                meter_provider.shutdown()
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_omni_with_meter_provider_after_cloud_excludes_gcm(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        global_reader = InMemoryMetricReader()
+        global_mp = MeterProvider(metric_readers=[global_reader])
+        custom_reader = InMemoryMetricReader()
+        custom_mp = MeterProvider(metric_readers=[custom_reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ) as mock_exporter,
+                mock.patch(
+                    "google.cloud.spanner_v1.client.PeriodicExportingMetricReader"
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.MeterProvider",
+                    return_value=global_mp,
+                ),
+                mock.patch("google.cloud.spanner_v1.client.metrics.set_meter_provider"),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.metrics.get_meter_provider",
+                    return_value=global_mp,
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
+                    return_value=global_mp,
+                ),
+            ):
+                cloud = MUT.Client(
+                    project="proj-cloud", credentials=build_scoped_credentials()
+                )
+                self.assertTrue(MUT._metrics_monitor_initialized)
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                mock_exporter.reset_mock()
+
+                omni = MUT.Client(
+                    instance_type="omni",
+                    client_options={"api_endpoint": "omni.example:15000"},
+                    username="u",
+                    password="p",
+                    use_plain_text=True,
+                    observability_options={"meter_provider": custom_mp},
+                )
+                mock_exporter.assert_not_called()
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                self.assertTrue(omni._metrics_tracer_factory.enabled)
+
+                omni_db = omni.instance("omni-inst").database("omni-db")
+                self._record_sample_operation(omni_db)
+
+                custom_pts = self._collect_metric_points(custom_reader)
+                self.assertEqual(custom_pts["operation_count"][0][0], 1)
+                self.assertEqual(
+                    custom_pts["operation_count"][0][1]["database"], "omni-db"
+                )
+                self.assertEqual(self._collect_metric_points(global_reader), {})
+
+                cloud_db = cloud.instance("cloud-inst").database("cloud-db")
+                self._record_sample_operation(cloud_db)
+
+                global_pts = self._collect_metric_points(global_reader)
+                self.assertEqual(global_pts["operation_count"][0][0], 1)
+                self.assertEqual(
+                    global_pts["operation_count"][0][1]["database"], "cloud-db"
+                )
+                custom_pts_after = self._collect_metric_points(custom_reader)[
+                    "operation_count"
+                ]
+                self.assertEqual(
+                    {attrs["database"] for _, attrs in custom_pts_after}, {"omni-db"}
+                )
+        finally:
+            global_mp.shutdown()
+            custom_mp.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_omni_with_meter_provider_independent_of_disable_flags_and_copy(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            with mock.patch.dict(
+                os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"}
+            ):
+                omni = MUT.Client(
+                    instance_type="omni",
+                    client_options={"api_endpoint": "omni.example:15000"},
+                    username="u",
+                    password="p",
+                    use_plain_text=True,
+                    disable_builtin_metrics=True,
+                    observability_options={"meter_provider": meter_provider},
+                )
+                self.assertIsNone(SpannerMetricsTracerFactory._metrics_tracer_factory)
+                self.assertTrue(omni._metrics_tracer_factory.enabled)
+
+                copied = omni.copy()
+                self.assertTrue(copied._metrics_tracer_factory.enabled)
+                self.assertEqual(
+                    omni._metrics_tracer_factory.client_attributes["client_uid"],
+                    copied._metrics_tracer_factory.client_attributes["client_uid"],
+                )
+
+                db1 = omni.instance("inst-1").database("db-orig")
+                db2 = copied.instance("inst-1").database("db-copy")
+                self._record_sample_operation(db1)
+                self._record_sample_operation(db2)
+
+                points = self._collect_metric_points(reader)
+                op_points = points["operation_count"]
+                databases = {attrs["database"] for _, attrs in op_points}
+                uids = {attrs["client_uid"] for _, attrs in op_points}
+                self.assertEqual(databases, {"db-orig", "db-copy"})
+                self.assertEqual(len(uids), 1)
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_omni_meter_provider_isolation_and_shared_provider(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        reader1 = InMemoryMetricReader()
+        mp1 = MeterProvider(metric_readers=[reader1])
+        reader2 = InMemoryMetricReader()
+        mp2 = MeterProvider(metric_readers=[reader2])
+        reader_shared = InMemoryMetricReader()
+        mp_shared = MeterProvider(metric_readers=[reader_shared])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+
+            c1 = MUT.Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni1.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": mp1},
+            )
+            c2 = MUT.Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni2.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": mp2},
+            )
+            self._record_sample_operation(c1.instance("i1").database("db-1"))
+            self.assertIn("operation_count", self._collect_metric_points(reader1))
+            self.assertEqual(self._collect_metric_points(reader2), {})
+
+            self._record_sample_operation(c2.instance("i2").database("db-2"))
+            pts2 = self._collect_metric_points(reader2)
+            self.assertEqual(pts2["operation_count"][0][1]["database"], "db-2")
+
+            cs1 = MUT.Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni-a.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": mp_shared},
+            )
+            cs2 = MUT.Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni-b.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": mp_shared},
+            )
+            self._record_sample_operation(cs1.instance("ia").database("db-a"))
+            self._record_sample_operation(cs2.instance("ib").database("db-b"))
+            shared_pts = self._collect_metric_points(reader_shared)["operation_count"]
+            self.assertEqual(
+                {attrs["database"] for _, attrs in shared_pts}, {"db-a", "db-b"}
+            )
+            self.assertEqual(len({attrs["client_uid"] for _, attrs in shared_pts}), 1)
+        finally:
+            mp1.shutdown()
+            mp2.shutdown()
+            mp_shared.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_cloud_with_meter_provider_additive_and_deduplicated(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        global_reader = InMemoryMetricReader()
+        global_mp = MeterProvider(metric_readers=[global_reader])
+        custom_reader = InMemoryMetricReader()
+        custom_mp = MeterProvider(metric_readers=[custom_reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.PeriodicExportingMetricReader"
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.MeterProvider",
+                    return_value=global_mp,
+                ),
+                mock.patch("google.cloud.spanner_v1.client.metrics.set_meter_provider"),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.metrics.get_meter_provider",
+                    return_value=global_mp,
+                ),
+            ):
+                cloud = MUT.Client(
+                    project="proj-cloud",
+                    credentials=build_scoped_credentials(),
+                    observability_options={"meter_provider": custom_mp},
+                )
+                db = cloud.instance("inst-1").database("db-additive")
+                self._record_sample_operation(db)
+
+                global_pts = self._collect_metric_points(global_reader)
+                custom_pts = self._collect_metric_points(custom_reader)
+                self.assertEqual(global_pts["operation_count"][0][0], 1)
+                self.assertEqual(custom_pts["operation_count"][0][0], 1)
+
+                # Identical provider deduplicates (count increments by 1, not 2).
+                cloud_same = MUT.Client(
+                    project="proj-cloud",
+                    credentials=build_scoped_credentials(),
+                    observability_options={"meter_provider": global_mp},
+                )
+                db_same = cloud_same.instance("inst-1").database("db-dedup")
+                self._record_sample_operation(db_same)
+                global_pts_after = self._collect_metric_points(global_reader)[
+                    "operation_count"
+                ]
+                dedup_vals = [
+                    val
+                    for val, attrs in global_pts_after
+                    if attrs["database"] == "db-dedup"
+                ]
+                self.assertEqual(dedup_vals, [1])
+        finally:
+            global_mp.shutdown()
+            custom_mp.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_cloud_with_meter_provider_when_gcm_off_or_init_fails(self):
+        from opentelemetry.metrics import NoOpMeterProvider
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        try:
+            # 1. disable_builtin_metrics=True preserves global singleton and records solely to custom_mp.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=True)
+            MUT._metrics_monitor_initialized = False
+            reader1 = InMemoryMetricReader()
+            mp1 = MeterProvider(metric_readers=[reader1])
+            try:
+                with mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ) as mock_exporter:
+                    c1 = MUT.Client(
+                        project="proj-cloud",
+                        credentials=build_scoped_credentials(),
+                        disable_builtin_metrics=True,
+                        observability_options={"meter_provider": mp1},
+                    )
+                    mock_exporter.assert_not_called()
+                    self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                    self._record_sample_operation(c1.instance("i").database("db-opt"))
+                    self.assertEqual(
+                        self._collect_metric_points(reader1)["operation_count"][0][0],
+                        1,
+                    )
+            finally:
+                mp1.shutdown()
+
+            # 2. SPANNER_DISABLE_BUILTIN_METRICS="true" preserves global singleton.
+            reader2 = InMemoryMetricReader()
+            mp2 = MeterProvider(metric_readers=[reader2])
+            try:
+                with (
+                    mock.patch.dict(
+                        os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"}
+                    ),
+                    mock.patch(
+                        "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                    ) as mock_exporter,
+                ):
+                    c2 = MUT.Client(
+                        project="proj-cloud",
+                        credentials=build_scoped_credentials(),
+                        observability_options={"meter_provider": mp2},
+                    )
+                    mock_exporter.assert_not_called()
+                    self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                    self._record_sample_operation(c2.instance("i").database("db-env"))
+                    self.assertEqual(
+                        self._collect_metric_points(reader2)["operation_count"][0][0],
+                        1,
+                    )
+            finally:
+                mp2.shutdown()
+
+            # 3. Custom api_endpoint preserves _initialize_metrics parity and records solely to custom_mp.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            reader3 = InMemoryMetricReader()
+            mp3 = MeterProvider(metric_readers=[reader3])
+            try:
+                with (
+                    mock.patch.dict(
+                        os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}
+                    ),
+                    mock.patch(
+                        "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                    ) as mock_exporter,
+                    mock.patch(
+                        "google.cloud.spanner_v1.client.metrics.set_meter_provider"
+                    ) as mock_set_mp,
+                    mock.patch(
+                        "google.cloud.spanner_v1.client.metrics.get_meter_provider",
+                        return_value=NoOpMeterProvider(),
+                    ),
+                ):
+                    c3 = MUT.Client(
+                        project="proj-cloud",
+                        credentials=build_scoped_credentials(),
+                        client_options={"api_endpoint": "private-psc.internal:443"},
+                        observability_options={"meter_provider": mp3},
+                    )
+                    mock_exporter.assert_not_called()
+                    mock_set_mp.assert_called_once()
+                    self.assertIsInstance(
+                        mock_set_mp.call_args[0][0], NoOpMeterProvider
+                    )
+                    self.assertTrue(MUT._metrics_monitor_initialized)
+                    self._record_sample_operation(c3.instance("i").database("db-psc"))
+                    self.assertEqual(
+                        self._collect_metric_points(reader3)["operation_count"][0][0],
+                        1,
+                    )
+            finally:
+                mp3.shutdown()
+
+            # 4. GCM init error still binds custom_mp as sole sink.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            reader4 = InMemoryMetricReader()
+            mp4 = MeterProvider(metric_readers=[reader4])
+            try:
+                with (
+                    mock.patch.dict(
+                        os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}
+                    ),
+                    mock.patch(
+                        "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter",
+                        side_effect=RuntimeError("gcm unavailable"),
+                    ),
+                ):
+                    c4 = MUT.Client(
+                        project="proj-cloud",
+                        credentials=build_scoped_credentials(),
+                        observability_options={"meter_provider": mp4},
+                    )
+                    self.assertFalse(MUT._metrics_monitor_initialized)
+                    self._record_sample_operation(c4.instance("i").database("db-err"))
+                    self.assertEqual(
+                        self._collect_metric_points(reader4)["operation_count"][0][0],
+                        1,
+                    )
+            finally:
+                mp4.shutdown()
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_emulator_disables_gcm_and_custom_meter_provider(self):
+        from google.auth.credentials import AnonymousCredentials
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=True)
+            MUT._metrics_monitor_initialized = False
+
+            with (
+                mock.patch.dict(
+                    os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ) as mock_exporter,
+            ):
+                emu1 = MUT.Client(
+                    project="proj-emu",
+                    observability_options={"meter_provider": meter_provider},
+                )
+                mock_exporter.assert_not_called()
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                self.assertFalse(emu1._metrics_tracer_factory.enabled)
+                self.assertIsNone(
+                    self._record_sample_operation(emu1.instance("i").database("db-e1"))
+                )
+
+            with mock.patch(
+                "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+            ) as mock_exporter:
+                emu2 = MUT.Client(
+                    project="proj-emu",
+                    credentials=AnonymousCredentials(),
+                    client_options={"api_endpoint": "localhost:9010"},
+                    observability_options={"meter_provider": meter_provider},
+                )
+                mock_exporter.assert_not_called()
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+                self.assertFalse(emu2._metrics_tracer_factory.enabled)
+                self.assertIsNone(
+                    self._record_sample_operation(emu2.instance("i").database("db-e2"))
+                )
+
+            self.assertEqual(self._collect_metric_points(reader), {})
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_anonymous_credentials_without_meter_provider_preserves_builtin_metrics_path(
+        self,
+    ):
+        from google.auth.credentials import AnonymousCredentials
+        from opentelemetry.metrics import NoOpMeterProvider
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {"SPANNER_DISABLE_BUILTIN_METRICS": "false"},
+                    clear=False,
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ) as mock_exporter,
+                mock.patch(
+                    "google.cloud.spanner_v1.client.metrics.set_meter_provider"
+                ) as mock_set_mp,
+            ):
+                os.environ.pop("SPANNER_EMULATOR_HOST", None)
+                client = MUT.Client(
+                    project="proj-emu",
+                    credentials=AnonymousCredentials(),
+                    client_options={"api_endpoint": "localhost:9010"},
+                )
+                self.assertIsNone(client._metrics_tracer_factory)
+                mock_exporter.assert_not_called()
+                mock_set_mp.assert_called_once()
+                self.assertIsInstance(mock_set_mp.call_args[0][0], NoOpMeterProvider)
+                self.assertTrue(MUT._metrics_monitor_initialized)
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_env_emulator_without_meter_provider_uses_disabled_client_factory(self):
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=True)
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "SPANNER_EMULATOR_HOST": "localhost:9010",
+                        "SPANNER_DISABLE_BUILTIN_METRICS": "false",
+                    },
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.metrics.set_meter_provider"
+                ) as mock_set_mp,
+            ):
+                client = MUT.Client(project="proj-emu")
+                self.assertIsNotNone(client._metrics_tracer_factory)
+                self.assertFalse(client._metrics_tracer_factory.enabled)
+                mock_set_mp.assert_not_called()
+                self.assertFalse(MUT._metrics_monitor_initialized)
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_meter_provider_validation_proxy_and_otel_absent(self):
+        from opentelemetry.metrics import NoOpMeterProvider
+        from opentelemetry.metrics._internal import _ProxyMeterProvider
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        expected_err = (
+            "observability_options['meter_provider'] must provide a callable "
+            "get_meter method"
+        )
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+
+            # None / missing / NoOpMeterProvider / non-Mapping add no sink.
+            for obs_opts in (
+                None,
+                {},
+                {"meter_provider": None},
+                {"meter_provider": NoOpMeterProvider()},
+                "not-a-mapping",
+            ):
+                omni = MUT.Client(
+                    instance_type="omni",
+                    client_options={"api_endpoint": "omni.example:15000"},
+                    username="u",
+                    password="p",
+                    use_plain_text=True,
+                    observability_options=obs_opts,
+                )
+                self.assertFalse(omni._metrics_tracer_factory.enabled)
+                self.assertIsNone(SpannerMetricsTracerFactory._metrics_tracer_factory)
+
+            # OTel global proxy binds an enabled factory using proxy meter.
+            proxy = _ProxyMeterProvider()
+            with mock.patch.object(
+                proxy, "get_meter", wraps=proxy.get_meter
+            ) as mock_get_meter:
+                omni_proxy = MUT.Client(
+                    instance_type="omni",
+                    client_options={"api_endpoint": "omni.example:15000"},
+                    username="u",
+                    password="p",
+                    use_plain_text=True,
+                    observability_options={"meter_provider": proxy},
+                )
+                self.assertTrue(omni_proxy._metrics_tracer_factory.enabled)
+                mock_get_meter.assert_called_once()
+
+            # Malformed meter_provider raises TypeError eagerly without touching global singleton.
+            class _BadProvider:
+                get_meter = "not-callable"
+
+            for bad_mp in (object(), _BadProvider()):
+                with self.assertRaises(TypeError) as ctx:
+                    MUT.Client(
+                        instance_type="omni",
+                        client_options={"api_endpoint": "omni.example:15000"},
+                        username="u",
+                        password="p",
+                        use_plain_text=True,
+                        observability_options={"meter_provider": bad_mp},
+                    )
+                self.assertEqual(str(ctx.exception), expected_err)
+                self.assertIsNone(SpannerMetricsTracerFactory._metrics_tracer_factory)
+
+            with (
+                mock.patch.dict(
+                    os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}
+                ),
+                self.assertRaises(TypeError) as ctx,
+            ):
+                MUT.Client(
+                    project="proj-emu",
+                    observability_options={"meter_provider": object()},
+                )
+            self.assertEqual(str(ctx.exception), expected_err)
+            self.assertIsNone(SpannerMetricsTracerFactory._metrics_tracer_factory)
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
