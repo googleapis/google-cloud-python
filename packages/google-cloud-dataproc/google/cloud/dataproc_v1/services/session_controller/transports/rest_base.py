@@ -92,6 +92,175 @@ class _BaseSessionControllerRestTransport(SessionControllerTransport):
             api_audience=api_audience,
         )
 
+    class _BaseAccessSessionSparkApplication:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:access",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationEnvironmentInfo:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessEnvironmentInfo",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationJob:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "jobId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessJob",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationNativeBuildInfo:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessNativeBuildInfo",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationNativeSqlQuery:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "executionId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessNativeSqlQuery",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationSqlQuery:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "executionId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessSqlQuery",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationSqlSparkPlanGraph:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "executionId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessSqlPlan",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationStageAttempt:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "stageId": 0,
+            "stageAttemptId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessStageAttempt",
+                },
+            ]
+            return http_options
+
+    class _BaseAccessSessionSparkApplicationStageRddOperationGraph:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "stageId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessStageRddGraph",
+                },
+            ]
+            return http_options
+
     class _BaseCreateSession:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -155,6 +324,245 @@ class _BaseSessionControllerRestTransport(SessionControllerTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{parent=projects/*/locations/*}/sessions",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationExecutors:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchExecutors",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationExecutorStageSummary:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "stageId": 0,
+            "stageAttemptId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchExecutorStageSummary",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationJobs:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchJobs",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationNativeSqlQueries:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchNativeSqlQueries",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplications:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/sessions/*}/sparkApplications:search",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationSqlQueries:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchSqlQueries",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationStageAttempts:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "stageId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchStageAttempts",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationStageAttemptTasks:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "stageId": 0,
+            "stageAttemptId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchStageAttemptTasks",
+                },
+            ]
+            return http_options
+
+    class _BaseSearchSessionSparkApplicationStages:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchStages",
+                },
+            ]
+            return http_options
+
+    class _BaseSummarizeSessionSparkApplicationExecutors:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeExecutors",
+                },
+            ]
+            return http_options
+
+    class _BaseSummarizeSessionSparkApplicationJobs:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeJobs",
+                },
+            ]
+            return http_options
+
+    class _BaseSummarizeSessionSparkApplicationStageAttemptTasks:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+            "stageId": 0,
+            "stageAttemptId": 0,
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeStageAttemptTasks",
+                },
+            ]
+            return http_options
+
+    class _BaseSummarizeSessionSparkApplicationStages:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "parent": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeStages",
                 },
             ]
             return http_options
