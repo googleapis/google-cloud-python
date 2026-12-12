@@ -4,6 +4,19 @@
 
 [1]: https://pypi.org/project/google-cloud-spanner/#history
 
+## [3.73.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.72.3...google-cloud-spanner-v3.73.0) (2026-12-12)
+
+
+### Features
+
+* **spanner:** add cached data-plane database dialect detection ([#19391](https://github.com/googleapis/google-cloud-python/issues/19391)) ([97d87a3](https://github.com/googleapis/google-cloud-python/commit/97d87a3b5672edfe5ea1ca287d9ac02191383042))
+
+
+### Bug Fixes
+
+* **spanner:** honor read_only in Cursor.executemany ([#19463](https://github.com/googleapis/google-cloud-python/issues/19463)) ([61cd6eb](https://github.com/googleapis/google-cloud-python/commit/61cd6eb8d6ccb969ba7410455c11423d3f216b03))
+* **spanner:** preserve previous transaction ID across retries ([#19443](https://github.com/googleapis/google-cloud-python/issues/19443)) ([619a510](https://github.com/googleapis/google-cloud-python/commit/619a5109262048b667fef6efa04bdbb1fa0e8270))
+
 ## [3.72.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.72.2...google-cloud-spanner-v3.72.3) (2026-12-10)
 
 
