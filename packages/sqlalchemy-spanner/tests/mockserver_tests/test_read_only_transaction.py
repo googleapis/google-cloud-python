@@ -12,23 +12,61 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from typing import Optional
+
+import pytest
 from google.cloud.spanner_v1 import (
     BeginTransactionRequest,
+    CommitRequest,
     CreateSessionRequest,
     ExecuteSqlRequest,
     TransactionOptions,
 )
-from sqlalchemy import select
+from sqlalchemy import Engine, create_engine, insert, select
 from sqlalchemy.orm import Session
 from sqlalchemy.testing import eq_, is_instance_of
 
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
     add_singer_query_result,
+    add_update_count,
 )
 
 
 class TestReadOnlyTransaction(MockServerTestBase):
+    _READ_ONLY_OPTIONS = TransactionOptions(
+        dict(
+            read_only=TransactionOptions.ReadOnly(
+                dict(
+                    strong=True,
+                    return_read_timestamp=True,
+                )
+            )
+        )
+    )
+    _READ_WRITE_OPTIONS = TransactionOptions(
+        dict(read_write=TransactionOptions.ReadWrite())
+    )
+
+    def _create_engine_with_read_only(self, read_only: Optional[bool]) -> Engine:
+        connect_args = {
+            "client": self.client,
+            "logger": MockServerTestBase.logger,
+        }
+        if read_only is not None:
+            connect_args["read_only"] = read_only
+        return create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            connect_args=connect_args,
+        )
+
+    def _requests_of_type(self, request_type):
+        return [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, request_type)
+        ]
+
     def test_read_only_transaction(self):
         from tests.mockserver_tests.read_only_model import Singer
 
@@ -54,16 +92,93 @@ class TestReadOnlyTransaction(MockServerTestBase):
         # Verify that the transaction is a read-only transaction.
         for index in [1, 4]:
             begin_request: BeginTransactionRequest = requests[index]
-            eq_(
-                TransactionOptions(
-                    dict(
-                        read_only=TransactionOptions.ReadOnly(
-                            dict(
-                                strong=True,
-                                return_read_timestamp=True,
-                            )
-                        )
+            eq_(self._READ_ONLY_OPTIONS, begin_request.options)
+
+    def test_read_only_connect_args_preserved_across_pooled_checkouts(self):
+        from tests.mockserver_tests.read_only_model import Singer
+
+        add_singer_query_result("SELECT singers.id, singers.name \n" + "FROM singers")
+        # MockSpanner handles ExecuteStreamingSql generically without rejecting
+        # DML in read-only snapshots; the wire assertions below verify that the
+        # client routes the INSERT through a read-only transaction with no Commit.
+        add_update_count(
+            "INSERT INTO singers (id, name) VALUES (@a0, @a1)",
+            1,
+        )
+        engine = self._create_engine_with_read_only(True)
+        try:
+            dbapi_connections = []
+            for _ in range(2):
+                with Session(engine) as session:
+                    dbapi_connections.append(
+                        session.connection().connection.dbapi_connection
                     )
-                ),
-                begin_request.options,
-            )
+                    session.scalars(select(Singer)).all()
+
+            with engine.connect() as connection:
+                dbapi_connections.append(connection.connection.dbapi_connection)
+                connection.execute(insert(Singer).values(id=1, name="Test"))
+                connection.commit()
+        finally:
+            engine.dispose()
+
+        assert dbapi_connections[1] is dbapi_connections[0]
+        assert dbapi_connections[2] is dbapi_connections[0]
+
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        eq_(1, len(self._requests_of_type(CreateSessionRequest)))
+        eq_(3, len(begin_requests))
+        eq_(3, len(execute_requests))
+        eq_(0, len(self._requests_of_type(CommitRequest)))
+        for begin_request in begin_requests:
+            eq_(self._READ_ONLY_OPTIONS, begin_request.options)
+        for execute_request in execute_requests:
+            eq_(TransactionOptions(), execute_request.transaction.begin)
+
+    @pytest.mark.parametrize(
+        "initial_read_only,override_read_only",
+        [
+            (True, False),
+            (None, True),
+        ],
+    )
+    def test_pooled_connection_restores_read_only_after_execution_option_override(
+        self, initial_read_only: Optional[bool], override_read_only: bool
+    ):
+        from tests.mockserver_tests.read_only_model import Singer
+
+        add_singer_query_result("SELECT singers.id, singers.name \n" + "FROM singers")
+        engine = self._create_engine_with_read_only(initial_read_only)
+        try:
+            with Session(
+                engine.execution_options(read_only=override_read_only)
+            ) as session:
+                first_dbapi_connection = (
+                    session.connection().connection.dbapi_connection
+                )
+                session.scalars(select(Singer)).all()
+
+            with Session(engine) as session:
+                second_dbapi_connection = (
+                    session.connection().connection.dbapi_connection
+                )
+                session.scalars(select(Singer)).all()
+        finally:
+            engine.dispose()
+
+        assert second_dbapi_connection is first_dbapi_connection
+
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        eq_(1, len(self._requests_of_type(CreateSessionRequest)))
+        eq_(1, len(begin_requests))
+        eq_(2, len(execute_requests))
+        eq_(0, len(self._requests_of_type(CommitRequest)))
+        eq_(self._READ_ONLY_OPTIONS, begin_requests[0].options)
+        if override_read_only:
+            eq_(TransactionOptions(), execute_requests[0].transaction.begin)
+            eq_(self._READ_WRITE_OPTIONS, execute_requests[1].transaction.begin)
+        else:
+            eq_(self._READ_WRITE_OPTIONS, execute_requests[0].transaction.begin)
+            eq_(TransactionOptions(), execute_requests[1].transaction.begin)

@@ -22,6 +22,8 @@ import sqlalchemy as sa
 import sqlparse
 from google.cloud.spanner_dbapi import parse_utils
 from google.cloud.spanner_v1 import param_types
+from google.cloud.spanner_v1.database import Database
+from google.cloud.spanner_v1.instance import Instance
 from sqlalchemy.engine.base import Connection, Engine
 from sqlalchemy.engine.reflection import ObjectKind
 from sqlalchemy.exc import NoSuchTableError
@@ -36,6 +38,7 @@ from google.cloud import spanner_dbapi
 from google.cloud.sqlalchemy_spanner.sqlalchemy_spanner import (
     SpannerDialect,
     _escape_json_path_key,
+    reset_connection,
 )
 
 
@@ -1935,3 +1938,179 @@ class TestSpannerDialect(fixtures.TestBase):
             call_args.kwargs["params"],
             {"table_schema": malicious_schema, "table_names": [malicious_table]},
         )
+
+    @staticmethod
+    def _create_dbapi_connection(read_only: bool = False) -> spanner_dbapi.Connection:
+        mock_instance = MagicMock(spec=Instance)
+        mock_database = MagicMock(spec=Database)
+        mock_database.name = "projects/p/instances/i/databases/d"
+        mock_database._sessions_manager = MagicMock()
+        return spanner_dbapi.Connection(
+            mock_instance, mock_database, read_only=read_only
+        )
+
+    def test_pooled_connection_preserves_initial_read_only_across_resets(self):
+        """Connections created with read_only=True keep it after pool reset."""
+        engine = sa.create_engine(
+            "spanner+spanner:///projects/p/instances/i/databases/d",
+            creator=lambda: self._create_dbapi_connection(read_only=True),
+        )
+        try:
+            with engine.connect() as connection:
+                first_dbapi_connection = connection.connection.dbapi_connection
+                assert first_dbapi_connection.read_only is True
+
+            assert first_dbapi_connection.read_only is True
+
+            with engine.connect() as connection:
+                second_dbapi_connection = connection.connection.dbapi_connection
+                assert second_dbapi_connection is first_dbapi_connection
+                assert second_dbapi_connection.read_only is True
+        finally:
+            engine.dispose()
+
+    @pytest.mark.parametrize(
+        "initial_read_only,override_read_only",
+        [
+            (True, False),
+            (False, True),
+        ],
+    )
+    def test_pooled_connection_restores_initial_read_only_after_execution_option(
+        self, initial_read_only: bool, override_read_only: bool
+    ):
+        """Temporary execution_options(read_only=...) does not leak across checkouts."""
+        engine = sa.create_engine(
+            "spanner+spanner:///projects/p/instances/i/databases/d",
+            creator=lambda: self._create_dbapi_connection(read_only=initial_read_only),
+        )
+        try:
+            with engine.connect() as connection:
+                dbapi_connection = connection.connection.dbapi_connection
+                execution_context = engine.dialect.execution_ctx_cls()
+                execution_context.execution_options = {"read_only": override_read_only}
+                execution_context._dbapi_connection = connection.connection
+                execution_context.cursor = MagicMock()
+                execution_context.pre_exec()
+                assert dbapi_connection.read_only is override_read_only
+
+            assert dbapi_connection.read_only is initial_read_only
+
+            with engine.connect() as connection:
+                assert connection.connection.dbapi_connection is dbapi_connection
+                assert connection.connection.dbapi_connection.read_only is (
+                    initial_read_only
+                )
+        finally:
+            engine.dispose()
+
+    def test_pooled_connection_preserves_initial_read_only_on_exception(self):
+        """Exceptions during checkout still restore initial read_only=True."""
+        engine = sa.create_engine(
+            "spanner+spanner:///projects/p/instances/i/databases/d",
+            creator=lambda: self._create_dbapi_connection(read_only=True),
+        )
+        try:
+            with pytest.raises(RuntimeError, match="checkout failure"):
+                with engine.connect() as connection:
+                    dbapi_connection = connection.connection.dbapi_connection
+                    dbapi_connection.read_only = False
+                    raise RuntimeError("checkout failure")
+
+            assert dbapi_connection.read_only is True
+
+            with engine.connect() as connection:
+                assert connection.connection.dbapi_connection is dbapi_connection
+                assert connection.connection.dbapi_connection.read_only is True
+        finally:
+            engine.dispose()
+
+    def test_pooled_connection_re_records_initial_read_only_after_invalidation(self):
+        """Hard, soft, and recycle invalidations record and restore each replacement."""
+        read_only_values = iter([True, False, True, False])
+        engine = sa.create_engine(
+            "spanner+spanner:///projects/p/instances/i/databases/d",
+            creator=lambda: self._create_dbapi_connection(
+                read_only=next(read_only_values)
+            ),
+            pool_recycle=10,
+        )
+        try:
+            with engine.connect() as connection:
+                first_connection = connection.connection.dbapi_connection
+                assert first_connection.read_only is True
+                connection.invalidate()
+
+            with engine.connect() as connection:
+                second_connection = connection.connection.dbapi_connection
+                assert second_connection is not first_connection
+                assert second_connection.read_only is False
+                second_connection.read_only = True
+
+            assert second_connection.read_only is False
+
+            with engine.connect() as connection:
+                assert connection.connection.dbapi_connection is second_connection
+                connection.connection._connection_record.invalidate(soft=True)
+
+            with engine.connect() as connection:
+                third_connection = connection.connection.dbapi_connection
+                assert third_connection is not second_connection
+                assert third_connection.read_only is True
+                third_connection.read_only = False
+
+            assert third_connection.read_only is True
+
+            with engine.connect() as connection:
+                assert connection.connection.dbapi_connection is third_connection
+                connection.connection._connection_record.starttime -= 20
+
+            with engine.connect() as connection:
+                fourth_connection = connection.connection.dbapi_connection
+                assert fourth_connection is not third_connection
+                assert fourth_connection.read_only is False
+                fourth_connection.read_only = True
+
+            assert fourth_connection.read_only is False
+        finally:
+            engine.dispose()
+
+    def test_raw_connection_rollback_before_restoring_read_only(self):
+        """Uncommitted read-write transaction is rolled back before restoring mode."""
+        engine = sa.create_engine(
+            "spanner+spanner:///projects/p/instances/i/databases/d",
+            creator=lambda: self._create_dbapi_connection(read_only=True),
+        )
+        try:
+            raw_connection = engine.raw_connection()
+            spanner_connection = raw_connection.dbapi_connection
+            spanner_connection.read_only = False
+            mock_transaction = MagicMock()
+            mock_transaction.committed = False
+            mock_transaction.rolled_back = False
+            spanner_connection._transaction = mock_transaction
+            spanner_connection._spanner_transaction_started = True
+
+            raw_connection.close()
+
+            mock_transaction.rollback.assert_called_once_with()
+            assert spanner_connection.read_only is True
+            assert spanner_connection._spanner_transaction_started is False
+        finally:
+            engine.dispose()
+
+    def test_reset_connection_handles_missing_record_and_non_spanner_connections(self):
+        """Missing/unrecorded records leave read_only untouched; non-Spanner ignored."""
+        for initial_read_only in (True, False):
+            dbapi_connection = self._create_dbapi_connection(
+                read_only=initial_read_only
+            )
+            reset_connection(dbapi_connection, None)
+            assert dbapi_connection.read_only is initial_read_only
+
+            reset_connection(dbapi_connection, SimpleNamespace(info={}))
+            assert dbapi_connection.read_only is initial_read_only
+
+        non_spanner_connection = SimpleNamespace(read_only=True)
+        reset_connection(non_spanner_connection, SimpleNamespace(info={}))
+        assert non_spanner_connection.read_only is True
