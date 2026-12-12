@@ -526,7 +526,8 @@ class Settings(proto.Message):
 
         Values:
             DISTANCE_UNIT_UNSPECIFIED (0):
-                Distance unit is not specified.
+                Distance unit is not specified. Not supported
+                when updating settings.
             DISTANCE_UNIT_MILES (1):
                 Distance unit is miles.
             DISTANCE_UNIT_KILOMETERS (2):
@@ -542,7 +543,8 @@ class Settings(proto.Message):
 
         Values:
             GLUCOSE_UNIT_UNSPECIFIED (0):
-                Glucose unit is not specified.
+                Glucose unit is not specified. Not supported
+                when updating settings.
             GLUCOSE_UNIT_MG_DL (1):
                 Glucose unit is mg/dL.
             GLUCOSE_UNIT_MMOL_L (2):
@@ -558,7 +560,8 @@ class Settings(proto.Message):
 
         Values:
             HEIGHT_UNIT_UNSPECIFIED (0):
-                Height unit is not specified.
+                Height unit is not specified. Not supported
+                when updating settings.
             HEIGHT_UNIT_INCHES (1):
                 Height unit is inches.
             HEIGHT_UNIT_CENTIMETERS (2):
@@ -599,7 +602,8 @@ class Settings(proto.Message):
 
         Values:
             SWIM_UNIT_UNSPECIFIED (0):
-                Swim unit is not specified.
+                Swim unit is not specified. Not supported
+                when updating settings.
             SWIM_UNIT_METERS (1):
                 Swim unit is meters.
             SWIM_UNIT_YARDS (2):
@@ -615,7 +619,8 @@ class Settings(proto.Message):
 
         Values:
             TEMPERATURE_UNIT_UNSPECIFIED (0):
-                Temperature unit is not specified.
+                Temperature unit is not specified. Not
+                supported when updating settings.
             TEMPERATURE_UNIT_CELSIUS (1):
                 Temperature unit is Celsius.
             TEMPERATURE_UNIT_FAHRENHEIT (2):
@@ -631,7 +636,8 @@ class Settings(proto.Message):
 
         Values:
             WEIGHT_UNIT_UNSPECIFIED (0):
-                Weight unit is not specified.
+                Weight unit is not specified. Not supported
+                when updating settings.
             WEIGHT_UNIT_POUNDS (1):
                 Weight unit is pounds.
             WEIGHT_UNIT_STONE (2):
@@ -651,7 +657,8 @@ class Settings(proto.Message):
 
         Values:
             WATER_UNIT_UNSPECIFIED (0):
-                Water unit is not specified.
+                Water unit is not specified. Not supported
+                when updating settings.
             WATER_UNIT_ML (1):
                 Water unit is milliliters.
             WATER_UNIT_FL_OZ (2):
