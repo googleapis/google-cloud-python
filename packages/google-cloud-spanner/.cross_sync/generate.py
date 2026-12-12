@@ -45,7 +45,7 @@ def extract_header_comments(file_path) -> str:
 
 # Keep these in sync with the `format` / `lint` sessions in noxfile.py, otherwise
 # regenerating the artifacts will produce a spurious formatting-only diff.
-RUFF_TARGET_VERSION = "py310"
+RUFF_TARGET_VERSION = "py311"
 RUFF_LINE_LENGTH = "88"
 
 

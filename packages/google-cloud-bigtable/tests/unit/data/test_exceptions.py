@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import sys
 import unittest
 from unittest import mock
 
@@ -27,9 +26,6 @@ class TracebackTests311:
     to verify that the exception traceback looks as expected
     """
 
-    @pytest.mark.skipif(
-        sys.version_info < (3, 11), reason="requires python3.11 or higher"
-    )
     def test_311_traceback(self):
         """
         Exception customizations should not break rich exception group traceback in python 3.11
@@ -61,9 +57,6 @@ class TracebackTests311:
             assert expected_traceback == tb_relevant_lines
         assert exception_caught
 
-    @pytest.mark.skipif(
-        sys.version_info < (3, 11), reason="requires python3.11 or higher"
-    )
     def test_311_traceback_with_cause(self):
         """
         traceback should display nicely with sub-exceptions with __cause__ set
@@ -98,9 +91,6 @@ class TracebackTests311:
             assert expected_traceback == tb_relevant_lines
         assert exception_caught
 
-    @pytest.mark.skipif(
-        sys.version_info < (3, 11), reason="requires python3.11 or higher"
-    )
     def test_311_exception_group(self):
         """
         Python 3.11+ should handle exepctions as native exception groups
@@ -113,88 +103,7 @@ class TracebackTests311:
         assert others.exceptions[0] == exceptions[1]
 
 
-class TracebackTests310:
-    """
-    Provides a set of tests that should be run on python 3.10 and under,
-    to verify that the exception traceback looks as expected
-    """
-
-    @pytest.mark.skipif(
-        sys.version_info >= (3, 11), reason="requires python3.10 or lower"
-    )
-    def test_310_traceback(self):
-        """
-        Exception customizations should not break rich exception group traceback in python 3.10
-        """
-        import traceback
-
-        sub_exc1 = RuntimeError("first sub exception")
-        sub_exc2 = ZeroDivisionError("second sub exception")
-        sub_group = self._make_one(excs=[sub_exc2])
-        exc_group = self._make_one(excs=[sub_exc1, sub_group])
-        found_message = str(exc_group).splitlines()[0]
-        found_sub_message = str(sub_group).splitlines()[0]
-
-        expected_traceback = (
-            f"google.cloud.bigtable.data.exceptions.{type(exc_group).__name__}: {found_message}",
-            "--+----------------  1 ----------------",
-            "  | RuntimeError: first sub exception",
-            "  +----------------  2 ----------------",
-            f"  | {type(sub_group).__name__}: {found_sub_message}",
-            "  --+----------------  1 ----------------",
-            "    | ZeroDivisionError: second sub exception",
-            "    +------------------------------------",
-        )
-        exception_caught = False
-        try:
-            raise exc_group
-        except self._get_class():
-            exception_caught = True
-            tb = traceback.format_exc()
-            tb_relevant_lines = tuple(tb.splitlines()[3:])
-            assert expected_traceback == tb_relevant_lines
-        assert exception_caught
-
-    @pytest.mark.skipif(
-        sys.version_info >= (3, 11), reason="requires python3.10 or lower"
-    )
-    def test_310_traceback_with_cause(self):
-        """
-        traceback should display nicely with sub-exceptions with __cause__ set
-        """
-        import traceback
-
-        sub_exc1 = RuntimeError("first sub exception")
-        cause_exc = ImportError("cause exception")
-        sub_exc1.__cause__ = cause_exc
-        sub_exc2 = ZeroDivisionError("second sub exception")
-        exc_group = self._make_one(excs=[sub_exc1, sub_exc2])
-        found_message = str(exc_group).splitlines()[0]
-
-        expected_traceback = (
-            f"google.cloud.bigtable.data.exceptions.{type(exc_group).__name__}: {found_message}",
-            "--+----------------  1 ----------------",
-            "  | ImportError: cause exception",
-            "  | ",
-            "  | The above exception was the direct cause of the following exception:",
-            "  | ",
-            "  | RuntimeError: first sub exception",
-            "  +----------------  2 ----------------",
-            "  | ZeroDivisionError: second sub exception",
-            "  +------------------------------------",
-        )
-        exception_caught = False
-        try:
-            raise exc_group
-        except self._get_class():
-            exception_caught = True
-            tb = traceback.format_exc()
-            tb_relevant_lines = tuple(tb.splitlines()[3:])
-            assert expected_traceback == tb_relevant_lines
-        assert exception_caught
-
-
-class TestBigtableExceptionGroup(TracebackTests311, TracebackTests310):
+class TestBigtableExceptionGroup(TracebackTests311):
     """
     Subclass for MutationsExceptionGroup, RetryExceptionGroup, and ShardedReadRowsExceptionGroup
     """
