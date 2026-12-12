@@ -2185,6 +2185,137 @@ class Test_Blob(unittest.TestCase):
             stream = blob._prep_and_do_download.mock_calls[0].args[0]
             self.assertEqual(stream.name, filename)
 
+    def _make_contained_path(self, root, name="file.txt"):
+        from google.cloud.storage._path_containment import _ContainedPath
+
+        root = os.path.realpath(root)
+        return _ContainedPath(os.path.join(root, name), root)
+
+    def test__handle_filename_and_download_contained_path_w_updated(self):
+        updated = "2014-12-06T13:13:50.690Z"
+        client = self._make_client()
+        blob = self._make_one(
+            "blob-name", bucket=_Bucket(client), properties={"updated": updated}
+        )
+
+        def fake_download(file_obj, *args, **kwargs):
+            file_obj.write(b"contents")
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            filename = self._make_contained_path(tempdir)
+            with mock.patch.object(
+                blob, "_prep_and_do_download", side_effect=fake_download
+            ) as prep_and_do_download:
+                blob._handle_filename_and_download(filename, timeout=42)
+
+            prep_and_do_download.assert_called_once_with(mock.ANY, timeout=42)
+            stream = prep_and_do_download.mock_calls[0].args[0]
+            self.assertEqual(stream.name, filename)
+            self.assertTrue(stream.closed)
+            with open(filename, "rb") as f:
+                self.assertEqual(f.read(), b"contents")
+            self.assertEqual(os.path.getmtime(filename), blob.updated.timestamp())
+
+    def test__handle_filename_and_download_contained_path_wo_updated(self):
+        client = self._make_client()
+        blob = self._make_one("blob-name", bucket=_Bucket(client))
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            filename = self._make_contained_path(tempdir)
+            with mock.patch.object(blob, "_prep_and_do_download"):
+                with mock.patch(
+                    "google.cloud.storage._path_containment.ContainedFile.set_mtime"
+                ) as set_mtime:
+                    blob._handle_filename_and_download(filename)
+
+            set_mtime.assert_not_called()
+            self.assertIsNone(blob.updated)
+            self.assertTrue(os.path.isfile(filename))
+
+    def _contained_path_cleanup_helper(self, exc):
+        client = self._make_client()
+        blob = self._make_one("blob-name", bucket=_Bucket(client))
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            filename = self._make_contained_path(tempdir)
+            with mock.patch.object(blob, "_prep_and_do_download", side_effect=exc):
+                with self.assertRaises(type(exc)):
+                    blob._handle_filename_and_download(filename)
+
+            # Make sure the file was cleaned up.
+            self.assertFalse(os.path.exists(filename))
+
+    def test__handle_filename_and_download_contained_path_corrupted(self):
+        self._contained_path_cleanup_helper(DataCorruption("testing"))
+
+    def test__handle_filename_and_download_contained_path_notfound(self):
+        self._contained_path_cleanup_helper(NotFound("testing"))
+
+    def test__handle_filename_and_download_contained_path_other_error(self):
+        client = self._make_client()
+        blob = self._make_one("blob-name", bucket=_Bucket(client))
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            filename = self._make_contained_path(tempdir)
+            with mock.patch.object(
+                blob, "_prep_and_do_download", side_effect=ValueError("testing")
+            ):
+                with self.assertRaises(ValueError):
+                    blob._handle_filename_and_download(filename)
+
+            # Other errors leave the partial file in place, as for plain paths.
+            self.assertTrue(os.path.exists(filename))
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX symlink test")
+    def test__handle_filename_and_download_contained_path_violation(self):
+        from google.cloud.storage.exceptions import InvalidPathError
+
+        client = self._make_client()
+        blob = self._make_one("blob-name", bucket=_Bucket(client))
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            root = os.path.join(tempdir, "dest")
+            outside = os.path.join(tempdir, "outside")
+            os.mkdir(root)
+            os.mkdir(outside)
+            os.symlink(outside, os.path.join(root, "sub"))
+            filename = self._make_contained_path(root, os.path.join("sub", "f.txt"))
+
+            with mock.patch.object(
+                blob, "_prep_and_do_download"
+            ) as prep_and_do_download:
+                with self.assertRaises(InvalidPathError):
+                    blob._handle_filename_and_download(filename)
+
+            prep_and_do_download.assert_not_called()
+            self.assertEqual(os.listdir(outside), [])
+
+    def test__handle_filename_and_download_contained_path_exclusive_exists(self):
+        from google.cloud.storage._path_containment import (
+            _ContainedPath,
+            _SkippedFileExists,
+        )
+
+        client = self._make_client()
+        blob = self._make_one("blob-name", bucket=_Bucket(client))
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            root = os.path.realpath(tempdir)
+            path = os.path.join(root, "existing.txt")
+            with open(path, "wb") as f:
+                f.write(b"keep")
+            filename = _ContainedPath(path, root, exclusive=True)
+
+            with mock.patch.object(
+                blob, "_prep_and_do_download"
+            ) as prep_and_do_download:
+                result = blob._handle_filename_and_download(filename)
+
+            self.assertIsInstance(result, _SkippedFileExists)
+            prep_and_do_download.assert_not_called()
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"keep")
+
     def _download_as_bytes_helper(
         self, raw_download, timeout=None, single_shot_download=False, **extra_kwargs
     ):

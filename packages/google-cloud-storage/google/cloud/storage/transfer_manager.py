@@ -29,7 +29,7 @@ from pathlib import Path
 import google_crc32c
 from google.api_core import exceptions
 
-from google.cloud.storage import Blob, Client
+from google.cloud.storage import Blob, Client, _path_containment
 from google.cloud.storage._media.requests.upload import XMLMPUContainer, XMLMPUPart
 from google.cloud.storage.blob import _get_host_name, _quote
 from google.cloud.storage.constants import _DEFAULT_TIMEOUT
@@ -812,6 +812,9 @@ def download_many_to_path(
     results = [None] * len(blob_names)
     blob_file_pairs = []
     indices_to_process = []
+    # Containment errors detected while creating directories; raised after all
+    # other downloads complete when raise_exception is True.
+    deferred_exceptions = []
 
     for i, blob_name in enumerate(blob_names):
         full_blob_name = blob_name_prefix + blob_name
@@ -822,13 +825,12 @@ def download_many_to_path(
             warnings.warn(msg)
             results[i] = UserWarning(msg)
             continue
-        if not resolved_path.parent.is_relative_to(
-            Path(destination_directory).resolve()
-        ):
+        root = Path(destination_directory).resolve()
+        if not resolved_path.parent.is_relative_to(root):
             msg = (
                 f"The blob {blob_name} will **NOT** be downloaded. "
                 f"The resolved destination_directory - {resolved_path.parent} - is either invalid or "
-                f"escapes user provided {Path(destination_directory).resolve()} . Please download this file separately using `download_to_filename`"
+                f"escapes user provided {root} . Please download this file separately using `download_to_filename`"
             )
             warnings.warn(msg)
             results[i] = UserWarning(msg)
@@ -842,8 +844,26 @@ def download_many_to_path(
 
         if create_directories:
             directory, _ = os.path.split(resolved_path)
-            os.makedirs(directory, exist_ok=True)
-        blob_file_pairs.append((bucket.blob(full_blob_name), resolved_path))
+            if not os.path.lexists(root):
+                os.makedirs(root, exist_ok=True)
+            try:
+                # Create directories without following symlinks, so a
+                # component swapped for a symlink cannot escape the root.
+                _path_containment.makedirs_within(str(root), directory)
+            except InvalidPathError as e:
+                results[i] = e
+                deferred_exceptions.append(e)
+                continue
+        # The worker re-checks containment at time of use, see
+        # Blob._handle_filename_and_download.
+        blob_file_pairs.append(
+            (
+                bucket.blob(full_blob_name),
+                _path_containment._ContainedPath(
+                    resolved_path, str(root), exclusive=skip_if_exists
+                ),
+            )
+        )
         indices_to_process.append(i)
 
     many_results = download_many(
@@ -857,7 +877,17 @@ def download_many_to_path(
     )
 
     for meta_index, result in zip(indices_to_process, many_results):
-        results[meta_index] = result
+        if isinstance(result, _path_containment._SkippedFileExists):
+            msg = (
+                f"The blob {blob_names[meta_index]} is skipped because "
+                f"destination file already exists"
+            )
+            results[meta_index] = UserWarning(msg)
+        else:
+            results[meta_index] = result
+
+    if raise_exception and deferred_exceptions:
+        raise deferred_exceptions[0]
 
     return results
 

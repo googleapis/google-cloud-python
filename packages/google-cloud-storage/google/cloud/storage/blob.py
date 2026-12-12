@@ -38,6 +38,7 @@ from google.cloud._helpers import (
 from google.cloud.exceptions import NotFound
 
 from google.cloud import exceptions
+from google.cloud.storage import _path_containment
 from google.cloud.storage._helpers import (
     _API_VERSION,
     _add_etag_match_headers,
@@ -1320,6 +1321,34 @@ class Blob(_PropertyMixin):
 
         For *args and **kwargs, refer to the documentation for download_to_filename() for more information.
         """
+
+        if isinstance(filename, _path_containment._ContainedPath):
+            # Destination must stay inside its root: pin every filesystem
+            # operation to descriptors opened without following symlinks.
+            try:
+                contained_ctx = _path_containment.open_for_write_within(
+                    filename.destination_root,
+                    filename,
+                    exclusive=filename.exclusive,
+                )
+            except FileExistsError:
+                return _path_containment._SkippedFileExists()
+            with contained_ctx as contained_file:
+                try:
+                    self._prep_and_do_download(
+                        contained_file.file,
+                        *args,
+                        **kwargs,
+                    )
+                except (DataCorruption, NotFound):
+                    # Delete the corrupt or empty downloaded file.
+                    contained_file.remove()
+                    raise
+
+                updated = self.updated
+                if updated is not None:
+                    contained_file.set_mtime(updated.timestamp())
+            return
 
         try:
             with open(filename, "wb") as file_obj:
