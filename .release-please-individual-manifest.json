@@ -3,7 +3,7 @@
   "packages/bigquery-magics+FILLER": "0.0.0",
   "packages/db-dtypes": "1.9.0",
   "packages/db-dtypes+FILLER": "0.0.0",
-  "packages/django-google-spanner": "5.2.3",
+  "packages/django-google-spanner": "5.2.4",
   "packages/django-google-spanner+FILLER": "0.0.0",
   "packages/google-auth": "2.63.5",
   "packages/google-auth+FILLER": "0.0.0",
