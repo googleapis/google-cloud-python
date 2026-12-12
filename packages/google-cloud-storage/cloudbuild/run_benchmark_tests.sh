@@ -78,11 +78,19 @@ if [ ! -d "${BENCH_VENV}" ]; then
 fi
 source "${BENCH_VENV}/bin/activate"
 
-# Check and install all dependencies into virtual environment
-if ! python3 -c "import pytest, psutil, yaml, google.cloud.storage" 2>/dev/null; then
+# Install the package and its dependencies when setup.py changed since the
+# last install. The virtual environment persists on the VM, so a check for
+# importable modules would keep dependency versions that no longer satisfy
+# setup.py.
+SETUP_HASH="$(sha256sum setup.py | cut -d' ' -f1)"
+SETUP_HASH_FILE="${BENCH_VENV}/.setup_py.sha256"
+if [ "$(cat "${SETUP_HASH_FILE}" 2>/dev/null)" != "${SETUP_HASH}" ]; then
   echo "Installing dependencies into virtual environment..."
   pip install --upgrade pip
   pip install -e ".[grpc,testing]"
+  echo "${SETUP_HASH}" > "${SETUP_HASH_FILE}"
+else
+  echo "setup.py is unchanged since the last install. Skipping dependency install."
 fi
 
 echo "--- 2. Executing pytest benchmark suite (${ROUNDS} rounds) ---"
