@@ -60,6 +60,7 @@ class Credentials(
     credentials.CredentialsWithQuotaProject,
     credentials.ReadOnlyScoped,
     credentials.CredentialsWithTokenUri,
+    credentials.CredentialsWithUniverseDomain,
     credentials.CredentialsWithRegionalAccessBoundary,
 ):
     """Credentials for External Account Authorized Users.
@@ -133,14 +134,19 @@ class Credentials(
         self.expiry = expiry
         self._audience = audience
         self._refresh_token = refresh_token
+        self._universe_domain = universe_domain or None
+        self._raw_token_url = token_url
         self._token_url = token_url
+        if self._token_url and "{universe_domain}" in self._token_url:
+            self._token_url = self._token_url.replace(
+                "{universe_domain}", self.universe_domain
+            )
         self._token_info_url = token_info_url
         self._client_id = client_id
         self._client_secret = client_secret
         self._revoke_url = revoke_url
         self._quota_project_id = quota_project_id
         self._scopes = scopes
-        self._universe_domain = universe_domain or None
         self._cred_file_path = None
         self._trust_boundary = trust_boundary
 
@@ -373,30 +379,43 @@ class Credentials(
             }
         return None
 
-    def _make_copy(self):
+    def _copy_with(self, **overrides):
         kwargs = self.constructor_args()
+        # Preserve the unformatted token_url template so cloned credentials can
+        # re-format it when with_universe_domain() is called later.
+        kwargs["token_url"] = getattr(self, "_raw_token_url", self._token_url)
+        kwargs.update(overrides)
+        # Clear cached access token state when switching universe domains so a
+        # token minted in one universe is not reused in another.
+        if (
+            "universe_domain" in overrides
+            and overrides["universe_domain"].lower() != self.universe_domain.lower()
+        ):
+            kwargs["token"] = None
+            kwargs["expiry"] = None
         cred = self.__class__(**kwargs)
         cred._cred_file_path = self._cred_file_path
-        self._copy_regional_access_boundary_manager(cred)
+        # RAB state only applies to the default universe domain, so do not carry
+        # cached RAB data onto credentials targeting another universe.
+        if cred.universe_domain.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN:
+            self._copy_regional_access_boundary_manager(cred)
         return cred
+
+    def _make_copy(self):
+        return self._copy_with()
 
     @_helpers.copy_docstring(credentials.CredentialsWithQuotaProject)
     def with_quota_project(self, quota_project_id):
-        cred = self._make_copy()
-        cred._quota_project_id = quota_project_id
-        return cred
+        return self._copy_with(quota_project_id=quota_project_id)
 
     @_helpers.copy_docstring(credentials.CredentialsWithTokenUri)
     def with_token_uri(self, token_uri):
-        cred = self._make_copy()
-        cred._token_url = token_uri
-        return cred
+        return self._copy_with(token_url=token_uri)
 
     @_helpers.copy_docstring(credentials.CredentialsWithUniverseDomain)
     def with_universe_domain(self, universe_domain):
-        cred = self._make_copy()
-        cred._universe_domain = universe_domain
-        return cred
+        _helpers.validate_universe_domain(universe_domain)
+        return self._copy_with(universe_domain=universe_domain)
 
     @classmethod
     def from_info(cls, info, **kwargs):

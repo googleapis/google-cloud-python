@@ -264,6 +264,55 @@ class TestCredentials(object):
         assert creds.universe_domain == "universe_domain"
         assert creds._universe_domain_cached
 
+    @pytest.mark.parametrize("bad_universe", [None, "", "   ", "example.com/path"])
+    def test_with_universe_domain_invalid(self, bad_universe):
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="Universe domain must be a valid non-empty domain string.",
+        ):
+            self.credentials.with_universe_domain(bad_universe)
+
+    def test_with_universe_domain_resets_rab_state(self):
+        default_creds = credentials.Credentials(universe_domain="googleapis.com")
+        default_creds._rab_manager._data = mock.sentinel.rab_data
+        default_creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+        # Staying in the default universe preserves RAB state and blocking config.
+        for cloned in (
+            default_creds._make_copy(),
+            default_creds.with_quota_project("project-foo"),
+            default_creds.with_scopes(["one"]),
+            default_creds.with_universe_domain("googleapis.com"),
+        ):
+            assert cloned._rab_manager._data == mock.sentinel.rab_data
+            assert (
+                cloned._rab_manager._use_blocking_regional_access_boundary_lookup
+                is True
+            )
+            assert cloned._rab_manager is not default_creds._rab_manager
+
+        # Switching to a non-default universe starts with fresh RAB state.
+        non_default = default_creds.with_universe_domain("example.com")
+        assert non_default._rab_manager is not default_creds._rab_manager
+        assert non_default._rab_manager._data.encoded_locations is None
+        assert non_default._rab_manager._data.expiry is None
+        assert (
+            non_default._rab_manager._use_blocking_regional_access_boundary_lookup
+            is False
+        )
+
+        # Uncached credentials preserve RAB config when cloned without changing universe.
+        uncached = credentials.Credentials()
+        uncached._rab_manager._data = mock.sentinel.rab_data
+        uncached._rab_manager._use_blocking_regional_access_boundary_lookup = True
+        uncached_copy = uncached.with_quota_project("project-foo")
+        assert uncached_copy._rab_manager._data == mock.sentinel.rab_data
+        assert (
+            uncached_copy._rab_manager._use_blocking_regional_access_boundary_lookup
+            is True
+        )
+        assert not uncached_copy._universe_domain_cached
+
     @mock.patch(
         "google.auth.compute_engine._metadata._get_explicit_universe_domain",
         return_value="googleapis.com",

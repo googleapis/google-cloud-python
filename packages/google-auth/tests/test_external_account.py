@@ -27,7 +27,11 @@ from google.auth import (
     external_account,
     transport,
 )
-from google.auth.credentials import DEFAULT_UNIVERSE_DOMAIN, TokenState
+from google.auth.credentials import (
+    DEFAULT_UNIVERSE_DOMAIN,
+    CredentialsWithUniverseDomain,
+    TokenState,
+)
 
 IMPERSONATE_ACCESS_TOKEN_REQUEST_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version> auth-request-type/at cred-type/imp"
 LANG_LIBRARY_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version>"
@@ -429,6 +433,16 @@ class TestCredentials(object):
         creds_with_new_token_uri = credentials.with_token_uri(new_token_uri)
 
         assert creds_with_new_token_uri._token_url == new_token_uri
+        assert (
+            creds_with_new_token_uri._sts_client._token_exchange_endpoint
+            == new_token_uri
+        )
+
+        request = self.make_mock_request(
+            status=http_client.OK, data=self.SUCCESS_RESPONSE.copy()
+        )
+        creds_with_new_token_uri.refresh(request)
+        assert request.call_args[1]["url"] == new_token_uri
 
     def test_with_token_uri_workforce_pool(self):
         credentials = self.make_workforce_pool_credentials(
@@ -527,27 +541,115 @@ class TestCredentials(object):
         credentials = self.make_credentials()
         assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
 
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url=external_account._DEFAULT_TOKEN_URL,
+            credential_source=self.CREDENTIAL_SOURCE,
+            universe_domain=None,
+        )
+        assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert credentials._token_url == "https://sts.googleapis.com/v1/token"
+        assert (
+            credentials._cloud_resource_manager_url
+            == "https://cloudresourcemanager.googleapis.com/v1/projects/"
+        )
+
     def test_with_universe_domain(self):
         credentials = self.make_credentials()
+        assert isinstance(credentials, CredentialsWithUniverseDomain)
+
         new_credentials = credentials.with_universe_domain("dummy_universe.com")
         assert new_credentials.universe_domain == "dummy_universe.com"
+        assert (
+            new_credentials._cloud_resource_manager_url
+            == "https://cloudresourcemanager.dummy_universe.com/v1/projects/"
+        )
+
+    def test_with_universe_domain_rebuilds_template_token_url_and_sts_client(self):
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url=external_account._DEFAULT_TOKEN_URL,
+            credential_source=self.CREDENTIAL_SOURCE,
+        )
+        assert credentials._token_url == "https://sts.googleapis.com/v1/token"
+        assert (
+            credentials._sts_client._token_exchange_endpoint
+            == "https://sts.googleapis.com/v1/token"
+        )
+
+        # Cloning via with_scopes and with_quota_project preserves _raw_token_url.
+        scoped = credentials.with_scopes(self.SCOPES).with_quota_project("project-foo")
+        assert scoped.info["token_url"] == "https://sts.googleapis.com/v1/token"
+
+        custom = scoped.with_universe_domain("example.com")
+        assert custom.universe_domain == "example.com"
+        assert custom._token_url == "https://sts.example.com/v1/token"
+        assert (
+            custom._sts_client._token_exchange_endpoint
+            == "https://sts.example.com/v1/token"
+        )
+        assert (
+            custom._cloud_resource_manager_url
+            == "https://cloudresourcemanager.example.com/v1/projects/"
+        )
+        assert custom.info["token_url"] == "https://sts.example.com/v1/token"
+
+        request = self.make_mock_request(
+            status=http_client.OK, data=self.SUCCESS_RESPONSE.copy()
+        )
+        custom.refresh(request)
+        assert request.call_args[1]["url"] == "https://sts.example.com/v1/token"
+
+        # Chaining with_universe_domain again re-formats from _raw_token_url.
+        other = custom.with_universe_domain("other.example.com")
+        assert other._token_url == "https://sts.other.example.com/v1/token"
+        assert (
+            other._sts_client._token_exchange_endpoint
+            == "https://sts.other.example.com/v1/token"
+        )
+        assert (
+            other._cloud_resource_manager_url
+            == "https://cloudresourcemanager.other.example.com/v1/projects/"
+        )
+
+    @pytest.mark.parametrize("bad_universe", [None, "", "   ", "example.com/path"])
+    def test_with_universe_domain_invalid(self, bad_universe):
+        credentials = self.make_credentials()
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="Universe domain must be a valid non-empty domain string.",
+        ):
+            credentials.with_universe_domain(bad_universe)
 
     def test_copy_regional_access_boundary_manager_state_and_config(self):
         credentials = self.make_credentials()
         credentials._rab_manager._data = mock.sentinel.rab_data
         credentials._rab_manager._use_blocking_regional_access_boundary_lookup = True
 
-        new_credentials = credentials.with_universe_domain("dummy_universe.com")
+        # Staying in the default universe preserves RAB state and blocking config.
+        for cloned in (
+            credentials.with_quota_project("project-foo"),
+            credentials.with_scopes(self.SCOPES),
+            credentials.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN),
+        ):
+            assert cloned._rab_manager._data == mock.sentinel.rab_data
+            assert (
+                cloned._rab_manager._use_blocking_regional_access_boundary_lookup
+                is True
+            )
+            assert cloned._rab_manager is not credentials._rab_manager
 
-        # Verify references to boundary data are shared
-        assert new_credentials._rab_manager._data == mock.sentinel.rab_data
-        # Verify blocking config flag is preserved
+        # Switching to a non-default universe starts with empty RAB state.
+        non_default = credentials.with_universe_domain("dummy_universe.com")
+        assert non_default._rab_manager is not credentials._rab_manager
+        assert non_default._rab_manager._data.encoded_locations is None
+        assert non_default._rab_manager._data.expiry is None
         assert (
-            new_credentials._rab_manager._use_blocking_regional_access_boundary_lookup
-            is True
+            non_default._rab_manager._use_blocking_regional_access_boundary_lookup
+            is False
         )
-        # Verify target manager object is not replaced
-        assert new_credentials._rab_manager is not credentials._rab_manager
 
     def test_info_workforce_pool(self):
         credentials = self.make_workforce_pool_credentials(
@@ -2381,16 +2483,36 @@ class TestCredentials(object):
         assert project_id is None
         request.assert_not_called()
 
-    @pytest.mark.parametrize(
-        "universe_domain",
-        [
-            pytest.param("example.com", id="custom_universe"),
-            pytest.param(None, id="none_universe"),
-            pytest.param("", id="empty_universe"),
-        ],
-    )
-    def test_get_project_id_skips_default_crm_url_after_with_universe_domain(
-        self, universe_domain
+    def test_get_project_id_uses_updated_crm_url_after_with_universe_domain(self):
+        request = self.make_mock_request(
+            status=http_client.OK,
+            data=self.SUCCESS_RESPONSE.copy(),
+            cloud_resource_manager_status=http_client.OK,
+            cloud_resource_manager_data=self.CLOUD_RESOURCE_MANAGER_SUCCESS_RESPONSE,
+        )
+        credentials = CredentialsImpl.from_info(
+            {
+                "type": "external_account",
+                "audience": self.AUDIENCE,
+                "subject_token_type": self.SUBJECT_TOKEN_TYPE,
+                "token_url": "https://sts.example.com/v1/token",
+                "credential_source": self.CREDENTIAL_SOURCE,
+            },
+            scopes=self.SCOPES,
+        ).with_universe_domain("example.com")
+
+        project_id = credentials.get_project_id(request)
+
+        assert project_id == self.PROJECT_ID
+        crm_request_kwargs = request.call_args_list[-1][1]
+        assert crm_request_kwargs[
+            "url"
+        ] == "https://cloudresourcemanager.example.com/v1/projects/{}".format(
+            self.PROJECT_NUMBER
+        )
+
+    def test_get_project_id_skips_default_crm_url_for_non_default_token_url_after_with_universe_domain(
+        self,
     ):
         request = mock.create_autospec(transport.Request)
         credentials = CredentialsImpl.from_info(
@@ -2402,7 +2524,7 @@ class TestCredentials(object):
                 "credential_source": self.CREDENTIAL_SOURCE,
             },
             scopes=self.SCOPES,
-        ).with_universe_domain(universe_domain)
+        ).with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
 
         project_id = credentials.get_project_id(request)
 

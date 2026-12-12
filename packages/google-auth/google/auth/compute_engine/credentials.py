@@ -270,41 +270,49 @@ class Credentials(
             "principal": self.service_account_email,
         }
 
-    def _make_copy(self):
-        creds = self.__class__(
-            service_account_email=self._service_account_email,
-            quota_project_id=self._quota_project_id,
-            scopes=self._scopes,
-            default_scopes=self._default_scopes,
-            universe_domain=self._universe_domain,
-            trust_boundary=self._trust_boundary,
-        )
-        creds._universe_domain_cached = self._universe_domain_cached
-        self._copy_regional_access_boundary_manager(creds)
+    def _copy_with(self, **overrides):
+        kwargs = {
+            "service_account_email": self._service_account_email,
+            "quota_project_id": self._quota_project_id,
+            "scopes": self._scopes,
+            "default_scopes": self._default_scopes,
+            "universe_domain": (
+                self._universe_domain if self._universe_domain_cached else None
+            ),
+            "trust_boundary": self._trust_boundary,
+        }
+        kwargs.update(overrides)
+        creds = self.__class__(**kwargs)
+        if "universe_domain" not in overrides:
+            creds._universe_domain_cached = self._universe_domain_cached
+        # RAB state only applies to the default universe domain, so do not carry
+        # cached RAB data onto credentials targeting another universe.
+        if (
+            not creds._universe_domain_cached
+            or (creds._universe_domain or "").lower()
+            == credentials.DEFAULT_UNIVERSE_DOMAIN
+        ):
+            self._copy_regional_access_boundary_manager(creds)
         return creds
+
+    def _make_copy(self):
+        return self._copy_with()
 
     @_helpers.copy_docstring(credentials.CredentialsWithQuotaProject)
     def with_quota_project(self, quota_project_id):
-        creds = self._make_copy()
-        creds._quota_project_id = quota_project_id
-        return creds
+        return self._copy_with(quota_project_id=quota_project_id)
 
     @_helpers.copy_docstring(credentials.Scoped)
     def with_scopes(self, scopes, default_scopes=None):
         # Compute Engine credentials can not be scoped (the metadata service
         # ignores the scopes parameter). App Engine, Cloud Run and Flex support
         # requesting scopes.
-        creds = self._make_copy()
-        creds._scopes = scopes
-        creds._default_scopes = default_scopes
-        return creds
+        return self._copy_with(scopes=scopes, default_scopes=default_scopes)
 
     @_helpers.copy_docstring(credentials.CredentialsWithUniverseDomain)
     def with_universe_domain(self, universe_domain):
-        creds = self._make_copy()
-        creds._universe_domain = universe_domain
-        creds._universe_domain_cached = True
-        return creds
+        _helpers.validate_universe_domain(universe_domain)
+        return self._copy_with(universe_domain=universe_domain)
 
 
 _DEFAULT_TOKEN_LIFETIME_SECS = 3600  # 1 hour in seconds
