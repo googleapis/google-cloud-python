@@ -670,6 +670,42 @@ class TestLookups(SpannerSimpleTestClass):
         )
         self.assertEqual(params, ())
 
+    def test_json_key_transform_exact(self):
+        from unittest.mock import MagicMock
+
+        from django.db.models import JSONField
+        from django.db.models.expressions import Col
+        from django.db.models.fields.json import KeyTransform, KeyTransformExact
+
+        from django_spanner.operations import _JsonString
+
+        field = JSONField()
+        field.set_attributes_from_name("value")
+        col = Col("tests_detail", field)
+        compiler = MagicMock()
+
+        def compile(node):
+            if isinstance(node, Col):
+                return "tests_detail.value", []
+            return node.as_spanner(compiler, self.connection)
+
+        compiler.compile.side_effect = compile
+        expected_sql = (
+            "(JSON_QUERY(tests_detail.value, '$.\"name\"') IS NOT NULL AND "
+            "TO_JSON_STRING(JSON_QUERY(tests_detail.value, '$.\"name\"')) = "
+            "TO_JSON_STRING(%s))"
+        )
+
+        lookup = KeyTransformExact(KeyTransform("name", col), "Jakob")
+        sql, params = lookup.as_spanner(compiler, self.connection)
+        self.assertEqual(sql, expected_sql)
+        self.assertEqual(params, (_JsonString('"Jakob"'),))
+
+        lookup = KeyTransformExact(KeyTransform("name", col), None)
+        sql, params = lookup.as_spanner(compiler, self.connection)
+        self.assertEqual(sql, expected_sql)
+        self.assertEqual(params, (_JsonString("null"),))
+
     def test_json_field_get_prep_value(self):
         from django.db.models import JSONField
 

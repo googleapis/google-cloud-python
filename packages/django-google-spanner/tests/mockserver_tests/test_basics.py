@@ -284,7 +284,7 @@ class TestBasics(MockServerTestBase):
             ),
         )
         add_result(
-            "SELECT tests_detail.id, tests_detail.value FROM tests_detail WHERE JSON_QUERY(tests_detail.value, '$.\"name\"') = @a0",
+            "SELECT tests_detail.id, tests_detail.value FROM tests_detail WHERE (JSON_QUERY(tests_detail.value, '$.\"name\"') IS NOT NULL AND TO_JSON_STRING(JSON_QUERY(tests_detail.value, '$.\"name\"')) = TO_JSON_STRING(@a0))",
             self._make_detail_result_set([("1", '{"age": "26", "name": "Jakob"}')]),
         )
         add_result(
