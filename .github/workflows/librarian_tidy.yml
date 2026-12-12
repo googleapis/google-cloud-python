@@ -21,7 +21,9 @@ jobs:
             librarian:
               - 'librarian.yaml'
 
-      -  uses: googleapis/librarian@c5f9ca8f43c6a41b63a1092bc0d1fa61c90f0d8f
+      # Version of librarian is pulled from librarian.yaml,
+      # action is pinned to commit SHA to satisfy blanket security policy.
+      - uses: googleapis/librarian@c2e4d2820a05bad437741d576139bae9ec547c19 # v0.57.0
 
       - name: Run librarian tidy
         if: steps.changes.outputs.librarian == 'true'
@@ -31,7 +33,7 @@ jobs:
         if: steps.changes.outputs.librarian == 'true'
         run: |
           if ! git diff --exit-code; then
-            V=$(go run github.com/googleapis/librarian/cmd/librarian@latest config get version)
+            V=$(librarian config get version)
             echo "librarian.yaml is not tidy. Please run:"
             echo ""
             echo "  go run github.com/googleapis/librarian/cmd/librarian@${V} tidy"
