@@ -162,7 +162,10 @@ class Blob(_PropertyMixin):
                  the object in the bucket. If bytes, will be converted to a
                  unicode object. Blob / object names can contain any sequence
                  of valid unicode characters, of length 1-1024 bytes when
-                 UTF-8 encoded.
+                 UTF-8 encoded, and cannot be ``"."`` or ``".."``.
+
+    :raises: :class:`ValueError` if ``name`` is ``"."`` or ``".."`` (or their
+             ``bytes`` equivalents).
 
     :type bucket: :class:`google.cloud.storage.bucket.Bucket`
     :param bucket: The bucket to which this blob belongs.
@@ -229,6 +232,7 @@ class Blob(_PropertyMixin):
             Get the blob's name.
         """
         name = _bytes_to_unicode(name)
+        _validate_blob_name(name)
         super(Blob, self).__init__(name=name)
 
         self.chunk_size = chunk_size  # Check that setter accepts value.
@@ -312,12 +316,16 @@ class Blob(_PropertyMixin):
         :type bucket_path: str
         :param bucket_path: The URL path for a bucket.
 
-        :type blob_name: str
+        :type blob_name: str or bytes
         :param blob_name: The name of the blob.
 
         :rtype: str
         :returns: The relative URL path for ``blob_name``.
+
+        :raises: :class:`ValueError` if ``blob_name`` is ``"."`` or ``".."``
+                 (or their ``bytes`` equivalents).
         """
+        _validate_blob_name(blob_name)
         return bucket_path + "/o/" + _quote(blob_name)
 
     @property
@@ -5214,6 +5222,19 @@ def _get_encryption_headers(key, source=False):
         prefix + "Key": _bytes_to_unicode(key),
         prefix + "Key-Sha256": _bytes_to_unicode(key_hash),
     }
+
+
+def _validate_blob_name(name):
+    """Validate a blob name.
+
+    :type name: str or bytes
+    :param name: The name of the blob.
+
+    :raises: :class:`ValueError` if ``name`` is ``"."`` or ``".."`` (or their
+             ``bytes`` equivalents).
+    """
+    if name in (".", "..", b".", b".."):
+        raise ValueError("Blob name cannot be '.' or '..'.")
 
 
 def _quote(value, safe=b"~"):

@@ -375,6 +375,39 @@ class Test_Blob(unittest.TestCase):
         blob = self._make_one(blob_name, bucket=bucket)
         self.assertEqual(blob.path, "/b/name/o/Caf%C3%A9")
 
+    def test_ctor_rejects_dot_names(self):
+        bucket = _Bucket()
+        for name in (".", "..", b".", b".."):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(
+                    ValueError, r"Blob name cannot be '\.' or '\.\.'\."
+                ):
+                    self._make_one(name, bucket=bucket)
+
+    def test_path_helper_rejects_dot_names(self):
+        from google.cloud.storage.blob import Blob
+
+        for name in (".", "..", b".", b".."):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(
+                    ValueError, r"Blob name cannot be '\.' or '\.\.'\."
+                ):
+                    Blob.path_helper("/b/name", name)
+
+    def test_path_helper_valid_dot_names(self):
+        from google.cloud.storage.blob import Blob
+
+        cases = (
+            (".hidden", "/b/name/o/.hidden"),
+            ("..foo", "/b/name/o/..foo"),
+            ("foo.txt", "/b/name/o/foo.txt"),
+            ("a/./b", "/b/name/o/a%2F.%2Fb"),
+            ("a/../b", "/b/name/o/a%2F..%2Fb"),
+        )
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(Blob.path_helper("/b/name", name), expected)
+
     def test_bucket_readonly_property(self):
         blob_name = "BLOB"
         bucket = _Bucket()
