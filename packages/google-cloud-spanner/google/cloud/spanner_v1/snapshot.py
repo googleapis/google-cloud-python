@@ -18,11 +18,10 @@
 """Model a set of read-only queries to a database as a snapshot."""
 
 import functools
-from typing import List, Optional, Union
+from typing import List, Optional, Tuple, Union
 
 from google.api_core import gapic_v1
 from google.api_core.exceptions import (
-    Aborted,
     InternalServerError,
     InvalidArgument,
     ServiceUnavailable,
@@ -41,11 +40,15 @@ from google.cloud.spanner_v1._helpers import (
     _merge_request_options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
-    _retry,
     _SessionWrapper,
     _validate_client_context,
 )
-from google.cloud.spanner_v1._opentelemetry_tracing import add_span_event, trace_call
+from google.cloud.spanner_v1._opentelemetry_tracing import trace_call
+from google.cloud.spanner_v1._retry import (
+    execute_unary_with_retry,
+    resolve_unary_retry,
+    resolve_unary_timeout,
+)
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
@@ -60,6 +63,7 @@ from google.cloud.spanner_v1.types.spanner import (
     PartitionOptions,
     PartitionQueryRequest,
     PartitionReadRequest,
+    PartitionResponse,
     ReadRequest,
     RequestOptions,
 )
@@ -749,25 +753,27 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = 0
+            retry_policy = resolve_unary_retry(api, "partition_read", retry)
+            timeout_policy = resolve_unary_timeout(api, "partition_read", timeout)
 
-            def attempt_tracking_method():
-                nonlocal attempt
-                attempt += 1
-                all_metadata = database.metadata_with_request_id(
-                    nth_request, attempt, metadata, span
-                )
+            def partition_read_rpc(
+                call_metadata: Optional[List[Tuple[str, str]]],
+                call_timeout: Optional[float],
+            ) -> PartitionResponse:
                 return api.partition_read(
                     request=partition_read_request,
-                    metadata=all_metadata,
-                    retry=retry,
-                    timeout=timeout,
+                    metadata=call_metadata,
+                    retry=None,
+                    timeout=call_timeout,
                 )
 
-            response = _retry(
-                attempt_tracking_method,
-                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+            response = execute_unary_with_retry(
+                database,
+                partition_read_rpc,
+                metadata=metadata,
+                span=span,
+                retry_policy=retry_policy,
+                timeout_policy=timeout_policy,
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -824,25 +830,27 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = 0
+            retry_policy = resolve_unary_retry(api, "partition_query", retry)
+            timeout_policy = resolve_unary_timeout(api, "partition_query", timeout)
 
-            def attempt_tracking_method():
-                nonlocal attempt
-                attempt += 1
-                all_metadata = database.metadata_with_request_id(
-                    nth_request, attempt, metadata, span
-                )
+            def partition_query_rpc(
+                call_metadata: Optional[List[Tuple[str, str]]],
+                call_timeout: Optional[float],
+            ) -> PartitionResponse:
                 return api.partition_query(
                     request=partition_query_request,
-                    metadata=all_metadata,
-                    retry=retry,
-                    timeout=timeout,
+                    metadata=call_metadata,
+                    retry=None,
+                    timeout=call_timeout,
                 )
 
-            response = _retry(
-                attempt_tracking_method,
-                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+            response = execute_unary_with_retry(
+                database,
+                partition_query_rpc,
+                metadata=metadata,
+                span=span,
+                retry_policy=retry_policy,
+                timeout_policy=timeout_policy,
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -880,6 +888,7 @@ class _SnapshotBase(_SessionWrapper):
             request_options.transaction_tag = transaction_tag
         if request_options:
             begin_request_kwargs["request_options"] = request_options
+        begin_transaction_request = BeginTransactionRequest(**begin_request_kwargs)
         with (
             trace_call(
                 name=f"CloudSpanner.{type(self).__name__}.begin",
@@ -889,40 +898,31 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = 0
+            retry_policy = resolve_unary_retry(
+                api, "begin_transaction", gapic_v1.method.DEFAULT
+            )
+            timeout_policy = resolve_unary_timeout(
+                api, "begin_transaction", gapic_v1.method.DEFAULT
+            )
 
-            def wrapped_method():
-                nonlocal attempt
-                attempt += 1
-                begin_transaction_request = BeginTransactionRequest(
-                    **begin_request_kwargs
-                )
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt, metadata, span
-                )
-                with error_augmenter:
-                    return api.begin_transaction(
-                        request=begin_transaction_request, metadata=call_metadata
-                    )
-
-            def before_next_retry(nth_retry, delay_in_seconds):
-                add_span_event(
-                    span=span,
-                    event_name="Transaction Begin Attempt Failed. Retrying",
-                    event_attributes={
-                        "attempt": nth_retry,
-                        "sleep_seconds": delay_in_seconds,
-                    },
+            def begin_transaction_rpc(
+                call_metadata: Optional[List[Tuple[str, str]]],
+                call_timeout: Optional[float],
+            ) -> Transaction:
+                return api.begin_transaction(
+                    request=begin_transaction_request,
+                    metadata=call_metadata,
+                    retry=None,
+                    timeout=call_timeout,
                 )
 
-            transaction_pb: Transaction = _retry(
-                wrapped_method,
-                before_next_retry=before_next_retry,
-                allowed_exceptions={
-                    InternalServerError: _is_retryable_internal_error,
-                    Aborted: None,
-                },
+            transaction_pb: Transaction = execute_unary_with_retry(
+                database,
+                begin_transaction_rpc,
+                metadata=metadata,
+                span=span,
+                retry_policy=retry_policy,
+                timeout_policy=timeout_policy,
             )
         self._update_for_transaction_pb(transaction_pb)
         return self._transaction_id
