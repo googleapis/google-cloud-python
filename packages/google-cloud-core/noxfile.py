@@ -145,7 +145,7 @@ def default(session):
     constraints_path = str(
         _nox_core.get_constraints_path(
             CURRENT_DIRECTORY / "testing",
-            str(session.python),
+            session.python,
             lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
         )
     )

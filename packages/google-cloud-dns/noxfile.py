@@ -240,7 +240,7 @@ def unit(session):
     constraints_path = str(
         _nox_core.get_constraints_path(
             CURRENT_DIRECTORY / "testing",
-            str(session.python),
+            session.python,
             lowest_python_version=ALL_PYTHON[0],
         )
     )
@@ -293,7 +293,7 @@ def system(session):
     constraints_path = str(
         _nox_core.get_constraints_path(
             CURRENT_DIRECTORY / "testing",
-            str(session.python),
+            session.python,
             lowest_python_version=ALL_PYTHON[0],
         )
     )
