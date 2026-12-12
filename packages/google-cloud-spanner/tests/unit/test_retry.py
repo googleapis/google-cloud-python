@@ -89,6 +89,28 @@ class _RecordingDatabase:
         return base_metadata, _ErrorAugmenter(self)
 
 
+def _fake_datetime_module(
+    current_time: list[datetime.datetime],
+) -> SimpleNamespace:
+    """Return a ``datetime`` module stand-in whose ``now()`` reads ``current_time[0]``.
+
+    Patch it over ``datetime_helpers.datetime`` so both ``ExponentialTimeout``
+    and GAPIC's ``TimeToDeadlineTimeout`` see a controlled clock.
+    """
+
+    class _FakeDatetime(datetime.datetime):
+        @classmethod
+        def now(cls, tz: datetime.tzinfo | None = None) -> datetime.datetime:
+            dt = current_time[0]
+            return dt if tz is None else dt.replace(tzinfo=tz)
+
+    return SimpleNamespace(
+        datetime=_FakeDatetime,
+        timezone=datetime.timezone,
+        timedelta=datetime.timedelta,
+    )
+
+
 class TestRetryHelpers(unittest.TestCase):
     def test_is_retryable_internal_error_matching_messages(self) -> None:
         retryable_messages = (
@@ -915,18 +937,7 @@ class TestRetryHelpers(unittest.TestCase):
         database = _RecordingDatabase(next_nth_request=34)
         observed_timeouts: list[float | None] = []
         current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
-
-        class _FakeDatetime(datetime.datetime):
-            @classmethod
-            def now(cls, tz: datetime.tzinfo | None = None) -> datetime.datetime:
-                dt = current_time[0]
-                return dt if tz is None else dt.replace(tzinfo=tz)
-
-        fake_datetime_module = SimpleNamespace(
-            datetime=_FakeDatetime,
-            timezone=datetime.timezone,
-            timedelta=datetime.timedelta,
-        )
+        fake_datetime_module = _fake_datetime_module(current_time)
 
         def low_level_rpc(
             request: object,
@@ -987,6 +998,7 @@ class TestRetryHelpers(unittest.TestCase):
     ) -> None:
         database = _RecordingDatabase(next_nth_request=35)
         observed_timeouts: list[float | None] = []
+        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
 
         def low_level_rpc(
             request: object,
@@ -1006,7 +1018,12 @@ class TestRetryHelpers(unittest.TestCase):
             default_timeout=30.0,
         )
 
-        with mock.patch("google.api_core.retry.retry_unary.time.sleep") as sleep_mock:
+        with (
+            mock.patch.object(
+                datetime_helpers, "datetime", _fake_datetime_module(current_time)
+            ),
+            mock.patch("google.api_core.retry.retry_unary.time.sleep") as sleep_mock,
+        ):
             result = retry_module.execute_unary_with_retry(
                 database=database,
                 rpc_call=lambda call_metadata, call_timeout: wrapped_rpc(
