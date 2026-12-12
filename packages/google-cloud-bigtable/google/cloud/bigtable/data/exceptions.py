@@ -14,14 +14,11 @@
 #
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING, Any
 
 from google.api_core import exceptions as core_exceptions
 
 from google.cloud.bigtable.data.row import Row
-
-is_311_plus = sys.version_info >= (3, 11)
 
 if TYPE_CHECKING:
     from google.cloud.bigtable.data.mutations import RowMutationEntry
@@ -64,81 +61,26 @@ class _MutateRowsIncomplete(RuntimeError):
     pass
 
 
-class _BigtableExceptionGroup(ExceptionGroup if is_311_plus else Exception):  # type: ignore # noqa: F821
+class _BigtableExceptionGroup(ExceptionGroup):
     """
-    Represents one or more exceptions that occur during a bulk Bigtable operation
-
-    In Python 3.11+, this is an unmodified exception group. In < 3.10, it is a
-    custom exception with some exception group functionality backported, but does
-    Not implement the full API
+    Represents one or more exceptions that occur during a bulk Bigtable operation.
     """
 
     def __init__(self, message, excs):
-        if is_311_plus:
-            super().__init__(message, excs)
-        else:
-            if len(excs) == 0:
-                raise ValueError("exceptions must be a non-empty sequence")
-            self.exceptions = tuple(excs)
-            # simulate an exception group in Python < 3.11 by adding exception info
-            # to the message
-            first_line = "--+----------------  1 ----------------"
-            last_line = "+------------------------------------"
-            message_parts = [message + "\n" + first_line]
-            # print error info for each exception in the group
-            for idx, e in enumerate(excs[:15]):
-                # apply index header
-                if idx != 0:
-                    message_parts.append(
-                        f"+---------------- {str(idx + 1).rjust(2)} ----------------"
-                    )
-                cause = e.__cause__
-                # if this exception was had a cause, print the cause first
-                # used to display root causes of FailedMutationEntryError and  FailedQueryShardError
-                # format matches the error output of Python 3.11+
-                if cause is not None:
-                    message_parts.extend(
-                        f"| {type(cause).__name__}: {cause}".splitlines()
-                    )
-                    message_parts.append("| ")
-                    message_parts.append(
-                        "| The above exception was the direct cause of the following exception:"
-                    )
-                    message_parts.append("| ")
-                # attach error message for this sub-exception
-                # if the subexception is also a _BigtableExceptionGroup,
-                # error messages will be nested
-                message_parts.extend(f"| {type(e).__name__}: {e}".splitlines())
-            # truncate the message if there are more than 15 exceptions
-            if len(excs) > 15:
-                message_parts.append("+---------------- ... ---------------")
-                message_parts.append(f"| and {len(excs) - 15} more")
-            if last_line not in message_parts[-1]:
-                # in the case of nested _BigtableExceptionGroups, the last line
-                # does not need to be added, since one was added by the final sub-exception
-                message_parts.append(last_line)
-            super().__init__("\n  ".join(message_parts))
+        super().__init__(message, excs)
 
     def __new__(cls, message, excs):
-        if is_311_plus:
-            return super().__new__(cls, message, excs)
-        else:
-            return super().__new__(cls)
+        return super().__new__(cls, message, excs)
 
     def __str__(self):
-        if is_311_plus:
-            # don't return built-in sub-exception message
-            return self.args[0]
-        return super().__str__()
+        # don't return built-in sub-exception message
+        return self.args[0]
 
     def __repr__(self):
         """
         repr representation should strip out sub-exception details
         """
-        if is_311_plus:
-            return super().__repr__()
-        message = self.args[0].split("\n")[0]
-        return f"{self.__class__.__name__}({message!r}, {self.exceptions!r})"
+        return super().__repr__()
 
 
 class MutationsExceptionGroup(_BigtableExceptionGroup):
