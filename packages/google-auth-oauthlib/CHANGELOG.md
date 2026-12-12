@@ -4,6 +4,14 @@
 
 [1]: https://pypi.org/project/google-auth-oauthlib/#history
 
+## [1.5.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-oauthlib-v1.5.0...google-auth-oauthlib-v1.5.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **google-auth-oauthlib:** preserve universe_domain and third-party credential fields in CLI tool ([#19331](https://github.com/googleapis/google-cloud-python/issues/19331)) ([61f0a1c](https://github.com/googleapis/google-cloud-python/commit/61f0a1cf4416dbfbd8f43e76ea538d63f726218f))
+* **google-auth-oauthlib:** propagate universe_domain in credentials_from_session and Flow ([#19329](https://github.com/googleapis/google-cloud-python/issues/19329)) ([55d46eb](https://github.com/googleapis/google-cloud-python/commit/55d46eb8917564b5f901172d65f1ec52ad7801c9))
+
 ## [1.5.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-oauthlib-v1.4.1...google-auth-oauthlib-v1.5.0) (2026-09-29)
 
 
