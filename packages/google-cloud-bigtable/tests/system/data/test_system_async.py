@@ -1473,7 +1473,16 @@ class TestSystemAsync(SystemTestRunner):
             ("application_blocking_latencies", [OperationType.READ_ROWS]),
         ],
     )
-    @retry.Retry(predicate=retry.if_exception_type(AssertionError, ServerError))
+    # Under pytest-xdist (--dist=loadfile), this file can reach the last test in
+    # <60s (before the first PeriodicExportingMetricReader export fires). Cap
+    # backoff at 15s (avoiding early aborts on a 60s sleep step) and allow 240s
+    # for the initial 60s export interval plus Cloud Monitoring ingestion delay.
+    @retry.Retry(
+        predicate=retry.if_exception_type(AssertionError, ServerError),
+        initial=5.0,
+        maximum=15.0,
+        timeout=240.0,
+    )
     def test_metric_existence(
         self, client, table_id, metrics_client, start_timestamp, metric, methods
     ):
