@@ -61,8 +61,24 @@ case ${TEST_TYPE} in
         rm -rf docs/_build
         ;;
     mypy)
-        nox -s mypy-3.14
-        retval=$?
+        pkg=$(basename "$(pwd)")
+        if [ -n "${UV_CONSTRAINT:-}" ] && grep -q "^${pkg} @ " "${UV_CONSTRAINT}"; then
+            # Exclude the current package because uv rejects a URL constraint
+            # that conflicts with installing `.` / `-e .` directly.
+            filtered_constraint=$(mktemp)
+            grep -v "^${pkg} @ " "${UV_CONSTRAINT}" > "${filtered_constraint}" || true
+            # Unset when empty to avoid uv's empty-requirements warning.
+            if [ -s "${filtered_constraint}" ]; then
+                UV_CONSTRAINT="${filtered_constraint}" nox -s mypy-3.14
+            else
+                env -u UV_CONSTRAINT nox -s mypy-3.14
+            fi
+            retval=$?
+            rm -f "${filtered_constraint}"
+        else
+            nox -s mypy-3.14
+            retval=$?
+        fi
         ;;
     prerelease)
         if [[ "$(pwd)" == */preview-packages/* ]]; then
