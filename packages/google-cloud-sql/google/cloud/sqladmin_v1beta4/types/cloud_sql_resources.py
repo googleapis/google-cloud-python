@@ -117,12 +117,14 @@ __protobuf__ = proto.module(
         "SelectedObjects",
         "OnPremisesConfiguration",
         "DiskEncryptionConfiguration",
+        "AutoReencryptConfig",
         "DiskEncryptionStatus",
         "SqlSubOperationType",
         "Operation",
         "OperationError",
         "OperationErrors",
         "PasswordValidationPolicy",
+        "SqlServerPasswordValidationPolicy",
         "OperationsListResponse",
         "ReplicaConfiguration",
         "RestoreBackupContext",
@@ -4938,9 +4940,9 @@ class PointInTimeRestoreContext(proto.Message):
 
             This field is a member of `oneof`_ ``_target_instance``.
         private_network (str):
-            Optional. The resource link for the VPC network from which
-            the Cloud SQL instance is accessible for private IP. For
-            example, ``/projects/myProject/global/networks/default``.
+            Optional. The resource name for the VPC network that your
+            Cloud SQL instance uses for private IP connectivity. For
+            example: ``projects/myProject/global/networks/default``.
 
             This field is a member of `oneof`_ ``_private_network``.
         allocated_ip_range (str):
@@ -5529,11 +5531,10 @@ class IpConfiguration(proto.Message):
             Whether the instance is assigned a public IP
             address or not.
         private_network (str):
-            The resource link for the VPC network from which the Cloud
-            SQL instance is accessible for private IP. For example,
-            ``/projects/myProject/global/networks/default``. This
-            setting can be updated, but it cannot be removed after it is
-            set.
+            The resource name for the VPC network that your Cloud SQL
+            instance uses for private IP connectivity. For example:
+            ``projects/myProject/global/networks/default``. After you
+            set this field, you can update it, but you can't remove it.
         require_ssl (google.protobuf.wrappers_pb2.BoolValue):
             Use ``ssl_mode`` instead.
 
@@ -6457,6 +6458,12 @@ class DiskEncryptionConfiguration(proto.Message):
             are encrypted by the Cloud Storage service.
 
             This field is a member of `oneof`_ ``_cmek_source_log_encryption_enforced``.
+        auto_reencrypt_config (google.cloud.sqladmin_v1beta4.types.AutoReencryptConfig):
+            Optional. Automatic CMEK re-encryption configuration. If not
+            set on create, the server applies the default
+            (``[INSTANCE]`` for CMEK instances). If not set on update,
+            the current value is kept. Set it with an empty
+            ``resources`` list to opt out.
     """
 
     kms_key_name: str = proto.Field(
@@ -6476,6 +6483,46 @@ class DiskEncryptionConfiguration(proto.Message):
         proto.BOOL,
         number=4,
         optional=True,
+    )
+    auto_reencrypt_config: "AutoReencryptConfig" = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message="AutoReencryptConfig",
+    )
+
+
+class AutoReencryptConfig(proto.Message):
+    r"""Configuration for automatic CMEK re-encryption when the
+    primary version of the instance's Cloud KMS key rotates.
+
+    Attributes:
+        resources (MutableSequence[google.cloud.sqladmin_v1beta4.types.AutoReencryptConfig.Resource]):
+            Optional. The resources to re-encrypt
+            automatically when the key rotates. An empty
+            list disables automatic re-encryption.
+            Duplicates are rejected. Order is not
+            significant.
+    """
+
+    class Resource(proto.Enum):
+        r"""A resource type that can be automatically re-encrypted.
+
+        Values:
+            RESOURCE_UNSPECIFIED (0):
+                Must not be used. Requests that include this
+                value are rejected.
+            INSTANCE (1):
+                The instance's disks and replication-log
+                storage.
+        """
+
+        RESOURCE_UNSPECIFIED = 0
+        INSTANCE = 1
+
+    resources: MutableSequence[Resource] = proto.RepeatedField(
+        proto.ENUM,
+        number=1,
+        enum=Resource,
     )
 
 
@@ -7124,6 +7171,90 @@ class PasswordValidationPolicy(proto.Message):
     )
 
 
+class SqlServerPasswordValidationPolicy(proto.Message):
+    r"""Represents instance-level password validation policy
+    configurations for SQL Server local logins.
+
+    Attributes:
+        enable_password_policy (google.protobuf.wrappers_pb2.BoolValue):
+            Optional. Enables password policy enforcement for SQL Server
+            logins created via Cloud SQL APIs.
+
+            When set to ``true``, Cloud SQL enforces default password
+            policy rules when creating or altering logins via the
+            Control Plane:
+
+            - Minimum length of 8 characters (can be overridden by
+              ``password_minimum_length``).
+            - Character complexity (password must contain characters
+              from at least 3 of 4 categories: uppercase, lowercase,
+              numbers, and special characters).
+            - Password must not contain the SQL Server login name.
+
+            Setting this flag to ``true`` also allows configuring custom
+            password policy rules on the instance (such as history
+            length, minimum age, and maximum age).
+
+            Note: Password policies are already enforced by default for
+            logins created directly within SQL Server T-SQL. Setting
+            this flag to ``true`` will also enable password policy
+            enforcement for logins created via Cloud SQL APIs.
+        password_minimum_length (google.protobuf.wrappers_pb2.Int32Value):
+            Optional. Specifies the minimum number of characters
+            required for passwords on local logins. Allowed values range
+            from 8 to 14 for SQL Server 2022, and 8 to 128 for SQL
+            Server 2025. If unspecified, defaults to 8. Requires
+            ``enable_password_policy`` to be ``true``.
+        password_history_length (google.protobuf.wrappers_pb2.Int32Value):
+            Optional. Specifies the number of previously used passwords
+            that cannot be reused when creating or updating a password
+            for a local login. Allowed values range from 1 to 24. If set
+            to ``null``, password history validation is disabled for the
+            instance. Requires ``enable_password_policy`` to be
+            ``true``.
+        password_minimum_age (google.protobuf.duration_pb2.Duration):
+            Optional. Specifies the minimum duration that must pass
+            before a password can be changed for a local login. Allowed
+            values range from 1 to 999 days (must be a whole number of
+            days; sub-day values are not supported). If set to ``null``,
+            minimum age validation is disabled for the instance.
+            Requires ``enable_password_policy`` to be ``true``.
+        password_maximum_age (google.protobuf.duration_pb2.Duration):
+            Optional. Specifies the maximum duration that a password
+            remains valid before it expires for a local login. Allowed
+            values range from 1 to 999 days (must be a whole number of
+            days; sub-day values are not supported). If set to ``null``,
+            password expiration validation is disabled for the instance.
+            Requires ``enable_password_policy`` to be ``true``.
+    """
+
+    enable_password_policy: wrappers_pb2.BoolValue = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=wrappers_pb2.BoolValue,
+    )
+    password_minimum_length: wrappers_pb2.Int32Value = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=wrappers_pb2.Int32Value,
+    )
+    password_history_length: wrappers_pb2.Int32Value = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=wrappers_pb2.Int32Value,
+    )
+    password_minimum_age: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=duration_pb2.Duration,
+    )
+    password_maximum_age: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=duration_pb2.Duration,
+    )
+
+
 class OperationsListResponse(proto.Message):
     r"""Operations list response.
 
@@ -7475,19 +7606,24 @@ class Settings(proto.Message):
             Insights configuration, for now relevant only
             for Postgres.
         msdtc_enabled (bool):
-            Optional. Enables Microsoft Distributed
-            Transaction Coordinator (MSDTC) for SQL Server.
+            Optional. Whether Microsoft Distributed
+            Transaction Coordinator (MSDTC) is enabled for
+            the instance. MSDTC is supported only for Cloud
+            SQL for SQL Server instances that use private
+            services access, with public IP and Private
+            Service Connect disabled.
 
             This field is a member of `oneof`_ ``_msdtc_enabled``.
         msdtc_rpc_auth_mode (google.cloud.sqladmin_v1beta4.types.Settings.MsdtcRpcAuthMode):
-            Optional. RPC authentication mode for
-            Microsoft Distributed Transaction Coordinator
-            (MSDTC).
+            Optional. The RPC authentication mode for Microsoft
+            Distributed Transaction Coordinator (MSDTC). Takes effect
+            only when ``msdtc_enabled`` is ``true``.
 
             This field is a member of `oneof`_ ``_msdtc_rpc_auth_mode``.
         password_validation_policy (google.cloud.sqladmin_v1beta4.types.PasswordValidationPolicy):
-            The local user password validation policy of
-            the instance for PostgreSQL and MySQL.
+            The local user password validation policy of the instance
+            for PostgreSQL and MySQL. For SQL Server, see
+            ``sql_server_password_validation_policy``.
         sql_server_audit_config (google.cloud.sqladmin_v1beta4.types.SqlServerAuditConfig):
             SQL Server specific audit configuration.
         edition (google.cloud.sqladmin_v1beta4.types.Settings.Edition):
@@ -7596,6 +7732,18 @@ class Settings(proto.Message):
         initial_users_config (google.cloud.sqladmin_v1beta4.types.InitialUsersConfig):
             Optional. Input only. Users to be created on
             the instance during instance creation.
+        sql_server_password_validation_policy (google.cloud.sqladmin_v1beta4.types.SqlServerPasswordValidationPolicy):
+            Optional. Instance-level password validation
+            policy configuration for SQL Server local
+            logins.
+        connect_tunnel_access (google.cloud.sqladmin_v1beta4.types.Settings.ConnectTunnelAccess):
+            Optional. Controls whether to allow connecting to the
+            instance using the managed connect tunnel. When ``ENABLED``,
+            authorized users can connect to the instance through the
+            managed connect tunnel. When ``DISABLED`` (the default),
+            connections through the managed connect tunnel are rejected.
+
+            This field is a member of `oneof`_ ``_connect_tunnel_access``.
     """
 
     class SqlActivationPolicy(proto.Enum):
@@ -7625,23 +7773,29 @@ class Settings(proto.Message):
             MSDTC_RPC_AUTH_MODE_UNSPECIFIED (0):
                 Unspecified RPC authentication mode.
             ALLOW_ONLY_SECURE_RPC_CALLS (1):
-                Allow only secure RPC calls. Both servers
-                (caller and receiver) must successfully verify
-                each other's identities, typically using Active
-                Directory machine accounts and Kerberos Service
-                Principal Names (SPNs). This is equivalent to
-                Mutual Authentication in Microsoft SQL Server on
-                Windows.
+                Allows only mutually authenticated RPC calls.
+                The caller and the receiver each verify the
+                other's identity, typically with Active
+                Directory machine accounts and Kerberos service
+                principal names (SPNs). This is equivalent to
+                the Mutual Authentication Required setting for
+                MSDTC on Windows.
             FALLBACK_TO_UNSECURE_RPC_IF_NECESSARY (2):
-                Similar to Incoming authentication mode in
-                Microsoft SQL Server on Windows, the caller
-                authenticates to the receiver. The receiver
-                verifies the caller's identity, but the Receiver
-                does not authenticate itself back to the caller.
+                Authenticates the caller to the receiver, but
+                the receiver doesn't authenticate itself back to
+                the caller. This is equivalent to the Incoming
+                Caller Authentication Required setting for MSDTC
+                on Windows.
             TURN_OFF_RPC_SECURITY (3):
-                No authentication. Highly insecure and thus
-                should only be used on already secure networks
-                and never over public IP.
+                Turns off RPC authentication. MSDTC accepts
+                RPC calls without verifying the identity of the
+                caller, so any client that can reach the
+                instance can send MSDTC RPC calls to it. Use
+                this mode only on a trusted network, and use VPC
+                firewall rules to limit which clients can reach
+                TCP ports 135 and 51999 on the instance. This is
+                equivalent to the No Authentication Required
+                setting for MSDTC on Windows.
         """
 
         MSDTC_RPC_AUTH_MODE_UNSPECIFIED = 0
@@ -7710,6 +7864,27 @@ class Settings(proto.Message):
         DATA_API_ACCESS_UNSPECIFIED = 0
         DISALLOW_DATA_API = 1
         ALLOW_DATA_API = 2
+
+    class ConnectTunnelAccess(proto.Enum):
+        r"""Managed connect tunnel's access to the instance.
+
+        Values:
+            CONNECT_TUNNEL_ACCESS_UNSPECIFIED (0):
+                Unspecified, effectively the same as ``DISABLED``.
+            DISABLED (1):
+                Disallow connecting to the instance using the
+                managed connect tunnel.
+            ENABLED (2):
+                Allow connecting to the instance using the
+                managed connect tunnel. This allows authorized
+                users to connect to the instance through the
+                managed connect tunnel without configuring
+                network peering or authorized networks.
+        """
+
+        CONNECT_TUNNEL_ACCESS_UNSPECIFIED = 0
+        DISABLED = 1
+        ENABLED = 2
 
     settings_version: wrappers_pb2.Int64Value = proto.Field(
         proto.MESSAGE,
@@ -7957,6 +8132,19 @@ class Settings(proto.Message):
         proto.MESSAGE,
         number=55,
         message="InitialUsersConfig",
+    )
+    sql_server_password_validation_policy: "SqlServerPasswordValidationPolicy" = (
+        proto.Field(
+            proto.MESSAGE,
+            number=61,
+            message="SqlServerPasswordValidationPolicy",
+        )
+    )
+    connect_tunnel_access: ConnectTunnelAccess = proto.Field(
+        proto.ENUM,
+        number=63,
+        optional=True,
+        enum=ConnectTunnelAccess,
     )
 
 

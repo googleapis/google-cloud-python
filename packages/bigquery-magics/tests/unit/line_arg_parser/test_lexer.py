@@ -14,21 +14,48 @@
 
 import pytest
 
-IPython = pytest.importorskip("IPython")
+from bigquery_magics.line_arg_parser import TokenType
+from bigquery_magics.line_arg_parser.lexer import Lexer, Token
 
 
-@pytest.fixture(scope="session")
-def lexer_class():
-    from bigquery_magics.line_arg_parser.lexer import Lexer
+def test_empty_input():
+    lexer = Lexer("")
 
-    return Lexer
-
-
-def test_empy_input(lexer_class):
-    from bigquery_magics.line_arg_parser import TokenType
-    from bigquery_magics.line_arg_parser.lexer import Token
-
-    lexer = lexer_class("")
     tokens = list(lexer)
 
     assert tokens == [Token(TokenType.EOL, lexeme="", pos=0)]
+
+
+@pytest.mark.parametrize(
+    "raw_string",
+    [
+        pytest.param(r"'it\'s'", id="escaped_single_quote"),
+        pytest.param(r'"say \"hi\""', id="escaped_double_quote"),
+        pytest.param(r"'a\\b'", id="escaped_backslash"),
+        pytest.param(r"'trailing\\'", id="trailing_backslash_single_quoted"),
+        pytest.param(r'"trailing\\"', id="trailing_backslash_double_quoted"),
+    ],
+)
+def test_py_string_tokenizes_escaped_characters(raw_string):
+    lexer = Lexer(f"--params {{'k': {raw_string}}}")
+
+    tokens = list(lexer)
+
+    assert Token(TokenType.PY_STRING, lexeme=raw_string, pos=15) in tokens
+
+
+@pytest.mark.parametrize(
+    "bad_string,expected_quote_token,expected_quote",
+    [
+        pytest.param(r"'unterminated\'", TokenType.SQUOTE, "'", id="single_quoted"),
+        pytest.param(r'"unterminated\"', TokenType.DQUOTE, '"', id="double_quoted"),
+    ],
+)
+def test_py_string_does_not_match_unterminated_escaped_quote(
+    bad_string, expected_quote_token, expected_quote
+):
+    lexer = Lexer(f"--params {{'k': {bad_string}}}")
+
+    tokens = list(lexer)
+
+    assert Token(expected_quote_token, lexeme=expected_quote, pos=15) in tokens

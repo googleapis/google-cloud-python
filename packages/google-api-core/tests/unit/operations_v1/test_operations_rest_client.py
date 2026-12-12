@@ -21,7 +21,7 @@ try:
 except ImportError:  # pragma: NO COVER
     import mock  # type: ignore
 
-from typing import Any, List
+from typing import Any, List, Optional
 
 import pytest
 
@@ -38,6 +38,7 @@ from google.api_core import client_options
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import parse_version_to_tuple
+from google.api_core import universe
 from google.api_core.operations_v1 import AbstractOperationsClient
 
 import google.auth
@@ -1467,3 +1468,417 @@ def test_client_withDEFAULT_CLIENT_INFO(client_class, transport_class, credentia
             client_info=client_info,
         )
         prep.assert_called_once_with(client_info)
+
+
+TPC_UNIVERSE = "apis-tpclp.goog"
+
+
+class _StubSyncCredentials(ga_credentials.Credentials):
+    def __init__(self, universe_domain: str = universe.DEFAULT_UNIVERSE):
+        super().__init__()
+        self._test_universe_domain = universe_domain
+
+    @property
+    def universe_domain(self) -> str:
+        return self._test_universe_domain
+
+    def refresh(self, request):
+        pass
+
+
+if GOOGLE_AUTH_AIO_INSTALLED:
+
+    class _StubAsyncCredentials(ga_credentials_async.Credentials):
+        def __init__(self, universe_domain: str = universe.DEFAULT_UNIVERSE):
+            super().__init__()
+            self._test_universe_domain = universe_domain
+
+        @property
+        def universe_domain(self) -> str:
+            return self._test_universe_domain
+
+        async def refresh(self, request):
+            pass
+
+
+def _make_stub_credentials(client_class, universe_domain: str):
+    if GOOGLE_AUTH_AIO_INSTALLED and client_class is AsyncOperationsRestClient:
+        return _StubAsyncCredentials(universe_domain)
+    return _StubSyncCredentials(universe_domain)
+
+
+def _make_service_account_credentials(universe_domain: Optional[str] = None):
+    kwargs = {"universe_domain": universe_domain} if universe_domain is not None else {}
+    return service_account.Credentials(
+        mock.Mock(),
+        "sa@example.iam.gserviceaccount.com",
+        "https://oauth2.example/token",
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    "client_class,transport_class,credentials",
+    PYPARAM_CLIENT_TRANSPORT_CREDENTIALS,
+)
+@pytest.mark.parametrize(
+    "options,env_universe,expected_universe",
+    [
+        (None, None, universe.DEFAULT_UNIVERSE),
+        (
+            client_options.ClientOptions(universe_domain=TPC_UNIVERSE),
+            None,
+            TPC_UNIVERSE,
+        ),
+        ({"universe_domain": TPC_UNIVERSE}, None, TPC_UNIVERSE),
+        (None, "env.goog", "env.goog"),
+        (
+            client_options.ClientOptions(universe_domain="opt.goog"),
+            "env.goog",
+            "opt.goog",
+        ),
+    ],
+)
+def test_operations_client_universe_domain_resolution(
+    monkeypatch,
+    client_class,
+    transport_class,
+    credentials,
+    options,
+    env_universe,
+    expected_universe,
+):
+    if env_universe is not None:
+        monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
+
+    for creds in (
+        credentials,
+        _make_stub_credentials(client_class, expected_universe),
+    ):
+        client = client_class(credentials=creds, client_options=options)
+        assert client.transport._host == f"https://longrunning.{expected_universe}"
+        assert client.transport._canonical_host == f"longrunning.{expected_universe}"
+
+
+@pytest.mark.parametrize(
+    "client_class,transport_class,credentials",
+    PYPARAM_CLIENT_TRANSPORT_CREDENTIALS,
+)
+def test_operations_client_api_endpoint_overrides_universe_template(
+    monkeypatch, client_class, transport_class, credentials
+):
+    monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "always")
+    options = client_options.ClientOptions(
+        api_endpoint=f"custom.{TPC_UNIVERSE}:8443",
+        universe_domain=TPC_UNIVERSE,
+    )
+    client = client_class(credentials=credentials, client_options=options)
+    assert client.transport._host == f"https://custom.{TPC_UNIVERSE}:8443"
+    assert client.transport._canonical_host == f"custom.{TPC_UNIVERSE}"
+
+
+@pytest.mark.parametrize("client_class", PYPARAM_CLIENT)
+@pytest.mark.parametrize(
+    "options,env_universe",
+    [
+        (client_options.ClientOptions(universe_domain=""), None),
+        (None, ""),
+    ],
+)
+def test_operations_client_empty_universe_domain_raises(
+    monkeypatch, client_class, options, env_universe
+):
+    if env_universe is not None:
+        monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
+    with pytest.raises(universe.EmptyUniverseError):
+        client_class(
+            credentials=_make_stub_credentials(client_class, universe.DEFAULT_UNIVERSE),
+            client_options=options,
+        )
+
+
+@pytest.mark.parametrize(
+    "client_class,transport_class,credentials",
+    PYPARAM_CLIENT_TRANSPORT_CREDENTIALS,
+)
+def test_operations_client_invalid_client_options_raises(
+    client_class, transport_class, credentials
+):
+    with pytest.raises(TypeError, match="client_options"):
+        client_class(client_options="not-client-options")
+    prebuilt = transport_class(credentials=credentials)
+    with pytest.raises(TypeError, match="client_options"):
+        client_class(transport=prebuilt, client_options="not-client-options")
+
+
+@pytest.mark.parametrize(
+    "client_class,transport_class,credentials",
+    PYPARAM_CLIENT_TRANSPORT_CREDENTIALS,
+)
+def test_operations_client_non_default_universe_mtls(
+    monkeypatch, client_class, transport_class, credentials
+):
+    options = client_options.ClientOptions(
+        universe_domain=TPC_UNIVERSE,
+        client_cert_source=client_cert_source_callback,
+    )
+
+    monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "always")
+    with pytest.raises(MutualTLSChannelError, match="mTLS is not supported"):
+        client_class(credentials=credentials, client_options=options)
+
+    monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
+    monkeypatch.setenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", "true")
+    with pytest.raises(MutualTLSChannelError, match="mTLS is not supported"):
+        client_class(credentials=credentials, client_options=options)
+
+    # With mTLS disabled in a non-default universe, client cert sources are
+    # cleared rather than configuring mTLS on the transport.
+    monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "never")
+    with mock.patch.object(
+        AuthorizedSession, "configure_mtls_channel", autospec=True
+    ) as mock_configure_mtls:
+        client = client_class(credentials=credentials, client_options=options)
+    assert client.transport._host == f"https://longrunning.{TPC_UNIVERSE}"
+    mock_configure_mtls.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "client_class,transport_class,transport_name",
+    PYPARAM_CLIENT_TRANSPORT_NAME,
+)
+@pytest.mark.parametrize(
+    "client_universe,cred_universe",
+    [
+        (universe.DEFAULT_UNIVERSE, TPC_UNIVERSE),
+        (TPC_UNIVERSE, universe.DEFAULT_UNIVERSE),
+        (TPC_UNIVERSE, "other.goog"),
+    ],
+)
+def test_operations_client_credential_universe_mismatch_fails_before_transport(
+    client_class,
+    transport_class,
+    transport_name,
+    client_universe,
+    cred_universe,
+):
+    credentials = _make_stub_credentials(client_class, cred_universe)
+    with mock.patch.object(transport_class, "__init__", return_value=None) as patched:
+        with pytest.raises(universe.UniverseMismatchError):
+            client_class(
+                credentials=credentials,
+                transport=transport_name,
+                client_options=client_options.ClientOptions(
+                    universe_domain=client_universe
+                ),
+            )
+        patched.assert_not_called()
+
+
+@pytest.mark.parametrize("client_class", PYPARAM_CLIENT)
+def test_operations_client_adc_universe_mismatch(client_class):
+    is_async = "async" in str(client_class).lower()
+    if is_async and parse_version_to_tuple(auth_version) < (2, 60, 0):
+        pytest.skip("ADC with the async REST transport requires google-auth >= 2.60.0")
+
+    with mock.patch.object(
+        google.auth,
+        "default",
+        autospec=True,
+        return_value=(_StubSyncCredentials(), None),
+    ):
+        with pytest.raises(universe.UniverseMismatchError):
+            client_class(
+                client_options=client_options.ClientOptions(
+                    universe_domain=TPC_UNIVERSE
+                )
+            )
+
+
+@pytest.mark.parametrize(
+    "client_class,transport_class,transport_name",
+    PYPARAM_CLIENT_TRANSPORT_NAME,
+)
+def test_operations_client_prebuilt_transport_universe_handling(
+    monkeypatch, client_class, transport_class, transport_name
+):
+    prebuilt = transport_class(
+        host=f"https://alloydb.{TPC_UNIVERSE}",
+        credentials=_make_stub_credentials(client_class, TPC_UNIVERSE),
+    )
+
+    # Prebuilt transports must not probe default mTLS client certs on disk.
+    monkeypatch.setenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", "true")
+    with mock.patch(
+        "google.auth.transport.mtls.has_default_client_cert_source"
+    ) as mock_has_cert:
+        client = client_class(transport=prebuilt)
+    assert client.transport is prebuilt
+    mock_has_cert.assert_not_called()
+
+    # Empty or conflicting GOOGLE_CLOUD_UNIVERSE_DOMAIN is ignored unless
+    # client_options.universe_domain is explicitly passed.
+    for env_universe in ("", "other.goog"):
+        monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
+        assert client_class(transport=prebuilt).transport is prebuilt
+
+    assert (
+        client_class(
+            transport=prebuilt, client_options={"universe_domain": TPC_UNIVERSE}
+        ).transport
+        is prebuilt
+    )
+    with pytest.raises(universe.UniverseMismatchError):
+        client_class(
+            transport=prebuilt, client_options={"universe_domain": "other.goog"}
+        )
+    with pytest.raises(universe.EmptyUniverseError):
+        client_class(transport=prebuilt, client_options={"universe_domain": ""})
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        pytest.param(
+            f"longrunning.{TPC_UNIVERSE}",
+            f"longrunning.{TPC_UNIVERSE}",
+            id="tpc_bare_host",
+        ),
+        pytest.param(
+            "longrunning.mtls.googleapis.com",
+            "longrunning.googleapis.com",
+            id="gdu_mtls_bare_host",
+        ),
+        pytest.param(
+            "https://cloudasset.mtls.googleapis.com",
+            "cloudasset.googleapis.com",
+            id="gdu_mtls_https_url",
+        ),
+        pytest.param(
+            "longrunning.mtls.sandbox.googleapis.com",
+            "longrunning.sandbox.googleapis.com",
+            id="sandbox_mtls_host",
+        ),
+        pytest.param(
+            f"https://alloydb.{TPC_UNIVERSE}:8443/v1",
+            f"alloydb.{TPC_UNIVERSE}",
+            id="tpc_url_with_port_and_path",
+        ),
+        pytest.param("[::1]:8080", "[::1]", id="ipv6_bracketed"),
+        pytest.param("", None, id="empty_string"),
+        pytest.param("https://", None, id="missing_host"),
+    ],
+)
+def test_operations_transport_canonical_host(target, expected):
+    transport = transports.OperationsTransport(
+        host=target,
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+    assert transport._canonical_host == expected
+
+
+def test_operations_rest_transport_sets_self_signed_jwt_audience():
+    # GDU mTLS endpoint maps to canonical non-mTLS JWT audience.
+    gdu_transport = transports.OperationsRestTransport(
+        host="longrunning.mtls.googleapis.com",
+        credentials=_make_service_account_credentials(),
+        always_use_jwt_access=True,
+    )
+    assert gdu_transport._canonical_host == "longrunning.googleapis.com"
+    assert gdu_transport._session._default_host == "longrunning.googleapis.com"
+    assert (
+        gdu_transport._credentials._jwt_credentials._audience
+        == "https://longrunning.googleapis.com/"
+    )
+
+    # End-to-end standalone client in TPC binds self-signed JWT audience to TPC host.
+    if hasattr(service_account.Credentials, "with_universe_domain"):
+        client = AbstractOperationsClient(
+            credentials=_make_service_account_credentials(TPC_UNIVERSE),
+            client_options={"universe_domain": TPC_UNIVERSE},
+        )
+        assert client.transport._canonical_host == f"longrunning.{TPC_UNIVERSE}"
+        assert (
+            client.transport._credentials._jwt_credentials._audience
+            == f"https://longrunning.{TPC_UNIVERSE}/"
+        )
+
+
+if GOOGLE_AUTH_AIO_INSTALLED:
+
+    @pytest.mark.parametrize(
+        "supported,expected_kwargs",
+        [(True, {"default_host": f"longrunning.{TPC_UNIVERSE}"}), (False, {})],
+    )
+    def test_async_operations_rest_transport_forwards_default_host(
+        monkeypatch, supported, expected_kwargs
+    ):
+        credentials = ga_credentials_async.AnonymousCredentials()
+        monkeypatch.setattr(
+            transports.rest_asyncio, "_ASYNC_SESSION_SUPPORTS_DEFAULT_HOST", supported
+        )
+        with mock.patch.object(
+            transports.rest_asyncio, "AsyncAuthorizedSession"
+        ) as mock_session:
+            transport = transports.AsyncOperationsRestTransport(
+                host=f"longrunning.{TPC_UNIVERSE}", credentials=credentials
+            )
+        assert transport._canonical_host == f"longrunning.{TPC_UNIVERSE}"
+        mock_session.assert_called_once_with(credentials, **expected_kwargs)
+
+    def test_async_operations_rest_transport_sets_self_signed_jwt_audience():
+        if not transports.rest_asyncio._ASYNC_SESSION_SUPPORTS_DEFAULT_HOST:
+            pytest.skip(
+                "AsyncAuthorizedSession default_host requires newer google-auth"
+            )
+        transport = transports.AsyncOperationsRestTransport(
+            host=f"longrunning.{TPC_UNIVERSE}",
+            credentials=_make_service_account_credentials(TPC_UNIVERSE),
+        )
+        assert transport._session._default_host == f"longrunning.{TPC_UNIVERSE}"
+        assert (
+            transport._credentials._jwt_credentials._audience
+            == f"https://longrunning.{TPC_UNIVERSE}/"
+        )
+
+
+def test_get_operation_rest_uses_universe_domain_endpoint():
+    client = AbstractOperationsClient(
+        credentials=_StubSyncCredentials(TPC_UNIVERSE),
+        client_options={"universe_domain": TPC_UNIVERSE},
+    )
+    with mock.patch.object(_get_session_type(is_async=False), "request") as request:
+        response = Response()
+        response.status_code = 200
+        response._content = json_format.MessageToJson(
+            operations_pb2.Operation(name="sample0/operations/sample1", done=True)
+        ).encode("UTF-8")
+        request.return_value = response
+        client.get_operation("sample0/operations/sample1")
+    assert (
+        request.call_args.args[1]
+        == f"https://longrunning.{TPC_UNIVERSE}/v1/sample0/operations/sample1"
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_operation_rest_async_uses_universe_domain_endpoint():
+    if not GOOGLE_AUTH_AIO_INSTALLED:
+        pytest.skip("Skipped because google-api-core[async_rest] is not installed")
+    client = AsyncOperationsRestClient(
+        credentials=_StubAsyncCredentials(TPC_UNIVERSE),
+        client_options={"universe_domain": TPC_UNIVERSE},
+    )
+    with mock.patch.object(_get_session_type(is_async=True), "request") as request:
+        response = mock.Mock(status_code=200)
+        response.read = mock.AsyncMock(
+            return_value=json_format.MessageToJson(
+                operations_pb2.Operation(name="sample0/operations/sample1", done=True)
+            )
+        )
+        request.return_value = response
+        await client.get_operation("sample0/operations/sample1")
+    assert (
+        request.call_args.args[1]
+        == f"https://longrunning.{TPC_UNIVERSE}/v1/sample0/operations/sample1"
+    )
