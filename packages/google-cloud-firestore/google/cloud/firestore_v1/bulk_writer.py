@@ -22,16 +22,20 @@ import datetime
 import enum
 import functools
 import logging
+import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Deque, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Callable, Deque, Dict, List, Optional, Tuple, Union
 
-from google.rpc import status_pb2  # type: ignore
+import grpc  # type: ignore
+from google.api_core import exceptions as core_exceptions
+from google.rpc import code_pb2, status_pb2  # type: ignore
 
 from google.cloud.firestore_v1 import _helpers
 from google.cloud.firestore_v1.base_document import BaseDocumentReference
 from google.cloud.firestore_v1.bulk_batch import BulkWriteBatch
 from google.cloud.firestore_v1.rate_limiter import RateLimiter
+from google.cloud.firestore_v1.types import write as write_pb
 from google.cloud.firestore_v1.types.firestore import BatchWriteResponse
 from google.cloud.firestore_v1.types.write import WriteResult
 
@@ -40,6 +44,79 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+# Maximum wire size of a single BatchWriteRequest payload (10 MiB).
+_MAX_BATCH_BYTES: int = 10 * 1024 * 1024
+
+# Retryable gRPC status codes for default BulkWriter error handling.
+_RETRYABLE_ERROR_CODES = frozenset(
+    {
+        code_pb2.ABORTED,
+        code_pb2.RESOURCE_EXHAUSTED,
+        code_pb2.UNAVAILABLE,
+    }
+)
+
+
+def _length_delimited_field_size(payload_size: int) -> int:
+    """Returns the protobuf wire size of a length-delimited field with a 1-byte tag.
+
+    Applies to field numbers 1..15 (BatchWriteRequest.database=1, writes=2).
+    """
+    # Protobuf encodes payload_size as a base-128 varint (7 bits per byte).
+    varint_bytes = ((payload_size | 1).bit_length() + 6) // 7
+    return 1 + varint_bytes + payload_size
+
+
+def _write_pbs_wire_size(write_pbs: List[write_pb.Write]) -> int:
+    """Returns the total protobuf wire contribution of `writes` entries."""
+    return sum(
+        _length_delimited_field_size(write_pb.Write.pb(write_item).ByteSize())
+        for write_item in write_pbs
+    )
+
+
+def _database_overhead_bytes(client: Optional["BaseClient"]) -> int:
+    """Returns the protobuf wire size of BatchWriteRequest.database for `client`."""
+    database_string = getattr(client, "_database_string", None)
+    if isinstance(database_string, str) and database_string:
+        return _length_delimited_field_size(len(database_string.encode("utf-8")))
+    return 0
+
+
+def _extract_rpc_error_info(
+    exc: Union[
+        core_exceptions.GoogleAPICallError,
+        core_exceptions.RetryError,
+        grpc.RpcError,
+    ],
+) -> Tuple[int, str]:
+    """Extracts a gRPC numeric status code and message from an RPC exception.
+
+    Maps :class:`google.api_core.exceptions.RetryError` to
+    ``DEADLINE_EXCEEDED`` (which is not retried by
+    :meth:`BulkWriter._default_on_error`) so exhausted GAPIC retries do not
+    trigger a second nested retry layer in :class:`BulkWriter`.
+    """
+    if isinstance(exc, core_exceptions.RetryError):
+        return code_pb2.DEADLINE_EXCEEDED, str(exc)
+
+    if isinstance(exc, core_exceptions.GoogleAPICallError):
+        grpc_code = exc.grpc_status_code
+        if isinstance(grpc_code, grpc.StatusCode):
+            code = grpc_code.value[0]
+        elif isinstance(grpc_code, int) and not isinstance(grpc_code, bool):
+            code = grpc_code
+        else:
+            code = code_pb2.UNKNOWN
+        return code, exc.message or str(exc)
+
+    code_fn = getattr(exc, "code", None)
+    status = code_fn() if callable(code_fn) else None
+    code = status.value[0] if isinstance(status, grpc.StatusCode) else code_pb2.UNKNOWN
+    details_fn = getattr(exc, "details", None)
+    details = details_fn() if callable(details_fn) else None
+    return code, details or str(exc)
 
 
 class BulkRetry(enum.Enum):
@@ -78,67 +155,131 @@ class AsyncBulkWriterMixin:
     This mixin exists purely for organization and clarity of implementation
     (e.g., there is no metaclass magic).
 
-    The entrypoint to the parallelizable code path is `_send_batch()`, which is
-    wrapped in a decorator which ensures that the `SendMode` is honored.
+    The entrypoint to the parallelizable code path is `_send_batch()`, which
+    dispatches execution according to `SendMode`.
     """
 
-    def _with_send_mode(fn: Callable):  # type: ignore
-        """Decorates a method to ensure it is only called via the executor
-        (IFF the SendMode value is SendMode.parallel!).
-
-        Usage:
-
-            @_with_send_mode
-            def my_method(self):
-                parallel_stuff()
-
-            def something_else(self):
-                # Because of the decorator around `my_method`, the following
-                # method invocation:
-                self.my_method()
-                # becomes equivalent to `self._executor.submit(self.my_method)`
-                # when the send mode is `SendMode.parallel`.
-
-        Use on entrypoint methods for code paths that *must* be parallelized.
-        """
-
-        @functools.wraps(fn)
-        def wrapper(self, *args, **kwargs):
-            if self._send_mode == SendMode.parallel:
-                return self._executor.submit(lambda: fn(self, *args, **kwargs))
-            else:
-                # For code parity, even `SendMode.serial` scenarios should return
-                # a future here. Anything else would badly complicate calling code.
-                result = fn(self, *args, **kwargs)
-                future: concurrent.futures.Future = concurrent.futures.Future()
-                future.set_result(result)
-                return future
-
-        return wrapper
-
-    @_with_send_mode
     def _send_batch(  # type: ignore
         self: "BulkWriter",
         batch: BulkWriteBatch,
         operations: List["BulkWriterOperation"],
-    ):
+    ) -> concurrent.futures.Future:
         """Sends a batch without regard to rate limits, meaning limits must have
         already been checked. To that end, do not call this directly; instead,
         call `_send_until_queue_is_empty`.
 
         Args:
-            batch(:class:`~google.cloud.firestore_v1.base_batch.BulkWriteBatch`)
+            batch (:class:`~google.cloud.firestore_v1.bulk_batch.BulkWriteBatch`):
+                The batch of write operations to commit.
+            operations (List[:class:`BulkWriterOperation`]):
+                The operation wrappers corresponding to ``batch``, in order.
         """
-        _len_batch: int = len(batch)
-        self._in_flight_documents += _len_batch
-        response: BatchWriteResponse = self._send(batch)
-        self._in_flight_documents -= _len_batch
+        batch_len: int = len(batch)
+        with self._lock:
+            self._in_flight_documents += batch_len
 
-        # Update bookkeeping totals
-        self._total_batches_sent += 1
-        self._total_write_operations += _len_batch
+        # Guard against double-decrementing `_in_flight_documents` when an
+        # executor (e.g. a synchronous test executor) runs `_run` inline inside
+        # `submit()` and lets a post-send callback exception propagate out of
+        # `submit()` into the rollback handler below.
+        released = False
 
-        self._process_response(batch, response, operations)
+        def _release_in_flight_locked() -> None:
+            # Caller must hold `self._lock` (a non-reentrant lock shared with
+            # counter updates in `_run`'s finally block).
+            nonlocal released
+            if not released:
+                self._in_flight_documents -= batch_len
+                released = True
+
+        def _run() -> None:
+            try:
+                try:
+                    response: BatchWriteResponse = self._send(batch)
+                finally:
+                    # Release in-flight capacity before returning/notifying the
+                    # Future (rather than via `add_done_callback`, which runs
+                    # after `concurrent.futures.wait()` unblocks `flush()`).
+                    with self._lock:
+                        _release_in_flight_locked()
+                        self._total_batches_sent += 1
+                        self._total_write_operations += batch_len
+            except (
+                core_exceptions.GoogleAPICallError,
+                core_exceptions.RetryError,
+                grpc.RpcError,
+            ) as exc:
+                self._process_rpc_error(exc, operations)
+            else:
+                self._process_response(batch, response, operations)
+
+        if self._send_mode == SendMode.parallel:
+            try:
+                return self._executor.submit(_run)
+            except BaseException:
+                with self._lock:
+                    _release_in_flight_locked()
+                raise
+        else:
+            # For code parity, even `SendMode.serial` scenarios should return
+            # a future here. Anything else would badly complicate calling code.
+            _run()
+            future: concurrent.futures.Future = concurrent.futures.Future()
+            future.set_result(None)
+            return future
+
+    def _handle_operation_error(  # type: ignore
+        self: "BulkWriter",
+        operation: "BulkWriterOperation",
+        code: int,
+        message: str,
+    ) -> None:
+        """Invokes the configured error callback for a failed operation and
+        schedules a retry when the callback returns ``True``.
+
+        Args:
+            operation (:class:`BulkWriterOperation`):
+                The failed write operation.
+            code (int):
+                Numeric gRPC status code describing the failure.
+            message (str):
+                Error message describing the failure.
+        """
+        should_retry: bool = self._error_callback(
+            # BulkWriteFailure
+            BulkWriteFailure(
+                operation=operation,
+                code=code,
+                message=message,
+            ),
+            # BulkWriter
+            self,
+        )
+        if should_retry:
+            operation.attempts += 1
+            self._retry_operation(operation)
+
+    def _process_rpc_error(  # type: ignore
+        self: "BulkWriter",
+        exc: Union[
+            core_exceptions.GoogleAPICallError,
+            core_exceptions.RetryError,
+            grpc.RpcError,
+        ],
+        operations: List["BulkWriterOperation"],
+    ) -> None:
+        """Routes a whole-RPC error to `_error_callback` for every operation
+        in the failed batch.
+
+        Args:
+            exc (Union[core_exceptions.GoogleAPICallError, core_exceptions.RetryError, grpc.RpcError]):
+                The RPC exception raised while committing the batch.
+            operations (List[:class:`BulkWriterOperation`]):
+                All operations included in the failed batch.
+        """
+        code, message = _extract_rpc_error_info(exc)
+        for operation in operations:
+            self._handle_operation_error(operation, code, message)
 
     def _process_response(  # type: ignore
         self: "BulkWriter",
@@ -167,20 +308,11 @@ class AsyncBulkWriterMixin:
                     self,
                 )
             else:
-                operation: BulkWriterOperation = operations[index]
-                should_retry: bool = self._error_callback(
-                    # BulkWriteFailure
-                    BulkWriteFailure(
-                        operation=operation,
-                        code=status.code,
-                        message=status.message,
-                    ),
-                    # BulkWriter
-                    self,
+                self._handle_operation_error(
+                    operations[index],
+                    status.code,
+                    status.message,
                 )
-                if should_retry:
-                    operation.attempts += 1
-                    self._retry_operation(operation)
 
     def _retry_operation(  # type: ignore
         self: "BulkWriter",
@@ -200,10 +332,11 @@ class AsyncBulkWriterMixin:
         # always remain sorted by each object's `run_at` time. Note that it is
         # able to do this because `OperationRetry` instances are entirely sortable
         # by their `run_at` value.
-        bisect.insort(
-            self._retries,
-            OperationRetry(operation=operation, run_at=run_at),
-        )
+        with self._lock:
+            bisect.insort(
+                self._retries,
+                OperationRetry(operation=operation, run_at=run_at),
+            )
 
     def _send(self, batch: BulkWriteBatch) -> BatchWriteResponse:
         """Hook for overwriting the sending of batches. As this is only called
@@ -258,6 +391,7 @@ class BulkWriter(AsyncBulkWriterMixin):
     """
 
     batch_size: int = 20
+    _max_batch_bytes: int = _MAX_BATCH_BYTES
 
     def __init__(
         self,
@@ -276,12 +410,14 @@ class BulkWriter(AsyncBulkWriterMixin):
             self._client = client
         self._options = options or BulkWriterOptions()
         self._send_mode = self._options.mode
+        self._lock = threading.Lock()
 
         self._operations: List[BulkWriterOperation]
         # List of the `_document_path` attribute for each DocumentReference
         # contained in the current `self._operations`. This is reset every time
         # `self._operations` is reset.
-        self._operations_document_paths: List[BaseDocumentReference]
+        self._operations_document_paths: List[str]
+        self._operations_byte_size: int
         self._reset_operations()
 
         # List of all `BulkWriterOperation` objects that are waiting to be retried.
@@ -340,14 +476,26 @@ class BulkWriter(AsyncBulkWriterMixin):
 
     @staticmethod
     def _default_on_error(error: "BulkWriteFailure", bulk_writer: "BulkWriter") -> bool:
-        # Default number of retries for each operation is 15. This is a scary
-        # number to combine with an exponential backoff, and as such, our default
-        # backoff strategy is linear instead of exponential.
-        return error.attempts < 15
+        # Default number of retries for each operation is 15 for retryable
+        # gRPC status codes. This is a scary number to combine with an
+        # exponential backoff, and as such, our default backoff strategy is
+        # linear instead of exponential.
+        return error.attempts < 15 and error.code in _RETRYABLE_ERROR_CODES
 
     def _reset_operations(self) -> None:
+        """Resets the in-progress batch buffer and byte-size accumulator."""
         self._operations = []
         self._operations_document_paths = []
+        self._operations_byte_size = _database_overhead_bytes(self._client)
+
+    def _effective_batch_size(self) -> int:
+        """Returns the active batch count limit capped by the current rate limit."""
+        return min(self.batch_size, max(1, self._rate_limiter._maximum_tokens))
+
+    def _has_pending_retries(self) -> bool:
+        """Returns ``True`` if any failed operations are queued for retry."""
+        with self._lock:
+            return bool(self._retries)
 
     def _ensure_executor(self):
         """Reboots the executor used to send batches if it has been shutdown."""
@@ -366,55 +514,69 @@ class BulkWriter(AsyncBulkWriterMixin):
         Block until all pooled write operations are complete and then resume
         accepting new write operations.
         """
-        # Calling `flush` consecutively is a no-op.
-        if self._executor._shutdown:
+        # Calling `flush` consecutively with no pending work is a no-op.
+        if (
+            self._executor._shutdown
+            and not self._operations
+            and not self._queued_batches
+            and not self._has_pending_retries()
+            and not self._pending_batch_futures
+        ):
             return
 
-        while True:
-            # Queue any waiting operations and try our luck again.
-            # This can happen if users add a number of records not divisible by
-            # 20 and then call flush (which should be ~19 out of 20 use cases).
-            # Execution will arrive here and find the leftover operations that
-            # never filled up a batch organically, and so we must send them here.
-            if self._operations:
-                self._enqueue_current_batch()
-                continue
+        try:
+            while True:
+                # Queue any waiting operations and try our luck again.
+                # This can happen if users add a number of records not divisible by
+                # 20 and then call flush (which should be ~19 out of 20 use cases).
+                # Execution will arrive here and find the leftover operations that
+                # never filled up a batch organically, and so we must send them here.
+                if self._operations:
+                    self._enqueue_current_batch()
+                    continue
 
-            # If we find queued but unsent batches or pending retries, begin
-            # sending immediately. Note that if we are waiting on retries, but
-            # they have longer to wait as specified by the retry backoff strategy,
-            # we may have to make several passes through this part of the loop.
-            # (This is related to the sleep and its explanation below.)
-            if self._queued_batches or self._retries:
-                self._ensure_sending()
+                # If we find queued but unsent batches or pending retries, begin
+                # sending immediately. Note that if we are waiting on retries, but
+                # they have longer to wait as specified by the retry backoff strategy,
+                # we may have to make several passes through this part of the loop.
+                # (This is related to the sleep and its explanation below.)
+                if self._queued_batches or self._has_pending_retries():
+                    self._ensure_sending()
 
-                # This sleep prevents max-speed laps through this loop, which can
-                # and will happen if the BulkWriter is doing nothing except waiting
-                # on retries to be ready to re-send. Removing this sleep will cause
-                # whatever thread is running this code to sit near 100% CPU until
-                # all retries are abandoned or successfully resolved.
-                time.sleep(0.1)
-                continue
+                    # This sleep prevents max-speed laps through this loop, which can
+                    # and will happen if the BulkWriter is doing nothing except waiting
+                    # on retries to be ready to re-send. Removing this sleep will cause
+                    # whatever thread is running this code to sit near 100% CPU until
+                    # all retries are abandoned or successfully resolved.
+                    if (
+                        not self._operations
+                        and not self._queued_batches
+                        and self._has_pending_retries()
+                    ):
+                        time.sleep(0.1)
+                    continue
 
-            # We store the executor's Future from each batch send operation, so
-            # the first pass through here, we are guaranteed to find "pending"
-            # batch futures and have to wait. However, the second pass through
-            # will be fast unless the last batch introduced more retries.
-            if self._pending_batch_futures:
-                _batches = self._pending_batch_futures
-                self._pending_batch_futures = []
-                concurrent.futures.wait(_batches)
+                # We store the executor's Future from each batch send operation, so
+                # the first pass through here, we are guaranteed to find "pending"
+                # batch futures and have to wait. However, the second pass through
+                # will be fast unless the last batch introduced more retries.
+                if self._pending_batch_futures:
+                    _batches = self._pending_batch_futures
+                    self._pending_batch_futures = []
+                    concurrent.futures.wait(_batches)
+                    for future in _batches:
+                        future.result()
 
-                # Continuing is critical here (as opposed to breaking) because
-                # the final batch may have introduced retries which is most
-                # straightforwardly verified by heading back to the top of the loop.
-                continue
+                    # Continuing is critical here (as opposed to breaking) because
+                    # the final batch may have introduced retries which is most
+                    # straightforwardly verified by heading back to the top of the loop.
+                    continue
 
-            break
-
-        # We no longer expect to have any queued batches or pending futures,
-        # so the executor can be shutdown.
-        self._executor.shutdown()
+                break
+        finally:
+            # We no longer expect to have any queued batches or pending futures,
+            # so the executor can be shutdown.
+            self._executor.shutdown()
 
     def close(self):
         """
@@ -424,28 +586,65 @@ class BulkWriter(AsyncBulkWriterMixin):
         self._is_open = False
         self.flush()
 
-    def _maybe_enqueue_current_batch(self):
-        """
-        Checks to see whether the in-progress batch is full and, if it is,
-        adds it to the sending queue.
-        """
-        if len(self._operations) >= self.batch_size:
-            self._enqueue_current_batch()
+    def _queue_current_batch(self) -> None:
+        """Adds the current batch to the back of the sending line and resets
+        the local store of operations without starting the sending loop."""
+        self._queued_batches.append(self._operations)
+        self._reset_operations()
+
+    def _maybe_enqueue_current_batch(self, send_immediately: bool = True) -> bool:
+        """Checks to see whether the in-progress batch is full and, if it is,
+        adds it to the sending queue."""
+        if (
+            len(self._operations) >= self._effective_batch_size()
+            or self._operations_byte_size >= self._max_batch_bytes
+        ):
+            self._queue_current_batch()
+            if send_immediately:
+                self._ensure_sending()
+            return True
+        return False
 
     def _enqueue_current_batch(self):
         """Adds the current batch to the back of the sending line, resets the
         list of queued ops, and begins the process of actually sending whatever
         batch is in the front of the line, which will often be a different batch.
         """
-        # Put our batch in the back of the sending line
-        self._queued_batches.append(self._operations)
-
-        # Reset the local store of operations
-        self._reset_operations()
+        self._queue_current_batch()
 
         # The sending loop powers off upon reaching the end of the queue, so
         # here we make sure that is running.
         self._ensure_sending()
+
+    def _add_operation(
+        self,
+        operation: "BulkWriterOperation",
+        send_immediately: bool = True,
+    ) -> None:
+        """Prepares, size-checks, and buffers `operation`, sealing batches
+        when count, same-document, or 10 MiB wire-size limits are reached."""
+        op_size: int = operation._prepare()
+        doc_path: str = operation.reference._document_path
+        max_batch_size: int = self._effective_batch_size()
+        flushed_previous: bool = False
+
+        if self._operations and (
+            doc_path in self._operations_document_paths
+            or len(self._operations) >= max_batch_size
+            or self._operations_byte_size + op_size > self._max_batch_bytes
+        ):
+            self._queue_current_batch()
+            flushed_previous = True
+
+        self._operations.append(operation)
+        self._operations_document_paths.append(doc_path)
+        self._operations_byte_size += op_size
+
+        enqueued_current: bool = self._maybe_enqueue_current_batch(
+            send_immediately=send_immediately
+        )
+        if flushed_previous and not enqueued_current and send_immediately:
+            self._ensure_sending()
 
     def _send_until_queue_is_empty(self) -> None:
         """First domino in the sending codepath. This does not need to be
@@ -471,7 +670,7 @@ class BulkWriter(AsyncBulkWriterMixin):
         but again, that is only if the maximum write speed is being exceeded,
         and thus this scenario does not actually further reduce performance.
         """
-        self._schedule_ready_retries()
+        self._schedule_ready_retries(send_immediately=False)
 
         while self._queued_batches:
             # For FIFO order, add to the right of this deque (via `append`) and take
@@ -489,29 +688,29 @@ class BulkWriter(AsyncBulkWriterMixin):
             for op in operations:
                 op.add_to_batch(batch)
 
-            # `_send_batch` is optionally parallelized by `@_with_send_mode`.
             future = self._send_batch(batch=batch, operations=operations)
             self._pending_batch_futures.append(future)
 
-            self._schedule_ready_retries()
+            self._schedule_ready_retries(send_immediately=False)
         return None
 
-    def _schedule_ready_retries(self) -> None:
+    def _schedule_ready_retries(self, send_immediately: bool = True) -> None:
         """Grabs all ready retries and re-queues them."""
+        with self._lock:
+            # Because `self._retries` always exists in a sorted state (thanks to
+            # only ever adding to it via `bisect.insort`), and because
+            # `OperationRetry` objects are comparable against `datetime` objects,
+            # this bisect functionally returns the number of retries that are
+            # ready for immediate reenlistment.
+            take_until_index = bisect.bisect(
+                self._retries, datetime.datetime.now(tz=datetime.timezone.utc)
+            )
+            ready_retries: List[OperationRetry] = [
+                self._retries.popleft() for _ in range(take_until_index)
+            ]
 
-        # Because `self._retries` always exists in a sorted state (thanks to only
-        # ever adding to it via `bisect.insort`), and because `OperationRetry`
-        # objects are comparable against `datetime` objects, this bisect functionally
-        # returns the number of retires that are ready for immediate reenlistment.
-        take_until_index = bisect.bisect(
-            self._retries, datetime.datetime.now(tz=datetime.timezone.utc)
-        )
-
-        for _ in range(take_until_index):
-            if not self._retries:
-                break
-            retry: OperationRetry = self._retries.popleft()
-            retry.retry(self)
+        for retry in ready_retries:
+            retry.retry(self, send_immediately=send_immediately)
         return None
 
     def _request_send(self, batch_size: int) -> bool:
@@ -524,13 +723,16 @@ class BulkWriter(AsyncBulkWriterMixin):
             # more write operations can be "in flight" (sent but still awaiting
             # response) at any given point than the maximum number of writes per
             # second.
-            under_threshold: bool = (
-                self._in_flight_documents <= self._rate_limiter._maximum_tokens
-            )
+            with self._lock:
+                in_flight: int = self._in_flight_documents
+            max_tokens: int = self._rate_limiter._maximum_tokens
+            under_threshold: bool = in_flight <= max_tokens
             # Ask for tokens each pass through this loop until they are granted,
-            # and then stop.
+            # and then stop. Cap tokens_to_take at max_tokens to avoid deadlocking
+            # if a batch larger than the current max rate is requested.
+            tokens_to_take: int = min(batch_size, max(1, max_tokens))
             have_received_tokens = have_received_tokens or bool(
-                self._rate_limiter.take_tokens(batch_size)
+                self._rate_limiter.take_tokens(tokens_to_take)
             )
             if not under_threshold or not have_received_tokens:
                 # Try again until both checks are true.
@@ -567,20 +769,13 @@ class BulkWriter(AsyncBulkWriterMixin):
                 Raw data to save to the server.
         """
         self._verify_not_closed()
-
-        if reference._document_path in self._operations_document_paths:
-            self._enqueue_current_batch()
-
-        self._operations.append(
+        self._add_operation(
             BulkWriterCreateOperation(
                 reference=reference,
                 document_data=document_data,
                 attempts=attempts,
-            ),
+            )
         )
-        self._operations_document_paths.append(reference._document_path)
-
-        self._maybe_enqueue_current_batch()
 
     def delete(
         self,
@@ -606,20 +801,13 @@ class BulkWriter(AsyncBulkWriterMixin):
                 Optional flag to modify the nature of this write.
         """
         self._verify_not_closed()
-
-        if reference._document_path in self._operations_document_paths:
-            self._enqueue_current_batch()
-
-        self._operations.append(
+        self._add_operation(
             BulkWriterDeleteOperation(
                 reference=reference,
                 option=option,
                 attempts=attempts,
-            ),
+            )
         )
-        self._operations_document_paths.append(reference._document_path)
-
-        self._maybe_enqueue_current_batch()
 
     def set(
         self,
@@ -649,11 +837,7 @@ class BulkWriter(AsyncBulkWriterMixin):
                 the supplied data.
         """
         self._verify_not_closed()
-
-        if reference._document_path in self._operations_document_paths:
-            self._enqueue_current_batch()
-
-        self._operations.append(
+        self._add_operation(
             BulkWriterSetOperation(
                 reference=reference,
                 document_data=document_data,
@@ -661,9 +845,6 @@ class BulkWriter(AsyncBulkWriterMixin):
                 attempts=attempts,
             )
         )
-        self._operations_document_paths.append(reference._document_path)
-
-        self._maybe_enqueue_current_batch()
 
     def update(
         self,
@@ -690,6 +871,10 @@ class BulkWriter(AsyncBulkWriterMixin):
                 Key paths to specific nested data that should be upated.
             option (:class:`~google.cloud.firestore_v1._helpers.WriteOption`):
                 Optional flag to modify the nature of this write.
+
+        Raises:
+            ValueError: If an ``ExistsOption`` is passed as ``option`` or
+                ``field_updates`` is invalid.
         """
         # This check is copied from other Firestore classes for the purposes of
         # surfacing the error immediately.
@@ -697,11 +882,7 @@ class BulkWriter(AsyncBulkWriterMixin):
             raise ValueError("you must not pass an explicit write option to update.")
 
         self._verify_not_closed()
-
-        if reference._document_path in self._operations_document_paths:
-            self._enqueue_current_batch()
-
-        self._operations.append(
+        self._add_operation(
             BulkWriterUpdateOperation(
                 reference=reference,
                 field_updates=field_updates,
@@ -709,9 +890,6 @@ class BulkWriter(AsyncBulkWriterMixin):
                 attempts=attempts,
             )
         )
-        self._operations_document_paths.append(reference._document_path)
-
-        self._maybe_enqueue_current_batch()
 
     def on_write_result(
         self,
@@ -753,40 +931,81 @@ class BulkWriterOperation:
     similar writes to the same document.
     """
 
+    reference: BaseDocumentReference
+    _write_pbs: Optional[List[write_pb.Write]] = None
+    _wire_size: Optional[int] = None
+
     def __init__(self, attempts: int = 0):
         self.attempts = attempts
 
+    def _build_write_pbs(self) -> List[write_pb.Write]:
+        """Builds the Write protobufs for this operation.
+
+        Subclasses must override this method.
+
+        Returns:
+            List[~google.cloud.firestore_v1.types.write.Write]:
+                Serialized Write protobuf messages for this operation.
+
+        Raises:
+            NotImplementedError: If called on the base class or a subclass
+                that does not implement this method.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} must implement _build_write_pbs"
+        )
+
+    def _get_write_pbs(self) -> List[write_pb.Write]:
+        """Serializes and caches the Write protobufs and wire size once.
+
+        Returns:
+            List[~google.cloud.firestore_v1.types.write.Write]:
+                Cached Write protobuf messages for this operation.
+
+        Raises:
+            NotImplementedError: If the operation subclass does not implement
+                :meth:`_build_write_pbs`.
+            ValueError: If the operation data or write option is invalid.
+        """
+        if self._write_pbs is None:
+            write_pbs = self._build_write_pbs()
+            self._write_pbs = write_pbs
+            self._wire_size = _write_pbs_wire_size(write_pbs)
+        return self._write_pbs
+
+    def _prepare(self) -> int:
+        """Prepares and caches Write protobufs and returns their wire size.
+
+        Returns:
+            int: Serialized wire byte contribution of this operation inside a
+                ``BatchWriteRequest``.
+
+        Raises:
+            NotImplementedError: If the operation subclass does not implement
+                :meth:`_build_write_pbs`.
+            ValueError: If the operation data or write option is invalid.
+        """
+        if self._wire_size is None:
+            self._get_write_pbs()
+        assert self._wire_size is not None
+        return self._wire_size
+
     def add_to_batch(self, batch: BulkWriteBatch):
-        """Adds `self` to the supplied batch."""
+        """Adds `self` to the supplied batch.
+
+        Args:
+            batch (:class:`~google.cloud.firestore_v1.bulk_batch.BulkWriteBatch`):
+                Target batch to append this operation's Write protobufs to.
+
+        Raises:
+            NotImplementedError: If the operation subclass does not implement
+                :meth:`_build_write_pbs`.
+            ValueError: If the operation data or write option is invalid.
+        """
         assert isinstance(batch, BulkWriteBatch)
-        if isinstance(self, BulkWriterCreateOperation):
-            return batch.create(
-                reference=self.reference,
-                document_data=self.document_data,
-            )
-
-        if isinstance(self, BulkWriterDeleteOperation):
-            return batch.delete(
-                reference=self.reference,
-                option=self.option,
-            )
-
-        if isinstance(self, BulkWriterSetOperation):
-            return batch.set(
-                reference=self.reference,
-                document_data=self.document_data,
-                merge=self.merge,
-            )
-
-        if isinstance(self, BulkWriterUpdateOperation):
-            return batch.update(
-                reference=self.reference,
-                field_updates=self.field_updates,
-                option=self.option,
-            )
-        raise TypeError(
-            f"Unexpected type of {self.__class__.__name__} for batch"
-        )  # pragma: NO COVER
+        write_pbs = self._get_write_pbs()
+        batch._document_references[self.reference._document_path] = self.reference
+        batch._add_write_pbs(write_pbs)
 
 
 @functools.total_ordering
@@ -808,42 +1027,14 @@ class BaseOperationRetry:
             return self.run_at < other
         return NotImplemented  # pragma: NO COVER
 
-    def retry(self: "OperationRetry", bulk_writer: BulkWriter) -> None:  # type: ignore
+    def retry(  # type: ignore
+        self: "OperationRetry",
+        bulk_writer: BulkWriter,
+        send_immediately: bool = True,
+    ) -> None:
         """Call this after waiting any necessary time to re-add the enclosed
         operation to the supplied BulkWriter's internal queue."""
-        if isinstance(self.operation, BulkWriterCreateOperation):
-            bulk_writer.create(
-                reference=self.operation.reference,
-                document_data=self.operation.document_data,
-                attempts=self.operation.attempts,
-            )
-
-        elif isinstance(self.operation, BulkWriterDeleteOperation):
-            bulk_writer.delete(
-                reference=self.operation.reference,
-                option=self.operation.option,
-                attempts=self.operation.attempts,
-            )
-
-        elif isinstance(self.operation, BulkWriterSetOperation):
-            bulk_writer.set(
-                reference=self.operation.reference,
-                document_data=self.operation.document_data,
-                merge=self.operation.merge,
-                attempts=self.operation.attempts,
-            )
-
-        elif isinstance(self.operation, BulkWriterUpdateOperation):
-            bulk_writer.update(
-                reference=self.operation.reference,
-                field_updates=self.operation.field_updates,
-                option=self.operation.option,
-                attempts=self.operation.attempts,
-            )
-        else:
-            raise TypeError(
-                f"Unexpected type of {self.operation.__class__.__name__} for OperationRetry.retry"
-            )  # pragma: NO COVER
+        bulk_writer._add_operation(self.operation, send_immediately=send_immediately)
 
 
 @dataclass
@@ -883,6 +1074,17 @@ class BulkWriterCreateOperation(BulkWriterOperation):
     document_data: Dict
     attempts: int = 0
 
+    def _build_write_pbs(self) -> List[write_pb.Write]:
+        """Builds Write protobufs for a create operation.
+
+        Raises:
+            ValueError: If ``document_data`` contains invalid values (such as
+                ``DELETE_FIELD``).
+        """
+        return _helpers.pbs_for_create(
+            self.reference._document_path, self.document_data
+        )
+
 
 @dataclass
 class BulkWriterUpdateOperation(BulkWriterOperation):
@@ -892,6 +1094,21 @@ class BulkWriterUpdateOperation(BulkWriterOperation):
     field_updates: Dict
     option: Optional[_helpers.WriteOption]
     attempts: int = 0
+
+    def _build_write_pbs(self) -> List[write_pb.Write]:
+        """Builds Write protobufs for an update operation.
+
+        Raises:
+            ValueError: If an ``ExistsOption`` is passed as ``option`` or
+                ``field_updates`` is invalid.
+        """
+        if self.option.__class__.__name__ == "ExistsOption":
+            raise ValueError("you must not pass an explicit write option to update.")
+        return _helpers.pbs_for_update(
+            self.reference._document_path,
+            self.field_updates,
+            self.option,
+        )
 
 
 @dataclass
@@ -903,6 +1120,23 @@ class BulkWriterSetOperation(BulkWriterOperation):
     merge: Union[bool, list] = False
     attempts: int = 0
 
+    def _build_write_pbs(self) -> List[write_pb.Write]:
+        """Builds Write protobufs for a set operation.
+
+        Raises:
+            ValueError: If ``document_data`` or ``merge`` is invalid.
+        """
+        if self.merge is not False:
+            return _helpers.pbs_for_set_with_merge(
+                self.reference._document_path,
+                self.document_data,
+                self.merge,
+            )
+        return _helpers.pbs_for_set_no_merge(
+            self.reference._document_path,
+            self.document_data,
+        )
+
 
 @dataclass
 class BulkWriterDeleteOperation(BulkWriterOperation):
@@ -911,3 +1145,7 @@ class BulkWriterDeleteOperation(BulkWriterOperation):
     reference: BaseDocumentReference
     option: Optional[_helpers.WriteOption]
     attempts: int = 0
+
+    def _build_write_pbs(self) -> List[write_pb.Write]:
+        """Builds the Write protobuf for a delete operation."""
+        return [_helpers.pb_for_delete(self.reference._document_path, self.option)]
