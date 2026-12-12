@@ -408,7 +408,8 @@ class TestClientAndConnectionUniverse:
     ) -> None:
         class _PreSetUniverseClient(Client):
             def __init__(self, **kwargs: Any) -> None:
-                self._universe_domain = None
+                # Simulate legacy subclasses that pre-set None before super().
+                self._universe_domain = None  # type: ignore[assignment]
                 super().__init__(**kwargs)
 
         monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", CUSTOM_UNIVERSE)
