@@ -351,3 +351,106 @@ async def test_refresh_grant_reauth_refresh_disabled():
             )
         assert excinfo.match(r"Reauthentication is needed")
         assert not excinfo.value.retryable
+
+
+@pytest.mark.asyncio
+async def test_non_default_universe_domain_blocks_all_async_reauth_calls():
+    with (
+        mock.patch(
+            "google.oauth2._client_async._token_endpoint_request"
+        ) as mock_token_request,
+        mock.patch(
+            "google.oauth2._client_async._token_endpoint_request_no_throw"
+        ) as mock_token_request_no_throw,
+        mock.patch(
+            "google.oauth2._client_async.refresh_grant"
+        ) as mock_client_refresh_grant,
+    ):
+        with pytest.raises(exceptions.ReauthFailError):
+            await _reauth_async._get_challenges(
+                MOCK_REQUEST, ["SAML"], "token", universe_domain="custom.example"
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            await _reauth_async._send_challenge_result(
+                MOCK_REQUEST,
+                "123",
+                "1",
+                {"credential": "password"},
+                "token",
+                universe_domain="custom.example",
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            await _reauth_async._run_next_challenge(
+                CHALLENGES_RESPONSE_TEMPLATE,
+                MOCK_REQUEST,
+                "token",
+                universe_domain="custom.example",
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            await _reauth_async._obtain_rapt(
+                MOCK_REQUEST, "token", None, universe_domain="custom.example"
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            await _reauth_async.get_rapt_token(
+                MOCK_REQUEST,
+                "client_id",
+                "client_secret",
+                "refresh_token",
+                "token_uri",
+                universe_domain="custom.example",
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            await _reauth_async.refresh_grant(
+                MOCK_REQUEST,
+                "token_uri",
+                "refresh_token",
+                "client_id",
+                "client_secret",
+                enable_reauth_refresh=True,
+                universe_domain="custom.example",
+            )
+
+        mock_token_request.assert_not_called()
+        mock_token_request_no_throw.assert_not_called()
+        mock_client_refresh_grant.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_invalid_universe_domain_blocks_async_reauth():
+    with mock.patch(
+        "google.oauth2._client_async._token_endpoint_request_no_throw"
+    ) as mock_token_request_no_throw:
+        with pytest.raises(exceptions.InvalidValue):
+            await _reauth_async.refresh_grant(
+                MOCK_REQUEST,
+                "token_uri",
+                "refresh_token",
+                "client_id",
+                "client_secret",
+                enable_reauth_refresh=True,
+                universe_domain="bad domain",
+            )
+        mock_token_request_no_throw.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_default_universe_domain_allowed_in_async_refresh_grant():
+    with mock.patch(
+        "google.oauth2._client_async._token_endpoint_request_no_throw"
+    ) as mock_token_request:
+        mock_token_request.return_value = (True, {"access_token": "access_token"}, None)
+        assert await _reauth_async.refresh_grant(
+            MOCK_REQUEST,
+            "token_uri",
+            "refresh_token",
+            "client_id",
+            "client_secret",
+            enable_reauth_refresh=True,
+            universe_domain="googleapis.com",
+        ) == (
+            "access_token",
+            "refresh_token",
+            None,
+            {"access_token": "access_token"},
+            None,
+        )
