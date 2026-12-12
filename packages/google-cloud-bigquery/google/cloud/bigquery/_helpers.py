@@ -60,7 +60,7 @@ _TIMEONLY_WO_MICROS = "%H:%M:%S"
 _TIMEONLY_W_MICROS = "%H:%M:%S.%f"
 _PROJECT_PREFIX_PATTERN = re.compile(
     r"""
-    (?P<project_id>\S+\:[^.]+)\.(?P<dataset_id>[^.]+)(?:$|\.(?P<custom_id>[^.]+)$)
+    ^(?P<project_id>[^:\s]+:[^.\s]+)\.(?P<dataset_id>[^.]+)(?:$|\.(?P<custom_id>[^.]+)$)
 """,
     re.VERBOSE,
 )
