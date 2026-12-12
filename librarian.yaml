@@ -16,8 +16,8 @@ version: v0.55.0
 repo: googleapis/google-cloud-python
 sources:
   googleapis:
-    commit: 28d6413f1da26d21f8b445f2117fc8ac7c82133d
-    sha256: 31acbe2c2051616c95a91b7d6864cd8af1d174d8524dae6ff955917c0de3e992
+    commit: 7fc226ea1398cc6fc87ec859e796d169ac945f7b
+    sha256: 2506ab85f6ee37a4e282e340b5681bc6fc143f758e119b4d95762ea705fb6fe5
 tools:
   pip:
     - name: black
@@ -80,7 +80,7 @@ default:
     library_type: GAPIC_AUTO
 libraries:
   - name: bigquery-magics
-    version: 0.15.2
+    version: 0.15.3
     python:
       library_type: INTEGRATION
   - name: db-dtypes
@@ -88,19 +88,19 @@ libraries:
     python:
       library_type: INTEGRATION
   - name: django-google-spanner
-    version: 5.2.2
+    version: 5.2.3
     python:
       library_type: INTEGRATION
   - name: gapic-generator
-    version: 1.45.0
+    version: 1.45.1
     python:
       library_type: CORE
   - name: gcp-sphinx-docfx-yaml
-    version: 3.4.1
+    version: 3.5.0
     python:
       library_type: OTHER
   - name: google-ads-admanager
-    version: 0.10.8
+    version: 1.0.0
     apis:
       - path: google/ads/admanager/v1
     python:
@@ -152,7 +152,7 @@ libraries:
       metadata_name_override: analyticsdata
       default_version: v1beta
   - name: google-api-core
-    version: 2.46.0
+    version: 2.46.1
     python:
       library_type: CORE
   - name: google-apps-card
@@ -244,7 +244,7 @@ libraries:
       metadata_name_override: type
       default_version: apiVersion
   - name: google-auth
-    version: 2.63.3
+    version: 2.63.5
     python:
       library_type: AUTH
   - name: google-auth-httplib2
@@ -526,7 +526,7 @@ libraries:
       metadata_name_override: baremetalsolution
       default_version: v2
   - name: google-cloud-batch
-    version: 0.22.7
+    version: 0.22.8
     apis:
       - path: google/cloud/batch/v1
       - path: google/cloud/batch/v1alpha
@@ -547,7 +547,7 @@ libraries:
     python:
       default_version: v1beta
   - name: google-cloud-bigquery
-    version: 3.47.1
+    version: 3.47.2
     python:
       library_type: GAPIC_COMBO
       metadata_name_override: bigquery
@@ -641,7 +641,7 @@ libraries:
       metadata_name_override: bigquerystorage
       default_version: v1
   - name: google-cloud-bigtable
-    version: 2.51.1
+    version: 2.52.0
     apis:
       - path: google/bigtable/v2
       - path: google/bigtable/admin/v2
@@ -688,7 +688,7 @@ libraries:
       metadata_name_override: binaryauthorization
       default_version: v1
   - name: google-cloud-build
-    version: 3.43.0
+    version: 3.44.0
     apis:
       - path: google/devtools/cloudbuild/v2
       - path: google/devtools/cloudbuild/v1
@@ -734,12 +734,13 @@ libraries:
       metadata_name_override: cloudchannel
       default_version: v1
   - name: google-cloud-chronicle
-    version: 0.6.4
-    comment: Generation is skipped due to https://github.com/googleapis/google-cloud-python/issues/18890
+    version: 0.6.5
     apis:
       - path: google/cloud/chronicle/v1
-    skip_generate: true
     python:
+      opt_args_by_api:
+        google/cloud/chronicle/v1:
+          - proto-plus-deps=google.backstory
       default_version: v1
   - name: google-cloud-cloudcontrolspartner
     version: 0.6.1
@@ -864,7 +865,7 @@ libraries:
       metadata_name_override: contentwarehouse
       default_version: v1
   - name: google-cloud-core
-    version: 2.9.0
+    version: 2.9.1
     python:
       library_type: CORE
   - name: google-cloud-data-fusion
@@ -945,7 +946,7 @@ libraries:
       metadata_name_override: dataplex
       default_version: v1
   - name: google-cloud-dataproc
-    version: 5.34.0
+    version: 5.35.0
     apis:
       - path: google/cloud/dataproc/v1
     python:
@@ -992,7 +993,7 @@ libraries:
       metadata_name_override: clouddeploy
       default_version: v1
   - name: google-cloud-designcenter
-    version: 0.1.1
+    version: 0.1.2
     apis:
       - path: google/cloud/designcenter/v1
     copyright_year: "2026"
@@ -1066,7 +1067,7 @@ libraries:
       metadata_name_override: datamigration
       default_version: v1
   - name: google-cloud-dns
-    version: 0.37.2
+    version: 0.37.3
     python:
       library_type: REST
       issue_tracker_override: https://issuetracker.google.com/savedsearches/559772
@@ -1166,7 +1167,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-firestore
-    version: 2.34.2
+    version: 2.34.3
     apis:
       - path: google/firestore/v1
       - path: google/firestore/admin/v1
@@ -1412,7 +1413,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-logging
-    version: 3.17.2
+    version: 3.17.3
     apis:
       - path: google/logging/v2
     python:
@@ -1740,7 +1741,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-pubsub
-    version: 2.44.0
+    version: 2.44.1
     apis:
       - path: google/pubsub/v1
     python:
@@ -1832,7 +1833,7 @@ libraries:
       metadata_name_override: run
       default_version: v2
   - name: google-cloud-runtimeconfig
-    version: 0.37.2
+    version: 0.37.3
     python:
       library_type: GAPIC_MANUAL
       issue_tracker_override: https://issuetracker.google.com/savedsearches/559663
@@ -1973,7 +1974,7 @@ libraries:
       metadata_name_override: source
       default_version: v1
   - name: google-cloud-spanner
-    version: 3.72.2
+    version: 3.72.3
     apis:
       - path: google/spanner/v1
       - path: google/spanner/admin/instance/v1
@@ -2019,7 +2020,7 @@ libraries:
       metadata_name_override: speech
       default_version: v1
   - name: google-cloud-sql
-    version: 0.1.5
+    version: 0.1.6
     apis:
       - path: google/cloud/sql/v1
       - path: google/cloud/sql/v1beta4
@@ -2034,7 +2035,7 @@ libraries:
           - resource-name-alias=backupdr.googleapis.com/Backup:BackupDRBackup
       default_version: v1
   - name: google-cloud-storage
-    version: 3.18.0
+    version: 3.18.1
     apis:
       - path: google/storage/v2
     python:
@@ -2149,7 +2150,7 @@ libraries:
       metadata_name_override: cloudtrace
       default_version: v2
   - name: google-cloud-translate
-    version: 3.28.0
+    version: 3.29.0
     apis:
       - path: google/cloud/translate/v3
       - path: google/cloud/translate/v3beta1
@@ -2158,7 +2159,7 @@ libraries:
       metadata_name_override: translate
       default_version: v3
   - name: google-cloud-universalledger
-    version: 0.1.0
+    version: 0.1.1
     apis:
       - path: google/cloud/universalledger/v1
     copyright_year: "2026"
@@ -2327,7 +2328,7 @@ libraries:
           - python-gapic-name=developer_knowledge
       default_version: v1
   - name: google-devicesandservices-health
-    version: 0.1.7
+    version: 0.1.8
     apis:
       - path: google/devicesandservices/health/v4
       - path: google/devicesandservices/health/v4beta
@@ -2639,7 +2640,7 @@ libraries:
       metadata_name_override: grpc-iam
       default_version: apiVersion
   - name: pandas-gbq
-    version: 0.35.5
+    version: 0.35.6
     python:
       library_type: INTEGRATION
   - name: proto-plus

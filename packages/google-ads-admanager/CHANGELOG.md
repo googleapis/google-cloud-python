@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-ads-admanager/#history
 
+## [1.0.0](https://github.com/googleapis/google-cloud-python/compare/google-ads-admanager-v0.10.8...google-ads-admanager-v1.0.0) (2026-12-10)
+
+
+### Documentation
+
+* **google-ads-admanager:** promote to GA ([30f2bf1](https://github.com/googleapis/google-cloud-python/commit/30f2bf11d744d912327dd61918e026897ec7614c))
+
 ## [0.10.8](https://github.com/googleapis/google-cloud-python/compare/google-ads-admanager-v0.10.7...google-ads-admanager-v0.10.8) (2026-11-12)
 
 
