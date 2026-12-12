@@ -46,7 +46,7 @@ _nox_core_spec.loader.exec_module(_nox_core)
 LOCAL_DEPS = ("google-api-core", "google-cloud-core")
 NOX_DIR = os.path.abspath(os.path.dirname(__file__))
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
-ALL_PYTHON = _nox_core.ALL_PYTHON
+ALL_PYTHON = list(_nox_core.ALL_PYTHON)
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
