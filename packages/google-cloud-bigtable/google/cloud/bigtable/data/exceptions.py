@@ -67,20 +67,16 @@ class _BigtableExceptionGroup(ExceptionGroup):
     """
 
     def __init__(self, message, excs):
+        # Accept `excs` as a keyword argument (BaseExceptionGroup.__init__ is positional-only).
         super().__init__(message, excs)
 
     def __new__(cls, message, excs):
+        # Accept `excs` as a keyword argument (BaseExceptionGroup.__new__ is positional-only).
         return super().__new__(cls, message, excs)
 
     def __str__(self):
         # don't return built-in sub-exception message
         return self.args[0]
-
-    def __repr__(self):
-        """
-        repr representation should strip out sub-exception details
-        """
-        return super().__repr__()
 
 
 class MutationsExceptionGroup(_BigtableExceptionGroup):
