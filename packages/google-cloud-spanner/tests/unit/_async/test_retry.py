@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import datetime
 import unittest
 from types import SimpleNamespace
@@ -19,7 +20,7 @@ from typing import Any
 from unittest import mock
 
 import grpc
-from google.api_core import datetime_helpers, gapic_v1
+from google.api_core import gapic_v1
 from google.api_core.exceptions import (
     Aborted,
     DeadlineExceeded,
@@ -29,7 +30,7 @@ from google.api_core.exceptions import (
     RetryError,
     ServiceUnavailable,
 )
-from google.api_core.retry import AsyncRetry
+from google.api_core.retry import AsyncRetry, retry_unary_async
 from google.api_core.timeout import ExponentialTimeout, TimeToDeadlineTimeout
 
 from google.cloud.spanner_v1._async import _retry as retry_module
@@ -88,28 +89,6 @@ class _RecordingDatabase:
                 return False
 
         return base_metadata, _ErrorAugmenter(self)
-
-
-def _fake_datetime_module(
-    current_time: list[datetime.datetime],
-) -> SimpleNamespace:
-    """Return a ``datetime`` module stand-in whose ``now()`` reads ``current_time[0]``.
-
-    Patch it over ``datetime_helpers.datetime`` so both ``ExponentialTimeout``
-    and GAPIC's ``TimeToDeadlineTimeout`` see a controlled clock.
-    """
-
-    class _FakeDatetime(datetime.datetime):
-        @classmethod
-        def now(cls, tz: datetime.tzinfo | None = None) -> datetime.datetime:
-            dt = current_time[0]
-            return dt if tz is None else dt.replace(tzinfo=tz)
-
-    return SimpleNamespace(
-        datetime=_FakeDatetime,
-        timezone=datetime.timezone,
-        timedelta=datetime.timedelta,
-    )
 
 
 class TestRetryHelpers(unittest.IsolatedAsyncioTestCase):
@@ -962,124 +941,97 @@ class TestRetryHelpers(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-    async def test_execute_unary_with_retry_shrinks_per_attempt_timeout_on_wrapped_rpc(
+    async def test_execute_unary_with_retry_shrinks_per_attempt_timeout(
         self,
     ) -> None:
         database = _RecordingDatabase(next_nth_request=34)
         observed_timeouts: list[float | None] = []
-        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
-        fake_datetime_module = _fake_datetime_module(current_time)
+        current_time = [
+            datetime.datetime(2026, 1, 1, 0, 0, 0, tzinfo=datetime.timezone.utc)
+        ]
 
-        async def low_level_rpc(
-            request: object,
-            *,
-            timeout: float | None = None,
-            metadata: object = None,
+        async def rpc_call(
+            call_metadata: list[tuple[str, str]],
+            call_timeout: float | None = None,
         ) -> str:
-            del request, metadata
-            observed_timeouts.append(timeout)
+            del call_metadata
+            observed_timeouts.append(call_timeout)
             if len(observed_timeouts) == 1:
                 current_time[0] += datetime.timedelta(seconds=20.0)
                 raise ServiceUnavailable("transient")
             return "ok"
 
-        wrapped_rpc = gapic_v1.method_async.wrap_method(
-            low_level_rpc,
-            default_retry=AsyncRetry(initial=0.0, timeout=30.0),
-            default_timeout=30.0,
+        timeout_policy = TimeToDeadlineTimeout(
+            timeout=30.0,
+            clock=lambda: current_time[0],
         )
-        api = SimpleNamespace(
-            transport=SimpleNamespace(
-                _wrapped_methods={low_level_rpc: wrapped_rpc},
-                sample_rpc=low_level_rpc,
-            )
-        )
-
-        with (
-            mock.patch.object(datetime_helpers, "datetime", fake_datetime_module),
-            mock.patch(
-                "google.api_core.retry.retry_unary_async.asyncio.sleep",
-                new_callable=mock.AsyncMock,
-            ) as sleep_mock,
+        sleep_mock = mock.AsyncMock()
+        with mock.patch.object(
+            retry_unary_async,
+            "asyncio",
+            mock.Mock(wraps=asyncio, sleep=sleep_mock),
         ):
-            retry_policy = retry_module.resolve_unary_retry(
-                api, "sample_rpc", retry=gapic_v1.method.DEFAULT
-            )
-            timeout_policy = retry_module.resolve_unary_timeout(
-                api, "sample_rpc", timeout=gapic_v1.method.DEFAULT
-            )
             result = await retry_module.execute_unary_with_retry(
                 database=database,
-                rpc_call=lambda call_metadata, call_timeout: wrapped_rpc(
-                    "req",
-                    metadata=call_metadata,
-                    retry=None,
-                    timeout=call_timeout,
+                rpc_call=rpc_call,
+                retry_policy=AsyncRetry(
+                    predicate=retry_module._is_retryable_unary_error,
+                    initial=0.0,
+                    timeout=None,
                 ),
-                retry_policy=retry_policy,
                 timeout_policy=timeout_policy,
             )
 
         self.assertEqual(result, "ok")
         self.assertEqual(sleep_mock.call_count, 1)
-        self.assertEqual(len(observed_timeouts), 2)
-        self.assertEqual(observed_timeouts[0], 30.0)
-        self.assertIsNotNone(observed_timeouts[1])
-        self.assertLessEqual(observed_timeouts[1], 10.5)
+        self.assertEqual(observed_timeouts, [30.0, 10.0])
 
-    async def test_execute_unary_with_retry_exponential_timeout_advances_across_retries(
+    async def test_execute_unary_with_retry_stateful_timeout_advances_across_retries(
         self,
     ) -> None:
         database = _RecordingDatabase(next_nth_request=35)
         observed_timeouts: list[float | None] = []
-        current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
+        wrap_calls = 0
 
-        async def low_level_rpc(
-            request: object,
-            *,
-            timeout: float | None = None,
-            metadata: object = None,
+        def stateful_timeout_policy(target: Any) -> Any:
+            nonlocal wrap_calls
+            wrap_calls += 1
+            remaining_timeouts = iter((5.0, 10.0))
+
+            async def wrapped(*args: Any, **kwargs: Any) -> Any:
+                return await target(*args, timeout=next(remaining_timeouts), **kwargs)
+
+            return wrapped
+
+        async def rpc_call(
+            call_metadata: list[tuple[str, str]],
+            call_timeout: float | None = None,
         ) -> str:
-            del request, metadata
-            observed_timeouts.append(timeout)
+            del call_metadata
+            observed_timeouts.append(call_timeout)
             if len(observed_timeouts) == 1:
                 raise ServiceUnavailable("transient")
             return "ok"
 
-        wrapped_rpc = gapic_v1.method_async.wrap_method(
-            low_level_rpc,
-            default_retry=AsyncRetry(initial=0.0, timeout=30.0),
-            default_timeout=30.0,
-        )
-
-        with (
-            mock.patch.object(
-                datetime_helpers, "datetime", _fake_datetime_module(current_time)
-            ),
-            mock.patch(
-                "google.api_core.retry.retry_unary_async.asyncio.sleep",
-                new_callable=mock.AsyncMock,
-            ) as sleep_mock,
+        sleep_mock = mock.AsyncMock()
+        with mock.patch.object(
+            retry_unary_async,
+            "asyncio",
+            mock.Mock(wraps=asyncio, sleep=sleep_mock),
         ):
             result = await retry_module.execute_unary_with_retry(
                 database=database,
-                rpc_call=lambda call_metadata, call_timeout: wrapped_rpc(
-                    "req",
-                    metadata=call_metadata,
-                    retry=None,
-                    timeout=call_timeout,
-                ),
+                rpc_call=rpc_call,
                 retry_policy=AsyncRetry(
                     predicate=retry_module._is_retryable_unary_error,
                     initial=0.0,
-                    timeout=30.0,
+                    timeout=None,
                 ),
-                timeout_policy=ExponentialTimeout(
-                    initial=5.0, maximum=20.0, multiplier=2.0, deadline=30.0
-                ),
+                timeout_policy=stateful_timeout_policy,
             )
 
         self.assertEqual(result, "ok")
+        self.assertEqual(wrap_calls, 1)
         self.assertEqual(sleep_mock.call_count, 1)
         self.assertEqual(observed_timeouts, [5.0, 10.0])
 
