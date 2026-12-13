@@ -27,3 +27,12 @@ def test_sample_from_path_template_no_inner():
     path_template = "projects/*/instances/*/tables/*"
     res = uri_sample.sample_from_path_template(field, path_template)
     assert res == {"table_name": "projects/sample1/instances/sample2/tables/sample3"}
+
+
+def test_sample_from_path_template_ignores_a_trailing_slash():
+    # AIP-4222: a single trailing "/" in the template is ignored, so the sample is a
+    # request value the generated client accepts.
+    field = "table_name"
+    path_template = "{project_id=projects/*}/instances/*/tables/*/"
+    res = uri_sample.sample_from_path_template(field, path_template)
+    assert res == {"table_name": "projects/sample1/instances/sample2/tables/sample3"}

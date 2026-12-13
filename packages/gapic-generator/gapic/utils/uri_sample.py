@@ -85,6 +85,10 @@ def sample_from_path_template(field: str, path_template: str) -> Dict[Any, Any]:
     Returns:
           A new nested dict that has field as key and the instantiated template as value.
     """
+    # AIP-4222: a single trailing "/" may be present and must be ignored, so the
+    # sample is a request value the generated client accepts.
+    if path_template.endswith("/"):
+        path_template = path_template[:-1]
     if "{" in path_template:
         i = path_template.index("{")
         j = path_template.index("}")
