@@ -24,8 +24,6 @@ from google.auth.credentials import AnonymousCredentials
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
-import google.cloud.spanner_v1._async.client as async_client_mod
-import google.cloud.spanner_v1.client as client_mod
 from google.cloud.spanner_v1 import (
     Client,
     FixedSizePool,
@@ -33,6 +31,7 @@ from google.cloud.spanner_v1 import (
     TypeCode,
 )
 from google.cloud.spanner_v1._async.pool import FixedSizePool as AsyncFixedSizePool
+from google.cloud.spanner_v1.metrics import builtin_metrics
 from google.cloud.spanner_v1.metrics.metrics_interceptor import (
     AsyncMetricsInterceptor,
     MetricsInterceptor,
@@ -86,22 +85,18 @@ class _OperationMetricsAssertionsMixin:
     @staticmethod
     @contextmanager
     def patched_metrics_environment(meter_provider):
-        """Patch OpenTelemetry MeterProvider and emulator host detection for sync and async clients."""
+        """Patch Spanner built-in metrics eligibility and MeterProvider for sync and async clients."""
         with (
             mock.patch.dict(
                 os.environ,
                 {"SPANNER_DISABLE_BUILTIN_METRICS": "false"},
             ),
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                return_value=True,
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1._async.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -119,8 +114,7 @@ class _OperationMetricsAssertionsMixin:
     def _delayed_streaming_metrics(self, chunk_delay_milliseconds: int):
         """Yield an InMemoryMetricReader with deterministic per-chunk clock advances."""
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
-        async_client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
         mock_spanner = self.spanner_service.mock_spanner
         original_get_results = mock_spanner.get_execute_streaming_sql_results
@@ -209,12 +203,12 @@ class TestOperationMetricsIntegration(
     def setUp(self):
         super().setUp()
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     def tearDown(self):
         super().tearDown()
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     def _setup_database(self):
         client = Client(
@@ -451,14 +445,12 @@ class TestOperationMetricsAsyncIntegration(
     def setUp(self):
         super().setUp()
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
-        async_client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     def tearDown(self):
         super().tearDown()
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
-        async_client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     async def _setup_database(self):
         client = self.create_client(disable_builtin_metrics=False)

@@ -60,9 +60,15 @@ class MetricsCapture:
         if not HAS_OPENTELEMETRY_INSTALLED:
             return self
 
-        # Short circuit out if metrics are disabled
-        factory = SpannerMetricsTracerFactory()
+        # Prefer the client-scoped factory attached to resource_info; fall back
+        # to the legacy singleton when resource_info has no factory attached.
+        factory = SpannerMetricsTracerFactory.resolve_factory(self._resource_info)
         if not factory.enabled:
+            # Clear any active outer tracer so nested disabled-client RPCs do
+            # not leak into an enclosing enabled client's tracer.
+            self._token = SpannerMetricsTracerFactory.bind_tracer(
+                None, factory_enabled=False
+            )
             return self
 
         tracer = factory.create_metrics_tracer(self._resource_info)
@@ -101,7 +107,7 @@ class MetricsCapture:
             return False
 
         try:
-            tracer = self._tracer or SpannerMetricsTracerFactory.get_current_tracer()
+            tracer = self._tracer
             if tracer:
                 try:
                     tracer.record_operation_completion()

@@ -17,6 +17,7 @@ import os
 import pytest
 
 from google.cloud.spanner_v1 import _helpers
+from google.cloud.spanner_v1.metrics import builtin_metrics
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
 )
@@ -33,9 +34,11 @@ def reset_metrics_singletons(monkeypatch):
     monkeypatch.setenv("SPANNER_DISABLE_BUILTIN_METRICS", "true")
     monkeypatch.setenv("SPANNER_DISABLE_AFE_SERVER_TIMING", "true")
     monkeypatch.setattr(_helpers, "ENABLE_AFE_SERVER_TIMING", False)
+    builtin_metrics._reset_builtin_metrics()
     SpannerMetricsTracerFactory._metrics_tracer_factory = None
     SpannerMetricsTracerFactory._current_metrics_tracer_ctx.set(None)
     yield
     # Reset singletons after test to ensure no leakage
+    builtin_metrics._reset_builtin_metrics()
     SpannerMetricsTracerFactory._metrics_tracer_factory = None
     SpannerMetricsTracerFactory._current_metrics_tracer_ctx.set(None)

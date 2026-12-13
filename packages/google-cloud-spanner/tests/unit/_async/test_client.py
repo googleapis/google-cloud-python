@@ -296,34 +296,34 @@ class TestClient(IsolatedAsyncioTestCase):
             expected_scopes, creds, directed_read_options=self.DIRECTED_READ_OPTIONS
         )
 
-    @mock.patch("google.cloud.spanner_v1._async.client.metrics")
-    @mock.patch("google.cloud.spanner_v1._async.client.CloudMonitoringMetricsExporter")
-    @mock.patch("google.cloud.spanner_v1._async.client.PeriodicExportingMetricReader")
-    @mock.patch("google.cloud.spanner_v1._async.client.MeterProvider")
-    @mock.patch("google.cloud.spanner_v1._async.client.SpannerMetricsTracerFactory")
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+    )
+    @mock.patch("google.cloud.spanner_v1.metrics.builtin_metrics.MeterProvider")
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"})
     @CrossSync.pytest
     async def test_constructor_w_metrics_initialization_error(
         self,
-        mock_spanner_metrics_factory,
         mock_meter_provider,
         mock_periodic_reader,
         mock_exporter,
-        mock_metrics,
     ):
         """
         Test that Client constructor handles exceptions during metrics
         initialization and logs a warning.
         """
-        from google.cloud.spanner_v1._async import client as MUT
         from google.cloud.spanner_v1._async.client import Client
+        from google.cloud.spanner_v1.metrics import builtin_metrics
 
-        MUT._metrics_monitor_initialized = False
-        mock_spanner_metrics_factory.side_effect = Exception("Metrics init failed")
+        builtin_metrics._reset_builtin_metrics()
+        mock_meter_provider.side_effect = Exception("Metrics init failed")
         creds = build_scoped_credentials()
         try:
             with self.assertLogs(
-                "google.cloud.spanner_v1._async.client", level="WARNING"
+                "google.cloud.spanner_v1.metrics.builtin_metrics", level="WARNING"
             ) as log:
                 client = Client(project=self.PROJECT, credentials=creds)
                 self.assertIsNotNone(client)
@@ -331,87 +331,73 @@ class TestClient(IsolatedAsyncioTestCase):
                     "Failed to initialize Spanner built-in metrics. Error: Metrics init failed",
                     log.output[0],
                 )
-            mock_spanner_metrics_factory.assert_called_once()
-            mock_metrics.set_meter_provider.assert_called_once()
+            self.assertFalse(client._metrics_tracer_factory.enabled)
         finally:
-            MUT._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
-    @mock.patch("google.cloud.spanner_v1._async.client.SpannerMetricsTracerFactory")
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"})
     @CrossSync.pytest
-    async def test_constructor_w_disable_builtin_metrics_using_env(
-        self, mock_spanner_metrics_factory
-    ):
+    async def test_constructor_w_disable_builtin_metrics_using_env(self):
         """
-        Test that Client constructor disable metrics using Spanner Option.
+        Test that Client constructor disables metrics via environment variable.
         """
         from google.cloud.spanner_v1._async.client import Client
 
         creds = build_scoped_credentials()
         client = Client(project=self.PROJECT, credentials=creds)
         self.assertIsNotNone(client)
-        mock_spanner_metrics_factory.assert_called_once_with(enabled=False)
+        self.assertFalse(client._metrics_tracer_factory.enabled)
 
-    @mock.patch("google.cloud.spanner_v1._async.client.metrics")
-    @mock.patch("google.cloud.spanner_v1._async.client.CloudMonitoringMetricsExporter")
-    @mock.patch("google.cloud.spanner_v1._async.client.PeriodicExportingMetricReader")
-    @mock.patch("google.cloud.spanner_v1._async.client.MeterProvider")
-    @mock.patch("google.cloud.spanner_v1._async.client.SpannerMetricsTracerFactory")
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+    )
+    @mock.patch("google.cloud.spanner_v1.metrics.builtin_metrics.MeterProvider")
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"})
     @CrossSync.pytest
     async def test_constructor_metrics_singleton_behavior(
         self,
-        mock_spanner_metrics_factory,
         mock_meter_provider,
         mock_periodic_reader,
         mock_exporter,
-        mock_metrics,
     ):
         """
-        Test that metrics are only initialized once.
+        Test that the Spanner-owned built-in MeterProvider is initialized only once
+        while each Client receives its own MetricsTracerFactory.
         """
         from google.cloud.spanner_v1._async import client as MUT
+        from google.cloud.spanner_v1.metrics import builtin_metrics
 
-        # Reset global state for this test
-        MUT._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
         try:
             creds = build_scoped_credentials()
 
-            # First client initialization
             client1 = MUT.Client(project=self.PROJECT, credentials=creds)
             self.assertIsNotNone(client1)
-            mock_metrics.set_meter_provider.assert_called_once()
-            mock_spanner_metrics_factory.assert_called_once()
-
-            # Verify MeterProvider chain was created
+            self.assertTrue(client1._metrics_tracer_factory.enabled)
             mock_meter_provider.assert_called_once()
             mock_periodic_reader.assert_called_once()
             mock_exporter.assert_called_once()
+            self.assertEqual(len(builtin_metrics._builtin_meter_providers), 1)
 
-            self.assertTrue(MUT._metrics_monitor_initialized)
-
-            # Reset mocks to verify they are NOT called again
-            mock_metrics.set_meter_provider.reset_mock()
-            mock_spanner_metrics_factory.reset_mock()
-            mock_meter_provider.reset_mock()
-
-            # Second client initialization
             client2 = MUT.Client(project=self.PROJECT, credentials=creds)
             self.assertIsNotNone(client2)
-            mock_metrics.set_meter_provider.assert_not_called()
-            mock_spanner_metrics_factory.assert_not_called()
-            mock_meter_provider.assert_not_called()
-            self.assertTrue(MUT._metrics_monitor_initialized)
+            self.assertTrue(client2._metrics_tracer_factory.enabled)
+            self.assertIsNot(
+                client1._metrics_tracer_factory, client2._metrics_tracer_factory
+            )
+            mock_meter_provider.assert_called_once()
+            mock_periodic_reader.assert_called_once()
+            mock_exporter.assert_called_once()
         finally:
-            MUT._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
-    @mock.patch("google.cloud.spanner_v1._async.client.SpannerMetricsTracerFactory")
     @CrossSync.pytest
-    async def test_constructor_w_disable_builtin_metrics_using_option(
-        self, mock_spanner_metrics_factory
-    ):
+    async def test_constructor_w_disable_builtin_metrics_using_option(self):
         """
-        Test that Client constructor disable metrics using Spanner Option.
+        Test that Client constructor disables metrics via option.
         """
         from google.cloud.spanner_v1._async.client import Client
 
@@ -420,7 +406,7 @@ class TestClient(IsolatedAsyncioTestCase):
             project=self.PROJECT, credentials=creds, disable_builtin_metrics=True
         )
         self.assertIsNotNone(client)
-        mock_spanner_metrics_factory.assert_called_once_with(enabled=False)
+        self.assertFalse(client._metrics_tracer_factory.enabled)
 
     @CrossSync.pytest
     async def test_constructor_route_to_leader_disbled(self):
@@ -1101,7 +1087,9 @@ class TestClient(IsolatedAsyncioTestCase):
                 {"SPANNER_DISABLE_BUILTIN_METRICS": "false"},
                 clear=False,
             ),
-            mock.patch.object(MUT, "_initialize_metrics") as mock_initialize_metrics,
+            mock.patch.object(
+                MUT.builtin_metrics, "get_or_create_builtin_meter_provider"
+            ) as mock_get_builtin_provider,
         ):
             os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
             os.environ.pop("SPANNER_EMULATOR_HOST", None)
@@ -1125,7 +1113,7 @@ class TestClient(IsolatedAsyncioTestCase):
             client._instance_admin_api = mock.Mock()
             client._database_admin_api = mock.Mock()
             copied = client.copy()
-            mock_initialize_metrics.assert_not_called()
+            mock_get_builtin_provider.assert_not_called()
 
         self.assertIsNot(copied, client)
         self.assertIsNot(copied._client_options, original_options)

@@ -269,33 +269,33 @@ class TestClient(unittest.TestCase):
             expected_scopes, creds, directed_read_options=self.DIRECTED_READ_OPTIONS
         )
 
-    @mock.patch("google.cloud.spanner_v1.client.metrics")
-    @mock.patch("google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter")
-    @mock.patch("google.cloud.spanner_v1.client.PeriodicExportingMetricReader")
-    @mock.patch("google.cloud.spanner_v1.client.MeterProvider")
-    @mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory")
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+    )
+    @mock.patch("google.cloud.spanner_v1.metrics.builtin_metrics.MeterProvider")
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"})
     def test_constructor_w_metrics_initialization_error(
         self,
-        mock_spanner_metrics_factory,
         mock_meter_provider,
         mock_periodic_reader,
         mock_exporter,
-        mock_metrics,
     ):
         """
         Test that Client constructor handles exceptions during metrics
         initialization and logs a warning.
         """
-        from google.cloud.spanner_v1 import client as MUT
         from google.cloud.spanner_v1.client import Client
+        from google.cloud.spanner_v1.metrics import builtin_metrics
 
-        MUT._metrics_monitor_initialized = False
-        mock_spanner_metrics_factory.side_effect = Exception("Metrics init failed")
+        builtin_metrics._reset_builtin_metrics()
+        mock_meter_provider.side_effect = Exception("Metrics init failed")
         creds = build_scoped_credentials()
         try:
             with self.assertLogs(
-                "google.cloud.spanner_v1.client", level="WARNING"
+                "google.cloud.spanner_v1.metrics.builtin_metrics", level="WARNING"
             ) as log:
                 client = Client(project=self.PROJECT, credentials=creds)
                 self.assertIsNotNone(client)
@@ -303,84 +303,72 @@ class TestClient(unittest.TestCase):
                     "Failed to initialize Spanner built-in metrics. Error: Metrics init failed",
                     log.output[0],
                 )
-            mock_spanner_metrics_factory.assert_called_once()
-            mock_metrics.set_meter_provider.assert_called_once()
+            self.assertFalse(client._metrics_tracer_factory.enabled)
         finally:
-            MUT._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
-    @mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory")
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"})
-    def test_constructor_w_disable_builtin_metrics_using_env(
-        self, mock_spanner_metrics_factory
-    ):
+    def test_constructor_w_disable_builtin_metrics_using_env(self):
         """
-        Test that Client constructor disable metrics using Spanner Option.
+        Test that Client constructor disables metrics via environment variable.
         """
         from google.cloud.spanner_v1.client import Client
 
         creds = build_scoped_credentials()
         client = Client(project=self.PROJECT, credentials=creds)
         self.assertIsNotNone(client)
-        mock_spanner_metrics_factory.assert_called_once_with(enabled=False)
+        self.assertFalse(client._metrics_tracer_factory.enabled)
 
-    @mock.patch("google.cloud.spanner_v1.client.metrics")
-    @mock.patch("google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter")
-    @mock.patch("google.cloud.spanner_v1.client.PeriodicExportingMetricReader")
-    @mock.patch("google.cloud.spanner_v1.client.MeterProvider")
-    @mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory")
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+    )
+    @mock.patch("google.cloud.spanner_v1.metrics.builtin_metrics.MeterProvider")
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"})
     def test_constructor_metrics_singleton_behavior(
         self,
-        mock_spanner_metrics_factory,
         mock_meter_provider,
         mock_periodic_reader,
         mock_exporter,
-        mock_metrics,
     ):
         """
-        Test that metrics are only initialized once.
+        Test that the Spanner-owned built-in MeterProvider is initialized only once
+        while each Client receives its own MetricsTracerFactory.
         """
         from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics import builtin_metrics
 
-        # Reset global state for this test
-        MUT._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
         try:
             creds = build_scoped_credentials()
 
-            # First client initialization
+            # First client initialization creates the Spanner-owned MeterProvider
             client1 = MUT.Client(project=self.PROJECT, credentials=creds)
             self.assertIsNotNone(client1)
-            mock_metrics.set_meter_provider.assert_called_once()
-            mock_spanner_metrics_factory.assert_called_once()
-
-            # Verify MeterProvider chain was created
+            self.assertTrue(client1._metrics_tracer_factory.enabled)
             mock_meter_provider.assert_called_once()
             mock_periodic_reader.assert_called_once()
             mock_exporter.assert_called_once()
+            self.assertEqual(len(builtin_metrics._builtin_meter_providers), 1)
 
-            self.assertTrue(MUT._metrics_monitor_initialized)
-
-            # Reset mocks to verify they are NOT called again
-            mock_metrics.set_meter_provider.reset_mock()
-            mock_spanner_metrics_factory.reset_mock()
-            mock_meter_provider.reset_mock()
-
-            # Second client initialization
+            # Second client reuses the Spanner-owned MeterProvider but gets its own factory
             client2 = MUT.Client(project=self.PROJECT, credentials=creds)
             self.assertIsNotNone(client2)
-            mock_metrics.set_meter_provider.assert_not_called()
-            mock_spanner_metrics_factory.assert_not_called()
-            mock_meter_provider.assert_not_called()
-            self.assertTrue(MUT._metrics_monitor_initialized)
+            self.assertTrue(client2._metrics_tracer_factory.enabled)
+            self.assertIsNot(
+                client1._metrics_tracer_factory, client2._metrics_tracer_factory
+            )
+            mock_meter_provider.assert_called_once()
+            mock_periodic_reader.assert_called_once()
+            mock_exporter.assert_called_once()
         finally:
-            MUT._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
-    @mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory")
-    def test_constructor_w_disable_builtin_metrics_using_option(
-        self, mock_spanner_metrics_factory
-    ):
+    def test_constructor_w_disable_builtin_metrics_using_option(self):
         """
-        Test that Client constructor disable metrics using Spanner Option.
+        Test that Client constructor disables metrics via option.
         """
         from google.cloud.spanner_v1.client import Client
 
@@ -389,7 +377,36 @@ class TestClient(unittest.TestCase):
             project=self.PROJECT, credentials=creds, disable_builtin_metrics=True
         )
         self.assertIsNotNone(client)
-        mock_spanner_metrics_factory.assert_called_once_with(enabled=False)
+        self.assertFalse(client._metrics_tracer_factory.enabled)
+
+    @mock.patch.dict(
+        os.environ,
+        {
+            "SPANNER_DISABLE_BUILTIN_METRICS": "false",
+            "SPANNER_MONITORING_HOST": "monitoring.example:443",
+        },
+    )
+    def test_constructor_w_omni_disables_builtin_metrics_factory(self):
+        """
+        Test that Omni Client always disables built-in Cloud Monitoring metrics.
+        """
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.client import InstanceType
+
+        os.environ.pop("SPANNER_EMULATOR_HOST", None)
+        with mock.patch.object(
+            MUT.builtin_metrics, "get_or_create_builtin_meter_provider"
+        ) as mock_get_builtin_provider:
+            client = self._make_one(
+                project=self.PROJECT,
+                client_options={"api_endpoint": "omni-host:15000"},
+                instance_type=InstanceType.OMNI,
+                username="test_user",
+                password="test_password",
+            )
+
+        self.assertFalse(client._metrics_tracer_factory.enabled)
+        mock_get_builtin_provider.assert_not_called()
 
     def test_constructor_route_to_leader_disbled(self):
         from google.cloud.spanner_v1 import client as MUT
@@ -668,7 +685,9 @@ class TestClient(unittest.TestCase):
                 {"SPANNER_DISABLE_BUILTIN_METRICS": "false"},
                 clear=False,
             ),
-            mock.patch.object(MUT, "_initialize_metrics") as mock_initialize_metrics,
+            mock.patch.object(
+                MUT.builtin_metrics, "get_or_create_builtin_meter_provider"
+            ) as mock_get_builtin_provider,
         ):
             os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
             os.environ.pop("SPANNER_EMULATOR_HOST", None)
@@ -692,7 +711,7 @@ class TestClient(unittest.TestCase):
             client._instance_admin_api = mock.Mock()
             client._database_admin_api = mock.Mock()
             copied = client.copy()
-            mock_initialize_metrics.assert_not_called()
+            mock_get_builtin_provider.assert_not_called()
 
         self.assertIsNot(copied, client)
         self.assertIsNot(copied._client_options, original_options)
@@ -1425,172 +1444,26 @@ class TestClient(unittest.TestCase):
 
 
 class TestInitializeMetrics(unittest.TestCase):
-    def test_initialize_metrics_emulator_branch(self):
-        from google.cloud.spanner_v1 import client as MUT
-
-        with mock.patch(
-            "google.cloud.spanner_v1.client._get_spanner_emulator_host",
-            return_value="localhost",
-        ):
-            with mock.patch(
-                "google.cloud.spanner_v1.client._metrics_monitor_initialized",
-                False,
-            ):
-                with mock.patch(
-                    "google.cloud.spanner_v1.client.metrics.set_meter_provider"
-                ) as set_mock:
-                    MUT._initialize_metrics("project", mock.Mock())
-                    set_mock.assert_called_once()
-
-    def test_initialize_metrics_emulator_host_parameter(self):
-        from google.cloud.spanner_v1 import client as MUT
-
-        with mock.patch(
-            "google.cloud.spanner_v1.client._metrics_monitor_initialized",
-            False,
-        ):
-            with mock.patch(
-                "google.cloud.spanner_v1.client.metrics.set_meter_provider"
-            ) as set_mock:
-                MUT._initialize_metrics(
-                    "project",
-                    mock.Mock(),
-                    emulator_host="localhost:9010",
-                )
-                set_mock.assert_called_once()
-
-    def test_initialize_metrics_anonymous_credentials(self):
-        from google.auth.credentials import AnonymousCredentials
-
-        from google.cloud.spanner_v1 import client as MUT
-
-        with mock.patch(
-            "google.cloud.spanner_v1.client._metrics_monitor_initialized",
-            False,
-        ):
-            with mock.patch(
-                "google.cloud.spanner_v1.client.metrics.set_meter_provider"
-            ) as set_mock:
-                MUT._initialize_metrics(
-                    "project",
-                    AnonymousCredentials(),
-                )
-                set_mock.assert_called_once()
-
-    def test_initialize_metrics_custom_api_endpoint_skips_exporter(self):
-        from google.api_core.client_options import ClientOptions
-
-        from google.cloud.spanner_v1 import client as MUT
-
-        custom_endpoints = [
-            {"api_endpoint": "private-spanner.internal:443"},
-            ClientOptions(api_endpoint="spanner.us-central1.rep.googleapis.com"),
-            ClientOptions(
-                api_endpoint="spanner.googleapis.com",
-                universe_domain="my-universe.com",
-            ),
-            ClientOptions(api_endpoint="spanner.googleapis.com@evil.example"),
-        ]
-        for client_options in custom_endpoints:
-            with (
-                mock.patch(
-                    "google.cloud.spanner_v1.client._metrics_monitor_initialized",
-                    False,
-                ),
-                mock.patch(
-                    "google.cloud.spanner_v1.client._get_spanner_emulator_host",
-                    return_value=None,
-                ),
-                mock.patch(
-                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
-                ) as mock_exporter,
-                mock.patch(
-                    "google.cloud.spanner_v1.client.metrics.set_meter_provider"
-                ) as mock_set_provider,
-                mock.patch(
-                    "google.cloud.spanner_v1.client.SpannerMetricsTracerFactory"
-                ),
-            ):
-                MUT._initialize_metrics(
-                    "project",
-                    mock.Mock(),
-                    client_options=client_options,
-                )
-                mock_exporter.assert_not_called()
-                mock_set_provider.assert_called_once()
-                self.assertIsInstance(
-                    mock_set_provider.call_args[0][0],
-                    MUT.metrics.NoOpMeterProvider,
-                )
-
-    def test_initialize_metrics_universe_propagation_and_option_filtering(self):
-        from google.api_core.client_options import ClientOptions
-
-        from google.cloud.spanner_v1 import client as MUT
-
-        creds = mock.Mock()
-        client_options = ClientOptions(
-            universe_domain="my-universe.com",
-            quota_project_id="quota-proj",
-            scopes=["https://www.googleapis.com/auth/spanner.admin"],
-            api_audience="https://spanner.my-universe.com",
-            credentials_file="/tmp/fake-creds.json",
-        )
-        with (
-            mock.patch(
-                "google.cloud.spanner_v1.client._metrics_monitor_initialized",
-                False,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1.client._get_spanner_emulator_host",
-                return_value=None,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
-            ) as mock_exporter,
-            mock.patch("google.cloud.spanner_v1.client.PeriodicExportingMetricReader"),
-            mock.patch("google.cloud.spanner_v1.client.MeterProvider"),
-            mock.patch("google.cloud.spanner_v1.client.metrics.set_meter_provider"),
-            mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory"),
-        ):
-            MUT._initialize_metrics(
-                "my-project",
-                creds,
-                client_options=client_options,
-            )
-
-        mock_exporter.assert_called_once()
-        _, kwargs = mock_exporter.call_args
-        self.assertEqual(kwargs["project_id"], "my-project")
-        self.assertIs(kwargs["credentials"], creds)
-        monitoring_opts = kwargs["client_options"]
-        self.assertIsInstance(monitoring_opts, ClientOptions)
-        self.assertEqual(monitoring_opts.universe_domain, "my-universe.com")
-        self.assertIsNone(monitoring_opts.api_endpoint)
-        self.assertIsNone(monitoring_opts.scopes)
-        self.assertIsNone(monitoring_opts.api_audience)
-        self.assertIsNone(monitoring_opts.credentials_file)
-        self.assertIsNone(monitoring_opts.api_key)
-
-    @mock.patch("google.cloud.spanner_v1.client.metrics")
-    @mock.patch("google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter")
-    @mock.patch("google.cloud.spanner_v1.client.PeriodicExportingMetricReader")
-    @mock.patch("google.cloud.spanner_v1.client.MeterProvider")
-    @mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory")
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+    )
+    @mock.patch("google.cloud.spanner_v1.metrics.builtin_metrics.MeterProvider")
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"})
     def test_client_passes_resolved_project_credentials_and_options_to_metrics(
         self,
-        mock_spanner_metrics_factory,
         mock_meter_provider,
         mock_periodic_reader,
         mock_exporter,
-        mock_metrics,
     ):
         from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics import builtin_metrics
 
         creds = build_scoped_credentials()
         creds.project_id = "resolved-from-creds"
-        MUT._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
         try:
             with mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("GOOGLE_CLOUD_PROJECT", None)
@@ -1607,38 +1480,41 @@ class TestInitializeMetrics(unittest.TestCase):
             self.assertEqual(
                 kwargs["client_options"].universe_domain, "custom.universe"
             )
+            self.assertTrue(client._metrics_tracer_factory.enabled)
         finally:
-            MUT._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
-    @mock.patch("google.cloud.spanner_v1.client.metrics")
-    @mock.patch("google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter")
-    @mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory")
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+    )
     @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"})
     def test_client_custom_api_endpoint_skips_metrics_exporter(
         self,
-        mock_spanner_metrics_factory,
         mock_exporter,
-        mock_metrics,
     ):
         from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics import builtin_metrics
 
         creds = build_scoped_credentials()
-        MUT._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
         try:
-            MUT.Client(
+            client = MUT.Client(
                 project="my-project",
                 credentials=creds,
                 client_options={"api_endpoint": "private-psc.internal:443"},
             )
             mock_exporter.assert_not_called()
+            self.assertFalse(client._metrics_tracer_factory.enabled)
         finally:
-            MUT._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
-    @mock.patch("google.cloud.spanner_v1.client.metrics")
-    @mock.patch("google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter")
-    @mock.patch("google.cloud.spanner_v1.client.PeriodicExportingMetricReader")
-    @mock.patch("google.cloud.spanner_v1.client.MeterProvider")
-    @mock.patch("google.cloud.spanner_v1.client.SpannerMetricsTracerFactory")
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+    )
+    @mock.patch("google.cloud.spanner_v1.metrics.builtin_metrics.MeterProvider")
     @mock.patch.dict(
         os.environ,
         {
@@ -1648,18 +1524,17 @@ class TestInitializeMetrics(unittest.TestCase):
     )
     def test_client_custom_api_endpoint_with_monitoring_host_env(
         self,
-        mock_spanner_metrics_factory,
         mock_meter_provider,
         mock_periodic_reader,
         mock_exporter,
-        mock_metrics,
     ):
         from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics import builtin_metrics
 
         creds = build_scoped_credentials()
-        MUT._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
         try:
-            MUT.Client(
+            client = MUT.Client(
                 project="my-project",
                 credentials=creds,
                 client_options={
@@ -1677,5 +1552,6 @@ class TestInitializeMetrics(unittest.TestCase):
                 kwargs["client_options"].universe_domain,
                 "custom.universe",
             )
+            self.assertTrue(client._metrics_tracer_factory.enabled)
         finally:
-            MUT._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()

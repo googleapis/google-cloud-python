@@ -21,12 +21,11 @@ from google.api_core.client_options import ClientOptions
 from google.auth.credentials import Credentials, Scoped
 from google.cloud.monitoring_v3 import CreateTimeSeriesRequest
 from google.protobuf import empty_pb2
-from opentelemetry import metrics
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
-import google.cloud.spanner_v1.client as client_mod
 from google.cloud.spanner_v1 import Client
+from google.cloud.spanner_v1.metrics import builtin_metrics
 from google.cloud.spanner_v1.metrics.constants import (
     BUILT_IN_METRICS_METER_NAME,
     METRIC_NAME_OPERATION_COUNT,
@@ -152,8 +151,8 @@ class TestMetricsExporterEndpointIntegration(MockServerTestBase):
         super().setUp()
         self._orig_disable = os.environ.get("SPANNER_DISABLE_BUILTIN_METRICS")
         os.environ["SPANNER_DISABLE_BUILTIN_METRICS"] = "false"
+        builtin_metrics._reset_builtin_metrics()
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
 
     def tearDown(self):
         super().tearDown()
@@ -161,9 +160,8 @@ class TestMetricsExporterEndpointIntegration(MockServerTestBase):
             os.environ.pop("SPANNER_DISABLE_BUILTIN_METRICS", None)
         else:
             os.environ["SPANNER_DISABLE_BUILTIN_METRICS"] = self._orig_disable
-        metrics.set_meter_provider(metrics.NoOpMeterProvider())
+        builtin_metrics._reset_builtin_metrics()
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
 
     def test_exporter_sends_rpc_to_configured_endpoint_with_matching_universe(self):
         """End-to-end gRPC export hits the configured Monitoring server and sends user-agent."""
@@ -241,7 +239,7 @@ class TestMetricsExporterEndpointIntegration(MockServerTestBase):
                 return_value=None,
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.PeriodicExportingMetricReader"
+                "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
             ) as mock_reader,
             mock.patch(
                 "google.cloud.spanner_v1.metrics.metrics_exporter."
@@ -275,7 +273,7 @@ class TestMetricsExporterEndpointIntegration(MockServerTestBase):
                 "MetricServiceGrpcTransport.create_channel"
             ) as mock_create_channel,
         ):
-            Client(
+            client = Client(
                 project="test-project",
                 credentials=creds,
                 client_options=ClientOptions(
@@ -284,7 +282,8 @@ class TestMetricsExporterEndpointIntegration(MockServerTestBase):
             )
 
         mock_create_channel.assert_not_called()
-        self.assertIsInstance(metrics.get_meter_provider(), metrics.NoOpMeterProvider)
+        self.assertEqual(builtin_metrics._builtin_meter_providers, {})
+        self.assertFalse(client._metrics_tracer_factory.enabled)
 
     def test_client_universe_domain_propagates_to_monitoring_channel_and_project(self):
         """Client with project=None and custom universe_domain routes Monitoring to that universe."""
@@ -311,7 +310,7 @@ class TestMetricsExporterEndpointIntegration(MockServerTestBase):
                 return_value=None,
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.PeriodicExportingMetricReader"
+                "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
             ) as mock_reader,
             mock.patch(
                 "google.cloud.spanner_v1.metrics.metrics_exporter."
@@ -357,7 +356,9 @@ class TestMetricsExporterEndpointIntegration(MockServerTestBase):
                 "google.cloud.spanner_v1.client._get_spanner_emulator_host",
                 return_value=None,
             ),
-            mock.patch("google.cloud.spanner_v1.client.PeriodicExportingMetricReader"),
+            mock.patch(
+                "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+            ),
             mock.patch(
                 "google.cloud.spanner_v1.metrics.metrics_exporter."
                 "MetricServiceGrpcTransport.create_channel",

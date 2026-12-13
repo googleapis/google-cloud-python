@@ -33,25 +33,24 @@ def test_builtin_metrics_with_default_otel(not_emulator, shared_database):
     reader = InMemoryMetricReader()
     meter_provider = MeterProvider(metric_readers=[reader])
 
-    old_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
-    SpannerMetricsTracerFactory._metrics_tracer_factory = None
+    client = shared_database._instance._client
+    old_factory = client._metrics_tracer_factory
+    old_cached_resource_info = getattr(shared_database, "_cached_resource_info", None)
+    client._metrics_tracer_factory = (
+        SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+            enabled=True,
+            meter_provider=meter_provider,
+        )
+    )
+    shared_database._cached_resource_info = None
     try:
-        # Patch the meter provider setup to use our in-memory reader.
-        with (
-            mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}),
-        ):
+        with mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}):
             with shared_database.snapshot() as snapshot:
                 list(snapshot.execute_sql("SELECT 1"))
     finally:
-        SpannerMetricsTracerFactory._metrics_tracer_factory = old_factory
+        client._metrics_tracer_factory = old_factory
+        shared_database._cached_resource_info = old_cached_resource_info
+        meter_provider.shutdown()
 
     metric_data = reader.get_metrics_data()
 
@@ -93,20 +92,18 @@ def test_operation_latency_streaming_lifecycle(not_emulator, shared_database):
     reader = InMemoryMetricReader()
     meter_provider = MeterProvider(metric_readers=[reader])
 
-    old_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
-    SpannerMetricsTracerFactory._metrics_tracer_factory = None
+    client = shared_database._instance._client
+    old_factory = client._metrics_tracer_factory
+    old_cached_resource_info = getattr(shared_database, "_cached_resource_info", None)
+    client._metrics_tracer_factory = (
+        SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+            enabled=True,
+            meter_provider=meter_provider,
+        )
+    )
+    shared_database._cached_resource_info = None
     try:
-        with (
-            mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}),
-        ):
+        with mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "false"}):
             with shared_database.snapshot() as snapshot:
                 results = snapshot.execute_sql("SELECT 1")
 
@@ -139,7 +136,9 @@ def test_operation_latency_streaming_lifecycle(not_emulator, shared_database):
                 # Verify metrics are recorded while `results` is still in scope
                 metric_data_after = reader.get_metrics_data()
     finally:
-        SpannerMetricsTracerFactory._metrics_tracer_factory = old_factory
+        client._metrics_tracer_factory = old_factory
+        shared_database._cached_resource_info = old_cached_resource_info
+        meter_provider.shutdown()
 
     assert metric_data_after is not None
 

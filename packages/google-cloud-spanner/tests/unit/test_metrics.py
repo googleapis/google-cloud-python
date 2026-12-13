@@ -60,15 +60,19 @@ def patched_client(monkeypatch):
     if SpannerMetricsTracerFactory._metrics_tracer_factory is not None:
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
 
-    # Reset the global flag to ensure metrics initialization runs
-    from google.cloud.spanner_v1 import client as client_module
+    # Reset the Spanner-owned built-in metrics holder so initialization runs
+    from google.cloud.spanner_v1.metrics import builtin_metrics
 
-    client_module._metrics_monitor_initialized = False
+    builtin_metrics._reset_builtin_metrics()
 
     with (
         patch("google.cloud.spanner_v1.metrics.metrics_exporter.MetricServiceClient"),
-        patch("google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"),
-        patch("google.cloud.spanner_v1.client.PeriodicExportingMetricReader"),
+        patch(
+            "google.cloud.spanner_v1.metrics.builtin_metrics.CloudMonitoringMetricsExporter"
+        ),
+        patch(
+            "google.cloud.spanner_v1.metrics.builtin_metrics.PeriodicExportingMetricReader"
+        ),
     ):
         client = Client(
             project="test",
@@ -79,7 +83,7 @@ def patched_client(monkeypatch):
     # Resetting
     metrics.set_meter_provider(metrics.NoOpMeterProvider())
     SpannerMetricsTracerFactory._metrics_tracer_factory = None
-    client_module._metrics_monitor_initialized = False
+    builtin_metrics._reset_builtin_metrics()
     # Reset context var
     ctx = SpannerMetricsTracerFactory._current_metrics_tracer_ctx
     ctx.set(None)
@@ -88,7 +92,7 @@ def patched_client(monkeypatch):
 def test_metrics_emission_with_failure_attempt(patched_client):
     instance = patched_client.instance("test-instance")
     database = instance.database("example-db")
-    factory = SpannerMetricsTracerFactory()
+    factory = patched_client._metrics_tracer_factory
 
     assert factory.enabled
 

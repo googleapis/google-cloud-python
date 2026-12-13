@@ -257,7 +257,7 @@ class Database(object):
             instance_id = getattr(instance, "instance_id", None) if instance else None
             database_id = self.database_id
             try:
-                factory = SpannerMetricsTracerFactory()
+                factory = SpannerMetricsTracerFactory.resolve_factory(client)
                 cached = factory.create_resource_info(
                     project=project,
                     instance=instance_id,
@@ -1001,6 +1001,7 @@ class Database(object):
                         transaction_selector=txn_selector,
                         observability_options=self.observability_options,
                         request_id_manager=self,
+                        resource_info=self._resource_info,
                     )
 
                     result_set = StreamedResultSet(iterator)

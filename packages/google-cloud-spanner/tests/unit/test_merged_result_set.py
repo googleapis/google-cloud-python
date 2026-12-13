@@ -116,3 +116,36 @@ class TestMergedResultSet(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             merged.decode_column("not a list", 0)
+
+    def test_partition_executor_run_uses_batch_snapshot_client_factory(self):
+        from queue import Queue
+
+        from google.cloud.spanner_v1.merged_result_set import PartitionExecutor
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        disabled_factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+            enabled=False
+        )
+        resource_info = disabled_factory.create_resource_info(
+            project="p", instance="i", database="d"
+        )
+        observed_tracers = []
+
+        def _process_query_batch(partition_id, lazy_decode=False):
+            observed_tracers.append(SpannerMetricsTracerFactory.get_current_tracer())
+            raise RuntimeError("stop after capturing tracer")
+
+        batch_snapshot = mock.Mock(
+            _resource_info=resource_info,
+            observability_options={},
+            process_query_batch=_process_query_batch,
+        )
+        merged_result_set = self._make_one()
+        merged_result_set._queue = Queue()
+
+        PartitionExecutor(batch_snapshot, "partition-1", merged_result_set).run()
+
+        self.assertEqual(observed_tracers, [None])
+        self.assertIsNone(SpannerMetricsTracerFactory._metrics_tracer_factory)

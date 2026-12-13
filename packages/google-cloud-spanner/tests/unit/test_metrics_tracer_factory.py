@@ -154,3 +154,25 @@ def test_create_resource_info_does_not_overwrite_existing_attributes():
     assert resource_info._client_attributes["project_id"] == "factory_proj"
     assert resource_info._client_attributes["instance_id"] == "factory_inst"
     assert resource_info._client_attributes["database"] == "factory_db"
+    assert resource_info._metrics_tracer_factory is factory
+
+
+def test_init_without_opentelemetry_initializes_instruments_to_none():
+    with mock.patch(
+        "google.cloud.spanner_v1.metrics.metrics_tracer_factory.HAS_OPENTELEMETRY_INSTALLED",
+        False,
+    ):
+        factory = MetricsTracerFactory(enabled=True, service_name="test_service")
+    assert factory.instrument_attempt_latency is None
+    assert factory.instrument_attempt_counter is None
+    assert factory.instrument_operation_latency is None
+    assert factory.instrument_operation_counter is None
+
+
+def test_init_disabled_skips_instrument_creation():
+    with mock.patch(
+        "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider"
+    ) as mock_get_provider:
+        factory = MetricsTracerFactory(enabled=False, service_name="test_service")
+    mock_get_provider.assert_not_called()
+    assert factory.instrument_operation_counter is None

@@ -28,8 +28,6 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace.status import StatusCode
 
-import google.cloud.spanner_v1._async.client as async_client_mod
-import google.cloud.spanner_v1.client as client_mod
 from google.cloud.spanner_v1 import (
     Client,
     PartialResultSet,
@@ -42,6 +40,7 @@ from google.cloud.spanner_v1 import (
 from google.cloud.spanner_v1._async.client import Client as AsyncClient
 from google.cloud.spanner_v1._async.pool import FixedSizePool as AsyncFixedSizePool
 from google.cloud.spanner_v1._helpers import _make_value_pb
+from google.cloud.spanner_v1.metrics import builtin_metrics
 from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
@@ -86,8 +85,7 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
         os.environ["SPANNER_DISABLE_AFE_SERVER_TIMING"] = "false"
         _helpers.ENABLE_AFE_SERVER_TIMING = True
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
-        async_client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     def tearDown(self):
         super().tearDown()
@@ -107,8 +105,7 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
 
         _helpers.ENABLE_AFE_SERVER_TIMING = self._orig_enable_afe_server_timing
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
-        async_client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     def test_gfe_metrics_exported(self):
         add_select1_result()
@@ -122,11 +119,14 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -179,11 +179,11 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
         try:
             with (
                 mock.patch(
-                    "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                    return_value=meter_provider,
+                    "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                    return_value=True,
                 ),
                 mock.patch(
-                    "google.cloud.spanner_v1.client.MeterProvider",
+                    "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                     return_value=meter_provider,
                 ),
                 mock.patch(
@@ -244,11 +244,14 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -337,11 +340,14 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -354,6 +360,7 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
                 client = Client(
                     project="p",
                     credentials=AnonymousCredentials(),
+                    disable_builtin_metrics=True,
                     client_options=ClientOptions(
                         api_endpoint="localhost:" + str(MockServerTestBase.port),
                     ),
@@ -395,11 +402,14 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -434,11 +444,14 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
     def _mock_metrics_environment(self, meter_provider):
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -627,7 +640,7 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
         try:
             os.environ["SPANNER_DISABLE_BUILTIN_METRICS"] = "true"
             SpannerMetricsTracerFactory._metrics_tracer_factory = None
-            client_mod._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
             reader = InMemoryMetricReader()
             meter_provider = MeterProvider(metric_readers=[reader])
@@ -657,7 +670,7 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
         finally:
             os.environ["SPANNER_DISABLE_BUILTIN_METRICS"] = "false"
             SpannerMetricsTracerFactory._metrics_tracer_factory = None
-            client_mod._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
     def test_sync_unary_happy_path(self):
         reader = InMemoryMetricReader()
@@ -773,8 +786,7 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
         os.environ["SPANNER_DISABLE_AFE_SERVER_TIMING"] = "false"
         _helpers.ENABLE_AFE_SERVER_TIMING = True
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
-        async_client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     def tearDown(self):
         super().tearDown()
@@ -794,8 +806,7 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
 
         _helpers.ENABLE_AFE_SERVER_TIMING = self._orig_enable_afe_server_timing
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
-        client_mod._metrics_monitor_initialized = False
-        async_client_mod._metrics_monitor_initialized = False
+        builtin_metrics._reset_builtin_metrics()
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -819,15 +830,14 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1._async.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -905,15 +915,14 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1._async.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -998,15 +1007,14 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1._async.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -1111,15 +1119,14 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1._async.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -1136,6 +1143,7 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
                 client = AsyncClient(
                     project="p",
                     credentials=AnonymousCredentials(),
+                    disable_builtin_metrics=True,
                     client_options=ClientOptions(
                         api_endpoint="localhost:" + str(AsyncMockServerTestBase.port),
                     ),
@@ -1188,15 +1196,14 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
 
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1._async.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -1246,15 +1253,14 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
     def _mock_async_metrics_environment(self, meter_provider):
         with (
             mock.patch(
-                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
-                return_value=meter_provider,
+                "google.cloud.spanner_v1.metrics.builtin_metrics.is_builtin_metrics_eligible",
+                side_effect=lambda **kwargs: (
+                    not kwargs.get("disable_builtin_metrics")
+                    and os.getenv("SPANNER_DISABLE_BUILTIN_METRICS") != "true"
+                ),
             ),
             mock.patch(
-                "google.cloud.spanner_v1.client.MeterProvider",
-                return_value=meter_provider,
-            ),
-            mock.patch(
-                "google.cloud.spanner_v1._async.client.MeterProvider",
+                "google.cloud.spanner_v1.metrics.builtin_metrics.get_or_create_builtin_meter_provider",
                 return_value=meter_provider,
             ),
             mock.patch(
@@ -1538,7 +1544,7 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
         try:
             os.environ["SPANNER_DISABLE_BUILTIN_METRICS"] = "true"
             SpannerMetricsTracerFactory._metrics_tracer_factory = None
-            async_client_mod._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
             reader = InMemoryMetricReader()
             meter_provider = MeterProvider(metric_readers=[reader])
@@ -1576,7 +1582,7 @@ class TestFrontendMetricsAsyncIntegration(AsyncMockServerTestBase):
         finally:
             os.environ["SPANNER_DISABLE_BUILTIN_METRICS"] = "false"
             SpannerMetricsTracerFactory._metrics_tracer_factory = None
-            async_client_mod._metrics_monitor_initialized = False
+            builtin_metrics._reset_builtin_metrics()
 
     async def test_async_unary_happy_path(self):
         reader = InMemoryMetricReader()

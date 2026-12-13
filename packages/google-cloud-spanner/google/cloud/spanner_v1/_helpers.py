@@ -93,6 +93,7 @@ GOOGLE_CLOUD_REGION_GLOBAL = "global"
 _LOGGER = logging.getLogger(__name__)
 
 _cloud_region: str = None
+_cloud_region_lock = threading.Lock()
 
 
 if HAS_OPENTELEMETRY_INSTALLED:
@@ -128,19 +129,22 @@ def _get_cloud_region() -> str:
     if _cloud_region is not None:
         return _cloud_region
 
-    try:
-        detector = GoogleCloudResourceDetector()
-        resources = detector.detect()
-        if ResourceAttributes.CLOUD_REGION in resources.attributes:
-            _cloud_region = resources.attributes[ResourceAttributes.CLOUD_REGION]
-        else:
+    with _cloud_region_lock:
+        if _cloud_region is not None:
+            return _cloud_region
+        try:
+            detector = GoogleCloudResourceDetector()
+            resources = detector.detect()
+            if ResourceAttributes.CLOUD_REGION in resources.attributes:
+                _cloud_region = resources.attributes[ResourceAttributes.CLOUD_REGION]
+            else:
+                _cloud_region = GOOGLE_CLOUD_REGION_GLOBAL
+        except Exception as e:
+            _LOGGER.warning(
+                "Failed to detect GCP resource location for Spanner metrics, defaulting to 'global'. Error: %s",
+                e,
+            )
             _cloud_region = GOOGLE_CLOUD_REGION_GLOBAL
-    except Exception as e:
-        _LOGGER.warning(
-            "Failed to detect GCP resource location for Spanner metrics, defaulting to 'global'. Error: %s",
-            e,
-        )
-        _cloud_region = GOOGLE_CLOUD_REGION_GLOBAL
 
     return _cloud_region
 

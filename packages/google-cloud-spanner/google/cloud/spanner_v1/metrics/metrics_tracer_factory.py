@@ -14,7 +14,10 @@
 
 """Factory for creating MetricTracer instances, facilitating metrics collection and tracing."""
 
-from typing import Dict, Optional
+from typing import TYPE_CHECKING, Dict, Optional
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    from opentelemetry.metrics import MeterProvider
 
 from google.cloud.spanner_v1.metrics.constants import (
     BUILT_IN_METRICS_METER_NAME,
@@ -52,6 +55,7 @@ class _ResourceInfo(dict):
     """Resource info dictionary containing pre-merged client attributes for metrics."""
 
     _client_attributes: Optional[Dict[str, str]] = None
+    _metrics_tracer_factory: Optional["MetricsTracerFactory"] = None
 
 
 class MetricsTracerFactory:
@@ -84,17 +88,35 @@ class MetricsTracerFactory:
     def instrument_operation_counter(self) -> "Counter":
         return self._instrument_operation_counter
 
-    def __init__(self, enabled: bool, service_name: str):
+    def __init__(
+        self,
+        enabled: bool,
+        service_name: str,
+        meter_provider: Optional["MeterProvider"] = None,
+    ):
         """Initialize a MetricsTracerFactory instance with the given parameters.
 
-        This constructor initializes a MetricsTracerFactory instance with the provided service name, project, instance, instance configuration, location, client hash, client UID, client name, and database. It sets up the necessary metric instruments and client attributes for metrics tracing.
+        This constructor initializes a MetricsTracerFactory instance with the provided
+        service name and optional OpenTelemetry MeterProvider. It sets up the necessary
+        metric instruments and client attributes for metrics tracing.
 
         Args:
+            enabled (bool): Whether metrics tracing is enabled for this factory.
             service_name (str): The name of the service for which metrics are being traced.
-            project (str): The project ID for the monitored resource.
+            meter_provider (Optional[MeterProvider]): Optional OpenTelemetry MeterProvider
+                used to create metric instruments instead of the global provider.
         """
         self.enabled = enabled
-        self._create_metric_instruments(service_name)
+        self._instrument_attempt_latency = None
+        self._instrument_attempt_counter = None
+        self._instrument_operation_latency = None
+        self._instrument_operation_counter = None
+        self._instrument_gfe_latency = None
+        self._instrument_gfe_connectivity_error_count = None
+        self._instrument_afe_latency = None
+        self._instrument_afe_connectivity_error_count = None
+        if enabled:
+            self._create_metric_instruments(service_name, meter_provider=meter_provider)
         self._client_attributes = {}
 
     @property
@@ -318,6 +340,7 @@ class MetricsTracerFactory:
             instance=instance,
             database=database,
         )
+        info._metrics_tracer_factory = self
         if HAS_OPENTELEMETRY_INSTALLED:
             client_attributes = self._client_attributes.copy()
             if project and MONITORED_RES_LABEL_KEY_PROJECT not in client_attributes:
@@ -329,7 +352,11 @@ class MetricsTracerFactory:
             info._client_attributes = client_attributes
         return info
 
-    def _create_metric_instruments(self, service_name: str) -> None:
+    def _create_metric_instruments(
+        self,
+        service_name: str,
+        meter_provider: Optional["MeterProvider"] = None,
+    ) -> None:
         """
         Creates and sets up metric instruments for the given service name.
 
@@ -339,12 +366,16 @@ class MetricsTracerFactory:
 
         Args:
             service_name (str): The name of the service for which metric instruments are being created.
+            meter_provider (Optional[MeterProvider]): Optional OpenTelemetry MeterProvider
+                to obtain the meter from. Falls back to the global MeterProvider when omitted.
         """
         if not HAS_OPENTELEMETRY_INSTALLED:  # pragma: NO COVER
             return
 
-        meter_provider = get_meter_provider()
-        meter = meter_provider.get_meter(
+        provider = (
+            meter_provider if meter_provider is not None else get_meter_provider()
+        )
+        meter = provider.get_meter(
             name=BUILT_IN_METRICS_METER_NAME, version=__version__
         )
 

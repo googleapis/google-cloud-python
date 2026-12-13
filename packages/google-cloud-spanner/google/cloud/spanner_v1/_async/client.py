@@ -28,7 +28,6 @@ __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.client"
 import copy
 import logging
 import os
-import threading
 import warnings
 from typing import Optional
 
@@ -78,9 +77,10 @@ from google.cloud.spanner_v1._helpers import (
     _validate_client_context,
 )
 from google.cloud.spanner_v1.gapic_version import __version__
-from google.cloud.spanner_v1.metrics.constants import METRIC_EXPORT_INTERVAL_MS
-from google.cloud.spanner_v1.metrics.metrics_exporter import (
-    CloudMonitoringMetricsExporter,
+from google.cloud.spanner_v1.metrics import builtin_metrics
+from google.cloud.spanner_v1.metrics.builtin_metrics import (
+    EMULATOR_ENV_VAR,
+    SPANNER_DISABLE_BUILTIN_METRICS_ENV_VAR,
 )
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
@@ -88,21 +88,8 @@ from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
 from google.cloud.spanner_v1.transaction import DefaultTransactionOptions
 from google.cloud.spanner_v1.types.spanner import ExecuteSqlRequest
 
-try:
-    from opentelemetry import metrics
-    from opentelemetry.sdk.metrics import MeterProvider
-    from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-
-    HAS_GOOGLE_CLOUD_MONITORING_INSTALLED = True
-except ImportError:  # pragma: NO COVER
-    HAS_GOOGLE_CLOUD_MONITORING_INSTALLED = False
-
-
 _CLIENT_INFO = client_info.ClientInfo(client_library_version=__version__)
 
-EMULATOR_ENV_VAR = "SPANNER_EMULATOR_HOST"
-SPANNER_DISABLE_BUILTIN_METRICS_ENV_VAR = "SPANNER_DISABLE_BUILTIN_METRICS"
-SPANNER_MONITORING_HOST_ENV_VAR = "SPANNER_MONITORING_HOST"
 LOG_CLIENT_OPTIONS_ENV_VAR = "GOOGLE_CLOUD_SPANNER_ENABLE_LOG_CLIENT_OPTIONS"
 _EMULATOR_HOST_HTTP_SCHEME = (
     "%s contains a http scheme. When used with a scheme it may cause gRPC's "
@@ -128,84 +115,13 @@ def _get_spanner_optimizer_statistics_package():
 
 log = logging.getLogger(__name__)
 
-_metrics_monitor_initialized = False
-_metrics_monitor_lock = threading.Lock()
-
 
 def _get_spanner_enable_builtin_metrics_env():
     return os.getenv(SPANNER_DISABLE_BUILTIN_METRICS_ENV_VAR) != "true"
 
 
-def _get_spanner_monitoring_host_env():
-    return os.getenv(SPANNER_MONITORING_HOST_ENV_VAR)
-
-
 def _get_spanner_log_client_options_env():
     return os.getenv(LOG_CLIENT_OPTIONS_ENV_VAR, "false").lower() == "true"
-
-
-def _initialize_metrics(project, credentials, emulator_host=None, client_options=None):
-    """
-    Initializes the Spanner built-in metrics.
-
-    This function sets up the OpenTelemetry MeterProvider and the SpannerMetricsTracerFactory.
-    It uses a lock to ensure that initialization happens only once.
-    """
-    global _metrics_monitor_initialized
-    if not _metrics_monitor_initialized:
-        with _metrics_monitor_lock:
-            if not _metrics_monitor_initialized:
-                meter_provider = metrics.NoOpMeterProvider()
-                try:
-                    if isinstance(client_options, dict):
-                        client_options = google.api_core.client_options.from_dict(
-                            client_options
-                        )
-                    monitoring_host = _get_spanner_monitoring_host_env()
-                    # Skip metrics export when a custom Spanner api_endpoint is
-                    # set unless SPANNER_MONITORING_HOST is explicitly provided.
-                    has_custom_endpoint = bool(
-                        getattr(client_options, "api_endpoint", None)
-                    )
-                    if (
-                        not _get_spanner_emulator_host()
-                        and not emulator_host
-                        and not isinstance(credentials, AnonymousCredentials)
-                        and (not has_custom_endpoint or monitoring_host)
-                    ):
-                        # Only forward universe_domain (and explicit monitoring host).
-                        universe_domain = getattr(
-                            client_options, "universe_domain", None
-                        )
-                        monitoring_options = (
-                            google.api_core.client_options.ClientOptions(
-                                api_endpoint=monitoring_host or None,
-                                universe_domain=universe_domain,
-                            )
-                            if monitoring_host or universe_domain
-                            else None
-                        )
-                        meter_provider = MeterProvider(
-                            metric_readers=[
-                                PeriodicExportingMetricReader(
-                                    CloudMonitoringMetricsExporter(
-                                        project_id=project,
-                                        credentials=credentials,
-                                        client_options=monitoring_options,
-                                    ),
-                                    export_interval_millis=METRIC_EXPORT_INTERVAL_MS,
-                                ),
-                            ]
-                        )
-                    metrics.set_meter_provider(meter_provider)
-                    SpannerMetricsTracerFactory()
-                    _metrics_monitor_initialized = True
-                except Exception as e:
-                    # log is already defined at module level
-                    log.warning(
-                        "Failed to initialize Spanner built-in metrics. Error: %s",
-                        e,
-                    )
 
 
 class InstanceType:
@@ -447,19 +363,7 @@ class Client(ClientWithProject):
         ):
             warnings.warn(_EMULATOR_HOST_HTTP_SCHEME)
         self._disable_builtin_metrics = disable_builtin_metrics
-        if (
-            _get_spanner_enable_builtin_metrics_env()
-            and not disable_builtin_metrics
-            and HAS_GOOGLE_CLOUD_MONITORING_INSTALLED
-        ):
-            _initialize_metrics(
-                self.project,
-                self._credentials,
-                self._emulator_host,
-                client_options=self._client_options,
-            )
-        else:
-            SpannerMetricsTracerFactory(enabled=False)
+        self._configure_metrics(disable_builtin_metrics)
 
         self._route_to_leader_enabled = route_to_leader_enabled
         self._directed_read_options = directed_read_options
@@ -484,6 +388,33 @@ class Client(ClientWithProject):
 
         if _get_spanner_log_client_options_env():
             self._log_spanner_options()
+
+    def _configure_metrics(self, disable_builtin_metrics: bool) -> None:
+        """Initialize the per-client MetricsTracerFactory from this client's configuration."""
+        if builtin_metrics.is_builtin_metrics_eligible(
+            credentials=self._credentials,
+            emulator_host=self._emulator_host,
+            client_options=self._client_options,
+            instance_type=self._instance_type,
+            disable_builtin_metrics=disable_builtin_metrics,
+        ):
+            meter_provider = builtin_metrics.get_or_create_builtin_meter_provider(
+                project=self.project,
+                credentials=self._credentials,
+                client_options=self._client_options,
+            )
+            if meter_provider is not None:
+                self._metrics_tracer_factory = (
+                    SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                        enabled=True,
+                        meter_provider=meter_provider,
+                    )
+                )
+                return
+
+        self._metrics_tracer_factory = (
+            SpannerMetricsTracerFactory.create_metrics_tracer_factory(enabled=False)
+        )
 
     def _log_spanner_options(self):
         """Logs Spanner client options."""

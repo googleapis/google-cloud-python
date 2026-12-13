@@ -127,7 +127,7 @@ def _restart_on_unavailable(
     current_request_id = None
     stream_finished = False
     metrics_tracer = None
-    factory = SpannerMetricsTracerFactory()
+    factory = SpannerMetricsTracerFactory.resolve_factory(resource_info)
     if factory.enabled:
         metrics_tracer = factory.create_metrics_tracer(resource_info)
         if metrics_tracer:
@@ -148,23 +148,12 @@ def _restart_on_unavailable(
                                 nth_request, attempt, metadata, span
                             )
                         )
-                        token = None
-                        if metrics_tracer is not None:
-                            token = SpannerMetricsTracerFactory.set_current_tracer(
-                                metrics_tracer
-                            )
-                        try:
+                        with SpannerMetricsTracerFactory.scoped_tracer(
+                            metrics_tracer, factory.enabled
+                        ):
                             iterator = CrossSync._Sync_Impl.run_if_async(
                                 method, request=request, metadata=call_metadata
                             )
-                        finally:
-                            if token is not None:
-                                try:
-                                    SpannerMetricsTracerFactory.reset_current_tracer(
-                                        token
-                                    )
-                                except ValueError:
-                                    pass
                 item: PartialResultSet
                 for item in iterator:
                     item_buffer.append(item)

@@ -3489,3 +3489,72 @@ class TestRequestIdHelpers(unittest.TestCase):
         expected = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.10."
         self.assertEqual(db._req_id_prefix, expected)
         self.assertEqual(db.__dict__["_req_id_prefix"], expected)
+
+
+class TestGetCloudRegion(unittest.TestCase):
+    def setUp(self):
+        from google.cloud.spanner_v1 import _helpers
+
+        self._orig_region = _helpers._cloud_region
+        _helpers._cloud_region = None
+
+    def tearDown(self):
+        from google.cloud.spanner_v1 import _helpers
+
+        _helpers._cloud_region = self._orig_region
+
+    def test_get_cloud_region_double_checked_lock(self):
+        from google.cloud.spanner_v1 import _helpers
+
+        original_lock = _helpers._cloud_region_lock
+
+        class _PopulatingLock:
+            def __enter__(self):
+                _helpers._cloud_region = "us-east1"
+                return original_lock.__enter__()
+
+            def __exit__(self, *args):
+                return original_lock.__exit__(*args)
+
+        with mock.patch.object(_helpers, "_cloud_region_lock", _PopulatingLock()):
+            self.assertEqual(_helpers._get_cloud_region(), "us-east1")
+
+    def test_get_cloud_region_detected_missing_and_error(self):
+        from google.cloud.spanner_v1 import _helpers
+
+        cases = [
+            (
+                "detected",
+                {
+                    "return_value": mock.Mock(
+                        detect=mock.Mock(
+                            return_value=mock.Mock(
+                                attributes={"cloud.region": "us-west1"}
+                            )
+                        )
+                    )
+                },
+                "us-west1",
+            ),
+            (
+                "missing",
+                {
+                    "return_value": mock.Mock(
+                        detect=mock.Mock(return_value=mock.Mock(attributes={}))
+                    )
+                },
+                "global",
+            ),
+            (
+                "error",
+                {"side_effect": RuntimeError("metadata unavailable")},
+                "global",
+            ),
+        ]
+        for label, detector_kwargs, expected in cases:
+            with self.subTest(case=label):
+                _helpers._cloud_region = None
+                with mock.patch.object(
+                    _helpers, "GoogleCloudResourceDetector", **detector_kwargs
+                ):
+                    self.assertEqual(_helpers._get_cloud_region(), expected)

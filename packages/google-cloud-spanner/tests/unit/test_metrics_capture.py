@@ -245,3 +245,32 @@ def test_metrics_capture_exit_error_resets_token(mock_tracer_factory):
             raise RuntimeError("User code failure")
 
     assert SpannerMetricsTracerFactory.get_current_tracer() is None
+
+
+def test_metrics_capture_nested_disabled_factory_clears_and_restores_outer_tracer():
+    enabled_factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+        enabled=True
+    )
+    disabled_factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+        enabled=False
+    )
+    enabled_info = enabled_factory.create_resource_info(
+        project="p1", instance="i1", database="d1"
+    )
+    disabled_info = disabled_factory.create_resource_info(
+        project="p2", instance="i2", database="d2"
+    )
+
+    with MetricsCapture(enabled_info) as outer_capture:
+        outer_tracer = SpannerMetricsTracerFactory.get_current_tracer()
+        assert outer_tracer is outer_capture._tracer
+        assert outer_tracer is not None
+
+        with MetricsCapture(disabled_info) as inner_capture:
+            assert inner_capture._tracer is None
+            assert SpannerMetricsTracerFactory.get_current_tracer() is None
+
+        # Outer tracer must be restored on exit from the disabled nested capture.
+        assert SpannerMetricsTracerFactory.get_current_tracer() is outer_tracer
+
+    assert SpannerMetricsTracerFactory.get_current_tracer() is None

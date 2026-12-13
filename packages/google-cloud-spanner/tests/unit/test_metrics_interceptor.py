@@ -45,6 +45,7 @@ def mock_tracer_ctx():
 
 class MockMetricTracer:
     def __init__(self):
+        self.enabled = True
         self.project = None
         self.instance = None
         self.database = None
@@ -775,7 +776,7 @@ def test_metrics_interceptor_sync_methods_and_disabled(mock_tracer_ctx):
         SpannerMetricsTracerFactory._current_metrics_tracer_ctx.reset(token)
 
     # 1. Intercept when disabled
-    SpannerMetricsTracerFactory(enabled=False)
+    mock_tracer_ctx.enabled = False
     mock_continuation = MagicMock(return_value="raw_response")
     call_details = MagicMock(
         method="/google.spanner.v1.Spanner/ExecuteSql", metadata=[]
@@ -783,7 +784,7 @@ def test_metrics_interceptor_sync_methods_and_disabled(mock_tracer_ctx):
     result = interceptor.intercept(mock_continuation, "request", call_details)
     assert result == "raw_response"
     mock_continuation.assert_called_once_with("request", call_details)
-    SpannerMetricsTracerFactory(enabled=True)
+    mock_tracer_ctx.enabled = True
 
     # 2. _wrap_response with streaming response
     class StreamingCallMock:
@@ -868,7 +869,7 @@ async def test_async_metrics_interceptor_all_methods_and_disabled(mock_tracer_ct
     interceptor = AsyncMetricsInterceptor()
 
     # 1. Intercept when disabled
-    SpannerMetricsTracerFactory(enabled=False)
+    mock_tracer_ctx.enabled = False
 
     async def mock_continuation(details, request):
         return "async_raw"
@@ -880,7 +881,7 @@ async def test_async_metrics_interceptor_all_methods_and_disabled(mock_tracer_ct
         mock_continuation, call_details, "req"
     )
     assert result == "async_raw"
-    SpannerMetricsTracerFactory(enabled=True)
+    mock_tracer_ctx.enabled = True
 
     # 2. intercept_stream_unary
     async def mock_stream_unary_continuation(details, request_iterator):
@@ -1240,8 +1241,7 @@ async def test_async_intercept_stream_stream(async_interceptor, mock_tracer_ctx)
 
 @pytest.mark.asyncio
 async def test_async_intercept_disabled(mock_tracer_ctx):
-    SpannerMetricsTracerFactory._metrics_tracer_factory = None
-    SpannerMetricsTracerFactory(enabled=False)
+    mock_tracer_ctx.enabled = False
     try:
         interceptor = AsyncMetricsInterceptor()
 
@@ -1259,7 +1259,7 @@ async def test_async_intercept_disabled(mock_tracer_ctx):
         assert result == "raw_unwrapped_response"
         mock_tracer_ctx.record_attempt_start.assert_not_called()
     finally:
-        SpannerMetricsTracerFactory._metrics_tracer_factory = None
+        mock_tracer_ctx.enabled = True
 
 
 @pytest.mark.asyncio
@@ -1573,3 +1573,22 @@ async def test_async_streaming_response_wrapper_last_true_records_metrics(
     wrapper = _AsyncStreamingResponseWrapper(AsyncCallWithLast(), mock_tracer_ctx)
     assert await wrapper.__anext__() is mock_item
     mock_tracer_ctx.record_attempt_completion.assert_called_once()
+
+
+def test_intercept_without_active_tracer_does_not_build_global_singleton():
+    from unittest.mock import patch
+
+    SpannerMetricsTracerFactory._metrics_tracer_factory = None
+    interceptor = MetricsInterceptor()
+    invoked_method = MagicMock(return_value="raw_response")
+    call_details = MagicMock(method="/google.spanner.v1.Spanner/ExecuteSql")
+
+    with patch(
+        "google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory._get_cloud_region"
+    ) as mock_region:
+        response = interceptor.intercept(invoked_method, "request", call_details)
+
+    assert response == "raw_response"
+    invoked_method.assert_called_once_with("request", call_details)
+    assert SpannerMetricsTracerFactory._metrics_tracer_factory is None
+    mock_region.assert_not_called()
