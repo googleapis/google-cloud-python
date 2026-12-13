@@ -64,7 +64,7 @@ token_types = OrderedDict(
     ),
     state_parse_params_option=OrderedDict(
         PY_STRING=r"(?P<PY_STRING>(?:{})|(?:{}))".format(  # single and double quoted strings
-            r"'(?:[^'\\]|\.)*'", r'"(?:[^"\\]|\.)*"'
+            r"'(?:[^'\\]|\\.)*'", r'"(?:[^"\\]|\\.)*"'
         ),
         PARAMS_OPT_SPEC=r"(?P<PARAMS_OPT_SPEC>--params(?=\s|=|--|$))",
         PARAMS_OPT_EQ=r"(?P<PARAMS_OPT_EQ>=)",

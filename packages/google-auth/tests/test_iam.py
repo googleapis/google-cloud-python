@@ -340,6 +340,15 @@ def test_build_iam_endpoint_template_placeholder():
             id="fragment",
         ),
         pytest.param(
+            "https://evil.example\\iamcredentials.googleapis.com",
+            id="backslash_in_authority",
+        ),
+        pytest.param(
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken\\extra",
+            id="backslash_in_path",
+        ),
+        pytest.param(
             "https://iamcredentials.example.com/path with space", id="inner_space"
         ),
         pytest.param(" https://iamcredentials.example.com", id="leading_space"),

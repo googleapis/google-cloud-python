@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
+import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
 
@@ -252,6 +253,9 @@ class WorkloadCapture(proto.Message):
             with the workload capture.
 
             This field is a member of `oneof`_ ``_backup_id``.
+        max_capture_duration (google.protobuf.duration_pb2.Duration):
+            Output only. The maximum duration for this
+            workload capture.
         capture_mode (google.cloud.sqladmin_v1beta4.types.WorkloadCapture.WorkloadCaptureMode):
             Output only. The capture mode of the workload
             capture.
@@ -340,6 +344,11 @@ class WorkloadCapture(proto.Message):
         proto.STRING,
         number=8,
         optional=True,
+    )
+    max_capture_duration: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=12,
+        message=duration_pb2.Duration,
     )
     capture_mode: WorkloadCaptureMode = proto.Field(
         proto.ENUM,

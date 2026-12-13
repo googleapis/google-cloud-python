@@ -1958,9 +1958,9 @@ class TestImpersonatedCredentials(object):
     def test_constructor_invalid_source_universe_domain_when_universe_omitted(
         self, invalid_source_universe
     ):
-        source = service_account.Credentials(
-            SIGNER, "some@email.com", TOKEN_URI, universe_domain=invalid_source_universe
-        )
+        source = mock.Mock(spec=["universe_domain", "refresh", "apply", "token_state"])
+        source.universe_domain = invalid_source_universe
+        source.token_state = auth_credentials.TokenState.FRESH
 
         with pytest.raises(
             exceptions.InvalidValue,

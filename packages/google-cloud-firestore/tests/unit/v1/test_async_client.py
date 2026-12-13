@@ -77,6 +77,32 @@ def test_asyncclient_constructor_w_client_options():
     assert client._target == "foo-firestore.googleapis.com"
 
 
+@pytest.mark.asyncio
+async def test_asyncclient_sends_client_info_in_api_client_header():
+    from google.api_core import grpc_helpers_async
+    from google.api_core.gapic_v1.client_info import ClientInfo
+    from google.auth.credentials import AnonymousCredentials
+
+    from google.cloud.firestore_v1.types import firestore
+
+    client_info = ClientInfo(user_agent="my-library/1.2.3")
+    client = _make_async_client(
+        project=PROJECT, credentials=AnonymousCredentials(), client_info=client_info
+    )
+    transport = client._firestore_api.transport
+
+    # Mock the call within the gRPC stub, so the metadata it is given is what
+    # would go on the wire.
+    with mock.patch.object(type(transport.commit), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            firestore.CommitResponse()
+        )
+        await client.document("users", "alice").delete()
+
+    _, _, kwargs = call.mock_calls[0]
+    assert ("x-goog-api-client", client_info.to_user_agent()) in kwargs["metadata"]
+
+
 def test_asyncclient_collection_factory():
     from google.cloud.firestore_v1.async_collection import AsyncCollectionReference
 

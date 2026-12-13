@@ -306,12 +306,30 @@ class GbqConnector:
             self.process_http_error(ex)
 
 
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.api_core.client_options.normalize_client_options once available and
+# minimum allowed google-api-core version exceeds that release.
 def _normalize_client_options(
     client_options: (
         google.api_core.client_options.ClientOptions | Mapping[str, Any] | None
     ),
 ) -> google.api_core.client_options.ClientOptions | None:
-    """Normalize ``client_options`` to a fresh ``ClientOptions`` or ``None``."""
+    """Normalize ``client_options`` to a fresh ``ClientOptions`` copy or ``None``.
+
+    Args:
+        client_options: Optional ``ClientOptions`` instance, ``Mapping``, or
+            ``None``.
+
+    Returns:
+        A fresh ``ClientOptions`` copy, or ``None`` if ``client_options`` is
+        ``None``.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+        ValueError: If ``client_options`` is a ``Mapping`` containing an
+            unrecognized option name.
+    """
     if client_options is None:
         return None
 

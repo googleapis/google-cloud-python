@@ -1687,20 +1687,25 @@ class Method:
         # https://github.com/googleapis/gapic-generator-typescript/blob/3ab47f04678d72171ddf25b439d50f6dfb44584c/typescript/src/schema/proto.ts#L587
         pattern = re.compile(r"{(.*?)[=}]")
 
-        potential_verbs = [
-            http.get,
-            http.put,
-            http.post,
-            http.delete,
-            http.patch,
-            http.custom.path,
-        ]
-        field_headers = (
-            tuple(FieldHeader(field_header) for field_header in pattern.findall(verb))
-            for verb in potential_verbs
-            if verb
-        )
-        return next(field_headers, ())
+        seen: Set[str] = set()
+        field_headers: List[FieldHeader] = []
+        for rule in (http, *http.additional_bindings):
+            potential_verbs = (
+                rule.get,
+                rule.put,
+                rule.post,
+                rule.delete,
+                rule.patch,
+                rule.custom.path,
+            )
+            verb = next((v for v in potential_verbs if v), "")
+            if not verb:
+                continue
+            for field_header in pattern.findall(verb):
+                if field_header not in seen:
+                    seen.add(field_header)
+                    field_headers.append(FieldHeader(field_header))
+        return tuple(field_headers)
 
     @property
     def explicit_routing(self):

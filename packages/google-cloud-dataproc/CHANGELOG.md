@@ -4,6 +4,22 @@
 
 [1]: https://pypi.org/project/google-cloud-dataproc/#history
 
+## [5.35.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dataproc-v5.34.0...google-cloud-dataproc-v5.35.0) (2026-12-10)
+
+
+### Features
+
+* update API sources and regenerate ([#19416](https://github.com/googleapis/google-cloud-python/issues/19416)) ([1518fd2](https://github.com/googleapis/google-cloud-python/commit/1518fd2ca965a0e64ca66de6d25d4697d192d13e))
+
+## [5.34.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dataproc-v5.33.0...google-cloud-dataproc-v5.34.0) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18699](https://github.com/googleapis/google-cloud-python/issues/18699)) ([1aa57db](https://github.com/googleapis/google-cloud-python/commit/1aa57db6309e47e1a0505be80ed0443d2ca5a4d0))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [5.33.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dataproc-v5.32.0...google-cloud-dataproc-v5.33.0) (2026-12-03)
 
 

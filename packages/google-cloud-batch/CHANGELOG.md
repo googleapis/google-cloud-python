@@ -4,6 +4,22 @@
 
 [1]: https://pypi.org/project/google-cloud-batch/#history
 
+## [0.22.8](https://github.com/googleapis/google-cloud-python/compare/google-cloud-batch-v0.22.7...google-cloud-batch-v0.22.8) (2026-12-10)
+
+
+### Features
+
+* update API sources and regenerate ([#19416](https://github.com/googleapis/google-cloud-python/issues/19416)) ([1518fd2](https://github.com/googleapis/google-cloud-python/commit/1518fd2ca965a0e64ca66de6d25d4697d192d13e))
+
+## [0.22.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-batch-v0.22.6...google-cloud-batch-v0.22.7) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.22.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-batch-v0.22.5...google-cloud-batch-v0.22.6) (2026-12-03)
 
 

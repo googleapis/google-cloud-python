@@ -28,7 +28,7 @@ import mock
 import pytest
 from google.cloud.exceptions import NotFound
 
-from google.cloud.storage import _helpers
+from google.cloud.storage import _helpers, constants
 from google.cloud.storage._helpers import (
     _DEFAULT_UNIVERSE_DOMAIN,
     _NOW,
@@ -7011,6 +7011,29 @@ class Test__add_query_parameters(unittest.TestCase):
         NV_LIST = [("one", "One"), ("two", "Two")]
         expected = "&".join([f"{name}={value}" for name, value in NV_LIST])
         self.assertEqual(self._call_fut(BASE_URL, NV_LIST), f"{BASE_URL}&{expected}")
+
+
+@pytest.mark.parametrize(
+    "storage_class,expected_value",
+    [
+        (constants.STANDARD_ENTERPRISE_STORAGE_CLASS, "STANDARD_ENTERPRISE"),
+        (
+            constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
+            "STANDARD_FLEXBACKUP_ENTERPRISE",
+        ),
+        (constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS, "LR_STANDARD_ENTERPRISE"),
+    ],
+)
+def test_blob_storage_class_enterprise_constants(storage_class, expected_value):
+    from google.cloud.storage.blob import Blob
+
+    assert storage_class == expected_value
+    bucket = _Bucket()
+    blob = Blob("blob-name", bucket=bucket)
+    assert storage_class in blob.STORAGE_CLASSES
+    blob.storage_class = storage_class
+    assert blob.storage_class == storage_class
+    assert blob._properties == {"storageClass": storage_class}
 
 
 class _Connection(object):
