@@ -600,22 +600,22 @@ class EchoClient(metaclass=EchoClientMeta):
         if regex_match and regex_match.group("routing_id"):
             header_params["routing_id"] = regex_match.group("routing_id")
 
-        routing_param_regex = re.compile('^(?P<table_name>regions/[^/]+/zones/[^/]+(?:/.*)?)$')
+        routing_param_regex = re.compile('^(?P<table_name>regions/[^/]+/zones/[^/]+(?:[:/].*)?)$')
         regex_match = routing_param_regex.match(request.header)
         if regex_match and regex_match.group("table_name"):
             header_params["table_name"] = regex_match.group("table_name")
 
-        routing_param_regex = re.compile('^(?P<super_id>projects/[^/]+)(?:/.*)?$')
+        routing_param_regex = re.compile('^(?P<super_id>projects/[^/]+)(?:[:/].*)?$')
         regex_match = routing_param_regex.match(request.header)
         if regex_match and regex_match.group("super_id"):
             header_params["super_id"] = regex_match.group("super_id")
 
-        routing_param_regex = re.compile('^(?P<table_name>projects/[^/]+/instances/[^/]+(?:/.*)?)$')
+        routing_param_regex = re.compile('^(?P<table_name>projects/[^/]+/instances/[^/]+(?:[:/].*)?)$')
         regex_match = routing_param_regex.match(request.header)
         if regex_match and regex_match.group("table_name"):
             header_params["table_name"] = regex_match.group("table_name")
 
-        routing_param_regex = re.compile('^projects/[^/]+/(?P<instance_id>instances/[^/]+)(?:/.*)?$')
+        routing_param_regex = re.compile('^projects/[^/]+/(?P<instance_id>instances/[^/]+)(?:[:/].*)?$')
         regex_match = routing_param_regex.match(request.header)
         if regex_match and regex_match.group("instance_id"):
             header_params["instance_id"] = regex_match.group("instance_id")
@@ -625,7 +625,7 @@ class EchoClient(metaclass=EchoClientMeta):
         if regex_match and regex_match.group("baz"):
             header_params["baz"] = regex_match.group("baz")
 
-        routing_param_regex = re.compile('^(?P<qux>projects/[^/]+)(?:/.*)?$')
+        routing_param_regex = re.compile('^(?P<qux>projects/[^/]+)(?:[:/].*)?$')
         regex_match = routing_param_regex.match(request.other_header)
         if regex_match and regex_match.group("qux"):
             header_params["qux"] = regex_match.group("qux")

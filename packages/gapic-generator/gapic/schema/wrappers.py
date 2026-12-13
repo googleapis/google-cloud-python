@@ -1254,7 +1254,7 @@ class RoutingParameter:
             # Don't add "/" if it's followed by a "**"
             # because "**" will eat it.
             if x == ".*":
-                acc += "(?:/.*)?"
+                acc += "(?:[:/].*)?"
             else:
                 acc += "/"
                 acc += x
