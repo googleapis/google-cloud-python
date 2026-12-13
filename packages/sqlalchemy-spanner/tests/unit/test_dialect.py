@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import warnings
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -1746,6 +1748,49 @@ class TestSpannerDialect(fixtures.TestBase):
             mock_transaction.rollback.assert_called_once_with()
             assert spanner_connection.read_only is True
             assert spanner_connection._spanner_transaction_started is False
+        finally:
+            engine.dispose()
+
+    def test_raw_connection_resets_active_read_only_snapshot_before_restoring_mode(
+        self,
+    ):
+        """Active read-only snapshot is cleared before restoring mode and staleness."""
+        engine = sa.create_engine(
+            "spanner+spanner:///projects/p/instances/i/databases/d",
+            creator=lambda: self._create_dbapi_connection(read_only=False),
+        )
+        try:
+            raw_connection = engine.raw_connection()
+            spanner_connection = raw_connection.dbapi_connection
+            spanner_connection.read_only = True
+            spanner_connection.staleness = {"exact_staleness": timedelta(seconds=10)}
+            mock_session = MagicMock()
+            spanner_connection._session = mock_session
+            spanner_connection._snapshot = MagicMock()
+            spanner_connection._transaction = None
+            spanner_connection._spanner_transaction_started = True
+
+            with warnings.catch_warnings(record=True) as caught_warnings:
+                warnings.simplefilter("always", DeprecationWarning)
+                raw_connection.close()
+
+            deprecation_warnings = [
+                warning
+                for warning in caught_warnings
+                if warning.category is DeprecationWarning
+            ]
+            assert deprecation_warnings == []
+            assert spanner_connection.is_closed is False
+            assert spanner_connection.read_only is False
+            assert spanner_connection.staleness == {}
+            assert spanner_connection._spanner_transaction_started is False
+            assert spanner_connection._session is None
+            sessions_manager = spanner_connection.database._sessions_manager
+            sessions_manager.put_session.assert_called_once_with(mock_session)
+
+            with engine.connect() as connection:
+                assert connection.connection.dbapi_connection is spanner_connection
+                assert connection.connection.dbapi_connection.read_only is False
         finally:
             engine.dispose()
 

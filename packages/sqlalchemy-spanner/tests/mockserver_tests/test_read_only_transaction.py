@@ -182,3 +182,43 @@ class TestReadOnlyTransaction(MockServerTestBase):
         else:
             eq_(self._READ_WRITE_OPTIONS, execute_requests[0].transaction.begin)
             eq_(TransactionOptions(), execute_requests[1].transaction.begin)
+
+    def test_raw_connection_active_read_only_snapshot_reused_after_close(self):
+        from tests.mockserver_tests.read_only_model import Singer
+
+        add_singer_query_result("SELECT singers.id, singers.name \nFROM singers")
+        engine = self._create_engine_with_read_only(None)
+        try:
+            raw_connection = engine.raw_connection()
+            try:
+                spanner_connection = raw_connection.dbapi_connection
+                spanner_connection.read_only = True
+                cursor = raw_connection.cursor()
+                try:
+                    cursor.execute("SELECT singers.id, singers.name \nFROM singers")
+                    eq_(2, len(cursor.fetchall()))
+                finally:
+                    cursor.close()
+                assert spanner_connection._spanner_transaction_started is True
+            finally:
+                raw_connection.close()
+
+            assert spanner_connection.is_closed is False
+            assert spanner_connection.read_only is False
+            assert spanner_connection._spanner_transaction_started is False
+
+            with Session(engine) as session:
+                reused_connection = session.connection().connection.dbapi_connection
+                session.scalars(select(Singer)).all()
+        finally:
+            engine.dispose()
+
+        assert reused_connection is spanner_connection
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        eq_(1, len(self._requests_of_type(CreateSessionRequest)))
+        eq_(1, len(begin_requests))
+        eq_(self._READ_ONLY_OPTIONS, begin_requests[0].options)
+        eq_(2, len(execute_requests))
+        eq_(TransactionOptions(), execute_requests[0].transaction.begin)
+        eq_(self._READ_WRITE_OPTIONS, execute_requests[1].transaction.begin)

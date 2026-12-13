@@ -117,7 +117,7 @@ def reset_connection(
     """An event of returning a connection back to a pool."""
     spanner_connection = _unwrap_spanner_connection(dbapi_conn)
     if spanner_connection is not None:
-        if spanner_connection.inside_transaction:
+        if spanner_connection._spanner_transaction_started:
             spanner_connection.rollback()
 
         spanner_connection.staleness = None
