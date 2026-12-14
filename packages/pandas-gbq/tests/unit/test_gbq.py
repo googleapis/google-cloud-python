@@ -604,6 +604,24 @@ def test_read_gbq_with_configuration_query():
     assert df is not None
 
 
+@pytest.mark.parametrize(
+    "configuration",
+    [
+        {"query": {"query": "SELECT 2", "useQueryCache": False}},
+        {"query": {"query": "SELECT 2", "timeoutMs": 1000}},
+    ],
+)
+def test_read_gbq_with_configuration_does_not_modify_configuration(configuration):
+    expected = copy.deepcopy(configuration)
+
+    with mock.patch.object(gbq, "GbqConnector") as mock_connector:
+        mock_connector.return_value.run_query.return_value = DataFrame({"a": [1]})
+        gbq.read_gbq(None, configuration=configuration)
+
+    assert configuration == expected
+    assert mock_connector.return_value.run_query.call_args.args[0] == "SELECT 2"
+
+
 def test_read_gbq_with_configuration_duplicate_query_raises_error():
     with pytest.raises(
         ValueError, match="Query statement can't be specified inside config"

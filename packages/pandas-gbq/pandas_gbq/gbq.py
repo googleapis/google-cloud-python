@@ -332,6 +332,8 @@ def read_gbq(
                 "inside config while it is specified "
                 "as parameter"
             )
+        # Copy so the caller's configuration isn't modified.
+        configuration = {**configuration, "query": dict(configuration["query"])}
         query_or_table = configuration["query"].pop("query")
 
     connector = GbqConnector(
