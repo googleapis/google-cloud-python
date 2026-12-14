@@ -21,7 +21,7 @@ name = "googleapis-common-protos"
 version = "1.76.0"
 authors = [{ name = "Google LLC", email = "googleapis-packages@google.com" }]
 license = "Apache-2.0"
-requires-python = ">= 3.10"
+requires-python = ">=3.11"
 readme = "README.rst"
 description = "Common protobufs used in Google APIs"
 classifiers = [
