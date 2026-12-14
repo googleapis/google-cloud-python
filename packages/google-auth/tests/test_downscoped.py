@@ -22,6 +22,7 @@ import pytest  # type: ignore
 
 from google.auth import _helpers, credentials, downscoped, exceptions, transport
 from google.auth.credentials import DEFAULT_UNIVERSE_DOMAIN, TokenState
+from tests import conftest
 
 EXPRESSION = (
     "resource.name.startsWith('projects/_/buckets/example-bucket/objects/customer-a')"
@@ -99,15 +100,10 @@ class SourceCredentials(credentials.Credentials):
         self.expiry = now + datetime.timedelta(seconds=self._expires_in)
 
 
-class UniverseSourceCredentials(
-    SourceCredentials, credentials.CredentialsWithUniverseDomain
-):
-    def with_universe_domain(self, universe_domain):
-        return self.__class__(
-            raise_error=self._raise_error,
-            expires_in=self._expires_in,
-            universe_domain=universe_domain,
-        )
+class CustomUniverseSourceCredentials(SourceCredentials):
+    @property
+    def universe_domain(self):
+        return self._universe_domain
 
 
 class DuckTypedUniverseSourceCredentials(SourceCredentials):
@@ -117,6 +113,12 @@ class DuckTypedUniverseSourceCredentials(SourceCredentials):
             expires_in=self._expires_in,
             universe_domain=universe_domain,
         )
+
+
+class UniverseSourceCredentials(
+    DuckTypedUniverseSourceCredentials, credentials.CredentialsWithUniverseDomain
+):
+    pass
 
 
 def make_availability_condition(expression, title=None, description=None):
@@ -585,10 +587,17 @@ class TestCredentials(object):
             downscoped._STS_TOKEN_URL_PATTERN.format(test_universe_domain)
         )
 
+    @pytest.mark.parametrize(
+        "source_cls",
+        [
+            pytest.param(SourceCredentials, id="base_credentials"),
+            pytest.param(CustomUniverseSourceCredentials, id="returns_none_property"),
+        ],
+    )
     def test_source_credentials_with_none_universe_domain_defaults_to_default_universe(
-        self,
+        self, source_cls
     ):
-        source_credentials = SourceCredentials(universe_domain=None)
+        source_credentials = source_cls(universe_domain=None)
         creds = self.make_credentials(source_credentials=source_credentials)
         assert creds.universe_domain == DEFAULT_UNIVERSE_DOMAIN
 
@@ -603,13 +612,49 @@ class TestCredentials(object):
                 universe_domain=DEFAULT_UNIVERSE_DOMAIN,
             )
 
-    @pytest.mark.parametrize("bad_universe", ["", "   ", "example.com/path"])
+    @pytest.mark.parametrize("bad_universe", conftest.INVALID_NON_NONE_UNIVERSE_DOMAINS)
     def test_invalid_universe_domain_raises(self, bad_universe):
         with pytest.raises(
             exceptions.InvalidValue,
-            match="Universe domain must be a valid non-empty domain string.",
+            match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
         ):
             self.make_credentials(universe_domain=bad_universe)
+
+    @pytest.mark.parametrize("bad_universe", conftest.INVALID_NON_NONE_UNIVERSE_DOMAINS)
+    def test_invalid_source_universe_domain_raises(self, bad_universe):
+        # Verify inheriting an invalid universe_domain from source_credentials
+        # fails validation in __init__().
+        source_credentials = CustomUniverseSourceCredentials(
+            universe_domain=bad_universe
+        )
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
+        ):
+            self.make_credentials(source_credentials=source_credentials)
+
+    def test_invalid_universe_domain_fails_before_reading_source_universe(self):
+        # Verify an invalid caller-supplied universe_domain fails fast without
+        # touching source_credentials.universe_domain (which triggers a metadata
+        # server lookup on uncached compute_engine.Credentials).
+        source_credentials = SourceCredentials()
+        with mock.patch.object(
+            SourceCredentials,
+            "universe_domain",
+            new_callable=mock.PropertyMock,
+            side_effect=AssertionError(
+                "source_credentials.universe_domain should not be accessed"
+            ),
+        ) as mock_universe_domain:
+            with pytest.raises(
+                exceptions.InvalidValue,
+                match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
+            ):
+                self.make_credentials(
+                    source_credentials=source_credentials,
+                    universe_domain="example.com/path",
+                )
+        mock_universe_domain.assert_not_called()
 
     def test_with_quota_project(self):
         creds = self.make_credentials()
@@ -643,19 +688,22 @@ class TestCredentials(object):
 
     @pytest.mark.parametrize(
         "source_cls",
-        [UniverseSourceCredentials, DuckTypedUniverseSourceCredentials],
+        [
+            pytest.param(UniverseSourceCredentials, id="explicit_mixin"),
+            pytest.param(DuckTypedUniverseSourceCredentials, id="duck_typed"),
+        ],
     )
     def test_with_universe_domain_propagates_to_source_credentials(self, source_cls):
         source_credentials = source_cls()
         creds = self.make_credentials(
-            source_credentials=source_credentials, quota_project_id="project-foo"
+            source_credentials=source_credentials, quota_project_id=QUOTA_PROJECT_ID
         )
 
         custom = creds.with_universe_domain("example.com")
 
         assert custom.universe_domain == "example.com"
         assert custom._source_credentials.universe_domain == "example.com"
-        assert custom.quota_project_id == "project-foo"
+        assert custom.quota_project_id == QUOTA_PROJECT_ID
         assert custom._sts_client._token_exchange_endpoint == (
             "https://sts.example.com/v1/token"
         )
@@ -673,27 +721,70 @@ class TestCredentials(object):
         )
         assert creds.universe_domain == "Example.Com"
 
-    def test_with_universe_domain_non_cloneable_source_credentials(self):
+    @pytest.mark.parametrize("bad_universe", conftest.INVALID_UNIVERSE_DOMAINS)
+    def test_with_universe_domain_invalid_fails_before_propagating(self, bad_universe):
+        # Verify invalid inputs fail in with_universe_domain() before calling
+        # source_credentials.with_universe_domain().
+        source_credentials = UniverseSourceCredentials(universe_domain="example.com")
+        creds = self.make_credentials(source_credentials=source_credentials)
+
+        with mock.patch.object(
+            source_credentials,
+            "with_universe_domain",
+            wraps=source_credentials.with_universe_domain,
+        ) as spy_with_universe:
+            with pytest.raises(
+                exceptions.InvalidValue,
+                match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
+            ):
+                creds.with_universe_domain(bad_universe)
+
+        spy_with_universe.assert_not_called()
+
+    def test_with_universe_domain_none_on_non_cloneable_source_raises(self):
+        # Verify with_universe_domain(None) is rejected even though __init__
+        # allows universe_domain=None to mean "inherit from source".
         source_credentials = SourceCredentials(universe_domain="example.com")
         creds = self.make_credentials(source_credentials=source_credentials)
 
-        # Matching universe succeeds.
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
+        ):
+            creds.with_universe_domain(None)
+
+    def test_with_universe_domain_non_cloneable_source_matching_universe(self):
+        # Verify a non-cloneable source still succeeds when target matches.
+        source_credentials = SourceCredentials(universe_domain="example.com")
+        creds = self.make_credentials(source_credentials=source_credentials)
+
         same = creds.with_universe_domain("example.com")
+
         assert same.universe_domain == "example.com"
 
-        # Mismatched universe raises InvalidValue.
-        with pytest.raises(
-            exceptions.InvalidValue,
-            match="does not match the expected universe domain",
-        ):
-            creds.with_universe_domain("other.example.com")
+    @pytest.mark.parametrize(
+        ("target_universe", "error_match"),
+        [
+            pytest.param(
+                "other.example.com",
+                "does not match the expected universe domain",
+                id="mismatched_universe",
+            ),
+            pytest.param(
+                "",
+                conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
+                id="empty_universe",
+            ),
+        ],
+    )
+    def test_with_universe_domain_non_cloneable_source_invalid_raises(
+        self, target_universe, error_match
+    ):
+        source_credentials = SourceCredentials(universe_domain="example.com")
+        creds = self.make_credentials(source_credentials=source_credentials)
 
-        # Invalid universe raises InvalidValue.
-        with pytest.raises(
-            exceptions.InvalidValue,
-            match="Universe domain must be a valid non-empty domain string.",
-        ):
-            creds.with_universe_domain("")
+        with pytest.raises(exceptions.InvalidValue, match=error_match):
+            creds.with_universe_domain(target_universe)
 
     @mock.patch("google.auth._helpers.utcnow", return_value=datetime.datetime.min)
     def test_refresh_on_custom_universe(self, unused_utcnow):

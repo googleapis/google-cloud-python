@@ -33,6 +33,7 @@ from google.auth import (
 from google.auth import credentials as base_credentials
 from google.auth.compute_engine import credentials
 from google.auth.transport import _http_client, requests
+from tests import conftest
 
 SAMPLE_ID_TOKEN_EXP = 1584393400
 
@@ -264,35 +265,67 @@ class TestCredentials(object):
         assert creds.universe_domain == "universe_domain"
         assert creds._universe_domain_cached
 
-    @pytest.mark.parametrize("bad_universe", [None, "", "   ", "example.com/path"])
+    @pytest.mark.parametrize("bad_universe", conftest.INVALID_UNIVERSE_DOMAINS)
     def test_with_universe_domain_invalid(self, bad_universe):
         with pytest.raises(
             exceptions.InvalidValue,
-            match="Universe domain must be a valid non-empty domain string.",
+            match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
         ):
             self.credentials.with_universe_domain(bad_universe)
 
-    def test_with_universe_domain_resets_rab_state(self):
+    @pytest.mark.parametrize(
+        "clone_fn",
+        [
+            pytest.param(
+                lambda creds: creds.with_quota_project("project-foo"),
+                id="with_quota_project",
+            ),
+            pytest.param(
+                lambda creds: creds.with_scopes(["one"]),
+                id="with_scopes",
+            ),
+            pytest.param(
+                lambda creds: creds.with_universe_domain("googleapis.com"),
+                id="with_universe_domain_default",
+            ),
+            pytest.param(
+                lambda creds: creds.with_universe_domain("GoogleApis.Com"),
+                id="with_universe_domain_mixed_case",
+            ),
+        ],
+    )
+    def test_clone_preserves_rab_state_in_default_universe(self, clone_fn):
         default_creds = credentials.Credentials(universe_domain="googleapis.com")
-        default_creds._rab_manager._data = mock.sentinel.rab_data
+        rab_data = conftest.make_regional_access_boundary_data()
+        default_creds._rab_manager._data = rab_data
         default_creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
 
-        # Staying in the default universe preserves RAB state and blocking config.
-        for cloned in (
-            default_creds._make_copy(),
-            default_creds.with_quota_project("project-foo"),
-            default_creds.with_scopes(["one"]),
-            default_creds.with_universe_domain("googleapis.com"),
-        ):
-            assert cloned._rab_manager._data == mock.sentinel.rab_data
-            assert (
-                cloned._rab_manager._use_blocking_regional_access_boundary_lookup
-                is True
-            )
-            assert cloned._rab_manager is not default_creds._rab_manager
+        cloned = clone_fn(default_creds)
 
-        # Switching to a non-default universe starts with fresh RAB state.
+        assert cloned._rab_manager._data == rab_data
+        assert cloned._rab_manager._use_blocking_regional_access_boundary_lookup is True
+        assert cloned._rab_manager is not default_creds._rab_manager
+
+    def test_with_trust_boundary_returns_copy_preserving_rab_state(self):
+        default_creds = credentials.Credentials(universe_domain="googleapis.com")
+        rab_data = conftest.make_regional_access_boundary_data()
+        default_creds._rab_manager._data = rab_data
+        default_creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+        with pytest.warns(DeprecationWarning):
+            cloned = default_creds.with_trust_boundary({})
+
+        assert cloned._rab_manager._data == rab_data
+        assert cloned._rab_manager._use_blocking_regional_access_boundary_lookup is True
+        assert cloned._rab_manager is not default_creds._rab_manager
+
+    def test_with_universe_domain_resets_rab_state_for_non_default_universe(self):
+        default_creds = credentials.Credentials(universe_domain="googleapis.com")
+        default_creds._rab_manager._data = conftest.make_regional_access_boundary_data()
+        default_creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
         non_default = default_creds.with_universe_domain("example.com")
+
         assert non_default._rab_manager is not default_creds._rab_manager
         assert non_default._rab_manager._data.encoded_locations is None
         assert non_default._rab_manager._data.expiry is None
@@ -301,12 +334,20 @@ class TestCredentials(object):
             is False
         )
 
-        # Uncached credentials preserve RAB config when cloned without changing universe.
+    def test_clone_uncached_credentials_preserves_rab_state_without_lookup(self):
         uncached = credentials.Credentials()
-        uncached._rab_manager._data = mock.sentinel.rab_data
+        rab_data = conftest.make_regional_access_boundary_data()
+        uncached._rab_manager._data = rab_data
         uncached._rab_manager._use_blocking_regional_access_boundary_lookup = True
-        uncached_copy = uncached.with_quota_project("project-foo")
-        assert uncached_copy._rab_manager._data == mock.sentinel.rab_data
+
+        with mock.patch(
+            "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+            side_effect=AssertionError("metadata server should not be queried"),
+        ) as mock_get_universe:
+            uncached_copy = uncached.with_quota_project("project-foo")
+
+        mock_get_universe.assert_not_called()
+        assert uncached_copy._rab_manager._data == rab_data
         assert (
             uncached_copy._rab_manager._use_blocking_regional_access_boundary_lookup
             is True

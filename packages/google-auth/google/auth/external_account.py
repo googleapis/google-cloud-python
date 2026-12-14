@@ -605,10 +605,7 @@ class Credentials(
         new_cred = self.__class__(**kwargs)
         new_cred._cred_file_path = self._cred_file_path
         new_cred._metrics_options = self._metrics_options
-        # RAB state only applies to the default universe domain, so do not carry
-        # cached RAB data onto credentials targeting another universe.
-        if new_cred.universe_domain.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN:
-            self._copy_regional_access_boundary_manager(new_cred)
+        self._copy_regional_access_boundary_manager(new_cred)
         return new_cred
 
     def _make_copy(self):

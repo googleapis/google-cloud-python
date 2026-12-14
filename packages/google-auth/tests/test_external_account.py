@@ -32,6 +32,7 @@ from google.auth.credentials import (
     CredentialsWithUniverseDomain,
     TokenState,
 )
+from tests import conftest
 
 IMPERSONATE_ACCESS_TOKEN_REQUEST_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version> auth-request-type/at cred-type/imp"
 LANG_LIBRARY_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version>"
@@ -566,7 +567,7 @@ class TestCredentials(object):
             == "https://cloudresourcemanager.dummy_universe.com/v1/projects/"
         )
 
-    def test_with_universe_domain_rebuilds_template_token_url_and_sts_client(self):
+    def test_with_universe_domain_rebuilds_template_token_url_and_refreshes(self):
         credentials = CredentialsImpl(
             audience=self.AUDIENCE,
             subject_token_type=self.SUBJECT_TOKEN_TYPE,
@@ -602,8 +603,17 @@ class TestCredentials(object):
         custom.refresh(request)
         assert request.call_args[1]["url"] == "https://sts.example.com/v1/token"
 
-        # Chaining with_universe_domain again re-formats from _raw_token_url.
-        other = custom.with_universe_domain("other.example.com")
+    def test_with_universe_domain_chained_reformats_template_token_url(self):
+        # Chaining with_universe_domain re-formats from _raw_token_url each time.
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url=external_account._DEFAULT_TOKEN_URL,
+            credential_source=self.CREDENTIAL_SOURCE,
+        )
+        other = credentials.with_universe_domain("example.com").with_universe_domain(
+            "other.example.com"
+        )
         assert other._token_url == "https://sts.other.example.com/v1/token"
         assert (
             other._sts_client._token_exchange_endpoint
@@ -614,35 +624,77 @@ class TestCredentials(object):
             == "https://cloudresourcemanager.other.example.com/v1/projects/"
         )
 
-    @pytest.mark.parametrize("bad_universe", [None, "", "   ", "example.com/path"])
+    def test_with_universe_domain_rebuilds_custom_template_token_url(self):
+        # Verify custom {universe_domain} templates (not just _DEFAULT_TOKEN_URL)
+        # are formatted and re-formatted when switching universes.
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url="https://custom-sts.{universe_domain}/v1/token",
+            credential_source=self.CREDENTIAL_SOURCE,
+        )
+        assert credentials._token_url == "https://custom-sts.googleapis.com/v1/token"
+
+        custom = credentials.with_universe_domain("example.com")
+        assert custom._token_url == "https://custom-sts.example.com/v1/token"
+        assert (
+            custom._sts_client._token_exchange_endpoint
+            == "https://custom-sts.example.com/v1/token"
+        )
+
+    @pytest.mark.parametrize("bad_universe", conftest.INVALID_UNIVERSE_DOMAINS)
     def test_with_universe_domain_invalid(self, bad_universe):
         credentials = self.make_credentials()
         with pytest.raises(
             exceptions.InvalidValue,
-            match="Universe domain must be a valid non-empty domain string.",
+            match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
         ):
             credentials.with_universe_domain(bad_universe)
 
-    def test_copy_regional_access_boundary_manager_state_and_config(self):
+    @pytest.mark.parametrize(
+        "clone_fn",
+        [
+            pytest.param(
+                lambda creds, scopes: creds.with_quota_project("project-foo"),
+                id="with_quota_project",
+            ),
+            pytest.param(
+                lambda creds, scopes: creds.with_scopes(scopes),
+                id="with_scopes",
+            ),
+            pytest.param(
+                lambda creds, scopes: creds.with_universe_domain(
+                    DEFAULT_UNIVERSE_DOMAIN
+                ),
+                id="with_universe_domain_default",
+            ),
+            pytest.param(
+                lambda creds, scopes: creds.with_universe_domain("GoogleApis.Com"),
+                id="with_universe_domain_mixed_case",
+            ),
+        ],
+    )
+    def test_copy_regional_access_boundary_manager_preserves_state_in_default_universe(
+        self, clone_fn
+    ):
         credentials = self.make_credentials()
-        credentials._rab_manager._data = mock.sentinel.rab_data
+        rab_data = conftest.make_regional_access_boundary_data()
+        credentials._rab_manager._data = rab_data
         credentials._rab_manager._use_blocking_regional_access_boundary_lookup = True
 
-        # Staying in the default universe preserves RAB state and blocking config.
-        for cloned in (
-            credentials.with_quota_project("project-foo"),
-            credentials.with_scopes(self.SCOPES),
-            credentials.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN),
-        ):
-            assert cloned._rab_manager._data == mock.sentinel.rab_data
-            assert (
-                cloned._rab_manager._use_blocking_regional_access_boundary_lookup
-                is True
-            )
-            assert cloned._rab_manager is not credentials._rab_manager
+        cloned = clone_fn(credentials, self.SCOPES)
 
-        # Switching to a non-default universe starts with empty RAB state.
+        assert cloned._rab_manager._data == rab_data
+        assert cloned._rab_manager._use_blocking_regional_access_boundary_lookup is True
+        assert cloned._rab_manager is not credentials._rab_manager
+
+    def test_with_universe_domain_resets_rab_state_for_non_default_universe(self):
+        credentials = self.make_credentials()
+        credentials._rab_manager._data = conftest.make_regional_access_boundary_data()
+        credentials._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
         non_default = credentials.with_universe_domain("dummy_universe.com")
+
         assert non_default._rab_manager is not credentials._rab_manager
         assert non_default._rab_manager._data.encoded_locations is None
         assert non_default._rab_manager._data.expiry is None

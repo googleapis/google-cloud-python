@@ -20,6 +20,7 @@ from unittest import mock
 import pytest  # type: ignore
 
 from google.auth import (
+    _helpers,
     environment_vars,
     exceptions,
     external_account_authorized_user,
@@ -29,6 +30,7 @@ from google.auth.credentials import (
     DEFAULT_UNIVERSE_DOMAIN,
     CredentialsWithUniverseDomain,
 )
+from tests import conftest
 
 TOKEN_URL = "https://sts.googleapis.com/v1/token"
 TOKEN_INFO_URL = "https://sts.googleapis.com/v1/introspect"
@@ -573,23 +575,32 @@ class TestCredentials(object):
         assert new_creds._quota_project_id == QUOTA_PROJECT_ID
         assert new_creds.universe_domain == FAKE_UNIVERSE_DOMAIN
 
-        # Staying in the same universe preserves cached token and expiry.
-        same_universe = creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
-        assert same_universe.token == ACCESS_TOKEN
-        assert same_universe.expiry == NOW
+        # Staying in the same universe (case-insensitively) preserves cached token and expiry.
+        for target_universe in (DEFAULT_UNIVERSE_DOMAIN, "GoogleApis.Com"):
+            same_universe = creds.with_universe_domain(target_universe)
+            assert same_universe.token == ACCESS_TOKEN
+            assert same_universe.expiry == NOW
 
-    def test_with_universe_domain_token_only_raises(self):
-        future_expiry = datetime.datetime.now(datetime.timezone.utc).replace(
-            tzinfo=None
-        ) + datetime.timedelta(hours=1)
+    def test_with_universe_domain_token_only(self, monkeypatch):
+        # Use deterministic NOW clock and verify token-only credentials keep their
+        # token on the same universe, but reject switching universes.
+        monkeypatch.setattr(_helpers, "utcnow", lambda: NOW)
+        future_expiry = NOW + datetime.timedelta(hours=1)
         creds = external_account_authorized_user.Credentials(
             token=ACCESS_TOKEN,
             expiry=future_expiry,
         )
-        with pytest.raises(exceptions.InvalidOperation):
+        same_universe = creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+        assert same_universe.token == ACCESS_TOKEN
+        assert same_universe.expiry == future_expiry
+
+        with pytest.raises(
+            exceptions.InvalidOperation,
+            match=r"Token should be created with fields to make it valid",
+        ):
             creds.with_universe_domain(FAKE_UNIVERSE_DOMAIN)
 
-    def test_with_universe_domain_rebuilds_template_token_url_and_sts_client(self):
+    def test_with_universe_domain_rebuilds_template_token_url_and_refreshes(self):
         creds = self.make_credentials(
             token_url="https://sts.{universe_domain}/v1/oauth/token",
         )
@@ -619,43 +630,73 @@ class TestCredentials(object):
         custom.refresh(request)
         assert request.call_args[1]["url"] == "https://sts.example.com/v1/oauth/token"
 
-        # Chained with_universe_domain re-formats from _raw_token_url.
-        other = custom.with_universe_domain("other.example.com")
+    def test_with_universe_domain_chained_reformats_template_token_url(self):
+        # Chained with_universe_domain re-formats from _raw_token_url each time.
+        creds = self.make_credentials(
+            token_url="https://sts.{universe_domain}/v1/oauth/token",
+        )
+        other = creds.with_universe_domain("example.com").with_universe_domain(
+            "other.example.com"
+        )
         assert other.token_url == "https://sts.other.example.com/v1/oauth/token"
         assert (
             other._sts_client._token_exchange_endpoint
             == "https://sts.other.example.com/v1/oauth/token"
         )
 
-    @pytest.mark.parametrize("bad_universe", [None, "", "   ", "example.com/path"])
+    @pytest.mark.parametrize("bad_universe", conftest.INVALID_UNIVERSE_DOMAINS)
     def test_with_universe_domain_invalid(self, bad_universe):
         creds = self.make_credentials()
         with pytest.raises(
             exceptions.InvalidValue,
-            match="Universe domain must be a valid non-empty domain string.",
+            match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
         ):
             creds.with_universe_domain(bad_universe)
 
-    def test_with_universe_domain_resets_rab_state(self):
+    @pytest.mark.parametrize(
+        "clone_fn",
+        [
+            pytest.param(
+                lambda creds: creds.with_quota_project(QUOTA_PROJECT_ID),
+                id="with_quota_project",
+            ),
+            pytest.param(
+                lambda creds: creds.with_token_uri(
+                    "https://sts.googleapis.com/v1/oauth/token"
+                ),
+                id="with_token_uri",
+            ),
+            pytest.param(
+                lambda creds: creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN),
+                id="with_universe_domain_default",
+            ),
+            pytest.param(
+                lambda creds: creds.with_universe_domain("GoogleApis.Com"),
+                id="with_universe_domain_mixed_case",
+            ),
+        ],
+    )
+    def test_copy_regional_access_boundary_manager_preserves_state_in_default_universe(
+        self, clone_fn
+    ):
         creds = self.make_credentials()
-        creds._rab_manager._data = mock.sentinel.rab_data
+        rab_data = conftest.make_regional_access_boundary_data()
+        creds._rab_manager._data = rab_data
         creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
 
-        # Staying in default universe preserves RAB state and blocking config.
-        for cloned in (
-            creds.with_quota_project(QUOTA_PROJECT_ID),
-            creds.with_token_uri("https://sts.googleapis.com/v1/oauth/token"),
-            creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN),
-        ):
-            assert cloned._rab_manager._data == mock.sentinel.rab_data
-            assert (
-                cloned._rab_manager._use_blocking_regional_access_boundary_lookup
-                is True
-            )
-            assert cloned._rab_manager is not creds._rab_manager
+        cloned = clone_fn(creds)
 
-        # Switching to a non-default universe starts with fresh RAB state.
+        assert cloned._rab_manager._data == rab_data
+        assert cloned._rab_manager._use_blocking_regional_access_boundary_lookup is True
+        assert cloned._rab_manager is not creds._rab_manager
+
+    def test_with_universe_domain_resets_rab_state_for_non_default_universe(self):
+        creds = self.make_credentials()
+        creds._rab_manager._data = conftest.make_regional_access_boundary_data()
+        creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
         non_default = creds.with_universe_domain(FAKE_UNIVERSE_DOMAIN)
+
         assert non_default._rab_manager is not creds._rab_manager
         assert non_default._rab_manager._data.encoded_locations is None
         assert non_default._rab_manager._data.expiry is None
