@@ -4694,10 +4694,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {},
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -4731,10 +4733,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {"contentType": "text/plain"},
         }
         expected_query_params = {"userProject": user_project}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=timeout,
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -4773,10 +4777,12 @@ class Test_Blob(unittest.TestCase):
             },
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=retry,
             _target_object=destination,
@@ -4822,10 +4828,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {},
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -4884,10 +4892,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {},
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -4920,10 +4930,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {},
         }
         expected_query_params = {"ifGenerationMatch": generation_number}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -4972,10 +4984,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {},
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -5046,10 +5060,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {},
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -5088,10 +5104,58 @@ class Test_Blob(unittest.TestCase):
             "destination": {},
         }
         expected_query_params = {"ifMetagenerationMatch": metageneration_number}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
+            _target_object=destination,
+        )
+
+    def test_compose_w_encryption_key(self):
+        source_1_name = "source-1"
+        source_2_name = "source-2"
+        destination_name = "destination"
+        key = b"01234567890123456789012345678901"  # 32 bytes
+        key_b64 = base64.b64encode(key).rstrip().decode("ascii")
+        key_hash = hashlib.sha256(key).digest()
+        key_hash_b64 = base64.b64encode(key_hash).rstrip().decode("ascii")
+        api_response = {"etag": "DEADBEEF"}
+        client = mock.Mock(spec=["_post_resource"])
+        client._post_resource.return_value = api_response
+        bucket = _Bucket(client=client)
+        source_1 = self._make_one(source_1_name, bucket=bucket)
+        source_2 = self._make_one(source_2_name, bucket=bucket)
+        destination = self._make_one(
+            destination_name, bucket=bucket, encryption_key=key
+        )
+
+        destination.compose(sources=[source_1, source_2])
+
+        self.assertEqual(destination.etag, "DEADBEEF")
+
+        expected_path = f"/b/name/o/{destination_name}/compose"
+        expected_data = {
+            "sourceObjects": [
+                {"name": source_1.name, "generation": source_1.generation},
+                {"name": source_2.name, "generation": source_2.generation},
+            ],
+            "destination": {},
+        }
+        expected_query_params = {}
+        expected_headers = {
+            "X-Goog-Encryption-Algorithm": "AES256",
+            "X-Goog-Encryption-Key": key_b64,
+            "X-Goog-Encryption-Key-Sha256": key_hash_b64,
+        }
+        client._post_resource.assert_called_once_with(
+            expected_path,
+            expected_data,
+            query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -5125,10 +5189,12 @@ class Test_Blob(unittest.TestCase):
             "deleteSourceObjects": delete_source_objects,
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
@@ -5170,10 +5236,12 @@ class Test_Blob(unittest.TestCase):
             "destination": {"contexts": {"custom": {"foo": {"value": "bar"}}}},
         }
         expected_query_params = {}
+        expected_headers = {}
         client._post_resource.assert_called_once_with(
             expected_path,
             expected_data,
             query_params=expected_query_params,
+            headers=expected_headers,
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY_IF_GENERATION_SPECIFIED,
             _target_object=destination,
