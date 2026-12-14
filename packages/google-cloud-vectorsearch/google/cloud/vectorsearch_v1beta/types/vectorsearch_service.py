@@ -193,9 +193,7 @@ class DenseVectorField(proto.Message):
             Dimensionality of the vector field.
         vertex_embedding_config (google.cloud.vectorsearch_v1beta.types.VertexEmbeddingConfig):
             Optional. Configuration for generating
-            embeddings for the vector field. If not
-            specified, the embedding field must be populated
-            in the DataObject.
+            embeddings for the vector field.
     """
 
     dimensions: int = proto.Field(

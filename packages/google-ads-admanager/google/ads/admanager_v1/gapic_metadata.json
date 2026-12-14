@@ -5,34 +5,68 @@
   "protoPackage": "google.ads.admanager.v1",
   "schema": "1.0",
   "services": {
-    "AdBreakService": {
+    "AdCategoryService": {
       "clients": {
         "rest": {
-          "libraryClient": "AdBreakServiceClient",
+          "libraryClient": "AdCategoryServiceClient",
           "rpcs": {
-            "CreateAdBreak": {
+            "GetAdCategory": {
               "methods": [
-                "create_ad_break"
+                "get_ad_category"
               ]
             },
-            "DeleteAdBreak": {
+            "ListAdCategories": {
               "methods": [
-                "delete_ad_break"
+                "list_ad_categories"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "AdProductService": {
+      "clients": {
+        "rest": {
+          "libraryClient": "AdProductServiceClient",
+          "rpcs": {
+            "BatchArchiveAdProducts": {
+              "methods": [
+                "batch_archive_ad_products"
               ]
             },
-            "GetAdBreak": {
+            "BatchCreateAdProducts": {
               "methods": [
-                "get_ad_break"
+                "batch_create_ad_products"
               ]
             },
-            "ListAdBreaks": {
+            "BatchUnarchiveAdProducts": {
               "methods": [
-                "list_ad_breaks"
+                "batch_unarchive_ad_products"
               ]
             },
-            "UpdateAdBreak": {
+            "BatchUpdateAdProducts": {
               "methods": [
-                "update_ad_break"
+                "batch_update_ad_products"
+              ]
+            },
+            "CreateAdProduct": {
+              "methods": [
+                "create_ad_product"
+              ]
+            },
+            "GetAdProduct": {
+              "methods": [
+                "get_ad_product"
+              ]
+            },
+            "ListAdProducts": {
+              "methods": [
+                "list_ad_products"
+              ]
+            },
+            "UpdateAdProduct": {
+              "methods": [
+                "update_ad_product"
               ]
             }
           }
@@ -376,6 +410,25 @@
         }
       }
     },
+    "BidderService": {
+      "clients": {
+        "rest": {
+          "libraryClient": "BidderServiceClient",
+          "rpcs": {
+            "GetBidder": {
+              "methods": [
+                "get_bidder"
+              ]
+            },
+            "ListBidders": {
+              "methods": [
+                "list_bidders"
+              ]
+            }
+          }
+        }
+      }
+    },
     "BreakTemplateService": {
       "clients": {
         "rest": {
@@ -529,11 +582,6 @@
             "BatchCreateChildPublishers": {
               "methods": [
                 "batch_create_child_publishers"
-              ]
-            },
-            "BatchRejectChildPublishers": {
-              "methods": [
-                "batch_reject_child_publishers"
               ]
             },
             "BatchRenegotiateChildPublisherAgreements": {
@@ -1284,6 +1332,44 @@
         }
       }
     },
+    "ExchangeAdvertiserService": {
+      "clients": {
+        "rest": {
+          "libraryClient": "ExchangeAdvertiserServiceClient",
+          "rpcs": {
+            "GetExchangeAdvertiser": {
+              "methods": [
+                "get_exchange_advertiser"
+              ]
+            },
+            "ListExchangeAdvertisers": {
+              "methods": [
+                "list_exchange_advertisers"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "ExchangeBrandService": {
+      "clients": {
+        "rest": {
+          "libraryClient": "ExchangeBrandServiceClient",
+          "rpcs": {
+            "GetExchangeBrand": {
+              "methods": [
+                "get_exchange_brand"
+              ]
+            },
+            "ListExchangeBrands": {
+              "methods": [
+                "list_exchange_brands"
+              ]
+            }
+          }
+        }
+      }
+    },
     "ForecastAdjustmentService": {
       "clients": {
         "rest": {
@@ -1524,19 +1610,9 @@
                 "batch_release_line_items"
               ]
             },
-            "BatchReserveAndOverbookLineItems": {
-              "methods": [
-                "batch_reserve_and_overbook_line_items"
-              ]
-            },
             "BatchReserveLineItems": {
               "methods": [
                 "batch_reserve_line_items"
-              ]
-            },
-            "BatchResumeAndOverbookLineItems": {
-              "methods": [
-                "batch_resume_and_overbook_line_items"
               ]
             },
             "BatchResumeLineItems": {
@@ -1882,11 +1958,6 @@
         "rest": {
           "libraryClient": "OrderServiceClient",
           "rpcs": {
-            "BatchApproveAndOverbookOrders": {
-              "methods": [
-                "batch_approve_and_overbook_orders"
-              ]
-            },
             "BatchApproveOrders": {
               "methods": [
                 "batch_approve_orders"
@@ -1927,11 +1998,6 @@
                 "batch_pause_orders"
               ]
             },
-            "BatchResumeAndOverbookOrders": {
-              "methods": [
-                "batch_resume_and_overbook_orders"
-              ]
-            },
             "BatchResumeOrders": {
               "methods": [
                 "batch_resume_orders"
@@ -1950,11 +2016,6 @@
             "BatchSubmitOrdersForApproval": {
               "methods": [
                 "batch_submit_orders_for_approval"
-              ]
-            },
-            "BatchSubmitOrdersForApprovalAndOverbook": {
-              "methods": [
-                "batch_submit_orders_for_approval_and_overbook"
               ]
             },
             "BatchSubmitOrdersForApprovalWithoutReservationChanges": {
@@ -2069,6 +2130,50 @@
         }
       }
     },
+    "PricingRuleService": {
+      "clients": {
+        "rest": {
+          "libraryClient": "PricingRuleServiceClient",
+          "rpcs": {
+            "BatchActivatePricingRules": {
+              "methods": [
+                "batch_activate_pricing_rules"
+              ]
+            },
+            "BatchDeactivatePricingRules": {
+              "methods": [
+                "batch_deactivate_pricing_rules"
+              ]
+            },
+            "BatchEnableTargetCpmPricingRules": {
+              "methods": [
+                "batch_enable_target_cpm_pricing_rules"
+              ]
+            },
+            "CreatePricingRule": {
+              "methods": [
+                "create_pricing_rule"
+              ]
+            },
+            "GetPricingRule": {
+              "methods": [
+                "get_pricing_rule"
+              ]
+            },
+            "ListPricingRules": {
+              "methods": [
+                "list_pricing_rules"
+              ]
+            },
+            "UpdatePricingRule": {
+              "methods": [
+                "update_pricing_rule"
+              ]
+            }
+          }
+        }
+      }
+    },
     "PrivateAuctionDealService": {
       "clients": {
         "rest": {
@@ -2140,6 +2245,75 @@
             "ListProgrammaticBuyers": {
               "methods": [
                 "list_programmatic_buyers"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "ProposalLineItemService": {
+      "clients": {
+        "rest": {
+          "libraryClient": "ProposalLineItemServiceClient",
+          "rpcs": {
+            "BatchArchiveProposalLineItems": {
+              "methods": [
+                "batch_archive_proposal_line_items"
+              ]
+            },
+            "BatchCreateProposalLineItems": {
+              "methods": [
+                "batch_create_proposal_line_items"
+              ]
+            },
+            "BatchPauseProposalLineItems": {
+              "methods": [
+                "batch_pause_proposal_line_items"
+              ]
+            },
+            "BatchReleaseProposalLineItems": {
+              "methods": [
+                "batch_release_proposal_line_items"
+              ]
+            },
+            "BatchReserveProposalLineItems": {
+              "methods": [
+                "batch_reserve_proposal_line_items"
+              ]
+            },
+            "BatchResumeProposalLineItems": {
+              "methods": [
+                "batch_resume_proposal_line_items"
+              ]
+            },
+            "BatchUnarchiveProposalLineItems": {
+              "methods": [
+                "batch_unarchive_proposal_line_items"
+              ]
+            },
+            "BatchUpdateProposalLineItems": {
+              "methods": [
+                "batch_update_proposal_line_items"
+              ]
+            },
+            "CreateProposalLineItem": {
+              "methods": [
+                "create_proposal_line_item"
+              ]
+            },
+            "GetProposalLineItem": {
+              "methods": [
+                "get_proposal_line_item"
+              ]
+            },
+            "ListProposalLineItems": {
+              "methods": [
+                "list_proposal_line_items"
+              ]
+            },
+            "UpdateProposalLineItem": {
+              "methods": [
+                "update_proposal_line_item"
               ]
             }
           }

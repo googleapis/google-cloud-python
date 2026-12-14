@@ -16,8 +16,8 @@ version: v0.58.0
 repo: googleapis/google-cloud-python
 sources:
   googleapis:
-    commit: 7fc226ea1398cc6fc87ec859e796d169ac945f7b
-    sha256: 2506ab85f6ee37a4e282e340b5681bc6fc143f758e119b4d95762ea705fb6fe5
+    commit: 6567f8c52f3efe3d02fa971c9233c2a0c7fca190
+    sha256: 19fd3405575e113d85af9be4d38d3aed20f9bbd9b67a965f6695b4c6744e4239
 tools:
   pip:
     - name: black

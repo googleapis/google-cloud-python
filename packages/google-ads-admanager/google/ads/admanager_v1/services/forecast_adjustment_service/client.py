@@ -1714,7 +1714,8 @@ class ForecastAdjustmentServiceClient(metaclass=ForecastAdjustmentServiceClientM
                 should not be set.
             names (MutableSequence[str]):
                 Required. The resource names of the
-                ``ForecastAdjustment`` objects to activate.
+                ``ForecastAdjustment`` objects to activate. Format:
+                ``networks/{network_code}/forecastAdjustments/{forecastAdjustmentId}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1844,7 +1845,8 @@ class ForecastAdjustmentServiceClient(metaclass=ForecastAdjustmentServiceClientM
                 should not be set.
             names (MutableSequence[str]):
                 Required. The resource names of the
-                ``ForecastAdjustment`` objects to deactivate.
+                ``ForecastAdjustment`` objects to deactivate. Format:
+                ``networks/{network_code}/forecastAdjustments/{forecastAdjustmentId}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this

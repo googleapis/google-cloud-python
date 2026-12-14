@@ -1845,193 +1845,6 @@ def test_batch_approve_orders_rest_flattened_error(transport: str = "rest"):
         )
 
 
-def test_batch_approve_and_overbook_orders_rest_use_cached_wrapped_rpc():
-    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
-    # instead of constructing them on each call
-    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
-        client = OrderServiceClient(
-            credentials=ga_credentials.AnonymousCredentials(),
-            transport="rest",
-        )
-
-        # Should wrap all calls on client creation
-        assert wrapper_fn.call_count > 0
-        wrapper_fn.reset_mock()
-
-        # Ensure method has been cached
-        assert (
-            client._transport.batch_approve_and_overbook_orders
-            in client._transport._wrapped_methods
-        )
-
-        # Replace cached wrapped function with mock
-        mock_rpc = mock.Mock()
-        mock_rpc.return_value.name = (
-            "foo"  # operation_request.operation in compute client(s) expect a string.
-        )
-        client._transport._wrapped_methods[
-            client._transport.batch_approve_and_overbook_orders
-        ] = mock_rpc
-
-        request = {}
-        client.batch_approve_and_overbook_orders(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert mock_rpc.call_count == 1
-
-        client.batch_approve_and_overbook_orders(request)
-
-        # Establish that a new wrapper was not created for this call
-        assert wrapper_fn.call_count == 0
-        assert mock_rpc.call_count == 2
-
-
-def test_batch_approve_and_overbook_orders_rest_required_fields(
-    request_type=order_service.BatchApproveAndOverbookOrdersRequest,
-):
-    transport_class = transports.OrderServiceRestTransport
-
-    request_init = {}
-    request_init["parent"] = ""
-    request_init["names"] = ""
-    request = request_type(**request_init)
-    pb_request = request_type.pb(request)
-    jsonified_request = json.loads(
-        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
-    )
-
-    # verify fields with default values are dropped
-
-    default_values = getattr(
-        transport_class._BaseBatchApproveAndOverbookOrders,
-        "_BaseBatchApproveAndOverbookOrders__REQUIRED_FIELDS_DEFAULT_VALUES",
-        {},
-    )
-    unset_fields = {
-        k: v for k, v in default_values.items() if k not in jsonified_request
-    }
-    jsonified_request.update(unset_fields)
-
-    # verify required fields with default values are now present
-
-    jsonified_request["parent"] = "parent_value"
-    jsonified_request["names"] = "names_value"
-
-    # verify required fields with non-default values are left alone
-    assert "parent" in jsonified_request
-    assert jsonified_request["parent"] == "parent_value"
-    assert "names" in jsonified_request
-    assert jsonified_request["names"] == "names_value"
-
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-    request = request_type(**request_init)
-
-    # Designate an appropriate value for the returned response.
-    return_value = order_service.BatchApproveAndOverbookOrdersResponse()
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(Session, "request") as req:
-        # We need to mock transcode() because providing default values
-        # for required fields will fail the real version if the http_options
-        # expect actual values for those fields.
-        with mock.patch.object(path_template, "transcode") as transcode:
-            # A uri without fields and an empty body will force all the
-            # request fields to show up in the query_params.
-            pb_request = request_type.pb(request)
-            transcode_result = {
-                "uri": "v1/sample_method",
-                "method": "post",
-                "query_params": pb_request,
-            }
-            transcode_result["body"] = pb_request
-            transcode.return_value = transcode_result
-
-            response_value = Response()
-            response_value.status_code = 200
-
-            # Convert return value to protobuf type
-            return_value = order_service.BatchApproveAndOverbookOrdersResponse.pb(
-                return_value
-            )
-            json_return_value = json_format.MessageToJson(return_value)
-
-            response_value._content = json_return_value.encode("UTF-8")
-            req.return_value = response_value
-            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-            response = client.batch_approve_and_overbook_orders(request)
-
-            expected_params = [("$alt", "json;enum-encoding=int")]
-            actual_params = req.call_args.kwargs["params"]
-            assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_approve_and_overbook_orders_rest_flattened():
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = order_service.BatchApproveAndOverbookOrdersResponse()
-
-        # get arguments that satisfy an http rule for this method
-        sample_request = {"parent": "networks/sample1"}
-
-        # get truthy value for each flattened field
-        mock_args = dict(
-            parent="parent_value",
-            names=["names_value"],
-        )
-        mock_args.update(sample_request)
-
-        # Wrap the value into a proper Response obj
-        response_value = Response()
-        response_value.status_code = 200
-        # Convert return value to protobuf type
-        return_value = order_service.BatchApproveAndOverbookOrdersResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value._content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-        client.batch_approve_and_overbook_orders(**mock_args)
-
-        # Establish that the underlying call was made with the expected
-        # request object values.
-        assert len(req.mock_calls) == 1
-        _, args, _ = req.mock_calls[0]
-        assert path_template.validate(
-            "%s/v1/{parent=networks/*}/orders:batchApproveAndOverbook"
-            % client.transport._host,
-            args[1],
-        )
-
-
-def test_batch_approve_and_overbook_orders_rest_flattened_error(
-    transport: str = "rest",
-):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport=transport,
-    )
-
-    # Attempting to call a method with both a request object and flattened
-    # fields is an error.
-    with pytest.raises(ValueError):
-        client.batch_approve_and_overbook_orders(
-            order_service.BatchApproveAndOverbookOrdersRequest(),
-            parent="parent_value",
-            names=["names_value"],
-        )
-
-
 def test_batch_submit_orders_for_approval_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -2212,195 +2025,6 @@ def test_batch_submit_orders_for_approval_rest_flattened_error(transport: str = 
     with pytest.raises(ValueError):
         client.batch_submit_orders_for_approval(
             order_service.BatchSubmitOrdersForApprovalRequest(),
-            parent="parent_value",
-            names=["names_value"],
-        )
-
-
-def test_batch_submit_orders_for_approval_and_overbook_rest_use_cached_wrapped_rpc():
-    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
-    # instead of constructing them on each call
-    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
-        client = OrderServiceClient(
-            credentials=ga_credentials.AnonymousCredentials(),
-            transport="rest",
-        )
-
-        # Should wrap all calls on client creation
-        assert wrapper_fn.call_count > 0
-        wrapper_fn.reset_mock()
-
-        # Ensure method has been cached
-        assert (
-            client._transport.batch_submit_orders_for_approval_and_overbook
-            in client._transport._wrapped_methods
-        )
-
-        # Replace cached wrapped function with mock
-        mock_rpc = mock.Mock()
-        mock_rpc.return_value.name = (
-            "foo"  # operation_request.operation in compute client(s) expect a string.
-        )
-        client._transport._wrapped_methods[
-            client._transport.batch_submit_orders_for_approval_and_overbook
-        ] = mock_rpc
-
-        request = {}
-        client.batch_submit_orders_for_approval_and_overbook(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert mock_rpc.call_count == 1
-
-        client.batch_submit_orders_for_approval_and_overbook(request)
-
-        # Establish that a new wrapper was not created for this call
-        assert wrapper_fn.call_count == 0
-        assert mock_rpc.call_count == 2
-
-
-def test_batch_submit_orders_for_approval_and_overbook_rest_required_fields(
-    request_type=order_service.BatchSubmitOrdersForApprovalAndOverbookRequest,
-):
-    transport_class = transports.OrderServiceRestTransport
-
-    request_init = {}
-    request_init["parent"] = ""
-    request_init["names"] = ""
-    request = request_type(**request_init)
-    pb_request = request_type.pb(request)
-    jsonified_request = json.loads(
-        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
-    )
-
-    # verify fields with default values are dropped
-
-    default_values = getattr(
-        transport_class._BaseBatchSubmitOrdersForApprovalAndOverbook,
-        "_BaseBatchSubmitOrdersForApprovalAndOverbook__REQUIRED_FIELDS_DEFAULT_VALUES",
-        {},
-    )
-    unset_fields = {
-        k: v for k, v in default_values.items() if k not in jsonified_request
-    }
-    jsonified_request.update(unset_fields)
-
-    # verify required fields with default values are now present
-
-    jsonified_request["parent"] = "parent_value"
-    jsonified_request["names"] = "names_value"
-
-    # verify required fields with non-default values are left alone
-    assert "parent" in jsonified_request
-    assert jsonified_request["parent"] == "parent_value"
-    assert "names" in jsonified_request
-    assert jsonified_request["names"] == "names_value"
-
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-    request = request_type(**request_init)
-
-    # Designate an appropriate value for the returned response.
-    return_value = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse()
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(Session, "request") as req:
-        # We need to mock transcode() because providing default values
-        # for required fields will fail the real version if the http_options
-        # expect actual values for those fields.
-        with mock.patch.object(path_template, "transcode") as transcode:
-            # A uri without fields and an empty body will force all the
-            # request fields to show up in the query_params.
-            pb_request = request_type.pb(request)
-            transcode_result = {
-                "uri": "v1/sample_method",
-                "method": "post",
-                "query_params": pb_request,
-            }
-            transcode_result["body"] = pb_request
-            transcode.return_value = transcode_result
-
-            response_value = Response()
-            response_value.status_code = 200
-
-            # Convert return value to protobuf type
-            return_value = (
-                order_service.BatchSubmitOrdersForApprovalAndOverbookResponse.pb(
-                    return_value
-                )
-            )
-            json_return_value = json_format.MessageToJson(return_value)
-
-            response_value._content = json_return_value.encode("UTF-8")
-            req.return_value = response_value
-            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-            response = client.batch_submit_orders_for_approval_and_overbook(request)
-
-            expected_params = [("$alt", "json;enum-encoding=int")]
-            actual_params = req.call_args.kwargs["params"]
-            assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_submit_orders_for_approval_and_overbook_rest_flattened():
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse()
-
-        # get arguments that satisfy an http rule for this method
-        sample_request = {"parent": "networks/sample1"}
-
-        # get truthy value for each flattened field
-        mock_args = dict(
-            parent="parent_value",
-            names=["names_value"],
-        )
-        mock_args.update(sample_request)
-
-        # Wrap the value into a proper Response obj
-        response_value = Response()
-        response_value.status_code = 200
-        # Convert return value to protobuf type
-        return_value = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value._content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-        client.batch_submit_orders_for_approval_and_overbook(**mock_args)
-
-        # Establish that the underlying call was made with the expected
-        # request object values.
-        assert len(req.mock_calls) == 1
-        _, args, _ = req.mock_calls[0]
-        assert path_template.validate(
-            "%s/v1/{parent=networks/*}/orders:batchSubmitForApprovalAndOverbook"
-            % client.transport._host,
-            args[1],
-        )
-
-
-def test_batch_submit_orders_for_approval_and_overbook_rest_flattened_error(
-    transport: str = "rest",
-):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport=transport,
-    )
-
-    # Attempting to call a method with both a request object and flattened
-    # fields is an error.
-    with pytest.raises(ValueError):
-        client.batch_submit_orders_for_approval_and_overbook(
-            order_service.BatchSubmitOrdersForApprovalAndOverbookRequest(),
             parent="parent_value",
             names=["names_value"],
         )
@@ -2952,191 +2576,6 @@ def test_batch_resume_orders_rest_flattened_error(transport: str = "rest"):
     with pytest.raises(ValueError):
         client.batch_resume_orders(
             order_service.BatchResumeOrdersRequest(),
-            parent="parent_value",
-            names=["names_value"],
-        )
-
-
-def test_batch_resume_and_overbook_orders_rest_use_cached_wrapped_rpc():
-    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
-    # instead of constructing them on each call
-    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
-        client = OrderServiceClient(
-            credentials=ga_credentials.AnonymousCredentials(),
-            transport="rest",
-        )
-
-        # Should wrap all calls on client creation
-        assert wrapper_fn.call_count > 0
-        wrapper_fn.reset_mock()
-
-        # Ensure method has been cached
-        assert (
-            client._transport.batch_resume_and_overbook_orders
-            in client._transport._wrapped_methods
-        )
-
-        # Replace cached wrapped function with mock
-        mock_rpc = mock.Mock()
-        mock_rpc.return_value.name = (
-            "foo"  # operation_request.operation in compute client(s) expect a string.
-        )
-        client._transport._wrapped_methods[
-            client._transport.batch_resume_and_overbook_orders
-        ] = mock_rpc
-
-        request = {}
-        client.batch_resume_and_overbook_orders(request)
-
-        # Establish that the underlying gRPC stub method was called.
-        assert mock_rpc.call_count == 1
-
-        client.batch_resume_and_overbook_orders(request)
-
-        # Establish that a new wrapper was not created for this call
-        assert wrapper_fn.call_count == 0
-        assert mock_rpc.call_count == 2
-
-
-def test_batch_resume_and_overbook_orders_rest_required_fields(
-    request_type=order_service.BatchResumeAndOverbookOrdersRequest,
-):
-    transport_class = transports.OrderServiceRestTransport
-
-    request_init = {}
-    request_init["parent"] = ""
-    request_init["names"] = ""
-    request = request_type(**request_init)
-    pb_request = request_type.pb(request)
-    jsonified_request = json.loads(
-        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
-    )
-
-    # verify fields with default values are dropped
-
-    default_values = getattr(
-        transport_class._BaseBatchResumeAndOverbookOrders,
-        "_BaseBatchResumeAndOverbookOrders__REQUIRED_FIELDS_DEFAULT_VALUES",
-        {},
-    )
-    unset_fields = {
-        k: v for k, v in default_values.items() if k not in jsonified_request
-    }
-    jsonified_request.update(unset_fields)
-
-    # verify required fields with default values are now present
-
-    jsonified_request["parent"] = "parent_value"
-    jsonified_request["names"] = "names_value"
-
-    # verify required fields with non-default values are left alone
-    assert "parent" in jsonified_request
-    assert jsonified_request["parent"] == "parent_value"
-    assert "names" in jsonified_request
-    assert jsonified_request["names"] == "names_value"
-
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-    request = request_type(**request_init)
-
-    # Designate an appropriate value for the returned response.
-    return_value = order_service.BatchResumeAndOverbookOrdersResponse()
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(Session, "request") as req:
-        # We need to mock transcode() because providing default values
-        # for required fields will fail the real version if the http_options
-        # expect actual values for those fields.
-        with mock.patch.object(path_template, "transcode") as transcode:
-            # A uri without fields and an empty body will force all the
-            # request fields to show up in the query_params.
-            pb_request = request_type.pb(request)
-            transcode_result = {
-                "uri": "v1/sample_method",
-                "method": "post",
-                "query_params": pb_request,
-            }
-            transcode_result["body"] = pb_request
-            transcode.return_value = transcode_result
-
-            response_value = Response()
-            response_value.status_code = 200
-
-            # Convert return value to protobuf type
-            return_value = order_service.BatchResumeAndOverbookOrdersResponse.pb(
-                return_value
-            )
-            json_return_value = json_format.MessageToJson(return_value)
-
-            response_value._content = json_return_value.encode("UTF-8")
-            req.return_value = response_value
-            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-            response = client.batch_resume_and_overbook_orders(request)
-
-            expected_params = [("$alt", "json;enum-encoding=int")]
-            actual_params = req.call_args.kwargs["params"]
-            assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_resume_and_overbook_orders_rest_flattened():
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = order_service.BatchResumeAndOverbookOrdersResponse()
-
-        # get arguments that satisfy an http rule for this method
-        sample_request = {"parent": "networks/sample1"}
-
-        # get truthy value for each flattened field
-        mock_args = dict(
-            parent="parent_value",
-            names=["names_value"],
-        )
-        mock_args.update(sample_request)
-
-        # Wrap the value into a proper Response obj
-        response_value = Response()
-        response_value.status_code = 200
-        # Convert return value to protobuf type
-        return_value = order_service.BatchResumeAndOverbookOrdersResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value._content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-
-        client.batch_resume_and_overbook_orders(**mock_args)
-
-        # Establish that the underlying call was made with the expected
-        # request object values.
-        assert len(req.mock_calls) == 1
-        _, args, _ = req.mock_calls[0]
-        assert path_template.validate(
-            "%s/v1/{parent=networks/*}/orders:batchResumeAndOverbook"
-            % client.transport._host,
-            args[1],
-        )
-
-
-def test_batch_resume_and_overbook_orders_rest_flattened_error(transport: str = "rest"):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport=transport,
-    )
-
-    # Attempting to call a method with both a request object and flattened
-    # fields is an error.
-    with pytest.raises(ValueError):
-        client.batch_resume_and_overbook_orders(
-            order_service.BatchResumeAndOverbookOrdersRequest(),
             parent="parent_value",
             names=["names_value"],
         )
@@ -4745,7 +4184,6 @@ def test_get_order_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = order_messages.Order(
             name="name_value",
-            order_id=840,
             display_name="display_name_value",
             programmatic=True,
             trafficker="trafficker_value",
@@ -4757,7 +4195,6 @@ def test_get_order_rest_call_success(request_type):
             effective_teams=["effective_teams_value"],
             creator="creator_value",
             currency_code="currency_code_value",
-            unlimited_end_time=True,
             end_time_unlimited=True,
             external_order_id=1802,
             archived=True,
@@ -4788,7 +4225,6 @@ def test_get_order_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, order_messages.Order)
     assert response.name == "name_value"
-    assert response.order_id == 840
     assert response.display_name == "display_name_value"
     assert response.programmatic is True
     assert response.trafficker == "trafficker_value"
@@ -4800,7 +4236,6 @@ def test_get_order_rest_call_success(request_type):
     assert response.effective_teams == ["effective_teams_value"]
     assert response.creator == "creator_value"
     assert response.currency_code == "currency_code_value"
-    assert response.unlimited_end_time is True
     assert response.end_time_unlimited is True
     assert response.external_order_id == 1802
     assert response.archived is True
@@ -5409,143 +4844,6 @@ def test_batch_approve_orders_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
-def test_batch_approve_and_overbook_orders_rest_bad_request(
-    request_type=order_service.BatchApproveAndOverbookOrdersRequest,
-):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-    # send a request that will satisfy transcoding
-    request_init = {"parent": "networks/sample1"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a BadRequest error.
-    with (
-        mock.patch.object(Session, "request") as req,
-        pytest.raises(core_exceptions.BadRequest),
-    ):
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        json_return_value = ""
-        response_value.json = mock.Mock(return_value={})
-        response_value.status_code = 400
-        response_value.request = mock.Mock()
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        client.batch_approve_and_overbook_orders(request)
-
-
-@pytest.mark.parametrize(
-    "request_type",
-    [
-        order_service.BatchApproveAndOverbookOrdersRequest,
-        dict,
-    ],
-)
-def test_batch_approve_and_overbook_orders_rest_call_success(request_type):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-
-    # send a request that will satisfy transcoding
-    request_init = {"parent": "networks/sample1"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = order_service.BatchApproveAndOverbookOrdersResponse()
-
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        response_value.status_code = 200
-
-        # Convert return value to protobuf type
-        return_value = order_service.BatchApproveAndOverbookOrdersResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value.content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        response = client.batch_approve_and_overbook_orders(request)
-
-    # Establish that the response is the type that we expect.
-    assert isinstance(response, order_service.BatchApproveAndOverbookOrdersResponse)
-
-
-@pytest.mark.parametrize("null_interceptor", [True, False])
-def test_batch_approve_and_overbook_orders_rest_interceptors(null_interceptor):
-    transport = transports.OrderServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials(),
-        interceptor=None
-        if null_interceptor
-        else transports.OrderServiceRestInterceptor(),
-    )
-    client = OrderServiceClient(transport=transport)
-
-    with (
-        mock.patch.object(type(client.transport._session), "request") as req,
-        mock.patch.object(path_template, "transcode") as transcode,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "post_batch_approve_and_overbook_orders",
-        ) as post,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "post_batch_approve_and_overbook_orders_with_metadata",
-        ) as post_with_metadata,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "pre_batch_approve_and_overbook_orders",
-        ) as pre,
-    ):
-        pre.assert_not_called()
-        post.assert_not_called()
-        post_with_metadata.assert_not_called()
-        pb_message = order_service.BatchApproveAndOverbookOrdersRequest.pb(
-            order_service.BatchApproveAndOverbookOrdersRequest()
-        )
-        transcode.return_value = {
-            "method": "post",
-            "uri": "my_uri",
-            "body": pb_message,
-            "query_params": pb_message,
-        }
-
-        req.return_value = mock.Mock()
-        req.return_value.status_code = 200
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        return_value = order_service.BatchApproveAndOverbookOrdersResponse.to_json(
-            order_service.BatchApproveAndOverbookOrdersResponse()
-        )
-        req.return_value.content = return_value
-
-        request = order_service.BatchApproveAndOverbookOrdersRequest()
-        metadata = [
-            ("key", "val"),
-            ("cephalopod", "squid"),
-        ]
-        pre.return_value = request, metadata
-        post.return_value = order_service.BatchApproveAndOverbookOrdersResponse()
-        post_with_metadata.return_value = (
-            order_service.BatchApproveAndOverbookOrdersResponse(),
-            metadata,
-        )
-
-        client.batch_approve_and_overbook_orders(
-            request,
-            metadata=[
-                ("key", "val"),
-                ("cephalopod", "squid"),
-            ],
-        )
-
-        pre.assert_called_once()
-        post.assert_called_once()
-        post_with_metadata.assert_called_once()
-
-
 def test_batch_submit_orders_for_approval_rest_bad_request(
     request_type=order_service.BatchSubmitOrdersForApprovalRequest,
 ):
@@ -5671,151 +4969,6 @@ def test_batch_submit_orders_for_approval_rest_interceptors(null_interceptor):
         )
 
         client.batch_submit_orders_for_approval(
-            request,
-            metadata=[
-                ("key", "val"),
-                ("cephalopod", "squid"),
-            ],
-        )
-
-        pre.assert_called_once()
-        post.assert_called_once()
-        post_with_metadata.assert_called_once()
-
-
-def test_batch_submit_orders_for_approval_and_overbook_rest_bad_request(
-    request_type=order_service.BatchSubmitOrdersForApprovalAndOverbookRequest,
-):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-    # send a request that will satisfy transcoding
-    request_init = {"parent": "networks/sample1"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a BadRequest error.
-    with (
-        mock.patch.object(Session, "request") as req,
-        pytest.raises(core_exceptions.BadRequest),
-    ):
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        json_return_value = ""
-        response_value.json = mock.Mock(return_value={})
-        response_value.status_code = 400
-        response_value.request = mock.Mock()
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        client.batch_submit_orders_for_approval_and_overbook(request)
-
-
-@pytest.mark.parametrize(
-    "request_type",
-    [
-        order_service.BatchSubmitOrdersForApprovalAndOverbookRequest,
-        dict,
-    ],
-)
-def test_batch_submit_orders_for_approval_and_overbook_rest_call_success(request_type):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-
-    # send a request that will satisfy transcoding
-    request_init = {"parent": "networks/sample1"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse()
-
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        response_value.status_code = 200
-
-        # Convert return value to protobuf type
-        return_value = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value.content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        response = client.batch_submit_orders_for_approval_and_overbook(request)
-
-    # Establish that the response is the type that we expect.
-    assert isinstance(
-        response, order_service.BatchSubmitOrdersForApprovalAndOverbookResponse
-    )
-
-
-@pytest.mark.parametrize("null_interceptor", [True, False])
-def test_batch_submit_orders_for_approval_and_overbook_rest_interceptors(
-    null_interceptor,
-):
-    transport = transports.OrderServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials(),
-        interceptor=None
-        if null_interceptor
-        else transports.OrderServiceRestInterceptor(),
-    )
-    client = OrderServiceClient(transport=transport)
-
-    with (
-        mock.patch.object(type(client.transport._session), "request") as req,
-        mock.patch.object(path_template, "transcode") as transcode,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "post_batch_submit_orders_for_approval_and_overbook",
-        ) as post,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "post_batch_submit_orders_for_approval_and_overbook_with_metadata",
-        ) as post_with_metadata,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "pre_batch_submit_orders_for_approval_and_overbook",
-        ) as pre,
-    ):
-        pre.assert_not_called()
-        post.assert_not_called()
-        post_with_metadata.assert_not_called()
-        pb_message = order_service.BatchSubmitOrdersForApprovalAndOverbookRequest.pb(
-            order_service.BatchSubmitOrdersForApprovalAndOverbookRequest()
-        )
-        transcode.return_value = {
-            "method": "post",
-            "uri": "my_uri",
-            "body": pb_message,
-            "query_params": pb_message,
-        }
-
-        req.return_value = mock.Mock()
-        req.return_value.status_code = 200
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        return_value = (
-            order_service.BatchSubmitOrdersForApprovalAndOverbookResponse.to_json(
-                order_service.BatchSubmitOrdersForApprovalAndOverbookResponse()
-            )
-        )
-        req.return_value.content = return_value
-
-        request = order_service.BatchSubmitOrdersForApprovalAndOverbookRequest()
-        metadata = [
-            ("key", "val"),
-            ("cephalopod", "squid"),
-        ]
-        pre.return_value = request, metadata
-        post.return_value = (
-            order_service.BatchSubmitOrdersForApprovalAndOverbookResponse()
-        )
-        post_with_metadata.return_value = (
-            order_service.BatchSubmitOrdersForApprovalAndOverbookResponse(),
-            metadata,
-        )
-
-        client.batch_submit_orders_for_approval_and_overbook(
             request,
             metadata=[
                 ("key", "val"),
@@ -6230,143 +5383,6 @@ def test_batch_resume_orders_rest_interceptors(null_interceptor):
         )
 
         client.batch_resume_orders(
-            request,
-            metadata=[
-                ("key", "val"),
-                ("cephalopod", "squid"),
-            ],
-        )
-
-        pre.assert_called_once()
-        post.assert_called_once()
-        post_with_metadata.assert_called_once()
-
-
-def test_batch_resume_and_overbook_orders_rest_bad_request(
-    request_type=order_service.BatchResumeAndOverbookOrdersRequest,
-):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-    # send a request that will satisfy transcoding
-    request_init = {"parent": "networks/sample1"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a BadRequest error.
-    with (
-        mock.patch.object(Session, "request") as req,
-        pytest.raises(core_exceptions.BadRequest),
-    ):
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        json_return_value = ""
-        response_value.json = mock.Mock(return_value={})
-        response_value.status_code = 400
-        response_value.request = mock.Mock()
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        client.batch_resume_and_overbook_orders(request)
-
-
-@pytest.mark.parametrize(
-    "request_type",
-    [
-        order_service.BatchResumeAndOverbookOrdersRequest,
-        dict,
-    ],
-)
-def test_batch_resume_and_overbook_orders_rest_call_success(request_type):
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
-    )
-
-    # send a request that will satisfy transcoding
-    request_init = {"parent": "networks/sample1"}
-    request = request_type(**request_init)
-
-    # Mock the http request call within the method and fake a response.
-    with mock.patch.object(type(client.transport._session), "request") as req:
-        # Designate an appropriate value for the returned response.
-        return_value = order_service.BatchResumeAndOverbookOrdersResponse()
-
-        # Wrap the value into a proper Response obj
-        response_value = mock.Mock()
-        response_value.status_code = 200
-
-        # Convert return value to protobuf type
-        return_value = order_service.BatchResumeAndOverbookOrdersResponse.pb(
-            return_value
-        )
-        json_return_value = json_format.MessageToJson(return_value)
-        response_value.content = json_return_value.encode("UTF-8")
-        req.return_value = response_value
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        response = client.batch_resume_and_overbook_orders(request)
-
-    # Establish that the response is the type that we expect.
-    assert isinstance(response, order_service.BatchResumeAndOverbookOrdersResponse)
-
-
-@pytest.mark.parametrize("null_interceptor", [True, False])
-def test_batch_resume_and_overbook_orders_rest_interceptors(null_interceptor):
-    transport = transports.OrderServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials(),
-        interceptor=None
-        if null_interceptor
-        else transports.OrderServiceRestInterceptor(),
-    )
-    client = OrderServiceClient(transport=transport)
-
-    with (
-        mock.patch.object(type(client.transport._session), "request") as req,
-        mock.patch.object(path_template, "transcode") as transcode,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "post_batch_resume_and_overbook_orders",
-        ) as post,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "post_batch_resume_and_overbook_orders_with_metadata",
-        ) as post_with_metadata,
-        mock.patch.object(
-            transports.OrderServiceRestInterceptor,
-            "pre_batch_resume_and_overbook_orders",
-        ) as pre,
-    ):
-        pre.assert_not_called()
-        post.assert_not_called()
-        post_with_metadata.assert_not_called()
-        pb_message = order_service.BatchResumeAndOverbookOrdersRequest.pb(
-            order_service.BatchResumeAndOverbookOrdersRequest()
-        )
-        transcode.return_value = {
-            "method": "post",
-            "uri": "my_uri",
-            "body": pb_message,
-            "query_params": pb_message,
-        }
-
-        req.return_value = mock.Mock()
-        req.return_value.status_code = 200
-        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        return_value = order_service.BatchResumeAndOverbookOrdersResponse.to_json(
-            order_service.BatchResumeAndOverbookOrdersResponse()
-        )
-        req.return_value.content = return_value
-
-        request = order_service.BatchResumeAndOverbookOrdersRequest()
-        metadata = [
-            ("key", "val"),
-            ("cephalopod", "squid"),
-        ]
-        pre.return_value = request, metadata
-        post.return_value = order_service.BatchResumeAndOverbookOrdersResponse()
-        post_with_metadata.return_value = (
-            order_service.BatchResumeAndOverbookOrdersResponse(),
-            metadata,
-        )
-
-        client.batch_resume_and_overbook_orders(
             request,
             metadata=[
                 ("key", "val"),
@@ -7725,27 +6741,6 @@ def test_batch_approve_orders_empty_call_rest():
 
 # This test is a coverage failsafe to make sure that totally empty calls,
 # i.e. request == None and no flattened fields passed, work.
-def test_batch_approve_and_overbook_orders_empty_call_rest():
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the actual call, and fake the request.
-    with mock.patch.object(
-        type(client.transport.batch_approve_and_overbook_orders), "__call__"
-    ) as call:
-        client.batch_approve_and_overbook_orders(request=None)
-
-        # Establish that the underlying stub method was called.
-        call.assert_called()
-        _, args, _ = call.mock_calls[0]
-        request_msg = order_service.BatchApproveAndOverbookOrdersRequest()
-        assert args[0] == request_msg
-
-
-# This test is a coverage failsafe to make sure that totally empty calls,
-# i.e. request == None and no flattened fields passed, work.
 def test_batch_submit_orders_for_approval_empty_call_rest():
     client = OrderServiceClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -7762,27 +6757,6 @@ def test_batch_submit_orders_for_approval_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = order_service.BatchSubmitOrdersForApprovalRequest()
-        assert args[0] == request_msg
-
-
-# This test is a coverage failsafe to make sure that totally empty calls,
-# i.e. request == None and no flattened fields passed, work.
-def test_batch_submit_orders_for_approval_and_overbook_empty_call_rest():
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the actual call, and fake the request.
-    with mock.patch.object(
-        type(client.transport.batch_submit_orders_for_approval_and_overbook), "__call__"
-    ) as call:
-        client.batch_submit_orders_for_approval_and_overbook(request=None)
-
-        # Establish that the underlying stub method was called.
-        call.assert_called()
-        _, args, _ = call.mock_calls[0]
-        request_msg = order_service.BatchSubmitOrdersForApprovalAndOverbookRequest()
         assert args[0] == request_msg
 
 
@@ -7853,27 +6827,6 @@ def test_batch_resume_orders_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = order_service.BatchResumeOrdersRequest()
-        assert args[0] == request_msg
-
-
-# This test is a coverage failsafe to make sure that totally empty calls,
-# i.e. request == None and no flattened fields passed, work.
-def test_batch_resume_and_overbook_orders_empty_call_rest():
-    client = OrderServiceClient(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport="rest",
-    )
-
-    # Mock the actual call, and fake the request.
-    with mock.patch.object(
-        type(client.transport.batch_resume_and_overbook_orders), "__call__"
-    ) as call:
-        client.batch_resume_and_overbook_orders(request=None)
-
-        # Establish that the underlying stub method was called.
-        call.assert_called()
-        _, args, _ = call.mock_calls[0]
-        request_msg = order_service.BatchResumeAndOverbookOrdersRequest()
         assert args[0] == request_msg
 
 
@@ -8076,13 +7029,10 @@ def test_order_service_base_transport():
         "batch_create_orders",
         "batch_update_orders",
         "batch_approve_orders",
-        "batch_approve_and_overbook_orders",
         "batch_submit_orders_for_approval",
-        "batch_submit_orders_for_approval_and_overbook",
         "batch_submit_orders_for_approval_without_reservation_changes",
         "batch_pause_orders",
         "batch_resume_orders",
-        "batch_resume_and_overbook_orders",
         "batch_approve_orders_without_reservation",
         "batch_archive_orders",
         "batch_unarchive_orders",
@@ -8251,14 +7201,8 @@ def test_order_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.batch_approve_orders._session
     session2 = client2.transport.batch_approve_orders._session
     assert session1 != session2
-    session1 = client1.transport.batch_approve_and_overbook_orders._session
-    session2 = client2.transport.batch_approve_and_overbook_orders._session
-    assert session1 != session2
     session1 = client1.transport.batch_submit_orders_for_approval._session
     session2 = client2.transport.batch_submit_orders_for_approval._session
-    assert session1 != session2
-    session1 = client1.transport.batch_submit_orders_for_approval_and_overbook._session
-    session2 = client2.transport.batch_submit_orders_for_approval_and_overbook._session
     assert session1 != session2
     session1 = client1.transport.batch_submit_orders_for_approval_without_reservation_changes._session
     session2 = client2.transport.batch_submit_orders_for_approval_without_reservation_changes._session
@@ -8268,9 +7212,6 @@ def test_order_service_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.batch_resume_orders._session
     session2 = client2.transport.batch_resume_orders._session
-    assert session1 != session2
-    session1 = client1.transport.batch_resume_and_overbook_orders._session
-    session2 = client2.transport.batch_resume_and_overbook_orders._session
     assert session1 != session2
     session1 = client1.transport.batch_approve_orders_without_reservation._session
     session2 = client2.transport.batch_approve_orders_without_reservation._session

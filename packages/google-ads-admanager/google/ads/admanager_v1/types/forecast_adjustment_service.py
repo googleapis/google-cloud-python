@@ -327,7 +327,8 @@ class BatchActivateForecastAdjustmentsRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``ForecastAdjustment``
-            objects to activate.
+            objects to activate. Format:
+            ``networks/{network_code}/forecastAdjustments/{forecastAdjustmentId}``
     """
 
     parent: str = proto.Field(
@@ -352,7 +353,8 @@ class BatchDeactivateForecastAdjustmentsRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``ForecastAdjustment``
-            objects to deactivate.
+            objects to deactivate. Format:
+            ``networks/{network_code}/forecastAdjustments/{forecastAdjustmentId}``
     """
 
     parent: str = proto.Field(
