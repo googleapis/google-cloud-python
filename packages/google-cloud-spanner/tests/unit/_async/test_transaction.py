@@ -600,6 +600,8 @@ class TestTransaction(OpenTelemetryBase):
             begin_transaction.assert_called_once_with(
                 request=expected_begin_transaction_request,
                 metadata=expected_begin_metadata,
+                retry=None,
+                timeout=None,
             )
 
         # Verify commit API call(s).
