@@ -27,11 +27,13 @@ from google.api_core.gapic_v1 import method
 
 from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_v1._helpers import (
+    _MAX_RETRY_DELAY_SECS,
     _delay_until_retry,
     _get_retry_delay,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
     _resource_info_from_database,
+    _validate_default_retry_delay,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import (
     add_span_event,
@@ -526,14 +528,14 @@ class Session(object):
 
     def _handle_aborted(
         self,
-        exception,
-        span,
-        event_name,
-        attempts,
-        deadline,
-        default_retry_delay,
-        include_cause=False,
-    ):
+        exception: Aborted,
+        span: Any,
+        event_name: str,
+        attempts: int,
+        deadline: float,
+        default_retry_delay: Optional[float],
+        include_cause: bool = False,
+    ) -> None:
         """Handle an Aborted error: record trace event and delay until next retry attempt.
 
         :type exception: :class:`google.api_core.exceptions.Aborted`
@@ -556,18 +558,24 @@ class Session(object):
 
         :type include_cause: bool
         :param include_cause: (Optional) Whether to include the exception string as cause."""
+        delay_seconds: Optional[float] = None
         if span and span.is_recording():
-            errors = getattr(exception, "errors", None)
-            cause = errors[0] if errors else exception
             delay_seconds = _get_retry_delay(
-                cause, attempts, default_retry_delay=default_retry_delay
+                exception, attempts, default_retry_delay=default_retry_delay
             )
-            attributes = {"attempt": attempts, "delay_seconds": delay_seconds}
+            attributes = {
+                "attempt": attempts,
+                "delay_seconds": min(delay_seconds, _MAX_RETRY_DELAY_SECS),
+            }
             if include_cause:
                 attributes["cause"] = str(exception)
             add_span_event(span, event_name, attributes)
         _delay_until_retry(
-            exception, deadline, attempts, default_retry_delay=default_retry_delay
+            exception,
+            deadline,
+            attempts,
+            default_retry_delay=default_retry_delay,
+            delay=delay_seconds,
         )
 
     def run_in_transaction(self, func, *args, **kw):
@@ -587,6 +595,9 @@ class Session(object):
                    "timeout_secs" will be removed and used to
                    override the default retry timeout which defines maximum timestamp
                    to continue retrying the transaction.
+                   "default_retry_delay" will be removed and used as the fallback
+                   delay in seconds before retrying an aborted transaction when the
+                   server does not supply a valid ``RetryInfo`` duration.
                    "commit_request_options" will be removed and used to set the
                    request options for the commit request.
                    "max_commit_delay" will be removed and used to set the max commit delay for the request.
@@ -601,10 +612,15 @@ class Session(object):
         :rtype: Any
         :returns: The return value of ``func``.
 
+        :raises ValueError:
+            if ``default_retry_delay`` is negative, non-finite, or not a
+            numeric type.
         :raises Exception:
             reraises any non-ABORT exceptions raised by ``func``."""
         deadline = time.time() + kw.pop("timeout_secs", DEFAULT_RETRY_TIMEOUT_SECS)
-        default_retry_delay = kw.pop("default_retry_delay", None)
+        default_retry_delay = _validate_default_retry_delay(
+            kw.pop("default_retry_delay", None)
+        )
         commit_request_options = kw.pop("commit_request_options", None)
         max_commit_delay = kw.pop("max_commit_delay", None)
         transaction_tag = kw.pop("transaction_tag", None)
