@@ -53,7 +53,8 @@ Supported Python Versions
 Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
 Python.
 
-See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-runtimeconfig/setup.py>`_ for supported Python versions.
+See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-runtimeconfig/setup.py>`_) or `PyPI <https://pypi.org/project/google-cloud-runtimeconfig/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
 .. _active: https://devguide.python.org/devcycle/#in-development-main-branch
 .. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches

@@ -16,7 +16,10 @@ common helpers used by all Google API clients. For more information, see the
 
 Supported Python Versions
 -------------------------
-See `pyproject.toml <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-api-core/pyproject.toml>`_ for supported Python versions.
+See this package's metadata (`pyproject.toml <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-api-core/pyproject.toml>`_) or `PyPI <https://pypi.org/project/google-api-core/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
+
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 
 Unsupported Python Versions

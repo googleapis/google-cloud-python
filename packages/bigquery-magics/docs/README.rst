@@ -52,7 +52,10 @@ dependencies.
 
 Supported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^
-See `setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/bigquery-magics/setup.py>`_ for supported Python versions.
+See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/bigquery-magics/setup.py>`_) or `PyPI <https://pypi.org/project/bigquery-magics/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
+
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 
 Mac/Linux
