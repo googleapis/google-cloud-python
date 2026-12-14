@@ -215,7 +215,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ needs.python_config.outputs.latest_stable_python }}
+          python-version: |
+            ${{ needs.python_config.outputs.latest_stable_python }}
+            ${{ needs.python_config.outputs.prerelease_python }}
+          allow-prereleases: true
       - name: Install System Deps
         run: sudo apt-get update && sudo apt-get install -y pandoc
       - name: Run Mypy with released version of google-api-core from PyPI
@@ -234,7 +237,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ needs.python_config.outputs.latest_stable_python }}
+          python-version: |
+            ${{ needs.python_config.outputs.latest_stable_python }}
+            ${{ needs.python_config.outputs.prerelease_python }}
+          allow-prereleases: true
       - name: Install System Deps
         run: sudo apt-get update && sudo apt-get install -y pandoc
       - name: Run Mypy Canary with local google-api-core
@@ -255,7 +261,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ needs.python_config.outputs.latest_stable_python }}
+          python-version: |
+            ${{ needs.python_config.outputs.latest_stable_python }}
+            ${{ needs.python_config.outputs.prerelease_python }}
+          allow-prereleases: true
       - name: Install System Deps
         run: sudo apt-get update && sudo apt-get install -y pandoc
       - name: Run Goldens
