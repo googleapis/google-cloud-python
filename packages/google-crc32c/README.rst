@@ -8,7 +8,8 @@ google-crc32c
 .. |pypi| image:: https://img.shields.io/pypi/v/google-crc32c.svg
    :target: https://pypi.org/project/google-crc32c/
    :alt: PyPI version
-.. |versions| image:: https://img.shields.io/pypi/pyversions/google-crc32c
+.. |versions| image:: https://img.shields.io/pypi/pyversions/google-crc32c.svg
+   :target: https://pypi.org/project/google-crc32c/
    :alt: Supported Python versions
 
 This package wraps the hardware-accelerated implementation of the CRC32C
