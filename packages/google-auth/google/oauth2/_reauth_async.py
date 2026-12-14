@@ -66,7 +66,7 @@ async def _get_challenges(
         google.auth.exceptions.ReauthFailError: If ``universe_domain`` is not
             the default ``googleapis.com`` universe domain.
     """
-    reauth._validate_universe_domain(universe_domain)
+    reauth._require_default_universe_domain(universe_domain)
     body = {"supportedChallengeTypes": supported_challenge_types}
     if requested_scopes:
         body["oauthScopesForDomainPolicyLookup"] = requested_scopes
@@ -110,7 +110,7 @@ async def _send_challenge_result(
         google.auth.exceptions.ReauthFailError: If ``universe_domain`` is not
             the default ``googleapis.com`` universe domain.
     """
-    reauth._validate_universe_domain(universe_domain)
+    reauth._require_default_universe_domain(universe_domain)
     body = {
         "sessionId": session_id,
         "challengeId": challenge_id,
@@ -149,7 +149,7 @@ async def _run_next_challenge(msg, request, access_token, universe_domain=None):
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.ReauthError: if reauth failed.
     """
-    reauth._validate_universe_domain(universe_domain)
+    reauth._require_default_universe_domain(universe_domain)
     for challenge in msg["challenges"]:
         if challenge["status"] != "READY":
             # Skip non-activated challenges.
@@ -200,7 +200,7 @@ async def _obtain_rapt(request, access_token, requested_scopes, universe_domain=
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.ReauthError: if reauth failed
     """
-    reauth._validate_universe_domain(universe_domain)
+    reauth._require_default_universe_domain(universe_domain)
     msg = await _get_challenges(
         request,
         list(challenges.AVAILABLE_CHALLENGES.keys()),
@@ -266,7 +266,7 @@ async def get_rapt_token(
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.RefreshError: If reauth failed.
     """
-    reauth._validate_universe_domain(universe_domain)
+    reauth._require_default_universe_domain(universe_domain)
     sys.stderr.write("Reauthentication required.\n")
 
     # Get access token for reauth.
@@ -330,7 +330,7 @@ async def refresh_grant(
             an error or ``universe_domain`` is not the default
             ``googleapis.com`` universe domain.
     """
-    reauth._validate_universe_domain(universe_domain)
+    reauth._require_default_universe_domain(universe_domain)
     body = {
         "grant_type": _client._REFRESH_GRANT_TYPE,
         "client_id": client_id,

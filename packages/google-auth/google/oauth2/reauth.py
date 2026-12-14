@@ -54,7 +54,7 @@ _CHALLENGE_PENDING = "CHALLENGE_PENDING"
 RUN_CHALLENGE_RETRY_LIMIT = 5
 
 
-def _validate_universe_domain(universe_domain):
+def _require_default_universe_domain(universe_domain):
     """Validates that reauth is only attempted in the default universe domain.
 
     Args:
@@ -124,7 +124,7 @@ def _get_challenges(
         google.auth.exceptions.ReauthFailError: If ``universe_domain`` is not
             the default ``googleapis.com`` universe domain.
     """
-    _validate_universe_domain(universe_domain)
+    _require_default_universe_domain(universe_domain)
     body = {"supportedChallengeTypes": supported_challenge_types}
     if requested_scopes:
         body["oauthScopesForDomainPolicyLookup"] = requested_scopes
@@ -170,7 +170,7 @@ def _send_challenge_result(
         google.auth.exceptions.ReauthFailError: If ``universe_domain`` is not
             the default ``googleapis.com`` universe domain.
     """
-    _validate_universe_domain(universe_domain)
+    _require_default_universe_domain(universe_domain)
     body = {
         "sessionId": session_id,
         "challengeId": challenge_id,
@@ -211,7 +211,7 @@ def _run_next_challenge(msg, request, access_token, universe_domain=None):
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.ReauthError: if reauth failed.
     """
-    _validate_universe_domain(universe_domain)
+    _require_default_universe_domain(universe_domain)
     for challenge in msg["challenges"]:
         if challenge["status"] != "READY":
             # Skip non-activated challenges.
@@ -262,7 +262,7 @@ def _obtain_rapt(request, access_token, requested_scopes, universe_domain=None):
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.ReauthError: if reauth failed
     """
-    _validate_universe_domain(universe_domain)
+    _require_default_universe_domain(universe_domain)
     msg = _get_challenges(
         request,
         list(challenges.AVAILABLE_CHALLENGES.keys()),
@@ -329,7 +329,7 @@ def get_rapt_token(
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.RefreshError: If reauth failed.
     """
-    _validate_universe_domain(universe_domain)
+    _require_default_universe_domain(universe_domain)
     sys.stderr.write("Reauthentication required.\n")
 
     # Get access token for reauth.
@@ -394,7 +394,7 @@ def refresh_grant(
             an error or ``universe_domain`` is not the default
             ``googleapis.com`` universe domain.
     """
-    _validate_universe_domain(universe_domain)
+    _require_default_universe_domain(universe_domain)
     body = {
         "grant_type": _client._REFRESH_GRANT_TYPE,
         "client_id": client_id,

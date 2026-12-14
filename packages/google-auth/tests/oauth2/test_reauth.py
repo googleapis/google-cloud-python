@@ -392,19 +392,19 @@ def test_refresh_grant_reauth_refresh_disabled():
 
 
 @pytest.mark.parametrize("universe_domain", [None, "googleapis.com", "GOOGLEAPIS.COM"])
-def test__validate_universe_domain_default_allowed(universe_domain):
-    reauth._validate_universe_domain(universe_domain)
+def test__require_default_universe_domain_default_allowed(universe_domain):
+    reauth._require_default_universe_domain(universe_domain)
 
 
 @pytest.mark.parametrize("invalid_universe", ["", "bad domain", 123])
-def test__validate_universe_domain_invalid(invalid_universe):
+def test__require_default_universe_domain_invalid(invalid_universe):
     with pytest.raises(exceptions.InvalidValue):
-        reauth._validate_universe_domain(invalid_universe)
+        reauth._require_default_universe_domain(invalid_universe)
 
 
-def test__validate_universe_domain_non_default_rejected():
+def test__require_default_universe_domain_non_default_rejected():
     with pytest.raises(exceptions.ReauthFailError) as excinfo:
-        reauth._validate_universe_domain("custom.example")
+        reauth._require_default_universe_domain("custom.example")
     assert isinstance(excinfo.value, exceptions.RefreshError)
     assert not excinfo.value.retryable
     assert excinfo.match(
