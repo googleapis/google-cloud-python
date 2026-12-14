@@ -1315,6 +1315,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_retry_callback_raises_abort_multiplexed(self):
@@ -1362,6 +1364,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_retry_commit_raises_abort_multiplexed(self):
@@ -1409,6 +1413,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.5.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_args_w_kwargs_wo_abort(self):
@@ -1458,6 +1464,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -1524,6 +1532,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         api.commit.assert_called_once_with(
@@ -1592,6 +1602,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -1608,6 +1620,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1705,6 +1719,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -1721,6 +1737,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1815,6 +1833,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -1903,6 +1923,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -1994,6 +2016,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -2010,6 +2034,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -2026,6 +2052,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.5.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -2320,6 +2348,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2384,6 +2414,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2453,6 +2485,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2519,6 +2553,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2606,6 +2642,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -2623,6 +2661,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -2691,6 +2731,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_isolation_level_at_client(self):
@@ -2727,6 +2769,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_isolation_level_at_request_overrides_client(self):
@@ -2767,6 +2811,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_read_lock_mode_at_request(self):
@@ -2802,6 +2848,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_read_lock_mode_at_client(self):
@@ -2839,6 +2887,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_read_lock_mode_at_request_overrides_client(self):
@@ -2880,6 +2930,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_isolation_level_and_read_lock_mode_at_request(self):
@@ -2919,6 +2971,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_isolation_level_and_read_lock_mode_at_client(self):
@@ -2958,6 +3012,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_run_in_transaction_w_isolation_level_and_read_lock_mode_at_request_overrides_client(
@@ -3004,6 +3060,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     def test_delay_helper_w_no_delay(self):
