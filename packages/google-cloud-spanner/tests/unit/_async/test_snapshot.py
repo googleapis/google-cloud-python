@@ -3101,3 +3101,67 @@ class _MockIterator(object):
             raise exc
 
         raise StopAsyncIteration
+
+
+class TestAsyncRestartOnUnavailablePerClientFactory(unittest.IsolatedAsyncioTestCase):
+    async def test_async_restart_on_unavailable_resolves_per_client_factory(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1._async.snapshot import _restart_on_unavailable
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        mp = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=False)
+
+            client_factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False, custom_meter_provider=mp
+            )
+            resource_info = client_factory.create_resource_info(
+                project="default", instance="omni-inst", database="omni-async-stream-db"
+            )
+            from google.cloud.spanner_v1.types import (
+                ExecuteSqlRequest,
+                TransactionSelector,
+            )
+
+            chunk = PartialResultSet(resume_token=b"tok")
+            tx_selector = TransactionSelector(id=b"tx1")
+            request = ExecuteSqlRequest(sql="SELECT 1")
+            req_id_mgr = mock.Mock(_next_nth_request=1)
+            req_id_mgr.metadata_and_request_id.return_value = ([], "1.0.1.1.1.1")
+
+            async def _method(request, **kwargs):
+                return _MockIterator(chunk)
+
+            items = [
+                item
+                async for item in _restart_on_unavailable(
+                    _method,
+                    request,
+                    transaction_selector=tx_selector,
+                    request_id_manager=req_id_mgr,
+                    resource_info=resource_info,
+                )
+            ]
+            self.assertEqual(items, [chunk])
+
+            data = reader.get_metrics_data()
+            self.assertIsNotNone(data)
+            names = {
+                m.name
+                for rm in data.resource_metrics
+                for sm in rm.scope_metrics
+                for m in sm.metrics
+            }
+            self.assertIn("operation_count", names)
+            self.assertIn("operation_latencies", names)
+        finally:
+            mp.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

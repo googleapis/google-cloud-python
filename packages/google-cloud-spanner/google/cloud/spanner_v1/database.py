@@ -72,6 +72,8 @@ from google.cloud.spanner_v1.database_sessions_manager import (
 from google.cloud.spanner_v1.keyset import KeySet
 from google.cloud.spanner_v1.merged_result_set import MergedResultSet
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
+from google.cloud.spanner_v1.metrics.metrics_tracer_factory import MetricsTracerFactory
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
 )
@@ -233,10 +235,18 @@ class Database(object):
             instance_id = getattr(instance, "instance_id", None) if instance else None
             database_id = self.database_id
             try:
-                factory = SpannerMetricsTracerFactory()
+                client_factory = getattr(client, "_metrics_tracer_factory", None)
+                uses_client_factory = isinstance(client_factory, MetricsTracerFactory)
+                factory = (
+                    client_factory
+                    if uses_client_factory
+                    else SpannerMetricsTracerFactory()
+                )
                 cached = factory.create_resource_info(
                     project=project, instance=instance_id, database=database_id
                 )
+                if not uses_client_factory:
+                    cached._metrics_tracer_factory = None
             except Exception:
                 cached = {
                     "project": project,
@@ -549,6 +559,7 @@ class Database(object):
                     client._client_certificate,
                     client._client_key,
                     credentials=client.credentials,
+                    metrics_interceptor=MetricsInterceptor(),
                 )
                 self._spanner_api = SpannerClient(
                     client_info=client_info,

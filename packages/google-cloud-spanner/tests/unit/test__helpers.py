@@ -3489,3 +3489,41 @@ class TestRequestIdHelpers(unittest.TestCase):
         expected = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.10."
         self.assertEqual(db._req_id_prefix, expected)
         self.assertEqual(db.__dict__["_req_id_prefix"], expected)
+
+    def test_create_spanner_omni_transport_metrics_interceptor(self):
+        from unittest import mock
+
+        from google.cloud.spanner_admin_instance_v1.services.instance_admin.transports.grpc import (
+            InstanceAdminGrpcTransport,
+        )
+        from google.cloud.spanner_v1._helpers import _create_spanner_omni_transport
+        from google.cloud.spanner_v1.metrics.metrics_interceptor import (
+            MetricsInterceptor,
+        )
+
+        interceptor = MetricsInterceptor()
+        transport_factory = mock.Mock()
+        _create_spanner_omni_transport(
+            transport_factory,
+            "omni.example:15000",
+            use_plain_text=True,
+            ca_certificate=None,
+            client_certificate=None,
+            client_key=None,
+            metrics_interceptor=interceptor,
+        )
+        transport_factory.assert_called_once()
+        self.assertIs(
+            transport_factory.call_args.kwargs["metrics_interceptor"], interceptor
+        )
+
+        # Admin transports reject metrics_interceptor, so omitting/None must not forward it.
+        admin_transport = _create_spanner_omni_transport(
+            InstanceAdminGrpcTransport,
+            "omni.example:15000",
+            use_plain_text=True,
+            ca_certificate=None,
+            client_certificate=None,
+            client_key=None,
+        )
+        self.assertIsInstance(admin_transport, InstanceAdminGrpcTransport)

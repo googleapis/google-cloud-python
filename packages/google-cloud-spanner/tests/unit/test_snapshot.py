@@ -3917,3 +3917,61 @@ def _build_request_id(database: Database, attempt: int) -> str:
         nth_request=client._nth_request.value,
         attempt=attempt,
     )
+
+
+def test_restart_on_unavailable_resolves_per_client_factory_when_global_disabled():
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+        SpannerMetricsTracerFactory,
+    )
+    from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+    from google.cloud.spanner_v1.types import (
+        ExecuteSqlRequest,
+        PartialResultSet,
+        TransactionSelector,
+    )
+
+    saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+    reader = InMemoryMetricReader()
+    mp = MeterProvider(metric_readers=[reader])
+    try:
+        SpannerMetricsTracerFactory._metrics_tracer_factory = None
+        SpannerMetricsTracerFactory(enabled=False)
+
+        client_factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+            csm_enabled=False, custom_meter_provider=mp
+        )
+        resource_info = client_factory.create_resource_info(
+            project="default", instance="omni-inst", database="omni-stream-db"
+        )
+        chunk = PartialResultSet(resume_token=b"tok")
+        tx_selector = TransactionSelector(id=b"tx1")
+        request = ExecuteSqlRequest(sql="SELECT 1")
+        req_id_mgr = mock.Mock(_next_nth_request=1)
+        req_id_mgr.metadata_and_request_id.return_value = ([], "1.0.1.1.1.1")
+        items = list(
+            _restart_on_unavailable(
+                lambda request, **kwargs: iter([chunk]),
+                request,
+                transaction_selector=tx_selector,
+                request_id_manager=req_id_mgr,
+                resource_info=resource_info,
+            )
+        )
+        assert items == [chunk]
+
+        data = reader.get_metrics_data()
+        assert data is not None
+        names = {
+            m.name
+            for rm in data.resource_metrics
+            for sm in rm.scope_metrics
+            for m in sm.metrics
+        }
+        assert "operation_count" in names
+        assert "operation_latencies" in names
+    finally:
+        mp.shutdown()
+        SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

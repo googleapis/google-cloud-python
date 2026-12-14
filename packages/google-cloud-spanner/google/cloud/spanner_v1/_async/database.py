@@ -105,6 +105,8 @@ from google.cloud.spanner_v1._opentelemetry_tracing import (
     trace_call,
 )
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
+from google.cloud.spanner_v1.metrics.metrics_tracer_factory import MetricsTracerFactory
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
 )
@@ -265,12 +267,23 @@ class Database(object):
             instance_id = getattr(instance, "instance_id", None) if instance else None
             database_id = self.database_id
             try:
-                factory = SpannerMetricsTracerFactory()
+                client_factory = getattr(client, "_metrics_tracer_factory", None)
+                uses_client_factory = isinstance(client_factory, MetricsTracerFactory)
+                factory = (
+                    client_factory
+                    if uses_client_factory
+                    else SpannerMetricsTracerFactory()
+                )
                 cached = factory.create_resource_info(
                     project=project,
                     instance=instance_id,
                     database=database_id,
                 )
+                if not uses_client_factory:
+                    # Resolve the process-wide singleton at capture time so a
+                    # replaced singleton is observed; only client-scoped
+                    # factories are pinned.
+                    cached._metrics_tracer_factory = None
             except Exception:
                 cached = {
                     "project": project,
@@ -620,6 +633,7 @@ class Database(object):
                         client._client_certificate,
                         client._client_key,
                         credentials=client.credentials,
+                        metrics_interceptor=MetricsInterceptor(),
                     )
                 else:
                     transport = _create_spanner_omni_transport_sync(
@@ -630,6 +644,7 @@ class Database(object):
                         client._client_certificate,
                         client._client_key,
                         credentials=client.credentials,
+                        metrics_interceptor=MetricsInterceptor(),
                     )
                 self._spanner_api = SpannerClient(
                     client_info=client_info,
