@@ -34,11 +34,10 @@ dependencies.
 
 Supported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^
-Python >= 3.10
+See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/db-dtypes/setup.py>`_) or `PyPI <https://pypi.org/project/db-dtypes/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.9
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 
 Mac/Linux

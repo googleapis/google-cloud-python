@@ -72,14 +72,10 @@ dependencies.
 
 Supported Python Versions
 ^^^^^^^^^^^^^^^^^^^^^^^^^
-Python >= 3.11
+See this package's metadata (`pyproject.toml <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-bigquery/pyproject.toml>`_) or `PyPI <https://pypi.org/project/google-cloud-bigquery/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.10.
-
-The last version of this library compatible with Python 2.7 and 3.5 is
-`google-cloud-bigquery==1.28.0`.
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 
 Mac/Linux
