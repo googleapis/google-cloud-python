@@ -23,7 +23,7 @@ BASE_PYTHON: tuple[str, ...] = (
     "3.15",
 )
 
-DEFAULT_PYTHON_VERSION: str = "3.14"
+DEFAULT_PYTHON_VERSION: str = "3.15"
 
 PREVIEW_PYTHON_VERSION: str = "3.15"
 
