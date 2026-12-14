@@ -18,7 +18,7 @@
 """Model a set of read-only queries to a database as a snapshot."""
 
 import functools
-from typing import List, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union
 
 from google.api_core import gapic_v1
 from google.api_core.exceptions import (
@@ -63,7 +63,6 @@ from google.cloud.spanner_v1.types.spanner import (
     PartitionOptions,
     PartitionQueryRequest,
     PartitionReadRequest,
-    PartitionResponse,
     ReadRequest,
     RequestOptions,
 )
@@ -753,27 +752,15 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            retry_policy = resolve_unary_retry(api, "partition_read", retry)
-            timeout_policy = resolve_unary_timeout(api, "partition_read", timeout)
-
-            def partition_read_rpc(
-                call_metadata: Optional[List[Tuple[str, str]]],
-                call_timeout: Optional[float],
-            ) -> PartitionResponse:
-                return api.partition_read(
-                    request=partition_read_request,
-                    metadata=call_metadata,
-                    retry=None,
-                    timeout=call_timeout,
-                )
-
-            response = execute_unary_with_retry(
+            response = self._execute_unary_rpc(
                 database,
-                partition_read_rpc,
+                api,
+                "partition_read",
+                partition_read_request,
                 metadata=metadata,
                 span=span,
-                retry_policy=retry_policy,
-                timeout_policy=timeout_policy,
+                retry=retry,
+                timeout=timeout,
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -830,27 +817,15 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            retry_policy = resolve_unary_retry(api, "partition_query", retry)
-            timeout_policy = resolve_unary_timeout(api, "partition_query", timeout)
-
-            def partition_query_rpc(
-                call_metadata: Optional[List[Tuple[str, str]]],
-                call_timeout: Optional[float],
-            ) -> PartitionResponse:
-                return api.partition_query(
-                    request=partition_query_request,
-                    metadata=call_metadata,
-                    retry=None,
-                    timeout=call_timeout,
-                )
-
-            response = execute_unary_with_retry(
+            response = self._execute_unary_rpc(
                 database,
-                partition_query_rpc,
+                api,
+                "partition_query",
+                partition_query_request,
                 metadata=metadata,
                 span=span,
-                retry_policy=retry_policy,
-                timeout_policy=timeout_policy,
+                retry=retry,
+                timeout=timeout,
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -898,34 +873,53 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            retry_policy = resolve_unary_retry(
-                api, "begin_transaction", gapic_v1.method.DEFAULT
-            )
-            timeout_policy = resolve_unary_timeout(
-                api, "begin_transaction", gapic_v1.method.DEFAULT
-            )
-
-            def begin_transaction_rpc(
-                call_metadata: Optional[List[Tuple[str, str]]],
-                call_timeout: Optional[float],
-            ) -> Transaction:
-                return api.begin_transaction(
-                    request=begin_transaction_request,
-                    metadata=call_metadata,
-                    retry=None,
-                    timeout=call_timeout,
-                )
-
-            transaction_pb: Transaction = execute_unary_with_retry(
+            transaction_pb: Transaction = self._execute_unary_rpc(
                 database,
-                begin_transaction_rpc,
+                api,
+                "begin_transaction",
+                begin_transaction_request,
                 metadata=metadata,
                 span=span,
-                retry_policy=retry_policy,
-                timeout_policy=timeout_policy,
             )
         self._update_for_transaction_pb(transaction_pb)
         return self._transaction_id
+
+    def _execute_unary_rpc(
+        self,
+        database: Any,
+        api: Any,
+        method_name: str,
+        request: Any,
+        *,
+        metadata: Optional[List[Tuple[str, str]]],
+        span: Any,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = gapic_v1.method.DEFAULT,
+    ) -> Any:
+        """Execute a unary Spanner RPC with centralized retries and timeouts."""
+        retry_policy = resolve_unary_retry(api, method_name, retry)
+        timeout_policy = resolve_unary_timeout(api, method_name, timeout)
+        rpc_method = getattr(api, method_name)
+
+        def unary_rpc(
+            call_metadata: Optional[List[Tuple[str, str]]],
+            call_timeout: Optional[float],
+        ) -> Any:
+            return rpc_method(
+                request=request,
+                metadata=call_metadata,
+                retry=None,
+                timeout=call_timeout,
+            )
+
+        return execute_unary_with_retry(
+            database,
+            unary_rpc,
+            metadata=metadata,
+            span=span,
+            retry_policy=retry_policy,
+            timeout_policy=timeout_policy,
+        )
 
     def _build_transaction_options_pb(self) -> TransactionOptions:
         """Builds and returns the transaction options for this snapshot."""

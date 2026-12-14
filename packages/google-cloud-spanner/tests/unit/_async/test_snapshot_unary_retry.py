@@ -459,6 +459,53 @@ class TestSnapshotUnaryRetry(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(aborted_calls, ["1.0.1.1.12.1"])
         sleep_mock.assert_not_called()
 
+    async def test_begin_retry_exhaustion_raises_retry_error_and_leaves_unbegun(
+        self,
+    ) -> None:
+        transport = SpannerGrpcAsyncIOTransport(channel=_create_mock_async_channel())
+        client = SpannerAsyncClient(transport=transport)
+
+        async def failing_begin_rpc(
+            request: Any,
+            *,
+            timeout: Optional[float] = None,
+            metadata: Sequence[tuple[str, str]] = (),
+        ) -> TransactionPB:
+            del request, timeout, metadata
+            raise InternalServerError("RST_STREAM")
+
+        original_stub = transport.begin_transaction
+        existing_wrapped = transport._wrapped_methods[original_stub]
+        transport._wrapped_methods[original_stub] = gapic_v1.method_async.wrap_method(
+            failing_begin_rpc,
+            default_retry=existing_wrapped._retry,
+            default_timeout=existing_wrapped._timeout,
+        )
+
+        snapshot, _ = self._make_snapshot(client, next_nth_request=21)
+        current_time = [0.0]
+
+        async def advance_clock_on_sleep(delay_seconds: float) -> None:
+            del delay_seconds
+            current_time[0] = 60.0
+
+        with (
+            _patch_retry_sleep(
+                monotonic_clock=lambda: current_time[0],
+                sleep_side_effect=advance_clock_on_sleep,
+            ) as sleep_mock,
+            self.assertRaisesRegex(
+                RetryError, "Timeout of 30.0s exceeded"
+            ) as raised_context,
+        ):
+            await snapshot.begin()
+
+        self.assertIsNone(snapshot._transaction_id)
+        self.assertEqual(sleep_mock.call_count, 1)
+        self.assertIsInstance(raised_context.exception.cause, InternalServerError)
+        self.assertIn("RST_STREAM", str(raised_context.exception.cause))
+        self.assertEqual(raised_context.exception.cause.request_id, "1.0.1.1.21.2")
+
     async def test_partition_read_retries_transient_errors_and_increments_attempt(
         self,
     ) -> None:
@@ -525,10 +572,7 @@ class TestSnapshotUnaryRetry(unittest.IsolatedAsyncioTestCase):
                 sleep_mock.assert_not_called()
                 self.assertEqual(raised_context.exception.request_id, "1.0.1.1.6.1")
 
-    async def test_partition_read_retry_and_timeout_sentinels_and_custom_policies(
-        self,
-    ) -> None:
-        # Retry disabled sentinels (None / False) on both success and failure.
+    async def test_partition_read_retry_disabled_sentinels(self) -> None:
         for retry_sentinel in (None, False):
             with self.subTest(retry_disabled=retry_sentinel, outcome="success"):
                 api = mock.MagicMock()
@@ -569,7 +613,9 @@ class TestSnapshotUnaryRetry(unittest.IsolatedAsyncioTestCase):
                 sleep_mock.assert_not_called()
                 self.assertIsNone(api.partition_read.call_args.kwargs["timeout"])
 
-        # Numeric timeout shrinks across retries under default retry policy.
+    async def test_partition_read_numeric_timeout_shrinks_across_retries(
+        self,
+    ) -> None:
         observed_numeric_timeouts: list[Optional[float]] = []
         current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
 
@@ -603,7 +649,7 @@ class TestSnapshotUnaryRetry(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sleep_mock.call_count, 1)
         self.assertEqual(observed_numeric_timeouts, [5.0, 2.0])
 
-        # Custom Retry with on_error and ExponentialTimeout advancing across retries.
+    async def test_partition_read_custom_retry_and_exponential_timeout(self) -> None:
         observed_errors: list[Exception] = []
         custom_retry = AsyncRetry(
             predicate=lambda exception: isinstance(exception, ServiceUnavailable),
@@ -814,9 +860,7 @@ class TestSnapshotUnaryRetry(unittest.IsolatedAsyncioTestCase):
                 sleep_mock.assert_not_called()
                 self.assertEqual(raised_context.exception.request_id, "1.0.1.1.10.1")
 
-    async def test_partition_query_retry_and_timeout_sentinels_and_custom_policies(
-        self,
-    ) -> None:
+    async def test_partition_query_retry_disabled_sentinels(self) -> None:
         for retry_sentinel in (None, False):
             with self.subTest(retry_disabled=retry_sentinel, outcome="success"):
                 api = mock.MagicMock()
@@ -853,7 +897,9 @@ class TestSnapshotUnaryRetry(unittest.IsolatedAsyncioTestCase):
                 sleep_mock.assert_not_called()
                 self.assertIsNone(api.partition_query.call_args.kwargs["timeout"])
 
-        # Numeric timeout shrinks across retries under default retry policy.
+    async def test_partition_query_numeric_timeout_shrinks_across_retries(
+        self,
+    ) -> None:
         observed_numeric_timeouts: list[Optional[float]] = []
         current_time = [datetime.datetime(2026, 1, 1, 0, 0, 0)]
 
@@ -887,6 +933,7 @@ class TestSnapshotUnaryRetry(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sleep_mock.call_count, 1)
         self.assertEqual(observed_numeric_timeouts, [5.0, 2.0])
 
+    async def test_partition_query_custom_retry_and_exponential_timeout(self) -> None:
         observed_errors: list[Exception] = []
         custom_retry = AsyncRetry(
             predicate=lambda exception: isinstance(exception, ServiceUnavailable),
