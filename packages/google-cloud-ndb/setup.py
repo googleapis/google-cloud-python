@@ -36,7 +36,7 @@ packages = [
 
 def main():
     package_root = os.path.abspath(os.path.dirname(__file__))
-    readme_filename = os.path.join(package_root, "README.md")
+    readme_filename = os.path.join(package_root, "README.rst")
     with io.open(readme_filename, encoding="utf-8") as readme_file:
         readme = readme_file.read()
     dependencies = [
@@ -53,7 +53,7 @@ def main():
         version=version,
         description="NDB library for Google Cloud Datastore",
         long_description=readme,
-        long_description_content_type="text/markdown",
+        long_description_content_type="text/x-rst",
         author="Google LLC",
         author_email="googleapis-packages@google.com",
         license="Apache 2.0",
