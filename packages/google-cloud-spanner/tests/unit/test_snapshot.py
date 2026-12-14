@@ -2080,7 +2080,7 @@ class Test_SnapshotBase(OpenTelemetryBase):
 
         self._execute_begin(derived)
 
-    @mock.patch("google.cloud.spanner_v1._helpers.time.sleep")
+    @mock.patch("google.api_core.retry.retry_unary.time.sleep")
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
@@ -2095,42 +2095,33 @@ class Test_SnapshotBase(OpenTelemetryBase):
         ]
 
         self._execute_begin(derived, attempts=2)
-        mock_sleep.assert_called_once_with(2)
+        mock_sleep.assert_called_once()
+        self.assertEqual([], self.finished_spans_events_statuses())
 
-        expected_statuses = [
-            (
-                "Transaction Begin Attempt Failed. Retrying",
-                {"attempt": 1, "sleep_seconds": 4},
-            )
-        ]
-        actual_statuses = self.finished_spans_events_statuses()
-        self.assertEqual(expected_statuses, actual_statuses)
-
-    @mock.patch("google.cloud.spanner_v1._helpers.time.sleep")
+    @mock.patch("google.api_core.retry.retry_unary.time.sleep")
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
-    def test_begin_retry_for_aborted(self, mock_region, mock_sleep):
+    def test_begin_does_not_retry_for_aborted(self, mock_region, mock_sleep):
         derived = _build_snapshot_derived(multi_use=True)
 
-        begin_transaction = derived._session._database.spanner_api.begin_transaction
+        database = derived._session._database
+        begin_transaction = database.spanner_api.begin_transaction
         begin_transaction.side_effect = [
             Aborted("test"),
             build_transaction_pb(),
         ]
 
-        self._execute_begin(derived, attempts=2)
-        mock_sleep.assert_called_once_with(2)
+        with self.assertRaisesRegex(Aborted, "test") as context:
+            derived.begin()
 
-        expected_statuses = [
-            (
-                "Transaction Begin Attempt Failed. Retrying",
-                {"attempt": 1, "sleep_seconds": 4},
-            )
-        ]
-        actual_statuses = self.finished_spans_events_statuses()
-        self.assertEqual(expected_statuses, actual_statuses)
+        self.assertEqual(begin_transaction.call_count, 1)
+        mock_sleep.assert_not_called()
+        self.assertEqual(
+            context.exception.request_id,
+            _build_request_id(database, attempt=1),
+        )
 
     def _execute_begin(self, derived: _Derived, attempts: int = 1):
         """Helper for testing _SnapshotBase.begin(). Executes method and verifies
@@ -2168,6 +2159,8 @@ class Test_SnapshotBase(OpenTelemetryBase):
                 session=session.name, options=_Derived.TRANSACTION_OPTIONS
             ),
             metadata=expected_metadata,
+            retry=None,
+            timeout=None,
         )
 
         if not HAS_OPENTELEMETRY_INSTALLED:
@@ -3114,9 +3107,12 @@ class Test_SnapshotBase(OpenTelemetryBase):
             partition_options=expected_partition_options,
         )
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
-        api.partition_read.assert_called_once_with(
-            request=expected_request,
-            metadata=[
+        api.partition_read.assert_called_once()
+        call_kwargs = api.partition_read.call_args.kwargs
+        self.assertEqual(call_kwargs["request"], expected_request)
+        self.assertEqual(
+            call_kwargs["metadata"],
+            [
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
                 (
@@ -3124,9 +3120,14 @@ class Test_SnapshotBase(OpenTelemetryBase):
                     req_id,
                 ),
             ],
-            retry=retry,
-            timeout=timeout,
         )
+        self.assertIsNone(call_kwargs["retry"])
+        if timeout is gapic_v1.method.DEFAULT or timeout is None or timeout is False:
+            self.assertIsNone(call_kwargs["timeout"])
+        else:
+            self.assertIsInstance(call_kwargs["timeout"], float)
+            self.assertGreater(call_kwargs["timeout"], 0.0)
+            self.assertLessEqual(call_kwargs["timeout"], timeout)
 
         want_span_attributes = dict(
             BASE_ATTRIBUTES,
@@ -3180,8 +3181,13 @@ class Test_SnapshotBase(OpenTelemetryBase):
             ),
         )
 
-    @mock.patch("google.cloud.spanner_v1._helpers.time.sleep")
-    def test_partition_read_w_retry(self, mock_sleep):
+    @mock.patch("google.api_core.retry.retry_unary.time.sleep")
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_partition_read_w_retry(self, mock_region, mock_sleep):
+        del mock_region
         from google.cloud.spanner_v1 import Partition, PartitionResponse, Transaction
         from google.cloud.spanner_v1.keyset import KeySet
 
@@ -3207,10 +3213,38 @@ class Test_SnapshotBase(OpenTelemetryBase):
         derived = _build_snapshot_derived(session, multi_use=True)
         derived._transaction_id = TXN_ID
 
-        list(derived.partition_read(TABLE_NAME, COLUMNS, keyset))
+        tokens = list(derived.partition_read(TABLE_NAME, COLUMNS, keyset))
 
+        self.assertEqual(tokens, [token_1, token_2])
         self.assertEqual(api.partition_read.call_count, 2)
-        mock_sleep.assert_called_once_with(2)
+        mock_sleep.assert_called_once()
+        for attempt_number, call_entry in enumerate(
+            api.partition_read.call_args_list, start=1
+        ):
+            self.assertIsNone(call_entry.kwargs["retry"])
+            self.assertIsNone(call_entry.kwargs["timeout"])
+            expected_request_id = (
+                f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}"
+                f".{database._channel_id}.1.{attempt_number}"
+            )
+            self.assertIn(
+                ("x-goog-spanner-request-id", expected_request_id),
+                call_entry.kwargs["metadata"],
+            )
+
+        self.assertSpanAttributes(
+            "CloudSpanner._Derived.partition_read",
+            status=StatusCode.OK,
+            attributes=dict(
+                BASE_ATTRIBUTES,
+                table_id=TABLE_NAME,
+                columns=tuple(COLUMNS),
+                x_goog_spanner_request_id=(
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}"
+                    f".{database._channel_id}.1.2"
+                ),
+            ),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -3245,18 +3279,20 @@ class Test_SnapshotBase(OpenTelemetryBase):
         return_value="global",
     )
     def test_partition_read_ok_w_retry_param(self, mock_region):
-        self._partition_read_helper(
-            multi_use=True, w_txn=True, retry=Retry(deadline=60)
-        )
+        retry_policy = mock.Mock(wraps=Retry(deadline=60))
+        self._partition_read_helper(multi_use=True, w_txn=True, retry=retry_policy)
+        retry_policy.assert_called_once()
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
     def test_partition_read_ok_w_timeout_and_retry_params(self, mock_region):
+        retry_policy = mock.Mock(wraps=Retry(deadline=60))
         self._partition_read_helper(
-            multi_use=True, w_txn=True, retry=Retry(deadline=60), timeout=2.0
+            multi_use=True, w_txn=True, retry=retry_policy, timeout=2.0
         )
+        retry_policy.assert_called_once()
 
     def _partition_query_helper(
         self,
@@ -3333,9 +3369,12 @@ class Test_SnapshotBase(OpenTelemetryBase):
             partition_options=expected_partition_options,
         )
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
-        api.partition_query.assert_called_once_with(
-            request=expected_request,
-            metadata=[
+        api.partition_query.assert_called_once()
+        call_kwargs = api.partition_query.call_args.kwargs
+        self.assertEqual(call_kwargs["request"], expected_request)
+        self.assertEqual(
+            call_kwargs["metadata"],
+            [
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
                 (
@@ -3343,9 +3382,14 @@ class Test_SnapshotBase(OpenTelemetryBase):
                     req_id,
                 ),
             ],
-            retry=retry,
-            timeout=timeout,
         )
+        self.assertIsNone(call_kwargs["retry"])
+        if timeout is gapic_v1.method.DEFAULT or timeout is None or timeout is False:
+            self.assertIsNone(call_kwargs["timeout"])
+        else:
+            self.assertIsInstance(call_kwargs["timeout"], float)
+            self.assertGreater(call_kwargs["timeout"], 0.0)
+            self.assertLessEqual(call_kwargs["timeout"], timeout)
 
         self.assertSpanAttributes(
             "CloudSpanner._Derived.partition_query",
@@ -3425,18 +3469,20 @@ class Test_SnapshotBase(OpenTelemetryBase):
         return_value="global",
     )
     def test_partition_query_ok_w_retry_param(self, mock_region):
-        self._partition_query_helper(
-            multi_use=True, w_txn=True, retry=Retry(deadline=30)
-        )
+        retry_policy = mock.Mock(wraps=Retry(deadline=30))
+        self._partition_query_helper(multi_use=True, w_txn=True, retry=retry_policy)
+        retry_policy.assert_called_once()
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
     def test_partition_query_ok_w_timeout_and_retry_params(self, mock_region):
+        retry_policy = mock.Mock(wraps=Retry(deadline=60))
         self._partition_query_helper(
-            multi_use=True, w_txn=True, retry=Retry(deadline=60), timeout=2.0
+            multi_use=True, w_txn=True, retry=retry_policy, timeout=2.0
         )
+        retry_policy.assert_called_once()
 
 
 class TestSnapshot(OpenTelemetryBase):

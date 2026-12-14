@@ -630,6 +630,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def BeginTransaction(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.__create_transaction(request.session, request.options)
 
     def __maybe_create_transaction(self, request):
@@ -674,14 +675,17 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def Rollback(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return empty_pb2.Empty()
 
     def PartitionQuery(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.mock_spanner.get_partition_result(request.sql)
 
     def PartitionRead(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         # For reads, look up by target table name
         return self.mock_spanner.get_partition_result(request.table)
 
