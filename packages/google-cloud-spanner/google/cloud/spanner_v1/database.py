@@ -1542,7 +1542,7 @@ class MutationGroupsCheckout(object):
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             if not self._session.exists():
                 self._session = self._database._pool._new_session()
                 self._session.create()
@@ -1585,7 +1585,7 @@ class SnapshotCheckout(object):
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             if not self._session.exists():
                 self._session = self._database._pool._new_session()
                 self._session.create()

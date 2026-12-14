@@ -1741,7 +1741,7 @@ class MutationGroupsCheckout(object):
     @CrossSync.convert(sync_name="__exit__")
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             # If NotFound exception occurs inside the with block
             # then we validate if the session still exists.
             if not await self._session.exists():
@@ -1791,7 +1791,7 @@ class SnapshotCheckout(object):
     @CrossSync.convert(sync_name="__exit__")
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             # If NotFound exception occurs inside the with block
             # then we validate if the session still exists.
             if not await self._session.exists():
