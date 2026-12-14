@@ -606,6 +606,32 @@ TEST_FIXTURES = [
             "data": REQUEST_PARAMS,
         },
     ),
+    # POST request with session token credentials and FIPS STS endpoint.
+    (
+        "us-east-2",
+        "2020-08-11T06:55:22Z",
+        {
+            "access_key_id": ACCESS_KEY_ID,
+            "secret_access_key": SECRET_ACCESS_KEY,
+            "security_token": TOKEN,
+        },
+        {
+            "method": "POST",
+            "url": "https://sts-fips.us-east-2.amazonaws.com?Action=GetCallerIdentity&Version=2011-06-15",
+        },
+        {
+            "url": "https://sts-fips.us-east-2.amazonaws.com?Action=GetCallerIdentity&Version=2011-06-15",
+            "method": "POST",
+            "headers": {
+                "Authorization": "AWS4-HMAC-SHA256 Credential="
+                + ACCESS_KEY_ID
+                + "/20200811/us-east-2/sts/aws4_request, SignedHeaders=host;x-amz-date;x-amz-security-token, Signature=9b27e912850bcfdde94f29f05c992022ad6ed0d40b31381a33e0da6cdb4c5a8f",
+                "host": "sts-fips.us-east-2.amazonaws.com",
+                "x-amz-date": "20200811T065522Z",
+                "x-amz-security-token": TOKEN,
+            },
+        },
+    ),
 ]
 
 
@@ -975,7 +1001,7 @@ class TestCredentials(object):
             aws_security_credentials_supplier=None,
             quota_project_id=QUOTA_PROJECT_ID,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
 
@@ -1005,7 +1031,7 @@ class TestCredentials(object):
             aws_security_credentials_supplier=None,
             quota_project_id=None,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
 
@@ -1037,7 +1063,7 @@ class TestCredentials(object):
             aws_security_credentials_supplier=supplier,
             quota_project_id=None,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
 
@@ -1121,7 +1147,7 @@ class TestCredentials(object):
             aws_security_credentials_supplier=None,
             quota_project_id=None,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
 
@@ -1197,7 +1223,6 @@ class TestCredentials(object):
             "token_url": TOKEN_URL,
             "token_info_url": TOKEN_INFO_URL,
             "credential_source": self.CREDENTIAL_SOURCE,
-            "universe_domain": DEFAULT_UNIVERSE_DOMAIN,
         }
 
     def test_token_info_url(self):
@@ -1258,7 +1283,6 @@ class TestCredentials(object):
             "subject_token_type": SUBJECT_TOKEN_TYPE,
             "token_url": TOKEN_URL,
             "credential_source": self.CREDENTIAL_SOURCE.copy(),
-            "universe_domain": DEFAULT_UNIVERSE_DOMAIN,
         }
 
     def test_info_with_default_token_url_with_universe_domain(self):

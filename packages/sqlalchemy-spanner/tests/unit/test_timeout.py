@@ -29,7 +29,7 @@ class SqlAlchemyTimeoutTest(fixtures.TestBase):
     def test_reset_connection_preserves_default_timeout(self):
         dbapi_conn = mock.MagicMock(spec=spanner_dbapi.Connection)
         dbapi_conn.timeout = 30.0
-        dbapi_conn.inside_transaction = False
+        dbapi_conn._spanner_transaction_started = False
 
         reset_connection(dbapi_conn, None)
 

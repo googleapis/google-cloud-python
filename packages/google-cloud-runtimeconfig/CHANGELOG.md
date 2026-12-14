@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-runtimeconfig/#history
 
+## [0.37.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.2...google-cloud-runtimeconfig-v0.37.3) (2026-12-10)
+
+
+### Features
+
+* **runtimeconfig:** support custom universe domains in Client and Connection ([#19233](https://github.com/googleapis/google-cloud-python/issues/19233)) ([5a9db31](https://github.com/googleapis/google-cloud-python/commit/5a9db319d4287be067d1c8e04f6b38a9dbd2ea5e))
+
 ## [0.37.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.1...google-cloud-runtimeconfig-v0.37.2) (2026-09-29)
 
 

@@ -35,6 +35,11 @@
                 "create_compilation_result"
               ]
             },
+            "CreateCompilationResultLongRunning": {
+              "methods": [
+                "create_compilation_result_long_running"
+              ]
+            },
             "CreateFolder": {
               "methods": [
                 "create_folder"
@@ -68,6 +73,11 @@
             "CreateWorkspace": {
               "methods": [
                 "create_workspace"
+              ]
+            },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
               ]
             },
             "DeleteFolder": {
@@ -405,6 +415,11 @@
                 "create_compilation_result"
               ]
             },
+            "CreateCompilationResultLongRunning": {
+              "methods": [
+                "create_compilation_result_long_running"
+              ]
+            },
             "CreateFolder": {
               "methods": [
                 "create_folder"
@@ -438,6 +453,11 @@
             "CreateWorkspace": {
               "methods": [
                 "create_workspace"
+              ]
+            },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
               ]
             },
             "DeleteFolder": {
@@ -775,6 +795,11 @@
                 "create_compilation_result"
               ]
             },
+            "CreateCompilationResultLongRunning": {
+              "methods": [
+                "create_compilation_result_long_running"
+              ]
+            },
             "CreateFolder": {
               "methods": [
                 "create_folder"
@@ -808,6 +833,11 @@
             "CreateWorkspace": {
               "methods": [
                 "create_workspace"
+              ]
+            },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
               ]
             },
             "DeleteFolder": {

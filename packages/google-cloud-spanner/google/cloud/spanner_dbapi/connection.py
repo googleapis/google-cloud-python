@@ -14,6 +14,8 @@
 
 """DB-API Connection for the Google Cloud Spanner."""
 
+import copy
+import logging
 import warnings
 from typing import Optional
 
@@ -25,11 +27,13 @@ from google.auth.credentials import AnonymousCredentials
 from google.cloud import spanner_v1 as spanner
 from google.cloud.spanner_dbapi import partition_helper
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchDmlExecutor, BatchMode
+from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.cursor import Cursor
 from google.cloud.spanner_dbapi.exceptions import (
     InterfaceError,
     OperationalError,
     ProgrammingError,
+    RetryAborted,
 )
 from google.cloud.spanner_dbapi.parsed_statement import (
     AutocommitDmlMode,
@@ -43,8 +47,14 @@ from google.cloud.spanner_v1 import RequestOptions, TransactionOptions
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.snapshot import Snapshot
 
+_LOGGER = logging.getLogger(__name__)
+
 CLIENT_TRANSACTION_NOT_STARTED_WARNING = (
     "This method is non-operational as a transaction has not been started."
+)
+_ABORTED_TRANSACTION_ERROR = (
+    "This transaction has already been aborted. "
+    "Rollback this transaction to start a new one."
 )
 
 
@@ -145,6 +155,7 @@ class Connection:
         # whether transaction started at Spanner. This means that we had
         # made at least one call to Spanner.
         self._spanner_transaction_started = False
+        self._aborted_transaction_error: Optional[Exception] = None
         self._batch_mode = BatchMode.NONE
         self._batch_dml_executor: BatchDmlExecutor = None
         self._transaction_helper = TransactionRetryHelper(self)
@@ -231,7 +242,11 @@ class Connection:
         if (
             value
             and not self._autocommit
-            and (self._spanner_transaction_started or self._ddl_statements)
+            and (
+                self._spanner_transaction_started
+                or self._ddl_statements
+                or self._aborted_transaction_error is not None
+            )
         ):
             self.commit()
 
@@ -478,9 +493,27 @@ class Connection:
         :rtype: :class:`google.cloud.spanner_v1.transaction.Transaction`
         :returns: A Cloud Spanner transaction object, ready to use.
         """
+        return self._transaction_checkout()
+
+    def _transaction_checkout(
+        self, previous_transaction_id: Optional[bytes] = None
+    ) -> Optional[spanner.transaction.Transaction]:
+        """Get or start the active Cloud Spanner read-write transaction.
+
+        When ``previous_transaction_id`` is supplied by retry logic on a
+        multiplexed session, attaches it to the newly created transaction so
+        Spanner preserves lock priority.
+        """
         if not self.read_only and self._client_transaction_started:
+            self._raise_if_transaction_aborted()
             if not self._spanner_transaction_started:
-                self._transaction = self._session_checkout().transaction()
+                session = self._session_checkout()
+                if previous_transaction_id:
+                    self._transaction = session.transaction(
+                        _previous_transaction_id=previous_transaction_id
+                    )
+                else:
+                    self._transaction = session.transaction()
                 self._transaction.transaction_tag = self.transaction_tag
                 if self._transaction_isolation_level:
                     self._transaction.isolation_level = (
@@ -524,6 +557,7 @@ class Connection:
             self._transaction.rollback()
 
         self._ddl_statements = []
+        self._aborted_transaction_error = None
 
         if self._own_pool and self.database:
             self.database._sessions_manager._pool.clear()
@@ -549,7 +583,7 @@ class Connection:
         self._transaction_begin_marked = True
         self._transaction_isolation_level = isolation_level
 
-    def commit(self):
+    def commit(self) -> None:
         """Commits any pending transaction to the database.
         This is a no-op if there is no active client transaction.
         """
@@ -561,16 +595,83 @@ class Connection:
                     CLIENT_TRANSACTION_NOT_STARTED_WARNING, UserWarning, stacklevel=2
                 )
             return
+        self._raise_if_transaction_aborted()
 
         try:
-            self.run_prior_DDL_statements()
-            if self._spanner_transaction_started and not self._read_only:
-                self._transaction.commit()
-        except Aborted:
-            self._transaction_helper.retry_transaction()
-            self.commit()
+            # Flush buffered DDL statements once outside the transaction retry
+            # loop. Spanner DDL executes outside read-write transactions and
+            # does not return retryable transaction Aborted errors, so any
+            # failure (including an unexpected Aborted) must propagate directly
+            # rather than entering transaction retry after DDL is cleared.
+            try:
+                self.run_prior_DDL_statements()
+            except Exception:
+                self._rollback_uncommitted_transaction()
+                raise
+            if (
+                self._spanner_transaction_started
+                and not self._read_only
+                and self._transaction is not None
+            ):
+                self._commit_with_retry()
         finally:
             self._reset_post_commit_or_rollback()
+
+    def _commit_with_retry(self) -> None:
+        """Commit the active read-write transaction, replaying it on abort.
+
+        If ``Commit`` returns ``Aborted``, ``retry_transaction()`` sleeps for
+        the backoff delay, starts a fresh Spanner transaction, and replays all
+        statements recorded earlier in the transaction before this loop calls
+        ``commit()`` again on the new transaction.
+        """
+        while True:
+            try:
+                self._transaction.commit()
+                return
+            except Aborted as exception:
+                self._transaction_helper.retry_transaction(aborted_exception=exception)
+                # After an abort, statement replay must have started a new
+                # Spanner transaction before we try to commit it.
+                if self._transaction is None or not self._transaction._transaction_id:
+                    self._transaction = None
+                    raise RetryAborted(RETRY_ABORTED_ERROR)
+
+    def _raise_if_transaction_aborted(self) -> None:
+        """Raise OperationalError if the current client transaction aborted."""
+        if self._aborted_transaction_error is not None:
+            raise OperationalError(
+                _ABORTED_TRANSACTION_ERROR
+            ) from self._aborted_transaction_error
+
+    def _mark_transaction_aborted(
+        self, exception: Exception, *, rollback: bool = False
+    ) -> None:
+        """Record an unrecoverable abort until rollback() ends the transaction."""
+        if rollback:
+            self._rollback_uncommitted_transaction()
+        else:
+            self._spanner_transaction_started = False
+            self._transaction = None
+        self._batch_mode = BatchMode.NONE
+        if self._client_transaction_started and not self._read_only:
+            self._aborted_transaction_error = exception
+
+    def _rollback_uncommitted_transaction(self) -> None:
+        """Best-effort rollback of an active uncommitted backend transaction."""
+        if (
+            not self._spanner_transaction_started
+            or self._read_only
+            or self._transaction is None
+        ):
+            return
+        try:
+            self._transaction.rollback()
+        except Exception:
+            pass
+        finally:
+            self._spanner_transaction_started = False
+            self._transaction = None
 
     def rollback(self):
         """Rolls back any pending transaction.
@@ -588,12 +689,44 @@ class Connection:
         finally:
             self._reset_post_commit_or_rollback()
 
-    def _reset_post_commit_or_rollback(self):
+    def _reset_for_retry(self) -> Optional[bytes]:
+        """Reset Spanner-side transaction and batch state before a retry attempt.
+
+        Client-side transaction state (such as whether ``begin()`` was called)
+        remains active across retry attempts. Returns the aborted transaction's
+        ID (or carried-over retry transaction ID) so the retry checkout can
+        forward it on multiplexed sessions to retain lock priority.
+        """
+        previous_transaction_id: Optional[bytes] = None
+        if (
+            self._spanner_transaction_started
+            and not self._read_only
+            and self._transaction is not None
+        ):
+            # TODO(#19451): Replace private-attribute inspection once DB-API
+            # manages retryable transactions through a dedicated transaction
+            # lifecycle object (or an internal reset helper on Transaction).
+            #
+            # Use the aborted transaction's own ID if Spanner assigned one;
+            # otherwise keep the ID carried into this retry in case the retry
+            # aborted before BeginTransaction returned a new ID.
+            previous_transaction_id = (
+                self._transaction._transaction_id
+                or self._transaction._multiplexed_session_previous_transaction_id
+                or None
+            )
+        self._spanner_transaction_started = False
+        self._batch_mode = BatchMode.NONE
+        self._transaction = None
+        return previous_transaction_id
+
+    def _reset_post_commit_or_rollback(self) -> None:
         self._release_session()
         self._transaction_helper.reset()
         self._transaction_begin_marked = False
         self._transaction_isolation_level = None
         self._spanner_transaction_started = False
+        self._aborted_transaction_error = None
         self._ddl_statements = []
 
     @check_not_closed
@@ -736,6 +869,38 @@ class Connection:
         query_options=None,
         data_boost_enabled=None,
     ):
+        """Partition a read-only query so each partition can be executed independently.
+
+        Returns a list of string-encoded partition IDs that can be passed to
+        :meth:`run_partition` (or ``RUN PARTITION <id>``) on this connection or
+        another connection targeting the same database.
+
+        Each encoded partition ID is a base64-encoded, gzip-compressed JSON
+        payload containing the ``BatchTransactionId`` (``session_id``,
+        ``transaction_id``, ``read_timestamp``), the Spanner partition token,
+        the SQL query, query parameters (when present), and execution options
+        (such as ``data_boost_enabled``, ``directed_read_options``, and
+        ``query_options``). It is neither encrypted nor signed, and it is tied
+        to the lifetime of the underlying session and read-only snapshot (bounded
+        by Spanner version retention). Share encoded partition IDs only with
+        trusted workers over trusted channels.
+
+        :type parsed_statement: :class:`~google.cloud.spanner_dbapi.parsed_statement.ParsedStatement`
+        :param parsed_statement: Parsed ``PARTITION <sql>`` statement.
+
+        :type query_options: dict or :class:`~google.cloud.spanner_v1.types.ExecuteSqlRequest.QueryOptions`
+        :param query_options: (Optional) Query optimizer options.
+
+        :type data_boost_enabled: Optional[bool]
+        :param data_boost_enabled: (Optional) Whether to enable Data Boost.
+            Defaults to :attr:`data_boost_enabled`.
+
+        :rtype: list[str]
+        :returns: Encoded partition IDs for use with :meth:`run_partition`.
+
+        :raises: :class:`~google.cloud.spanner_dbapi.exceptions.ProgrammingError`
+            if the connection is currently in a read/write transaction.
+        """
         statement = parsed_statement.statement
         partitioned_query = parsed_statement.client_side_statement_params[0]
         self._partitioned_query_validation(partitioned_query, statement)
@@ -764,6 +929,25 @@ class Connection:
 
     @check_not_closed
     def run_partition(self, encoded_partition_id):
+        """Execute a single partition produced by :meth:`partition_query`.
+
+        Decodes ``encoded_partition_id`` (from :meth:`partition_query` or
+        ``RUN PARTITION <id>``) and executes the contained query descriptor in an
+        independent :class:`~google.cloud.spanner_v1.database.BatchSnapshot`
+        against this connection's database. It does not join the connection's
+        active transaction.
+
+        The encoded partition ID contains plaintext query, parameter, and
+        session details and is neither encrypted nor signed. Only accept
+        encoded partition IDs from trusted producers over trusted channels.
+
+        :type encoded_partition_id: str
+        :param encoded_partition_id: Encoded partition ID returned by
+            :meth:`partition_query` or ``PARTITION <sql>``.
+
+        :rtype: :class:`~google.cloud.spanner_v1.streamed.StreamedResultSet`
+        :returns: Result set for the executed partition.
+        """
         partition_id: PartitionId = partition_helper.decode_from_string(
             encoded_partition_id
         )
@@ -832,8 +1016,63 @@ class Connection:
         return self
 
     def __exit__(self, etype, value, traceback):
-        self.commit()
-        self.close()
+        try:
+            if etype is not None:
+                try:
+                    self.rollback()
+                except Exception as exception:
+                    _LOGGER.warning(
+                        "Failed to roll back transaction on context exit: %s",
+                        exception,
+                    )
+            else:
+                self.commit()
+        finally:
+            self.close()
+
+
+def _resolve_omni_client_options(client_options, experimental_host):
+    """Resolve the Omni host endpoint and shallow-copy client options.
+
+    Expects ``client_options`` to be ``None``, a :class:`ClientOptions`
+    instance, or a :class:`dict` (validated by :func:`connect`), resolves the
+    target endpoint (preferring ``experimental_host`` over ``client_options``),
+    and returns a shallow copy with ``api_endpoint`` populated so caller-owned
+    inputs are never mutated.
+
+    :type client_options: Optional[Union[:class:`ClientOptions`, dict]]
+    :param client_options: Caller-supplied client options, if any.
+
+    :type experimental_host: Optional[str]
+    :param experimental_host: Deprecated explicit Omni host endpoint override.
+
+    :rtype: Tuple[str, Union[:class:`ClientOptions`, dict]]
+    :returns: ``(host_endpoint, resolved_client_options)`` pair.
+
+    :raises ValueError: If no host endpoint can be determined.
+    """
+    host_endpoint = experimental_host
+    if not host_endpoint and client_options is not None:
+        if isinstance(client_options, ClientOptions):
+            host_endpoint = client_options.api_endpoint
+        else:
+            host_endpoint = client_options.get("api_endpoint")
+
+    if not host_endpoint:
+        raise ValueError("Host must be set for connecting to Spanner Omni instances")
+
+    # Shallow-copy caller options before setting api_endpoint so reusing the
+    # same options object across calls leaves no residue.
+    if client_options is None:
+        resolved_options = ClientOptions(api_endpoint=host_endpoint)
+    elif isinstance(client_options, dict):
+        resolved_options = client_options.copy()
+        resolved_options["api_endpoint"] = host_endpoint
+    else:
+        resolved_options = copy.copy(client_options)
+        resolved_options.api_endpoint = host_endpoint
+
+    return host_endpoint, resolved_options
 
 
 def connect(
@@ -857,6 +1096,7 @@ def connect(
     username=None,
     password=None,
     timeout=None,
+    client_options=None,
     **kwargs,
 ):
     """Creates a connection to a Google Cloud Spanner database.
@@ -919,13 +1159,6 @@ def connect(
         or autocommit connections are automatically partitioned and executed in parallel.
         Defaults to False.
 
-    **kwargs: Initial value for connection variables.
-
-
-    :rtype: :class:`google.cloud.spanner_dbapi.connection.Connection`
-    :returns: Connection object associated with the given Google Cloud Spanner
-              resource.
-
     :type experimental_host: str
     :param experimental_host: (Deprecated) Use `client_options` with `api_endpoint` and `instance_type="omni"` instead.
 
@@ -954,7 +1187,54 @@ def connect(
     :param username: (Optional) Username for Spanner Omni authentication.
     :type password: str
     :param password: (Optional) Password for Spanner Omni authentication.
+
+    :type client_options: :class:`~google.api_core.client_options.ClientOptions`
+                          or :class:`dict`
+    :param client_options: (Optional) Client options used to set user options
+                           on the client, such as ``api_endpoint`` or
+                           ``universe_domain``. Cannot be specified when a
+                           custom ``client`` is provided.
+
+    **kwargs: Initial value for connection variables.
+
+    .. note::
+
+        **Option precedence and interactions:**
+
+        - ``credentials`` as a file path (``str``) takes precedence over
+          ``experimental_host``, ``instance_type``, and the Omni auth/TLS
+          options, connecting via :meth:`Client.from_service_account_json`.
+        - ``SPANNER_EMULATOR_HOST`` (environment variable) overrides
+          ``credentials`` (unless passed as a ``str`` file path, which is
+          still loaded before the override) and ``api_endpoint`` to connect
+          to the Spanner emulator using anonymous credentials. Note that
+          ``instance_type="omni"`` still validates that an endpoint is set
+          and overrides ``project`` to ``"default"`` before
+          ``SPANNER_EMULATOR_HOST`` takes effect.
+        - ``experimental_host`` (deprecated) forces ``instance_type="omni"``
+          (overriding any ``instance_type`` value) and overrides
+          ``client_options.api_endpoint``.
+        - ``instance_type="omni"`` (when ``credentials`` is not a ``str``)
+          overrides ``project`` (to ``"default"``) and ``credentials``
+          (using ``SpannerOmniCredentials`` when both ``username`` and
+          ``password`` are provided, or ``AnonymousCredentials`` otherwise).
+        - ``use_plain_text``, ``ca_certificate``, ``client_certificate``,
+          ``client_key``, ``username``, and ``password`` apply only when
+          ``instance_type="omni"`` (and ``credentials`` is not a ``str``),
+          and are silently ignored otherwise.
+        - Providing both a custom ``client`` and non-``None``
+          ``client_options`` raises :class:`ValueError` (other client-creation
+          options are ignored when a custom ``client`` is provided).
+
+    :rtype: :class:`google.cloud.spanner_dbapi.connection.Connection`
+    :returns: Connection object associated with the given Google Cloud Spanner
+              resource.
     """
+    if client_options is not None and not isinstance(
+        client_options, (ClientOptions, dict)
+    ):
+        raise TypeError("client_options must be a ClientOptions instance or dict")
+
     if client is None:
         client_info = ClientInfo(
             user_agent=user_agent or DEFAULT_USER_AGENT,
@@ -967,12 +1247,9 @@ def connect(
                 project=project,
                 client_info=client_info,
                 route_to_leader_enabled=route_to_leader_enabled,
+                client_options=client_options,
             )
         else:
-            client_options = None
-            if isinstance(credentials, AnonymousCredentials):
-                client_options = kwargs.get("client_options")
-
             if experimental_host is not None:
                 warnings.warn(
                     "experimental_host is deprecated. Please use client_options with api_endpoint instead, along with instance_type='omni'.",
@@ -987,18 +1264,9 @@ def connect(
                     raise ValueError("instance_type must be one of 'cloud' or 'omni'")
 
             if instance_type == "omni":
-                host_endpoint = experimental_host
-                if not host_endpoint and "client_options" in kwargs:
-                    opts = kwargs["client_options"]
-                    if hasattr(opts, "api_endpoint"):
-                        host_endpoint = opts.api_endpoint
-                    elif isinstance(opts, dict):
-                        host_endpoint = opts.get("api_endpoint")
-
-                if not host_endpoint:
-                    raise ValueError(
-                        "Host must be set for connecting to Spanner Omni instances"
-                    )
+                host_endpoint, client_options = _resolve_omni_client_options(
+                    client_options, experimental_host
+                )
 
                 project = "default"
                 has_username = username is not None
@@ -1023,18 +1291,6 @@ def connect(
                     )
                 else:
                     credentials = AnonymousCredentials()
-
-                client_options = kwargs.get("client_options")
-                if client_options is None:
-                    client_options = ClientOptions(api_endpoint=host_endpoint)
-                elif isinstance(client_options, dict):
-                    client_options = client_options.copy()
-                    client_options["api_endpoint"] = host_endpoint
-                else:
-                    import copy
-
-                    client_options = copy.copy(client_options)
-                    client_options.api_endpoint = host_endpoint
             client = spanner.Client(
                 project=project,
                 credentials=credentials,
@@ -1050,6 +1306,12 @@ def connect(
     else:
         if project is not None and client.project != project:
             raise ValueError("project in url does not match client object project")
+        if client_options is not None:
+            # Fail closed so custom client_options (e.g. universe_domain or
+            # api_endpoint) are never silently ignored when reusing a client.
+            raise ValueError(
+                "client_options cannot be specified when a custom client is provided"
+            )
 
     instance = client.instance(instance_id)
     database = None

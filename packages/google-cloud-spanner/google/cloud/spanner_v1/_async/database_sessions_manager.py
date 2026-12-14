@@ -155,9 +155,18 @@ class DatabaseSessionsManager(object):
 
         :rtype: :class:`~google.cloud.spanner_v1.session.Session`
         :returns: a new multiplexed session."""
+        database_role = self._database.database_role
+        if not database_role and self._pool is not None:
+            pool_role = (
+                getattr(self._pool, "_explicit_database_role", None)
+                if hasattr(type(self._pool), "_explicit_database_role")
+                else getattr(self._pool, "database_role", None)
+            )
+            if isinstance(pool_role, str) and pool_role:
+                database_role = pool_role
         session = Session(
             database=self._database,
-            database_role=self._database.database_role,
+            database_role=database_role,
             is_multiplexed=True,
         )
         await session.create()

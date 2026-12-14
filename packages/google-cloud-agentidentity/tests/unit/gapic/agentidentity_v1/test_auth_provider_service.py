@@ -39,6 +39,7 @@ except ImportError:  # pragma: NO COVER
     HAS_GOOGLE_AUTH_AIO = False
 
 import google.auth
+import google.iam.v1.resource_policy_member_pb2 as resource_policy_member_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.api_core import (
@@ -12388,13 +12389,18 @@ def test_create_auth_provider_rest_call_success(request_type):
                 "token_url": "token_url_value",
                 "enable_pkce": True,
                 "default_continue_uri": "default_continue_uri_value",
+                "client_secret_secret_version": "client_secret_secret_version_value",
             },
             "two_legged_oauth": {
                 "client_secret": "client_secret_value",
                 "client_id": "client_id_value",
                 "token_url": "token_url_value",
+                "client_secret_secret_version": "client_secret_secret_version_value",
             },
-            "api_key": {"api_key": "api_key_value"},
+            "api_key": {
+                "api_key": "api_key_value",
+                "api_key_secret_version": "api_key_secret_version_value",
+            },
             "ge_auth_provider": {},
         },
         "allowed_scopes": ["allowed_scopes_value1", "allowed_scopes_value2"],
@@ -12404,6 +12410,10 @@ def test_create_auth_provider_rest_call_success(request_type):
         "expire_time": {},
         "state": 1,
         "workload_ids": ["workload_ids_value1", "workload_ids_value2"],
+        "policy_member": {
+            "iam_policy_name_principal": "iam_policy_name_principal_value",
+            "iam_policy_uid_principal": "iam_policy_uid_principal_value",
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -12641,13 +12651,18 @@ def test_update_auth_provider_rest_call_success(request_type):
                 "token_url": "token_url_value",
                 "enable_pkce": True,
                 "default_continue_uri": "default_continue_uri_value",
+                "client_secret_secret_version": "client_secret_secret_version_value",
             },
             "two_legged_oauth": {
                 "client_secret": "client_secret_value",
                 "client_id": "client_id_value",
                 "token_url": "token_url_value",
+                "client_secret_secret_version": "client_secret_secret_version_value",
             },
-            "api_key": {"api_key": "api_key_value"},
+            "api_key": {
+                "api_key": "api_key_value",
+                "api_key_secret_version": "api_key_secret_version_value",
+            },
             "ge_auth_provider": {},
         },
         "allowed_scopes": ["allowed_scopes_value1", "allowed_scopes_value2"],
@@ -12657,6 +12672,10 @@ def test_update_auth_provider_rest_call_success(request_type):
         "expire_time": {},
         "state": 1,
         "workload_ids": ["workload_ids_value1", "workload_ids_value2"],
+        "policy_member": {
+            "iam_policy_name_principal": "iam_policy_name_principal_value",
+            "iam_policy_uid_principal": "iam_policy_uid_principal_value",
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -15733,8 +15752,36 @@ def test_parse_auth_provider_path():
     assert expected == actual
 
 
+def test_secret_version_path():
+    project = "winkle"
+    secret = "nautilus"
+    secret_version = "scallop"
+    expected = "projects/{project}/secrets/{secret}/versions/{secret_version}".format(
+        project=project,
+        secret=secret,
+        secret_version=secret_version,
+    )
+    actual = AuthProviderServiceClient.secret_version_path(
+        project, secret, secret_version
+    )
+    assert expected == actual
+
+
+def test_parse_secret_version_path():
+    expected = {
+        "project": "abalone",
+        "secret": "squid",
+        "secret_version": "clam",
+    }
+    path = AuthProviderServiceClient.secret_version_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = AuthProviderServiceClient.parse_secret_version_path(path)
+    assert expected == actual
+
+
 def test_common_billing_account_path():
-    billing_account = "winkle"
+    billing_account = "whelk"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -15744,7 +15791,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nautilus",
+        "billing_account": "octopus",
     }
     path = AuthProviderServiceClient.common_billing_account_path(**expected)
 
@@ -15754,7 +15801,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "scallop"
+    folder = "oyster"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -15764,7 +15811,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "abalone",
+        "folder": "nudibranch",
     }
     path = AuthProviderServiceClient.common_folder_path(**expected)
 
@@ -15774,7 +15821,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "squid"
+    organization = "cuttlefish"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -15784,7 +15831,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "clam",
+        "organization": "mussel",
     }
     path = AuthProviderServiceClient.common_organization_path(**expected)
 
@@ -15794,7 +15841,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "whelk"
+    project = "winkle"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -15804,7 +15851,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "octopus",
+        "project": "nautilus",
     }
     path = AuthProviderServiceClient.common_project_path(**expected)
 
@@ -15814,8 +15861,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "oyster"
-    location = "nudibranch"
+    project = "scallop"
+    location = "abalone"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -15826,8 +15873,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
+        "project": "squid",
+        "location": "clam",
     }
     path = AuthProviderServiceClient.common_location_path(**expected)
 
