@@ -2,12 +2,30 @@
 
 {% block content %}
 
+import importlib.util
 import os
 import pathlib
 
 import nox  # type: ignore
 
-CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+CURRENT_DIRECTORY = pathlib.Path(__file__).resolve().parent
+
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(parent / "nox_core.py")
+        for parent in CURRENT_DIRECTORY.parents
+        if (parent / "nox_core.py").exists()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "nox_core.py"),
+)
+if not os.path.isfile(_NOX_CORE_PATH):
+    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
+
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
 MYPY_CONFIG_FILE = next(
     (str(p / "mypy.ini") for p in CURRENT_DIRECTORY.parents if (p / "mypy.ini").exists()),
@@ -15,16 +33,7 @@ MYPY_CONFIG_FILE = next(
 )
 
 
-# TODO(https://github.com/googleapis/gapic-generator-python/issues/2450):
-# Add tests for Python 3.15 alpha1
-# https://peps.python.org/pep-0790/
-ALL_PYTHON = [
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-]
+ALL_PYTHON = list(_nox_core.ALL_PYTHON)
 
 @nox.session(python=ALL_PYTHON)
 def unit(session):
