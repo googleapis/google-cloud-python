@@ -22,7 +22,7 @@ In order to add a feature:
   documentation.
 
 - The feature must work fully on all supported CPython versions on both
-  UNIX and Windows (see ``pyproject.toml``).
+  UNIX and Windows (see ``setup.py``).
 
 - The feature must not add unnecessary dependencies (where
   "unnecessary" is of course subjective, but new dependencies should
@@ -196,10 +196,10 @@ may cause problems creating links or rendering the description.
 Supported Python Versions
 *************************
 
-Supported Python versions are listed in ``pyproject.toml`` and our
-``noxfile.py`` `config`_.
+See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/bigquery-magics/setup.py>`_) or `PyPI <https://pypi.org/project/bigquery-magics/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
-.. _config: https://github.com/googleapis/google-cloud-python/blob/main/packages/bigquery-magics/noxfile.py
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 
 We also explicitly decided to support Python 3 beginning with version 3.9.
