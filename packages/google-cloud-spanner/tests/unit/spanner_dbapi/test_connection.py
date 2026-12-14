@@ -17,22 +17,27 @@
 import datetime
 import os
 import re
+import sys
 import unittest
 import warnings
-from typing import Optional, Sequence
+from collections.abc import Sequence
+from typing import Optional
 
 import mock
 import pytest
+from google.api_core.exceptions import Aborted
 from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.spanner_admin_database_v1 import DatabaseDialect
 from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
+from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.connection import CLIENT_TRANSACTION_NOT_STARTED_WARNING
 from google.cloud.spanner_dbapi.exceptions import (
     InterfaceError,
     OperationalError,
     ProgrammingError,
+    RetryAborted,
 )
 from google.cloud.spanner_dbapi.parsed_statement import (
     AutocommitDmlMode,
@@ -41,6 +46,7 @@ from google.cloud.spanner_dbapi.parsed_statement import (
     Statement,
     StatementType,
 )
+from google.cloud.spanner_v1 import TransactionOptions
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from tests._builders import (
     build_connection,
@@ -671,6 +677,343 @@ class TestConnection(unittest.TestCase):
                 connection.commit()
 
         mock_reset.assert_called_once()
+
+    def test_commit_ddl_aborted_propagates_without_retry(self):
+        """Defensive hardening: Spanner DDL does not normally return Aborted,
+        but if one is raised during DDL flushing, commit() must propagate it
+        directly without retrying, without committing an active RW transaction,
+        and with best-effort rollback of any active RW transaction.
+        """
+        for has_active_transaction, rollback_fails in (
+            (False, False),
+            (True, False),
+            (True, True),
+        ):
+            with self.subTest(
+                has_active_transaction=has_active_transaction,
+                rollback_fails=rollback_fails,
+            ):
+                connection = self._make_connection()
+                mock_transaction = mock.MagicMock()
+                if rollback_fails:
+                    mock_transaction.rollback.side_effect = RuntimeError(
+                        "rollback failed"
+                    )
+                if has_active_transaction:
+                    connection._spanner_transaction_started = True
+                    connection._transaction = mock_transaction
+                connection._ddl_statements = [
+                    "CREATE TABLE t (id INT64) PRIMARY KEY (id)"
+                ]
+                connection.database.update_ddl = mock.MagicMock(
+                    side_effect=Aborted("Concurrent DDL update")
+                )
+
+                with (
+                    mock.patch.object(
+                        connection._transaction_helper, "retry_transaction"
+                    ) as mock_retry,
+                    mock.patch.object(
+                        connection,
+                        "_reset_post_commit_or_rollback",
+                        wraps=connection._reset_post_commit_or_rollback,
+                    ) as mock_reset,
+                ):
+                    with self.assertRaisesRegex(Aborted, "Concurrent DDL update"):
+                        connection.commit()
+
+                mock_retry.assert_not_called()
+                mock_reset.assert_called_once_with()
+                self.assertEqual(connection._ddl_statements, [])
+                if has_active_transaction:
+                    mock_transaction.commit.assert_not_called()
+                    mock_transaction.rollback.assert_called_once_with()
+
+    def test_commit_aborted_retries_iteratively_past_recursion_limit(self):
+        total_aborts = sys.getrecursionlimit() + 100
+        connection = self._make_connection()
+        connection._spanner_transaction_started = True
+        commit_calls = 0
+
+        def make_transaction(transaction_id: bytes) -> mock.MagicMock:
+            transaction = mock.MagicMock()
+            transaction._transaction_id = transaction_id
+            transaction._multiplexed_session_previous_transaction_id = None
+
+            def fake_commit() -> None:
+                nonlocal commit_calls
+                commit_calls += 1
+                if commit_calls <= total_aborts:
+                    raise Aborted(f"commit aborted #{commit_calls}")
+
+            transaction.commit.side_effect = fake_commit
+            return transaction
+
+        connection._transaction = make_transaction(b"tx-0")
+        mock_session = mock.MagicMock()
+        mock_session.transaction.side_effect = lambda **_kwargs: make_transaction(b"")
+        connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+        def fake_replay() -> None:
+            connection._transaction = make_transaction(f"tx-{commit_calls}".encode())
+            connection._spanner_transaction_started = True
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.MAX_INTERNAL_RETRIES",
+                total_aborts + 5,
+            ),
+            mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as mock_sleep,
+            mock.patch.object(
+                connection._transaction_helper,
+                "_replay_statements",
+                side_effect=fake_replay,
+            ),
+            mock.patch.object(
+                connection,
+                "run_prior_DDL_statements",
+                wraps=connection.run_prior_DDL_statements,
+            ) as mock_ddl,
+            mock.patch.object(
+                connection,
+                "_reset_post_commit_or_rollback",
+                wraps=connection._reset_post_commit_or_rollback,
+            ) as mock_reset,
+        ):
+            connection.commit()
+
+        self.assertEqual(commit_calls, total_aborts + 1)
+        self.assertEqual(mock_sleep.call_count, total_aborts)
+        mock_ddl.assert_called_once_with()
+        mock_reset.assert_called_once_with()
+
+    def test_commit_aborted_when_replay_does_not_restart_transaction_raises_retry_aborted(
+        self,
+    ):
+        cases = [
+            ("not_started", None, None),
+            ("unbegun_retry_transaction", b"tx-1", None),
+            ("empty_retry_transaction_id", b"tx-1", b""),
+        ]
+        for (
+            case_name,
+            aborted_transaction_id,
+            retry_transaction_id,
+        ) in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = True
+                mock_transaction = mock.MagicMock()
+                mock_transaction._transaction_id = aborted_transaction_id
+                mock_transaction._multiplexed_session_previous_transaction_id = None
+                mock_transaction.commit.side_effect = Aborted("commit aborted")
+                connection._transaction = mock_transaction
+
+                unbegun_retry_transaction = mock.MagicMock()
+                unbegun_retry_transaction._transaction_id = retry_transaction_id
+                mock_session = mock.MagicMock()
+                mock_session.is_multiplexed = True
+                mock_session.transaction.return_value = unbegun_retry_transaction
+                connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+                with (
+                    mock.patch(
+                        "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                    ) as mock_sleep,
+                    mock.patch.object(
+                        connection._transaction_helper,
+                        "_replay_statements",
+                    ),
+                    mock.patch.object(
+                        connection,
+                        "_reset_post_commit_or_rollback",
+                        wraps=connection._reset_post_commit_or_rollback,
+                    ) as mock_reset,
+                ):
+                    with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                        connection.commit()
+
+                mock_transaction.commit.assert_called_once_with()
+                unbegun_retry_transaction.commit.assert_not_called()
+                mock_sleep.assert_called_once()
+                mock_reset.assert_called_once_with()
+
+    def test_rollback_uncommitted_transaction_guards(self):
+        cases = [
+            ("not_started", False, False, True, False),
+            ("read_only", True, True, True, False),
+            ("no_transaction", True, False, False, False),
+            ("active_rw", True, False, True, True),
+        ]
+        for (
+            case_name,
+            started,
+            read_only,
+            has_transaction,
+            should_rollback,
+        ) in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = started
+                connection._read_only = read_only
+                mock_transaction = mock.MagicMock() if has_transaction else None
+                connection._transaction = mock_transaction
+
+                connection._rollback_uncommitted_transaction()
+
+                if should_rollback:
+                    mock_transaction.rollback.assert_called_once_with()
+                    self.assertFalse(connection._spanner_transaction_started)
+                    self.assertIsNone(connection._transaction)
+                else:
+                    if mock_transaction is not None:
+                        mock_transaction.rollback.assert_not_called()
+                    self.assertEqual(connection._spanner_transaction_started, started)
+
+    def test_transaction_checkout_never_passes_previous_transaction_id(self):
+        for is_multiplexed in (True, False):
+            with self.subTest(is_multiplexed=is_multiplexed):
+                connection = self._make_connection()
+                mock_session = mock.MagicMock()
+                mock_session.is_multiplexed = is_multiplexed
+                mock_transaction = mock.MagicMock()
+                mock_session.transaction.return_value = mock_transaction
+                connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+                transaction = connection.transaction_checkout()
+
+                self.assertIs(transaction, mock_transaction)
+                mock_session.transaction.assert_called_once_with()
+
+    def test_internal_transaction_checkout_previous_transaction_id_matrix(self):
+        cases = [
+            (b"tx-prev", {"_previous_transaction_id": b"tx-prev"}),
+            (b"", {}),
+            (None, {}),
+        ]
+        for previous_id, expected_kwargs in cases:
+            with self.subTest(previous_id=previous_id):
+                connection = self._make_connection()
+                mock_session = mock.MagicMock()
+                mock_transaction = mock.MagicMock()
+                mock_session.transaction.return_value = mock_transaction
+                connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+                transaction = connection._transaction_checkout(
+                    previous_transaction_id=previous_id
+                )
+
+                self.assertIs(transaction, mock_transaction)
+                mock_session.transaction.assert_called_once_with(**expected_kwargs)
+
+    def test_reset_for_retry_returns_transaction_id_and_preserves_client_state(self):
+        connection = self._make_connection()
+        connection._spanner_transaction_started = True
+        connection._transaction_begin_marked = True
+        connection._transaction_isolation_level = (
+            TransactionOptions.IsolationLevel.REPEATABLE_READ
+        )
+        connection._batch_mode = BatchMode.DML
+        connection._transaction = mock.Mock(
+            _transaction_id=b"tx-1",
+            _multiplexed_session_previous_transaction_id=b"tx-0",
+        )
+
+        previous_transaction_id = connection._reset_for_retry()
+
+        self.assertEqual(previous_transaction_id, b"tx-1")
+        self.assertIsNone(connection._transaction)
+        self.assertFalse(connection._spanner_transaction_started)
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(
+            connection._transaction_isolation_level,
+            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+        )
+        self.assertEqual(connection._batch_mode, BatchMode.NONE)
+
+    def test_reset_for_retry_falls_back_to_carried_over_previous_transaction_id(self):
+        connection = self._make_connection()
+        connection._spanner_transaction_started = True
+        connection._transaction = mock.Mock(
+            _transaction_id=None,
+            _multiplexed_session_previous_transaction_id=b"tx-prev",
+        )
+
+        previous_transaction_id = connection._reset_for_retry()
+
+        self.assertEqual(previous_transaction_id, b"tx-prev")
+        self.assertIsNone(connection._transaction)
+
+    def test_reset_for_retry_returns_none_for_missing_or_empty_transaction_ids(self):
+        cases = [
+            ("no_transaction", None),
+            (
+                "none_ids",
+                mock.Mock(
+                    _transaction_id=None,
+                    _multiplexed_session_previous_transaction_id=None,
+                ),
+            ),
+            (
+                "empty_bytes",
+                mock.Mock(
+                    _transaction_id=b"",
+                    _multiplexed_session_previous_transaction_id=b"",
+                ),
+            ),
+        ]
+        for case_name, transaction in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = True
+                connection._transaction = transaction
+                self.assertIsNone(connection._reset_for_retry())
+                self.assertIsNone(connection._transaction)
+
+    def test_reset_for_retry_ignores_inactive_or_read_only_transaction(self):
+        cases = [
+            ("not_started", False, False),
+            ("read_only", True, True),
+        ]
+        for case_name, started, read_only in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = started
+                connection._read_only = read_only
+                connection._transaction = mock.Mock(
+                    _transaction_id=b"tx-stale",
+                    _multiplexed_session_previous_transaction_id=b"tx-prev",
+                )
+
+                self.assertIsNone(connection._reset_for_retry())
+                self.assertFalse(connection._spanner_transaction_started)
+                self.assertIsNone(connection._transaction)
+
+    def test_mark_transaction_aborted_only_persists_error_in_rw_transaction(self):
+        cases = [
+            ("active_rw", False, False, True),
+            ("autocommit", True, False, False),
+            ("read_only", False, True, False),
+        ]
+        for case_name, autocommit, read_only, expects_error in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._autocommit = autocommit
+                connection._read_only = read_only
+                connection._spanner_transaction_started = True
+                connection._transaction = mock.MagicMock()
+                error = Aborted("aborted")
+
+                connection._mark_transaction_aborted(error)
+
+                self.assertFalse(connection._spanner_transaction_started)
+                self.assertIsNone(connection._transaction)
+                if expects_error:
+                    self.assertIs(connection._aborted_transaction_error, error)
+                else:
+                    self.assertIsNone(connection._aborted_transaction_error)
 
     @mock.patch("google.cloud.spanner_dbapi.connection.warnings.warn")
     def test_commit_in_autocommit_mode(self, mock_warn: mock.MagicMock) -> None:
