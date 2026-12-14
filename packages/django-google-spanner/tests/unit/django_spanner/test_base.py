@@ -749,7 +749,15 @@ class TestRealClientIntegration(SpannerSimpleTestClass):
             SpannerMetricsTracerFactory,
         )
 
-        original_metrics_initialized = client_mod._metrics_monitor_initialized
+        try:
+            from google.cloud.spanner_v1.metrics import builtin_metrics
+        except ImportError:
+            builtin_metrics = None
+
+        has_legacy_metrics_flag = hasattr(client_mod, "_metrics_monitor_initialized")
+        original_metrics_initialized = (
+            client_mod._metrics_monitor_initialized if has_legacy_metrics_flag else None
+        )
         original_tracer_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
         original_tracer_enabled = (
             getattr(original_tracer_factory, "enabled", None)
@@ -758,7 +766,11 @@ class TestRealClientIntegration(SpannerSimpleTestClass):
         )
 
         def _restore_metrics_state():
-            client_mod._metrics_monitor_initialized = original_metrics_initialized
+            if has_legacy_metrics_flag:
+                client_mod._metrics_monitor_initialized = original_metrics_initialized
+            reset_builtin = getattr(builtin_metrics, "_reset_builtin_metrics", None)
+            if callable(reset_builtin):
+                reset_builtin()
             SpannerMetricsTracerFactory._metrics_tracer_factory = (
                 original_tracer_factory
             )
