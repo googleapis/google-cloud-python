@@ -27,6 +27,8 @@ import sys
 import threading
 import time
 
+from google.api_core.retry import exponential_sleep_generator
+
 from google.cloud.logging_v2 import _helpers
 from google.cloud.logging_v2.handlers.transports.base import Transport
 from google.cloud.logging_v2.logger import _GLOBAL_RESOURCE
@@ -34,6 +36,9 @@ from google.cloud.logging_v2.logger import _GLOBAL_RESOURCE
 _DEFAULT_GRACE_PERIOD = 5.0  # Seconds
 _DEFAULT_MAX_BATCH_SIZE = 10
 _DEFAULT_MAX_LATENCY = 0  # Seconds
+_DEFAULT_INITIAL_BACKOFF = 1.0  # Seconds
+_DEFAULT_MAX_BACKOFF = 60.0  # Seconds
+_DEFAULT_BACKOFF_QUEUE_LIMIT = 10000  # Log entries
 _WORKER_THREAD_NAME = "google.cloud.logging.Worker"
 _WORKER_TERMINATOR = object()
 _LOGGER = logging.getLogger(__name__)
@@ -86,6 +91,7 @@ class _Worker(object):
         grace_period=_DEFAULT_GRACE_PERIOD,
         max_batch_size=_DEFAULT_MAX_BATCH_SIZE,
         max_latency=_DEFAULT_MAX_LATENCY,
+        backoff_queue_limit=_DEFAULT_BACKOFF_QUEUE_LIMIT,
     ):
         """
         Args:
@@ -100,13 +106,36 @@ class _Worker(object):
                 than the grace_period. This means this is effectively the longest
                 amount of time the background thread will hold onto log entries
                 before sending them to the server.
+            backoff_queue_limit (int): The maximum number of log
+                entries to hold in the queue while writes are failing. After a
+                failed write, the worker backs off before sending the next batch,
+                so the queue drains slowly and could otherwise grow without bound.
+                While writes are failing, new entries are dropped whenever the
+                queue already holds this many. The queue is not limited while
+                writes are succeeding. Must be at least 1.
+
+        Raises:
+            ValueError: If ``backoff_queue_limit`` is not an int >= 1.
         """
+        if (
+            isinstance(backoff_queue_limit, bool)
+            or not isinstance(backoff_queue_limit, int)
+            or backoff_queue_limit < 1
+        ):
+            raise ValueError("backoff_queue_limit must be an int >= 1")
         self._cloud_logger = cloud_logger
         self._grace_period = grace_period
         self._max_batch_size = max_batch_size
         self._max_latency = max_latency
+        self._backoff_queue_limit = backoff_queue_limit
         self._queue = queue.Queue(0)
         self._operational_lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._dropped_on_stop = 0
+        # True while the most recent commit failed.
+        self._failing = False
+        # Entries dropped by enqueue() because the queue was full.
+        self._overflow_dropped = 0
         self._thread = None
 
     @property
@@ -115,14 +144,23 @@ class _Worker(object):
         return self._thread is not None and self._thread.is_alive()
 
     def _safely_commit_batch(self, batch):
+        """Commits a batch, logging and suppressing any exception.
+
+        Returns:
+            bool: True if the batch committed successfully (or was empty),
+                False if an exception occurred. The worker backs off after
+                any failure, whatever the error.
+        """
         total_logs = len(batch.entries)
 
         try:
             if total_logs > 0:
                 batch.commit()
                 _LOGGER.debug("Submitted %d logs", total_logs)
+            return True
         except Exception:
             _LOGGER.error("Failed to submit %d logs.", total_logs, exc_info=True)
+            return False
 
     def _thread_main(self):
         """The entry point for the worker thread.
@@ -133,6 +171,7 @@ class _Worker(object):
         _LOGGER.debug("Background thread started.")
 
         done = False
+        sleep_generator = None
         while not done:
             batch = self._cloud_logger.batch()
             items = _get_many(
@@ -147,14 +186,62 @@ class _Worker(object):
                 else:
                     batch.log(**item)
 
+            commit_failed = False
             # We cannot commit logs upstream if the main thread is shutting down
             if threading.main_thread().is_alive():
-                self._safely_commit_batch(batch)
+                if self._safely_commit_batch(batch):
+                    sleep_generator = None
+                else:
+                    commit_failed = True
+            self._failing = commit_failed
 
             for it in items:
                 self._queue.task_done()
 
+            # Reset the count before logging, so drops during the log call
+            # are kept for the next report.
+            dropped, self._overflow_dropped = self._overflow_dropped, 0
+            if dropped:
+                _LOGGER.error(
+                    "Dropped %d new log entries: the queue was full while "
+                    "writes were failing.",
+                    dropped,
+                )
+
+            if commit_failed:
+                if self._stop_event.is_set():
+                    # This batch failed after stop() was requested, so its
+                    # entries count as unsent too.
+                    self._dropped_on_stop += len(batch.entries)
+                    if not done:
+                        # stop() was requested and the API is still failing. Discard
+                        # the backlog instead of sending it with no delay.
+                        self._dropped_on_stop += self._drop_pending()
+                        break
+                elif not done:
+                    sleep_generator = sleep_generator or exponential_sleep_generator(
+                        _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF
+                    )
+                    self._stop_event.wait(timeout=next(sleep_generator))
+
         _LOGGER.debug("Background thread exited gracefully.")
+
+    def _drop_pending(self):
+        """Discards queued entries, up to the stop signal queued by stop().
+
+        Returns:
+            int: The number of log entries discarded.
+        """
+        dropped = 0
+        # Bounded by the queue size when called, which already includes the
+        # terminator queued by stop(). Only this thread removes items.
+        for _ in range(self._queue.qsize()):
+            item = self._queue.get_nowait()
+            self._queue.task_done()
+            if item is _WORKER_TERMINATOR:
+                break
+            dropped += 1
+        return dropped
 
     def start(self):
         """Starts the background thread.
@@ -166,6 +253,10 @@ class _Worker(object):
             if self.is_alive:
                 return
 
+            self._stop_event.clear()
+            self._dropped_on_stop = 0
+            self._failing = False
+            self._overflow_dropped = 0
             self._thread = threading.Thread(
                 target=self._thread_main, name=_WORKER_THREAD_NAME
             )
@@ -195,7 +286,13 @@ class _Worker(object):
             return True
 
         with self._operational_lock:
+            # Another thread may have stopped the worker while we waited for
+            # the lock.
+            if not self.is_alive:
+                return True
+
             self._queue.put_nowait(_WORKER_TERMINATOR)
+            self._stop_event.set()
 
             if grace_period is not None:
                 print("Waiting up to %d seconds." % (grace_period,), file=sys.stderr)
@@ -222,7 +319,13 @@ class _Worker(object):
         if threading.main_thread().is_alive() and self.stop(
             grace_period=self._grace_period
         ):
-            print("Sent all pending logs.", file=sys.stderr)
+            if self._dropped_on_stop:
+                print(
+                    "Failed to send %d pending logs." % (self._dropped_on_stop,),
+                    file=sys.stderr,
+                )
+            else:
+                print("Sent all pending logs.", file=sys.stderr)
         elif not self._queue.empty():
             print(
                 "Failed to send %d pending logs." % (self._queue.qsize(),),
@@ -234,12 +337,25 @@ class _Worker(object):
     def enqueue(self, record, message, **kwargs):
         """Queues a log entry to be written by the background thread.
 
+        Log entries emitted from a background worker thread are ignored. While
+        commits are failing, entries beyond a fixed queue size are dropped.
+
         Args:
             record (logging.LogRecord): Python log record that the handler was called with.
             message (str or dict): The message from the ``LogRecord`` after being
                         formatted by the associated log formatters.
             kwargs: Additional optional arguments for the logger
         """
+        if threading.current_thread().name == _WORKER_THREAD_NAME:
+            # Ignore logs emitted by any worker thread (e.g. commit errors)
+            # to avoid infinite recursion when internal loggers propagate to root.
+            return
+        if self._failing and self._queue.qsize() >= self._backoff_queue_limit:
+            # The queue drains slowly while the worker backs off. Drop new
+            # entries so it cannot grow until the process runs out of memory.
+            # The worker reports the count after its next commit attempt.
+            self._overflow_dropped += 1
+            return
         # set python logger name as label if missing
         labels = kwargs.pop("labels", {})
         if record.name:
@@ -257,7 +373,12 @@ class _Worker(object):
         self._queue.put_nowait(queue_entry)
 
     def flush(self):
-        """Submit any pending log records."""
+        """Submit any pending log records.
+
+        Blocks until the queue is empty. After a failed write, the worker backs
+        off before sending the next batch (exponentially, up to 60 seconds),
+        and this call waits through those delays.
+        """
         self._queue.join()
 
     def close(self):
@@ -279,6 +400,9 @@ class _Worker(object):
         log an error message to stderr to notify the user.
         """
         self._close(_CLOSE_THREAD_SHUTDOWN_ERROR_MSG)
+        # Wake the worker if it is backing off. logging.shutdown() flushes the
+        # handler next, and would otherwise wait out the rest of the sleep.
+        self._stop_event.set()
 
 
 class BackgroundThreadTransport(Transport):
@@ -335,7 +459,12 @@ class BackgroundThreadTransport(Transport):
         self.worker.enqueue(record, message, **kwargs)
 
     def flush(self):
-        """Submit any pending log records."""
+        """Submit any pending log records.
+
+        Blocks until the queue is empty. After a failed write, the worker backs
+        off before sending the next batch (exponentially, up to 60 seconds),
+        and this call waits through those delays.
+        """
         self.worker.flush()
 
     def close(self):

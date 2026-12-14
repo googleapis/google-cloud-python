@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-auth/#history
 
+## [2.63.5](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.4...google-auth-v2.63.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **auth:** add startup polling for Cloud Run SPIFFE mTLS certificates ([#19161](https://github.com/googleapis/google-cloud-python/issues/19161)) ([d51c41e](https://github.com/googleapis/google-cloud-python/commit/d51c41eed8dc9d304a17e89033aef3cd60168533))
+
 ## [2.63.4](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.3...google-auth-v2.63.4) (2026-12-08)
 
 

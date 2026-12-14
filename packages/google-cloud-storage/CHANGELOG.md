@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-storage/#history
 
+## [3.18.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.0...google-cloud-storage-v3.18.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **storage:** close the write stream RPC when open or close fails ([#19324](https://github.com/googleapis/google-cloud-python/issues/19324)) ([e70d48b](https://github.com/googleapis/google-cloud-python/commit/e70d48bb29a3c63df9f7679ce259d3796e6745a0))
+
 ## [3.18.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.3...google-cloud-storage-v3.18.0) (2026-12-08)
 
 

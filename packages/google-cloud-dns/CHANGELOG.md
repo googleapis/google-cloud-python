@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-dns/#history
 
+## [0.37.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.37.2...google-cloud-dns-v0.37.3) (2026-12-10)
+
+
+### Features
+
+* **dns:** support custom universe domains in Client and Connection ([#19232](https://github.com/googleapis/google-cloud-python/issues/19232)) ([8c95f96](https://github.com/googleapis/google-cloud-python/commit/8c95f9648aaf66e606ae87eb06612df33b4240b5))
+
 ## [0.37.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dns-v0.37.1...google-cloud-dns-v0.37.2) (2026-09-29)
 
 

@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-core/#history
 
+## [2.9.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.9.0...google-cloud-core-v2.9.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **google-api-core:** harden is_googleapis_host input guards and trailing-dot handling ([#19441](https://github.com/googleapis/google-cloud-python/issues/19441)) ([db15827](https://github.com/googleapis/google-cloud-python/commit/db15827799816e52271e8ea350b13de86aac69bd))
+
 ## [2.9.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.8.0...google-cloud-core-v2.9.0) (2026-12-07)
 
 
