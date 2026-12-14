@@ -19,10 +19,13 @@ import os
 import ssl
 from unittest import mock
 
+import aiohttp
 import pytest
+import yarl
 
 from google.auth import exceptions
 from google.auth.aio import credentials, transport
+from google.auth.aio.transport import aiohttp as auth_aiohttp
 from google.auth.aio.transport import sessions
 from google.auth.exceptions import TimeoutError
 
@@ -58,7 +61,9 @@ class TestSessionsMtls:
             mock.patch(
                 "google.auth.aio.transport.mtls.make_client_cert_ssl_context"
             ) as mock_make_context,
-            mock.patch("aiohttp.TCPConnector") as mock_connector,
+            mock.patch(
+                "google.auth.aio.transport.sessions._MutualTlsTCPConnector"
+            ) as mock_connector,
             mock.patch("aiohttp.ClientSession") as mock_session,
         ):
             mock_session.return_value.close = mock.AsyncMock()
@@ -78,9 +83,56 @@ class TestSessionsMtls:
             mock_make_context.assert_called_once_with(
                 b"fake_cert_data", b"fake_key_data"
             )
-            mock_connector.assert_called_once_with(ssl=mock_context)
+            mock_connector.assert_called_once_with(mock_context)
             mock_session.assert_called_once_with(connector=mock_connector.return_value)
             await session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_scopes_connector_ssl_context(self):
+        mtls_context = ssl.create_default_context()
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}),
+            mock.patch(
+                "google.auth.aio.transport.mtls.get_client_cert_and_key",
+                new_callable=mock.AsyncMock,
+                return_value=(True, b"fake_cert_data", b"fake_key_data"),
+            ),
+            mock.patch(
+                "google.auth.aio.transport.mtls.make_client_cert_ssl_context",
+                return_value=mtls_context,
+            ),
+        ):
+            mock_creds = mock.AsyncMock(spec=credentials.Credentials)
+            session = sessions.AsyncAuthorizedSession(mock_creds)
+            try:
+                await session.configure_mtls_channel()
+
+                assert session._is_mtls is True
+                connector = session._auth_request._session._connector
+                assert isinstance(connector, auth_aiohttp._MutualTlsTCPConnector)
+
+                loop = asyncio.get_running_loop()
+                mtls_req = aiohttp.ClientRequest(
+                    "GET",
+                    yarl.URL("https://storage.mtls.googleapis.com/v1/b"),
+                    loop=loop,
+                )
+                default_req = aiohttp.ClientRequest(
+                    "GET",
+                    yarl.URL("https://www.googleapis.com/v1/b"),
+                    loop=loop,
+                )
+                other_req = aiohttp.ClientRequest(
+                    "GET",
+                    yarl.URL("https://example.com/v1/b"),
+                    loop=loop,
+                )
+
+                assert connector._get_ssl_context(mtls_req) is mtls_context
+                assert connector._get_ssl_context(default_req) is not mtls_context
+                assert connector._get_ssl_context(other_req) is not mtls_context
+            finally:
+                await session.close()
 
     @pytest.mark.asyncio
     async def test_configure_mtls_channel_disabled(self):
@@ -155,7 +207,7 @@ class TestSessionsMtls:
                 "google.auth.aio.transport.mtls.make_client_cert_ssl_context",
                 return_value=mock.Mock(spec=ssl.SSLContext),
             ),
-            mock.patch("aiohttp.TCPConnector"),
+            mock.patch("google.auth.aio.transport.sessions._MutualTlsTCPConnector"),
             mock.patch("aiohttp.ClientSession") as mock_session,
         ):
             mock_session.return_value.close = mock.AsyncMock()
