@@ -30,7 +30,7 @@ GA
 
 Our client libraries are compatible with all current [active][3] and [maintenance][4] versions of Python.
 
-Python >= 3.10
+Python >= 3.11
 
 [3]: https://devguide.python.org/devcycle/#in-development-main-branch
 [4]: https://devguide.python.org/devcycle/#maintenance-branches

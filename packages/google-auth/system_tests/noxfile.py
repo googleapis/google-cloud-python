@@ -164,8 +164,8 @@ def configure_cloud_sdk(session, application_default_credentials, project=False)
 
 TEST_DEPENDENCIES_ASYNC = ["aiohttp", "pytest-asyncio", "nest-asyncio", "mock"]
 TEST_DEPENDENCIES_SYNC = ["pytest", "requests", "mock", "pyjwt"]
-PYTHON_VERSIONS_ASYNC = ["3.10"]
-PYTHON_VERSIONS_SYNC = ["3.10"]
+PYTHON_VERSIONS_ASYNC = ["3.11"]
+PYTHON_VERSIONS_SYNC = ["3.11"]
 
 
 def default(session, *test_paths):

@@ -20,7 +20,7 @@ version = "0.4.4"
 
 DEPENDENCIES = [
     "google-auth >= 2.14.1, <3.0.0",
-    "httplib2 >= 0.19.0,<1.0.0",
+    "httplib2 >= 0.31.1,<1.0.0",
 ]
 
 with io.open("README.rst", "r") as fh:
@@ -36,13 +36,12 @@ setup(
     long_description=long_description,
     url="https://github.com/googleapis/google-cloud-python/tree/main/packages/google-auth-httplib2",
     py_modules=["google_auth_httplib2"],
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     install_requires=DEPENDENCIES,
     license="Apache 2.0",
     keywords="google auth oauth client",
     classifiers=[
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",

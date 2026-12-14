@@ -34,7 +34,6 @@ LINT_PATHS = ["docs", "bigquery_magics", "tests", "noxfile.py", "setup.py"]
 DEFAULT_PYTHON_VERSION = "3.14"
 
 UNIT_TEST_PYTHON_VERSIONS: List[str] = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -56,9 +55,6 @@ UNIT_TEST_LOCAL_DEPENDENCIES: List[str] = []
 UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
-    "3.10": [
-        "bqstorage",
-    ],
     "3.11": [],
     "3.12": [
         "bqstorage",
@@ -88,11 +84,6 @@ SYSTEM_TEST_LOCAL_DEPENDENCIES: List[str] = []
 SYSTEM_TEST_DEPENDENCIES: List[str] = []
 SYSTEM_TEST_EXTRAS: List[str] = []
 SYSTEM_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
-    "3.10": [
-        "bqstorage",
-        "bigframes",
-        "geopandas",
-    ],
     "3.11": [],
     "3.12": [
         "bqstorage",
@@ -368,7 +359,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docs(session):
     """Build the docs for this library."""
 
@@ -403,7 +394,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

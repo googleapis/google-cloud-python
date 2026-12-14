@@ -28,7 +28,6 @@ BLACK_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = "3.14"
 UNIT_TEST_PYTHON_VERSIONS = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -181,9 +180,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-# Keep docs session at Python 3.10 until
-# https://github.com/googleapis/sphinx-docfx-yaml/issues/345 is fixed
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docs(session):
     """Build the docs for this library."""
 
@@ -219,9 +216,7 @@ def docs(session):
     )
 
 
-# Keep docfx session at Python 3.10 until
-# https://github.com/googleapis/sphinx-docfx-yaml/issues/345 is fixed
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

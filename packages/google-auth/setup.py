@@ -30,7 +30,7 @@ DEPENDENCIES = (
 requests_extra_require = ["requests >= 2.30.0, < 3.0.0"]
 
 aiohttp_extra_require = [
-    "aiohttp >= 3.8.0, < 4.0.0; python_version < '3.14'",
+    "aiohttp >= 3.8.3, < 4.0.0; python_version < '3.14'",
     "aiohttp >= 3.9.0, < 4.0.0; python_version >= '3.14'",
     *requests_extra_require,
 ]
@@ -111,12 +111,11 @@ setup(
     package_data={"google.auth": ["py.typed"], "google.oauth2": ["py.typed"]},
     install_requires=DEPENDENCIES,
     extras_require=extras,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     license="Apache 2.0",
     keywords="google auth oauth client",
     classifiers=[
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",

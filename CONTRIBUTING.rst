@@ -65,7 +65,7 @@ We use `nox <https://nox.readthedocs.io/en/latest/>`__ to instrument our tests.
 
     $ nox -s unit
 
-- To run a single unit test (replace `<python_version>` with a supported version, e.g., ``3.10``)::
+- To run a single unit test (replace `<python_version>` with a supported version, e.g., ``3.11``)::
 
     $ nox -s unit-<python_version> -- -k <name of test>
 

@@ -29,7 +29,6 @@ MOCKSERVER_TEST_PYTHON_VERSION = "3.12"
 DEFAULT_PYTHON_VERSION = "3.14"
 
 UNIT_TEST_PYTHON_VERSIONS = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -138,7 +137,7 @@ def lint_setup_py(session):
 
 def _resolve_django_dependency(session, django_version):
     # Django 6.0 dropped support for Python 3.10 and 3.11 (requires Python >= 3.12)
-    if django_version == "6.0" and session.python in ("3.10", "3.11"):
+    if django_version == "6.0" and session.python in ("3.11"):
         session.skip(f"Django {django_version} requires Python >= 3.12")
     return f"django~={django_version}.0"
 
@@ -260,7 +259,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docs(session):
     """Build the docs for this library."""
 
@@ -297,7 +296,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

@@ -57,7 +57,6 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
 ALL_PYTHON = (
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -280,13 +279,6 @@ def showcase_library(
 
     # Install grpcio-tools for protoc and pypandoc-binary for bundled pandoc
     session.install("grpcio-tools", PYPANDOC_BINARY_VERSION)
-
-    # TODO(https://github.com/googleapis/gapic-generator-python/issues/2473):
-    # Warnings emitted from google-api-core starting in 2.28
-    # appear to cause issues when running protoc.
-    # The specific failure is `Plugin output is unparseable`
-    if session.python == "3.10":
-        session.install("google-api-core<2.28")
 
     # Install a client library for Showcase.
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -801,7 +793,7 @@ def snippetgen(session):
     session.run("py.test", "-vv", "tests/snippetgen")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docs(session):
     """Build the docs for this generator."""
 
@@ -837,7 +829,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -955,7 +947,7 @@ def lint_setup_py(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 def blacken(session):
     """Run ruff format.
 
