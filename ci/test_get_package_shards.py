@@ -202,3 +202,86 @@ class TestMainShardIndex:
         assert "packages=" in out_text
         assert "packages/google-cloud-asset/" in out_text
         assert "preview-packages/google-cloud-bigtable/" in out_text
+
+
+class TestGroupPackagesBalancing:
+    def test_minimizes_max_shard_weight_without_tail_overflow(self, monkeypatch):
+        weights = {
+            "bigquery-magics": 2,
+            "django-google-spanner": 1,
+            "gapic-generator": 1,
+            "google-auth": 10,
+            "google-cloud-bigquery": 13,
+            "google-cloud-bigquery-storage": 9,
+            "google-cloud-bigtable": 11,
+            "google-cloud-compute": 8,
+            "google-cloud-datastore": 8,
+            "google-cloud-dns": 1,
+            "google-cloud-error-reporting": 1,
+            "google-cloud-firestore": 3,
+            "google-cloud-logging": 10,
+            "google-cloud-ndb": 12,
+            "google-cloud-pubsub": 15,
+            "google-cloud-spanner": 17,
+            "google-cloud-spanner-dbapi-driver": 1,
+            "google-cloud-storage": 11,
+            "google-cloud-testutils": 1,
+            "google-resumable-media": 1,
+            "pandas-gbq": 12,
+            "sqlalchemy-bigquery": 12,
+            "sqlalchemy-spanner": 4,
+        }
+        packages_map = {name: [f"packages/{name}/"] for name in weights}
+        monkeypatch.setenv("MAX_SHARDS", "5")
+        monkeypatch.setenv("MIN_SHARD_WEIGHT", "10")
+        monkeypatch.setenv(
+            "PACKAGE_WEIGHTS",
+            "\n".join(f"{name}: {w}" for name, w in weights.items()),
+        )
+
+        shards = gps.group_packages(packages_map)
+        assert len(shards) == 5
+
+        shard_weights = []
+        flattened_names = []
+        for shard in shards:
+            names = [
+                p.rstrip("/").split("/", 1)[1] for p in shard["packages"].split()
+            ]
+            flattened_names.extend(names)
+            shard_weights.append(sum(weights[n] for n in names))
+
+        # Preserves strict alphabetical contiguous grouping.
+        assert flattened_names == sorted(weights.keys())
+        # Optimal contiguous max weight is 37 (vs. 59 under greedy average cutoff).
+        assert max(shard_weights) == 37
+        assert shard_weights == [36, 32, 37, 31, 28]
+
+    def test_respects_min_shard_weight_for_small_prs(self, monkeypatch):
+        packages_map = {
+            "pkg-a": ["packages/pkg-a/"],
+            "pkg-b": ["packages/pkg-b/"],
+            "pkg-c": ["packages/pkg-c/"],
+        }
+        monkeypatch.setenv("MAX_SHARDS", "5")
+        monkeypatch.setenv("MIN_SHARD_WEIGHT", "10")
+        monkeypatch.setenv("PACKAGE_WEIGHTS", "pkg-a: 2\npkg-b: 3\npkg-c: 4\n")
+
+        shards = gps.group_packages(packages_map)
+        assert len(shards) == 1
+        assert shards[0]["is_sharded"] is False
+        assert shards[0]["packages"] == "packages/pkg-a/ packages/pkg-b/ packages/pkg-c/"
+
+    def test_single_shard_when_max_shards_is_one(self, monkeypatch):
+        packages_map = {
+            "pkg-a": ["packages/pkg-a/"],
+            "pkg-b": ["packages/pkg-b/"],
+        }
+        monkeypatch.setenv("MAX_SHARDS", "1")
+        monkeypatch.setenv("MIN_SHARD_WEIGHT", "1")
+        monkeypatch.setenv("PACKAGE_WEIGHTS", "pkg-a: 15\npkg-b: 15\n")
+
+        shards = gps.group_packages(packages_map)
+        assert len(shards) == 1
+        assert shards[0]["is_sharded"] is False
+        assert shards[0]["packages"] == "packages/pkg-a/ packages/pkg-b/"

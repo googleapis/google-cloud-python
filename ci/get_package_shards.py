@@ -25,7 +25,6 @@ preview-packages/foo) are kept aligned in the exact same shard.
 import argparse
 import collections
 import json
-import math
 import os
 import subprocess
 
@@ -254,6 +253,25 @@ def get_packages_to_test():
     return dict(to_test_paths)
 
 
+def _pack_contiguous(pkg_items, weight_limit):
+    """Packs sorted package items greedily into contiguous shards <= weight_limit."""
+    shards_list = []
+    current_shard_items = []
+    current_shard_weight = 0
+    for item in pkg_items:
+        weight = item[2]
+        if current_shard_items and current_shard_weight + weight > weight_limit:
+            shards_list.append(current_shard_items)
+            current_shard_items = [item]
+            current_shard_weight = weight
+        else:
+            current_shard_items.append(item)
+            current_shard_weight += weight
+    if current_shard_items:
+        shards_list.append(current_shard_items)
+    return shards_list
+
+
 def group_packages(packages_map):
     """Groups packages by package name into balanced shards.
 
@@ -282,33 +300,20 @@ def group_packages(packages_map):
         pkg_items.append((name, paths, weight))
         total_weight += weight
 
-    # Dynamically determine target weight to balance across max shards.
-    max_shards = int(os.environ.get("MAX_SHARDS", 16))
+    # Minimize the maximum contiguous shard weight within max_shards (keeping
+    # alphabetical order and honoring min_shard_weight) so early shards don't
+    # close prematurely and dump leftover weight into the final shard.
+    max_shards = max(1, int(os.environ.get("MAX_SHARDS", 16)))
     min_shard_weight = int(os.environ.get("MIN_SHARD_WEIGHT", 10))
-    target_weight = max(min_shard_weight, math.ceil(total_weight / max_shards))
-
-    shards_list = []
-    current_shard_items = []
-    current_shard_weight = 0
-
-    # Pack packages alphabetically by package name.
-    for name, paths, weight in pkg_items:
-        # If adding this package would exceed target weight AND we haven't reached the
-        # shard limit, start a new shard. Otherwise, keep "stuffing" the current one.
-        if (
-            current_shard_items
-            and (current_shard_weight + weight > target_weight)
-            and len(shards_list) < max_shards - 1
-        ):
-            shards_list.append(current_shard_items)
-            current_shard_items = [(name, paths, weight)]
-            current_shard_weight = weight
+    low = max(min_shard_weight, max(weight for _, _, weight in pkg_items))
+    high = max(low, total_weight)
+    while low < high:
+        mid = (low + high) // 2
+        if len(_pack_contiguous(pkg_items, mid)) <= max_shards:
+            high = mid
         else:
-            current_shard_items.append((name, paths, weight))
-            current_shard_weight += weight
-
-    if current_shard_items:
-        shards_list.append(current_shard_items)
+            low = mid + 1
+    shards_list = _pack_contiguous(pkg_items, low)
 
     # Construct the final shards output list
     shards = []
