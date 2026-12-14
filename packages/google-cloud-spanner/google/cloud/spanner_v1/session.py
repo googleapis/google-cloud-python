@@ -595,6 +595,9 @@ class Session(object):
                    "timeout_secs" will be removed and used to
                    override the default retry timeout which defines maximum timestamp
                    to continue retrying the transaction.
+                   "default_retry_delay" will be removed and used as the fallback
+                   delay in seconds before retrying an aborted transaction when the
+                   server does not supply a valid ``RetryInfo`` duration.
                    "commit_request_options" will be removed and used to set the
                    request options for the commit request.
                    "max_commit_delay" will be removed and used to set the max commit delay for the request.
@@ -609,6 +612,9 @@ class Session(object):
         :rtype: Any
         :returns: The return value of ``func``.
 
+        :raises ValueError:
+            if ``default_retry_delay`` is negative, non-finite, or not a
+            numeric type.
         :raises Exception:
             reraises any non-ABORT exceptions raised by ``func``."""
         deadline = time.time() + kw.pop("timeout_secs", DEFAULT_RETRY_TIMEOUT_SECS)

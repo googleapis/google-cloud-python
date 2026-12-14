@@ -1154,7 +1154,7 @@ def _extract_validated_retry_info_delay(retry_info: RetryInfo) -> Optional[float
         or nanos >= _NANOS_PER_SECOND
     ):
         return None
-    return seconds + nanos / 1.0e9
+    return seconds + nanos / _NANOS_PER_SECOND
 
 
 def _extract_server_retry_delay(exception: Any) -> Optional[float]:

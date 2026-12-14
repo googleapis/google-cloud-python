@@ -26,8 +26,7 @@ from google.protobuf import any_pb2
 from google.protobuf.duration_pb2 import Duration
 from google.rpc import code_pb2, status_pb2
 from google.rpc.error_details_pb2 import ErrorInfo, RetryInfo
-from grpc_status._common import code_to_grpc_status_code
-from grpc_status.rpc_status import _Status
+from grpc_status import rpc_status
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.semconv.resource import ResourceAttributes
 
@@ -3523,7 +3522,7 @@ def _make_aborted_with_retry_info(retry_info: RetryInfo) -> Aborted:
     return Aborted("aborted", errors=[cause])
 
 
-def _make_rpc_status_with_retry_info(retry_info: RetryInfo) -> _Status:
+def _make_rpc_status_with_retry_info(retry_info: RetryInfo) -> grpc.Status:
     packed_detail = any_pb2.Any()
     packed_detail.Pack(retry_info)
     status_proto = status_pb2.Status(
@@ -3531,21 +3530,15 @@ def _make_rpc_status_with_retry_info(retry_info: RetryInfo) -> _Status:
         message="aborted with status details",
         details=[packed_detail],
     )
-    return _Status(
-        code=code_to_grpc_status_code(status_proto.code),
-        details=status_proto.message,
-        trailing_metadata=(
-            ("grpc-status-details-bin", status_proto.SerializeToString()),
-        ),
-    )
+    return rpc_status.to_status(status_proto)
 
 
 class TestRetryDelayHelpers:
     def test_extract_server_retry_delay_from_grpc_status_details(self):
         retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
-        rpc_status = _make_rpc_status_with_retry_info(retry_info)
+        status = _make_rpc_status_with_retry_info(retry_info)
 
-        aborted_from_grpc = from_grpc_error(_StubRpcError(rpc_status))
+        aborted_from_grpc = from_grpc_error(_StubRpcError(status))
         assert _helpers._extract_server_retry_delay(aborted_from_grpc) == 0.25
 
     def test_extract_retry_info_from_packed_any_details(self):
@@ -3596,6 +3589,35 @@ class TestRetryDelayHelpers:
             _helpers._extract_server_retry_delay(Aborted("aborted", details=details))
             == 1.5
         )
+
+    def test_extract_server_retry_delay_prefers_structured_details_over_trailing_metadata(
+        self,
+    ):
+        structured_retry_info = RetryInfo(
+            retry_delay=Duration(seconds=0, nanos=250_000_000)
+        )
+        legacy_retry_info = RetryInfo(retry_delay=Duration(seconds=5, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", legacy_retry_info.SerializeToString()),
+        )
+        exception = Aborted("aborted", errors=[cause], details=[structured_retry_info])
+        assert _helpers._extract_server_retry_delay(exception) == 0.25
+
+    def test_extract_server_retry_delay_falls_back_to_trailing_metadata_when_details_have_error_info(
+        self,
+    ):
+        legacy_retry_info = RetryInfo(retry_delay=Duration(seconds=2, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", legacy_retry_info.SerializeToString()),
+        )
+        exception = Aborted(
+            "aborted",
+            errors=[cause],
+            details=[ErrorInfo(reason="OTHER")],
+        )
+        assert _helpers._extract_server_retry_delay(exception) == 2.0
 
     @pytest.mark.parametrize(
         "bad_entry",

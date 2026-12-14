@@ -15,7 +15,9 @@
 
 import datetime
 import threading
+import time
 from datetime import timezone
+from types import SimpleNamespace
 
 import google.api_core.gapic_v1.method
 import grpc
@@ -40,7 +42,9 @@ from google.cloud.spanner_v1 import (
 )
 from google.cloud.spanner_v1 import Session as SessionRequestProto
 from google.cloud.spanner_v1 import Transaction as TransactionPB
+from google.cloud.spanner_v1 import _helpers as spanner_helpers
 from google.cloud.spanner_v1._helpers import (
+    _MAX_RETRY_DELAY_SECS,
     AtomicCounter,
     _delay_until_retry,
     _metadata_with_request_id,
@@ -2140,6 +2144,53 @@ class TestSession(OpenTelemetryBase):
         ]
         self.assertEqual(len(commit_abort_events), 1)
         self.assertAlmostEqual(commit_abort_events[0]["delay_seconds"], expected_delay)
+
+    def test_run_in_transaction_tracing_caps_span_delay_seconds_and_sleep(self):
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        now_pb = _datetime_to_pb_timestamp(now)
+        retry_info = RetryInfo(retry_delay=Duration(seconds=60, nanos=0))
+        aborted = Aborted("oversized server retry delay", details=[retry_info])
+        response = CommitResponse(commit_timestamp=now_pb)
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.commit.side_effect = [aborted, response]
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        mock_span = mock.Mock()
+        mock_span.is_recording.return_value = True
+        sleep_mock = mock.Mock()
+        scoped_time = SimpleNamespace(
+            time=time.time,
+            monotonic=time.monotonic,
+            sleep=sleep_mock,
+        )
+
+        def unit_of_work(transaction):
+            transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+            return "ok"
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1.session.get_current_span",
+                return_value=mock_span,
+            ),
+            mock.patch.object(spanner_helpers, "time", scoped_time),
+        ):
+            result = session.run_in_transaction(unit_of_work, timeout_secs=120)
+
+        self.assertEqual(result, "ok")
+        sleep_mock.assert_called_once_with(_MAX_RETRY_DELAY_SECS)
+        commit_abort_events = [
+            call.args[1]
+            for call in mock_span.add_event.call_args_list
+            if call.args[0] == "Transaction was aborted during commit, retrying"
+        ]
+        self.assertEqual(len(commit_abort_events), 1)
+        self.assertEqual(commit_abort_events[0]["delay_seconds"], _MAX_RETRY_DELAY_SECS)
 
     def test_run_in_transaction_rejects_invalid_default_retry_delay_up_front(self):
         gax_api = self._make_spanner_api()

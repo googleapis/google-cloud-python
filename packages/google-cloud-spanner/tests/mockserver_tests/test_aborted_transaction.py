@@ -13,13 +13,13 @@
 # limitations under the License.
 from unittest import mock
 
+import grpc
 from google.api_core import exceptions
 from google.protobuf import any_pb2
 from google.protobuf.duration_pb2 import Duration
 from google.rpc import code_pb2, status_pb2
 from google.rpc.error_details_pb2 import RetryInfo
-from grpc_status._common import code_to_grpc_status_code
-from grpc_status.rpc_status import _Status
+from grpc_status import rpc_status
 from test_utils import retry
 
 from google.cloud.spanner_v1 import (
@@ -63,7 +63,7 @@ retry_maybe_aborted_txn = retry.RetryErrors(
 )
 
 
-def _aborted_status_with_details_retry_info(nanos: int) -> _Status:
+def _aborted_status_with_details_retry_info(nanos: int) -> grpc.Status:
     retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=nanos))
     packed_detail = any_pb2.Any()
     packed_detail.Pack(retry_info)
@@ -72,11 +72,7 @@ def _aborted_status_with_details_retry_info(nanos: int) -> _Status:
         message="Transaction was aborted.",
         details=[packed_detail],
     )
-    return _Status(
-        code=code_to_grpc_status_code(error.code),
-        details=error.message,
-        trailing_metadata=(("grpc-status-details-bin", error.SerializeToString()),),
-    )
+    return rpc_status.to_status(error)
 
 
 class TestAbortedTransaction(MockServerTestBase):
