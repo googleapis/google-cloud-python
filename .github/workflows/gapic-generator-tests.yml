@@ -108,6 +108,7 @@ jobs:
           uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
           with:
             python-version: "${{ matrix.python }}"
+            allow-prereleases: true
             cache: 'pip'
         - name: Install system dependencies.
           run: |
@@ -164,6 +165,7 @@ jobs:
           uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
           with:
             python-version: "${{ matrix.python }}"
+            allow-prereleases: true
             cache: 'pip'
         - name: Install system dependencies.
           run: |

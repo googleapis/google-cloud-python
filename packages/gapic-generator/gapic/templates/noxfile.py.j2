@@ -388,11 +388,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-<<<<<<< HEAD
 @nox.session(python=DEFAULT_PYTHON_VERSION)
-=======
-@nox.session(python=LOWEST_PYTHON)
->>>>>>> 87cbef8e553 (feat(gapic-generator): drop Python 3.10 from generator templates)
 def docs(session):
     """Build the docs for this library."""
 
@@ -423,11 +419,7 @@ def docs(session):
     )
 
 
-<<<<<<< HEAD
 @nox.session(python=DEFAULT_PYTHON_VERSION)
-=======
-@nox.session(python=LOWEST_PYTHON)
->>>>>>> 87cbef8e553 (feat(gapic-generator): drop Python 3.10 from generator templates)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
