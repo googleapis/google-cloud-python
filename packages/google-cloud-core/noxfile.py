@@ -142,13 +142,16 @@ def default(session):
     Python corresponding to the ``nox`` binary the ``PATH`` can
     run the tests.
     """
-    constraints_path = str(
-        _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing",
-            session.python,
-            lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
-        )
+    resolved_constraints = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        session.python,
+        lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
     )
+    if resolved_constraints is None:
+        raise FileNotFoundError(
+            f"No constraints file found in {CURRENT_DIRECTORY / 'testing'} for Python {session.python}"
+        )
+    constraints_path = str(resolved_constraints)
 
     # Install all test dependencies, then install local packages in-place.
     session.install(PYTEST_VERSION, "pytest-cov", "-c", constraints_path)
@@ -296,13 +299,18 @@ def prerelease_deps(session, protobuf_implementation):
     # Because we test minimum dependency versions on the minimum Python
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
+    constraints_path = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        UNIT_TEST_PYTHON_VERSIONS[0],
+        lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
+        include_default=False,
+    )
+    if constraints_path is None:
+        raise FileNotFoundError(
+            f"No lowest-version constraints file found in {CURRENT_DIRECTORY / 'testing'}"
+        )
     with open(
-        _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing",
-            UNIT_TEST_PYTHON_VERSIONS[0],
-            lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
-            include_default=False,
-        ),
+        constraints_path,
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -388,13 +396,18 @@ def core_deps_from_source(session, protobuf_implementation):
     # Because we test minimum dependency versions on the minimum Python
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
+    constraints_path = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        UNIT_TEST_PYTHON_VERSIONS[0],
+        lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
+        include_default=False,
+    )
+    if constraints_path is None:
+        raise FileNotFoundError(
+            f"No lowest-version constraints file found in {CURRENT_DIRECTORY / 'testing'}"
+        )
     with open(
-        _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing",
-            UNIT_TEST_PYTHON_VERSIONS[0],
-            lowest_python_version=UNIT_TEST_PYTHON_VERSIONS[0],
-            include_default=False,
-        ),
+        constraints_path,
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

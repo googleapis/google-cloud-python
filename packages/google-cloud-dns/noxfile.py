@@ -237,13 +237,16 @@ def install_unittest_dependencies(session, *constraints):
 def unit(session):
     # Install all test dependencies, then install this package in-place.
 
-    constraints_path = str(
-        _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing",
-            session.python,
-            lowest_python_version=ALL_PYTHON[0],
-        )
+    resolved_constraints = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        session.python,
+        lowest_python_version=ALL_PYTHON[0],
     )
+    if resolved_constraints is None:
+        raise FileNotFoundError(
+            f"No constraints file found in {CURRENT_DIRECTORY / 'testing'} for Python {session.python}"
+        )
+    constraints_path = str(resolved_constraints)
     install_unittest_dependencies(session, "-c", constraints_path)
 
     # Run py.test against the unit tests.
@@ -290,13 +293,16 @@ def install_systemtest_dependencies(session, *constraints):
 @nox.session(python=ALL_PYTHON)
 def system(session):
     """Run the system test suite."""
-    constraints_path = str(
-        _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing",
-            session.python,
-            lowest_python_version=ALL_PYTHON[0],
-        )
+    resolved_constraints = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        session.python,
+        lowest_python_version=ALL_PYTHON[0],
     )
+    if resolved_constraints is None:
+        raise FileNotFoundError(
+            f"No constraints file found in {CURRENT_DIRECTORY / 'testing'} for Python {session.python}"
+        )
+    constraints_path = str(resolved_constraints)
     system_test_path = os.path.join("tests", "system.py")
     system_test_folder_path = os.path.join("tests", "system")
 
@@ -444,13 +450,18 @@ def prerelease_deps(session):
     # Because we test minimum dependency versions on the minimum Python
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
+    constraints_path = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        ALL_PYTHON[0],
+        lowest_python_version=ALL_PYTHON[0],
+        include_default=False,
+    )
+    if constraints_path is None:
+        raise FileNotFoundError(
+            f"No lowest-version constraints file found in {CURRENT_DIRECTORY / 'testing'}"
+        )
     with open(
-        _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing",
-            ALL_PYTHON[0],
-            lowest_python_version=ALL_PYTHON[0],
-            include_default=False,
-        ),
+        constraints_path,
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -519,13 +530,18 @@ def core_deps_from_source(session):
     # Because we test minimum dependency versions on the minimum Python
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
+    constraints_path = _nox_core.get_constraints_path(
+        CURRENT_DIRECTORY / "testing",
+        ALL_PYTHON[0],
+        lowest_python_version=ALL_PYTHON[0],
+        include_default=False,
+    )
+    if constraints_path is None:
+        raise FileNotFoundError(
+            f"No lowest-version constraints file found in {CURRENT_DIRECTORY / 'testing'}"
+        )
     with open(
-        _nox_core.get_constraints_path(
-            CURRENT_DIRECTORY / "testing",
-            ALL_PYTHON[0],
-            lowest_python_version=ALL_PYTHON[0],
-            include_default=False,
-        ),
+        constraints_path,
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
