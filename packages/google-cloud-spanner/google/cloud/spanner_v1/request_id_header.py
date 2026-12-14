@@ -33,10 +33,17 @@ class _CachedPrefixDescriptor:
     def __get__(self, instance, owner=None):
         if instance is None:
             return self
-        prefix = (
-            f"{_REQ_ID_PROCESS_PREFIX}{instance._nth_client_id}.{instance._channel_id}."
-        )
-        instance.__dict__["_req_id_prefix"] = prefix
+        # Do not cache the prefix while _channel_id is still a provisional 0
+        # before Database.spanner_api initializes. Database.spanner_api sets
+        # _channel_id before publishing _spanner_api, so reading _spanner_api
+        # first guarantees _channel_id is final when _spanner_api is set. That
+        # also lets transports that keep _channel_id == 0 (emulator and Omni)
+        # cache the prefix after initialization.
+        spanner_api_initialized = getattr(instance, "_spanner_api", True) is not None
+        channel_id = instance._channel_id
+        prefix = f"{_REQ_ID_PROCESS_PREFIX}{instance._nth_client_id}.{channel_id}."
+        if channel_id or spanner_api_initialized:
+            instance.__dict__["_req_id_prefix"] = prefix
         return prefix
 
 

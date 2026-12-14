@@ -190,7 +190,7 @@ class TestDbapiClientCache(MockServerTestBase):
             self.assertEqual(cursor.fetchall(), [(1,)])
 
         close_client_cache()
-        with self.assertRaisesRegex(ValueError, "closed channel"):
+        with self.assertRaisesRegex(RuntimeError, "Database has been closed."):
             with connection.cursor() as cursor:
                 cursor.execute("select 1")
         connection.close()
