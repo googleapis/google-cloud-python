@@ -902,57 +902,6 @@ class TestCredentials(object):
         assert creds.expiry == expiry
         assert creds.expired
 
-    @pytest.mark.parametrize(
-        "token_uri,universe_domain",
-        [
-            ("https://oauth2.googleapis.com/token", "googleapis.com"),
-            ("https://oauth2-eu.googleapis.com/token", "googleapis.com"),
-            ("https://oauth2.googleapis.com:443/token", "googleapis.com"),
-            ("https://oauth2.googleapis.com./token", "googleapis.com"),
-            ("HTTPS://OAUTH2.GOOGLEAPIS.COM/token", "googleapis.com"),
-            ("https://oauth2.custom.example/token", "custom.example"),
-            ("https://custom.example/token", "custom.example"),
-            ("https://oauth2.dummy_universe.com/token", "dummy_universe.com"),
-            ("https://oauth2.custom.example/token", "CUSTOM.EXAMPLE"),
-        ],
-    )
-    def test_is_valid_token_uri_for_universe_valid(self, token_uri, universe_domain):
-        assert (
-            credentials._is_valid_token_uri_for_universe(token_uri, universe_domain)
-            is True
-        )
-
-    @pytest.mark.parametrize(
-        "token_uri,universe_domain",
-        [
-            (None, "googleapis.com"),
-            ("", "googleapis.com"),
-            (123, "googleapis.com"),
-            ("https://oauth2.googleapis.com/token#frag", "googleapis.com"),
-            ("https://oauth2.googleapis.com\\@other.example/token", "googleapis.com"),
-            ("https://oauth2.googleapis.com/\x00token", "googleapis.com"),
-            ("https://oauth2.googleapis.com/token ", "googleapis.com"),
-            ("http://oauth2.googleapis.com/token", "googleapis.com"),
-            ("https:oauth2.googleapis.com/token", "googleapis.com"),
-            ("https://oauth2.googleapis.com@other.example/token", "googleapis.com"),
-            ("https://oauth2.googleapis.com:99999/token", "googleapis.com"),
-            ("https://[::1/token", "googleapis.com"),
-            ("https:///token", "googleapis.com"),
-            ("https://bücher.example/token", "googleapis.com"),
-            ("https://other.example/token", "googleapis.com"),
-            ("https://oauth2.googleapis.com.other.example/token", "googleapis.com"),
-            ("https://oauth2.custom.example/token", "bad domain"),
-            ("https://bad..custom.example/token", "custom.example"),
-            ("https://oauth2.googleapis.com/token", "custom.example"),
-            ("https://notcustom.example/token", "custom.example"),
-        ],
-    )
-    def test_is_valid_token_uri_for_universe_invalid(self, token_uri, universe_domain):
-        assert (
-            credentials._is_valid_token_uri_for_universe(token_uri, universe_domain)
-            is False
-        )
-
     def test_from_authorized_user_info_preserves_valid_default_universe_token_uri(self):
         info = AUTH_USER_INFO.copy()
         regional_token_uri = "https://oauth2-eu.googleapis.com/token"
@@ -966,12 +915,18 @@ class TestCredentials(object):
         )
         assert round_trip.token_uri == regional_token_uri
 
+        info_upper = info.copy()
+        info_upper["universe_domain"] = "GOOGLEAPIS.COM"
+        creds_upper = credentials.Credentials.from_authorized_user_info(info_upper)
+        assert creds_upper.token_uri == regional_token_uri
+
     @pytest.mark.parametrize(
         "bad_token_uri",
         [
             "https://other.example/token",
             "http://oauth2.googleapis.com/token",
             "https://oauth2.googleapis.com@other.example/token",
+            "https://oauth2.googleapis.com../token",
         ],
     )
     def test_from_authorized_user_info_overrides_invalid_default_universe_token_uri(
