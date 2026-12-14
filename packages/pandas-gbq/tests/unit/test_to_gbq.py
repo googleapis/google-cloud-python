@@ -335,17 +335,51 @@ def test_create_user_agent_jupyter():
 def test_create_user_agent_jupyter_extension():
     from pandas_gbq.gbq_connector import create_user_agent
 
-    def custom_import_module_side_effect(name, package=None):
+    def custom_distribution_side_effect(name):
         assert name == "bigquery_jupyter_plugin"
         return mock.MagicMock()
 
     with mock.patch(
-        "importlib.import_module", side_effect=custom_import_module_side_effect
+        "importlib.metadata.distribution", side_effect=custom_distribution_side_effect
     ):
         assert (
             create_user_agent()
             == f"pandas-{pd.__version__} jupyter bigquery_jupyter_plugin"
         )
+
+
+@mock.patch.dict(os.environ, {"JPY_PARENT_PID": "1234"}, clear=True)
+def test_create_user_agent_jupyter_extension_missing():
+    import importlib.metadata
+
+    from pandas_gbq.gbq_connector import create_user_agent
+
+    with mock.patch(
+        "importlib.metadata.distribution",
+        side_effect=importlib.metadata.PackageNotFoundError("bigquery_jupyter_plugin"),
+    ):
+        assert create_user_agent() == f"pandas-{pd.__version__} jupyter"
+
+
+@mock.patch.dict(os.environ, {"JPY_PARENT_PID": "1234"}, clear=True)
+def test_create_user_agent_jupyter_extension_error():
+    from pandas_gbq.gbq_connector import create_user_agent
+
+    with mock.patch(
+        "importlib.metadata.distribution",
+        side_effect=PermissionError("cannot read metadata"),
+    ):
+        assert create_user_agent() == f"pandas-{pd.__version__} jupyter"
+
+
+def test_is_package_installed_does_not_import_from_sys_path(tmp_path, monkeypatch):
+    from pandas_gbq import environment
+
+    malicious_module = tmp_path / "bigquery_jupyter_plugin.py"
+    malicious_module.write_text("raise AssertionError('should not execute')\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    assert environment._is_package_installed("bigquery_jupyter_plugin") is False
 
 
 def test_to_gbq_with_clustering(mock_bigquery_client):
