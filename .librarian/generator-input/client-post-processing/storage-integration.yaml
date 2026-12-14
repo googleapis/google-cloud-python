@@ -228,7 +228,8 @@ replacements:
           )
           session.install("-e", ".", "-c", constraints_path)
 
-          # Run #CPU processes in parallel if no test session arguments are passed in.
+          # Cap parallel workers at 4 (each worker runs its own storage-testbench
+          # container) to avoid excessive memory pressure on CI workers.
           if session.posargs:
               test_cmd = [
                   "pytest",
@@ -238,7 +239,8 @@ replacements:
                   *session.posargs,
               ]
           else:
-              test_cmd = ["pytest", "-vv", "-s", "-n", "auto", json_conformance_tests]
+              workers = str(min(4, os.cpu_count() or 1))
+              test_cmd = ["pytest", "-vv", "-s", "-n", workers, json_conformance_tests]
 
           # Run pytest against the conformance tests.
           session.run(*test_cmd, env={"DOCKER_API_VERSION": "1.39"})

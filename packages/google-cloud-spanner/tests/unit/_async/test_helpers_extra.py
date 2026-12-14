@@ -16,7 +16,12 @@ import asyncio
 import unittest
 from unittest import mock
 
+from google.api_core.exceptions import Aborted
+from google.protobuf.duration_pb2 import Duration
+from google.rpc.error_details_pb2 import RetryInfo
+
 from google.cloud.spanner_v1._async import _helpers as MUT
+from google.cloud.spanner_v1._helpers import _MAX_RETRY_DELAY_SECS
 
 
 class TestHelpersExtra(unittest.IsolatedAsyncioTestCase):
@@ -500,3 +505,136 @@ class TestDrainStreamAsync(unittest.IsolatedAsyncioTestCase):
 
         MUT._PENDING_DRAIN_TASKS.clear()
         self.assertEqual(len(MUT._PENDING_DRAIN_TASKS), 0)
+
+
+class TestDelayUntilRetryAsync(unittest.IsolatedAsyncioTestCase):
+    async def test_honors_structured_retry_info(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        exception = Aborted("aborted with details", details=[retry_info])
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.time.time", return_value=10.0
+            ),
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+                new_callable=mock.AsyncMock,
+            ) as sleep_mock,
+        ):
+            await MUT._delay_until_retry(exception, deadline=20.0, attempts=1)
+
+        sleep_mock.assert_awaited_once_with(0.25)
+
+    async def test_uses_precomputed_delay_without_recomputing(self):
+        exception = Aborted("aborted")
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.time.time", return_value=10.0
+            ),
+            mock.patch(
+                "google.cloud.spanner_v1._helpers._get_retry_delay"
+            ) as get_delay_mock,
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+                new_callable=mock.AsyncMock,
+            ) as sleep_mock,
+        ):
+            await MUT._delay_until_retry(
+                exception, deadline=20.0, attempts=1, delay=0.75
+            )
+
+        get_delay_mock.assert_not_called()
+        sleep_mock.assert_awaited_once_with(0.75)
+
+    async def test_caps_sleep_at_max_retry_delay_within_long_deadline(self):
+        exception = Aborted(
+            "oversized server retry delay",
+            details=[RetryInfo(retry_delay=Duration(seconds=3500, nanos=0))],
+        )
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.time.time", return_value=10.0
+            ),
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+                new_callable=mock.AsyncMock,
+            ) as sleep_mock,
+        ):
+            await MUT._delay_until_retry(exception, deadline=3700.0, attempts=1)
+
+        sleep_mock.assert_awaited_once_with(_MAX_RETRY_DELAY_SECS)
+
+    async def test_skips_sleep_when_delay_is_zero_or_none(self):
+        exception = Aborted("aborted")
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.time.time", return_value=10.0
+            ),
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+                new_callable=mock.AsyncMock,
+            ) as sleep_mock,
+        ):
+            await MUT._delay_until_retry(
+                exception, deadline=20.0, attempts=1, default_retry_delay=0
+            )
+            with mock.patch(
+                "google.cloud.spanner_v1._helpers._get_retry_delay",
+                return_value=None,
+            ):
+                await MUT._delay_until_retry(exception, deadline=20.0, attempts=1)
+
+        sleep_mock.assert_not_awaited()
+
+    async def test_raises_without_sleeping_when_deadline_exceeded(self):
+        plain_abort = Aborted("aborted")
+        long_retry_abort = Aborted(
+            "long server retry delay",
+            details=[RetryInfo(retry_delay=Duration(seconds=60, nanos=0))],
+        )
+        cases = [
+            ("deadline_reached", plain_abort, 10.0, 0, "aborted"),
+            ("default_delay_past_deadline", plain_abort, 12.0, 5.0, "aborted"),
+            (
+                "server_retry_info_past_deadline",
+                long_retry_abort,
+                50.0,
+                None,
+                "long server retry delay",
+            ),
+        ]
+        for case_name, exception, deadline, default_delay, expected_message in cases:
+            with self.subTest(case=case_name):
+                with (
+                    mock.patch(
+                        "google.cloud.spanner_v1._async._helpers.time.time",
+                        return_value=10.0,
+                    ),
+                    mock.patch(
+                        "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+                        new_callable=mock.AsyncMock,
+                    ) as sleep_mock,
+                ):
+                    with self.assertRaisesRegex(Aborted, expected_message):
+                        await MUT._delay_until_retry(
+                            exception,
+                            deadline=deadline,
+                            attempts=1,
+                            default_retry_delay=default_delay,
+                        )
+                sleep_mock.assert_not_awaited()
+
+    async def test_retry_on_aborted_exception_validates_default_retry_delay_up_front(
+        self,
+    ):
+        operation = mock.AsyncMock()
+        with self.assertRaisesRegex(
+            ValueError, "default_retry_delay must be a non-negative finite number"
+        ):
+            await MUT._retry_on_aborted_exception(
+                operation, deadline=100.0, default_retry_delay=-1.0
+            )
+        operation.assert_not_awaited()

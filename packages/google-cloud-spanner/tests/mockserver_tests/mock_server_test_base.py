@@ -28,6 +28,7 @@ from grpc_status.rpc_status import _Status
 
 import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.type as spanner_type
+from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
 from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import (
     Client,
@@ -84,6 +85,10 @@ def invalid_argument_status() -> _Status:
 
 def deadline_exceeded_status() -> _Status:
     return _make_status(code_pb2.DEADLINE_EXCEEDED, "Deadline exceeded.")
+
+
+def resource_exhausted_status() -> _Status:
+    return _make_status(code_pb2.RESOURCE_EXHAUSTED, "Resource exhausted.")
 
 
 def internal_server_error_status(
@@ -166,6 +171,11 @@ def add_select1_result():
     add_single_result("select 1", "c", TypeCode.INT64, [("1",)])
 
 
+def set_database_dialect(dialect: DatabaseDialect) -> None:
+    """Configure the mock server's default database dialect query response."""
+    get_spanner_service().set_database_dialect(dialect)
+
+
 def add_execute_streaming_sql_results(
     sql: str, partial_result_sets: list[result_set.PartialResultSet]
 ):
@@ -198,20 +208,7 @@ def add_multi_column_result(
     chunk_config: PartialResultSetConfig | None = None,
 ) -> None:
     """Register a multi-column ResultSet with optional PartialResultSet chunking config."""
-    fields = [
-        spanner_type.StructType.Field(
-            dict(name=column_name, type=spanner_type.Type(dict(code=type_code)))
-        )
-        for column_name, type_code in columns
-    ]
-    result = result_set.ResultSet(
-        dict(
-            metadata=result_set.ResultSetMetadata(
-                dict(row_type=spanner_type.StructType(dict(fields=fields)))
-            )
-        )
-    )
-    result.rows.extend(rows)
+    result = MockSpanner.build_result_set(columns, rows)
     add_result(sql, result, chunk_config=chunk_config)
 
 
