@@ -58,7 +58,6 @@ from __future__ import annotations
 
 import functools
 import inspect
-import sys
 import time
 import warnings
 from typing import TYPE_CHECKING, Any, Callable, Iterable, TypeVar
