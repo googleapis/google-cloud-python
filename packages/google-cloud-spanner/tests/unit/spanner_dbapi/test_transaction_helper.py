@@ -51,9 +51,10 @@ from google.cloud.spanner_v1 import (
     Type,
     TypeCode,
 )
-from google.cloud.spanner_v1._helpers import _make_value_pb
+from google.cloud.spanner_v1._helpers import _MAX_RETRY_DELAY_SECS, _make_value_pb
 from google.cloud.spanner_v1.exceptions import wrap_with_request_id
 from google.cloud.spanner_v1.streamed import StreamedResultSet
+from tests._builders import build_connection
 
 
 def _get_checksum(row):
@@ -70,6 +71,7 @@ class TestTransactionHelper(unittest.TestCase):
     @mock.patch("google.cloud.spanner_dbapi.cursor.Cursor")
     @mock.patch("google.cloud.spanner_dbapi.connection.Connection")
     def setUp(self, mock_connection, mock_cursor):
+        mock_connection._reset_for_retry.return_value = None
         self._under_test = TransactionRetryHelper(mock_connection)
         self._mock_cursor = mock_cursor
 
@@ -646,24 +648,41 @@ class TestTransactionHelper(unittest.TestCase):
             [execute_statement, expected_fetch_statement],
         )
 
-    def test_set_connection_for_retry_preserves_transaction_begin_marked(self):
-        """Verify _set_connection_for_retry preserves client-side begin state."""
-        self._under_test._connection._spanner_transaction_started = True
-        self._under_test._connection._transaction_begin_marked = True
-        self._under_test._connection._transaction_isolation_level = (
-            TransactionOptions.IsolationLevel.REPEATABLE_READ
+    def test_set_connection_for_retry_preserves_transaction_begin_marked(self) -> None:
+        """Verify _set_connection_for_retry preserves begin and isolation level state."""
+        connection = build_connection()
+        connection.autocommit = True
+        connection.isolation_level = TransactionOptions.IsolationLevel.SERIALIZABLE
+        mock_session = mock.MagicMock()
+        mock_session.transaction.side_effect = mock.MagicMock
+        connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+        connection.begin(
+            isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ
         )
-        self._under_test._connection._batch_mode = BatchMode.DML
-
-        self._under_test._set_connection_for_retry()
-
-        self.assertFalse(self._under_test._connection._spanner_transaction_started)
-        self.assertTrue(self._under_test._connection._transaction_begin_marked)
+        first_transaction = connection.transaction_checkout()
         self.assertEqual(
-            self._under_test._connection._transaction_isolation_level,
+            first_transaction.isolation_level,
             TransactionOptions.IsolationLevel.REPEATABLE_READ,
         )
-        self.assertEqual(self._under_test._connection._batch_mode, BatchMode.NONE)
+        connection.start_batch_dml(connection.cursor())
+
+        connection._transaction_helper._set_connection_for_retry()
+
+        self.assertFalse(connection._spanner_transaction_started)
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(connection._batch_mode, BatchMode.NONE)
+
+        retried_transaction = connection.transaction_checkout()
+        self.assertIsNot(retried_transaction, first_transaction)
+        self.assertEqual(
+            retried_transaction.isolation_level,
+            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+        )
+        self.assertEqual(
+            connection.isolation_level,
+            TransactionOptions.IsolationLevel.SERIALIZABLE,
+        )
 
     def test_add_checksum_iterator_for_retry_when_not_in_transaction(self):
         self._under_test._connection._client_transaction_started = False
@@ -1375,3 +1394,48 @@ class TestTransactionHelper(unittest.TestCase):
         self.assertEqual(attempt_2_iterator.close_count, 0)
         self.assertIs(checksum_iterator.iterator, attempt_2_iterator)
         self.assertEqual(list(checksum_iterator), [(2,)])
+
+    def test_retry_transaction_skips_sleep_when_default_retry_delay_is_zero(self):
+        with mock.patch(
+            "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+        ) as sleep_mock:
+            self._under_test.retry_transaction(
+                default_retry_delay=0.0,
+                aborted_exception=Aborted("plain abort"),
+            )
+        sleep_mock.assert_not_called()
+
+    def test_retry_transaction_caps_oversized_default_retry_delay(self):
+        with mock.patch(
+            "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+        ) as sleep_mock:
+            self._under_test.retry_transaction(
+                default_retry_delay=999.0,
+                aborted_exception=Aborted("plain abort"),
+            )
+        sleep_mock.assert_called_once_with(_MAX_RETRY_DELAY_SECS)
+
+    def test_retry_transaction_validates_default_retry_delay_upfront(self):
+        for aborted_exception in (None, Aborted("initial abort")):
+            with self.subTest(has_aborted=aborted_exception is not None):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "default_retry_delay must be a non-negative finite number",
+                ):
+                    self._under_test.retry_transaction(
+                        default_retry_delay=-1.0,
+                        aborted_exception=aborted_exception,
+                    )
+                self._under_test._connection._reset_for_retry.assert_not_called()
+                self._under_test._connection._mark_transaction_aborted.assert_not_called()
+                self._under_test._connection._rollback_uncommitted_transaction.assert_not_called()
+
+    def test_has_recorded_cursor_tracks_registered_cursors(self):
+        self._under_test._connection._client_transaction_started = True
+        self.assertFalse(self._under_test.has_recorded_cursor(self._mock_cursor))
+        self._under_test.add_execute_statement_for_retry(
+            self._mock_cursor, SQL, ARGS, None, False
+        )
+        self.assertTrue(self._under_test.has_recorded_cursor(self._mock_cursor))
+        self._under_test.reset()
+        self.assertFalse(self._under_test.has_recorded_cursor(self._mock_cursor))
