@@ -1662,13 +1662,6 @@ libraries:
           - proto-plus-deps=google.cloud.oslogin.common
       metadata_name_override: oslogin
       default_version: v1
-  - name: google-cloud-parallelstore
-    version: 0.6.2
-    apis:
-      - path: google/cloud/parallelstore/v1
-      - path: google/cloud/parallelstore/v1beta
-    python:
-      default_version: v1beta
   - name: google-cloud-parametermanager
     version: 0.4.3
     apis:
