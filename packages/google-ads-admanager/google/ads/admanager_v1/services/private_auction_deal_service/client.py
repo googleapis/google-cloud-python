@@ -684,6 +684,26 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         return m.groupdict() if m else {}
 
     @staticmethod
+    def private_auction_path(
+        network_code: str,
+        private_auction: str,
+    ) -> str:
+        """Returns a fully-qualified private_auction string."""
+        return "networks/{network_code}/privateAuctions/{private_auction}".format(
+            network_code=network_code,
+            private_auction=private_auction,
+        )
+
+    @staticmethod
+    def parse_private_auction_path(path: str) -> Dict[str, str]:
+        """Parses a private_auction path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/privateAuctions/(?P<private_auction>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def private_auction_deal_path(
         network_code: str,
         private_auction_deal: str,
@@ -701,6 +721,26 @@ class PrivateAuctionDealServiceClient(metaclass=PrivateAuctionDealServiceClientM
         """Parses a private_auction_deal path into its component segments."""
         m = re.match(
             r"^networks/(?P<network_code>.+?)/privateAuctionDeals/(?P<private_auction_deal>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def programmatic_buyer_path(
+        network_code: str,
+        programmatic_buyer: str,
+    ) -> str:
+        """Returns a fully-qualified programmatic_buyer string."""
+        return "networks/{network_code}/programmaticBuyers/{programmatic_buyer}".format(
+            network_code=network_code,
+            programmatic_buyer=programmatic_buyer,
+        )
+
+    @staticmethod
+    def parse_programmatic_buyer_path(path: str) -> Dict[str, str]:
+        """Parses a programmatic_buyer path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/programmaticBuyers/(?P<programmatic_buyer>.+?)$",
             path,
         )
         return m.groupdict() if m else {}

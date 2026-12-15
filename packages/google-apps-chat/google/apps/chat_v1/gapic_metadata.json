@@ -10,6 +10,16 @@
         "grpc": {
           "libraryClient": "ChatServiceClient",
           "rpcs": {
+            "AppendStreamMessageContent": {
+              "methods": [
+                "append_stream_message_content"
+              ]
+            },
+            "CommitStreamMessage": {
+              "methods": [
+                "commit_stream_message"
+              ]
+            },
             "CompleteImportSpace": {
               "methods": [
                 "complete_import_space"
@@ -50,6 +60,11 @@
                 "create_space"
               ]
             },
+            "CreateStreamMessage": {
+              "methods": [
+                "create_stream_message"
+              ]
+            },
             "DeleteCustomEmoji": {
               "methods": [
                 "delete_custom_emoji"
@@ -83,6 +98,11 @@
             "DeleteSpace": {
               "methods": [
                 "delete_space"
+              ]
+            },
+            "DeleteStreamMessage": {
+              "methods": [
+                "delete_stream_message"
               ]
             },
             "FindDirectMessage": {
@@ -140,6 +160,11 @@
                 "get_space_read_state"
               ]
             },
+            "GetThread": {
+              "methods": [
+                "get_thread"
+              ]
+            },
             "GetThreadReadState": {
               "methods": [
                 "get_thread_read_state"
@@ -188,6 +213,11 @@
             "ListSpaces": {
               "methods": [
                 "list_spaces"
+              ]
+            },
+            "ListThreads": {
+              "methods": [
+                "list_threads"
               ]
             },
             "MarkAsActive": {
@@ -268,6 +298,16 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateStreamMessage": {
+              "methods": [
+                "update_stream_message"
+              ]
+            },
+            "UpdateThread": {
+              "methods": [
+                "update_thread"
               ]
             },
             "UpdateThreadReadState": {
@@ -285,6 +325,16 @@
         "grpc-async": {
           "libraryClient": "ChatServiceAsyncClient",
           "rpcs": {
+            "AppendStreamMessageContent": {
+              "methods": [
+                "append_stream_message_content"
+              ]
+            },
+            "CommitStreamMessage": {
+              "methods": [
+                "commit_stream_message"
+              ]
+            },
             "CompleteImportSpace": {
               "methods": [
                 "complete_import_space"
@@ -325,6 +375,11 @@
                 "create_space"
               ]
             },
+            "CreateStreamMessage": {
+              "methods": [
+                "create_stream_message"
+              ]
+            },
             "DeleteCustomEmoji": {
               "methods": [
                 "delete_custom_emoji"
@@ -358,6 +413,11 @@
             "DeleteSpace": {
               "methods": [
                 "delete_space"
+              ]
+            },
+            "DeleteStreamMessage": {
+              "methods": [
+                "delete_stream_message"
               ]
             },
             "FindDirectMessage": {
@@ -415,6 +475,11 @@
                 "get_space_read_state"
               ]
             },
+            "GetThread": {
+              "methods": [
+                "get_thread"
+              ]
+            },
             "GetThreadReadState": {
               "methods": [
                 "get_thread_read_state"
@@ -463,6 +528,11 @@
             "ListSpaces": {
               "methods": [
                 "list_spaces"
+              ]
+            },
+            "ListThreads": {
+              "methods": [
+                "list_threads"
               ]
             },
             "MarkAsActive": {
@@ -543,6 +613,16 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateStreamMessage": {
+              "methods": [
+                "update_stream_message"
+              ]
+            },
+            "UpdateThread": {
+              "methods": [
+                "update_thread"
               ]
             },
             "UpdateThreadReadState": {
@@ -560,6 +640,16 @@
         "rest": {
           "libraryClient": "ChatServiceClient",
           "rpcs": {
+            "AppendStreamMessageContent": {
+              "methods": [
+                "append_stream_message_content"
+              ]
+            },
+            "CommitStreamMessage": {
+              "methods": [
+                "commit_stream_message"
+              ]
+            },
             "CompleteImportSpace": {
               "methods": [
                 "complete_import_space"
@@ -600,6 +690,11 @@
                 "create_space"
               ]
             },
+            "CreateStreamMessage": {
+              "methods": [
+                "create_stream_message"
+              ]
+            },
             "DeleteCustomEmoji": {
               "methods": [
                 "delete_custom_emoji"
@@ -633,6 +728,11 @@
             "DeleteSpace": {
               "methods": [
                 "delete_space"
+              ]
+            },
+            "DeleteStreamMessage": {
+              "methods": [
+                "delete_stream_message"
               ]
             },
             "FindDirectMessage": {
@@ -690,6 +790,11 @@
                 "get_space_read_state"
               ]
             },
+            "GetThread": {
+              "methods": [
+                "get_thread"
+              ]
+            },
             "GetThreadReadState": {
               "methods": [
                 "get_thread_read_state"
@@ -738,6 +843,11 @@
             "ListSpaces": {
               "methods": [
                 "list_spaces"
+              ]
+            },
+            "ListThreads": {
+              "methods": [
+                "list_threads"
               ]
             },
             "MarkAsActive": {
@@ -818,6 +928,16 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateStreamMessage": {
+              "methods": [
+                "update_stream_message"
+              ]
+            },
+            "UpdateThread": {
+              "methods": [
+                "update_thread"
               ]
             },
             "UpdateThreadReadState": {

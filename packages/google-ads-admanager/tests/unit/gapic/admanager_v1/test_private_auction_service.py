@@ -1844,7 +1844,6 @@ def test_get_private_auction_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = private_auction_messages.PrivateAuction(
             name="name_value",
-            private_auction_id=1913,
             display_name="display_name_value",
             description="description_value",
             seller_contact_users=["seller_contact_users_value"],
@@ -1866,7 +1865,6 @@ def test_get_private_auction_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, private_auction_messages.PrivateAuction)
     assert response.name == "name_value"
-    assert response.private_auction_id == 1913
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.seller_contact_users == ["seller_contact_users_value"]
@@ -2126,7 +2124,6 @@ def test_create_private_auction_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["private_auction"] = {
         "name": "name_value",
-        "private_auction_id": 1913,
         "display_name": "display_name_value",
         "description": "description_value",
         "seller_contact_users": [
@@ -2213,7 +2210,6 @@ def test_create_private_auction_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = private_auction_messages.PrivateAuction(
             name="name_value",
-            private_auction_id=1913,
             display_name="display_name_value",
             description="description_value",
             seller_contact_users=["seller_contact_users_value"],
@@ -2235,7 +2231,6 @@ def test_create_private_auction_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, private_auction_messages.PrivateAuction)
     assert response.name == "name_value"
-    assert response.private_auction_id == 1913
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.seller_contact_users == ["seller_contact_users_value"]
@@ -2360,7 +2355,6 @@ def test_update_private_auction_rest_call_success(request_type):
     }
     request_init["private_auction"] = {
         "name": "networks/sample1/privateAuctions/sample2",
-        "private_auction_id": 1913,
         "display_name": "display_name_value",
         "description": "description_value",
         "seller_contact_users": [
@@ -2447,7 +2441,6 @@ def test_update_private_auction_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = private_auction_messages.PrivateAuction(
             name="name_value",
-            private_auction_id=1913,
             display_name="display_name_value",
             description="description_value",
             seller_contact_users=["seller_contact_users_value"],
@@ -2469,7 +2462,6 @@ def test_update_private_auction_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, private_auction_messages.PrivateAuction)
     assert response.name == "name_value"
-    assert response.private_auction_id == 1913
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.seller_contact_users == ["seller_contact_users_value"]
