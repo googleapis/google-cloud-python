@@ -24,7 +24,7 @@ import pathlib
 import re
 import shutil
 import warnings
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import nox
 
@@ -50,7 +50,7 @@ LINT_PATHS = ["docs", "bigquery_magics", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-UNIT_TEST_PYTHON_VERSIONS: List[str] = list(_nox_core.ALL_PYTHON)
+UNIT_TEST_PYTHON_VERSIONS: Sequence[str] = _nox_core.ALL_PYTHON
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
@@ -86,7 +86,7 @@ UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
     ],
 }
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = list(_nox_core.SYSTEM_TEST_PYTHON_VERSIONS)
+SYSTEM_TEST_PYTHON_VERSIONS: Sequence[str] = _nox_core.SYSTEM_TEST_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     "pytest",

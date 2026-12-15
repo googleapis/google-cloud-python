@@ -50,7 +50,7 @@ LINT_PATHS = ["docs", "pandas_gbq", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 UNIT_TEST_PYTHON_VERSIONS = [
     "3.11",

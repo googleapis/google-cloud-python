@@ -44,7 +44,7 @@ PYTEST_VERSION = "pytest"
 BLACK_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
-UNIT_TEST_PYTHON_VERSIONS = list(_nox_core.ALL_PYTHON)
+UNIT_TEST_PYTHON_VERSIONS = _nox_core.ALL_PYTHON
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.

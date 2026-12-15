@@ -19,7 +19,7 @@ import pathlib
 import re
 import shutil
 import warnings
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import nox
 
@@ -48,7 +48,7 @@ LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
@@ -91,7 +91,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = list(_nox_core.SYSTEM_TEST_PYTHON_VERSIONS)
+SYSTEM_TEST_PYTHON_VERSIONS: Sequence[str] = _nox_core.SYSTEM_TEST_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     PYTEST_VERSION,

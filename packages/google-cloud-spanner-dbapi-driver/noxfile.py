@@ -49,7 +49,7 @@ if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 DOCS_PYTHON_VERSION = "3.10"

@@ -26,7 +26,7 @@ import shutil
 import time
 import warnings
 from functools import wraps
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import nox
 
@@ -60,7 +60,7 @@ LINT_PATHS = [
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-ALL_PYTHON: List[str] = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON: Sequence[str] = _nox_core.ALL_PYTHON
 UNIT_TEST_PYTHON_VERSIONS: List[str] = [
     "3.11",
     "3.12",

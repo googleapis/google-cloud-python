@@ -8,7 +8,7 @@ import pathlib
 import re
 import shutil
 import warnings
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import nox
 
@@ -42,7 +42,7 @@ if _nox_core_spec is None or _nox_core_spec.loader is None:
 _nox_core = importlib.util.module_from_spec(_nox_core_spec)
 _nox_core_spec.loader.exec_module(_nox_core)
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
 
@@ -78,7 +78,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = list(_nox_core.SYSTEM_TEST_PYTHON_VERSIONS)
+SYSTEM_TEST_PYTHON_VERSIONS: Sequence[str] = _nox_core.SYSTEM_TEST_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "pytest",

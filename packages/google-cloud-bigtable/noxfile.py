@@ -44,7 +44,7 @@ LINT_PATHS = ["google", "samples", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",

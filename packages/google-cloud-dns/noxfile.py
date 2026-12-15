@@ -24,7 +24,7 @@ import pathlib
 import re
 import shutil
 import warnings
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import nox
 
@@ -53,7 +53,7 @@ LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-ALL_PYTHON: List[str] = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON: Sequence[str] = _nox_core.ALL_PYTHON
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "asyncmock",

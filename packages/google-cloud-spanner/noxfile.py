@@ -20,7 +20,7 @@ import re
 import shutil
 import sys
 import warnings
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import nox
 
@@ -58,7 +58,7 @@ DEFAULT_MOCK_SERVER_TESTS_PYTHON_VERSION = os.environ.get(
 )
 SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.12"]
 
-ALL_PYTHON: List[str] = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON: Sequence[str] = _nox_core.ALL_PYTHON
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "asyncmock",
