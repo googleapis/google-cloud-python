@@ -1436,3 +1436,43 @@ class _MetricsRecorder:
                     "Failed to force_flush custom MeterProvider during client shutdown: %s",
                     exc,
                 )
+
+
+def safe_classify_error_type(
+    exc: Optional[BaseException], status_code: Optional[int] = None
+) -> str:
+    """Classifies ``error.type`` and returns ``"UNKNOWN"`` if classification fails.
+
+    Transports call this while the caller's exception is being handled, so a
+    classification bug must not replace that exception.
+    """
+    try:
+        return classify_error_type(exc, status_code=status_code)
+    except Exception as metrics_exc:
+        logger.debug("Failed to classify error.type for metrics: %s", metrics_exc)
+        return "UNKNOWN"
+
+
+def record_http_server_unreached(
+    recorder: "_MetricsRecorder", response: Any, error_type: str
+) -> None:
+    """Records ``server.unreached`` for an HTTP attempt with no proof of reaching GCS.
+
+    An attempt reached GCS when its response carries a GFE or upload ID header.
+    Without a response, local validation errors never left the client and are
+    not counted; the recorder also skips ambiguous client aborts and timeouts.
+    Recording failures are logged and never raised.
+    """
+    try:
+        if response is None:
+            if error_type == "CLIENT_VALIDATION_ERROR":
+                return
+        elif http_response_reached_server(response):
+            return
+        recorder.record_server_unreached(
+            error_type=error_type,
+            network_path="cloudpath",
+            received_response=response is not None,
+        )
+    except Exception as metrics_exc:
+        logger.debug("Failed to record server.unreached metric: %s", metrics_exc)
