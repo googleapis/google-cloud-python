@@ -27,8 +27,6 @@ import requests
 from google.api_core import retry
 from google.auth import credentials as auth_credentials
 from google.cloud.exceptions import Forbidden, NotFound
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from google.cloud.storage import _helpers, _opentelemetry_metrics
 from google.cloud.storage._media.requests import _request_helpers
@@ -48,6 +46,12 @@ from google.cloud.storage._media.requests.upload import (
 from google.cloud.storage.client import Client
 from google.cloud.storage.exceptions import DataCorruption, InvalidResponse
 from google.cloud.storage.retry import DEFAULT_RETRY_IF_GENERATION_SPECIFIED
+
+# The lower-bound opentelemetry-sdk predates the metrics SDK.
+MeterProvider = pytest.importorskip("opentelemetry.sdk.metrics").MeterProvider
+InMemoryMetricReader = pytest.importorskip(
+    "opentelemetry.sdk.metrics.export"
+).InMemoryMetricReader
 
 
 def _make_credentials():
@@ -980,3 +984,134 @@ def test_primary_exception_pinning_and_resumable_cleanup_chaining(metrics_env):
         "WriteObject",
         "CHECKSUM_MISMATCH",
     ) in by_method_err
+
+
+def test_media_server_unreached_and_recording_failures(metrics_env):
+    client, session, reader = metrics_env
+    recorder = client._metrics_recorder
+    url = "https://storage.googleapis.com/download/storage/v1/b/b1/o/o1?alt=media"
+
+    def _request():
+        return _request_helpers.transport_request(session, "GET", url)
+
+    def _run(func=_request, **kwargs):
+        return _request_helpers.wait_and_retry(
+            func, None, transport=session, method="GET", url=url, **kwargs
+        )
+
+    def _unreached():
+        points = _collect_metrics(reader).get("gcp.storage.client.server.unreached", [])
+        return {p.attributes["error.type"]: p.value for p in points}
+
+    # 1. No response at all: counted, except for ambiguous client timeouts.
+    session.request.side_effect = requests.ConnectionError("connection refused")
+    with pytest.raises(requests.ConnectionError):
+        _run()
+    session.request.side_effect = requests.Timeout("read timed out")
+    with pytest.raises(requests.Timeout):
+        _run()
+    assert _unreached() == {"CONNECTION_ERROR": 1}
+    point = _collect_metrics(reader)["gcp.storage.client.server.unreached"][0]
+    assert point.attributes["network.path"] == "cloudpath"
+    assert "gcp.client.method" not in point.attributes
+
+    # 2. A response counts only when it lacks every GCS frontend header.
+    plain = _json_response({"ok": True})
+    with_gfe = _json_response({"ok": True})
+    with_gfe.headers["X-Goog-Gfe-Service-Time"] = "12"
+    with_upload_id = _json_response({"ok": True})
+    with_upload_id.headers["X-GUploader-UploadID"] = "upload-id"
+    session.request.side_effect = [plain, with_gfe, with_upload_id]
+    for _ in range(3):
+        _run()
+    assert _unreached() == {"CONNECTION_ERROR": 1, "OK": 1}
+
+    # 3. A result that is not an HTTP response proves nothing either way.
+    assert _run(func=lambda: "not-a-response") == "not-a-response"
+    assert _unreached() == {"CONNECTION_ERROR": 1, "OK": 1}
+
+    # 4. Recording failures never fail the request or replace its error.
+    def _streaming_request():
+        response = _request()
+        _request_helpers.record_streaming_ttfb()
+        return response
+
+    boom = RuntimeError("recorder boom")
+    with (
+        mock.patch.object(recorder, "record_ttfb", side_effect=boom),
+        mock.patch.object(recorder, "record_http_attempt", side_effect=boom),
+        mock.patch.object(recorder, "record_server_unreached", side_effect=boom),
+    ):
+        session.request.side_effect = [_json_response({"ok": True})]
+        assert _run().status_code == 200
+        session.request.side_effect = [_json_response({"ok": True})]
+        assert _run(func=_streaming_request, streaming=True).status_code == 200
+        session.request.side_effect = requests.ConnectionError("connection refused")
+        with pytest.raises(requests.ConnectionError):
+            _run()
+
+    with mock.patch.object(
+        _opentelemetry_metrics, "classify_error_type", side_effect=boom
+    ):
+        session.request.side_effect = requests.ConnectionError("connection refused")
+        with pytest.raises(requests.ConnectionError):
+            _run()
+    assert _unreached()["UNKNOWN"] == 1
+
+
+def test_body_size_recording_failures_do_not_fail_transfers(metrics_env):
+    client, session, reader = metrics_env
+    recorder = client._metrics_recorder
+    bucket = client.bucket("b1")
+    blob = bucket.blob("o1")
+    payload = b"storage-payload"
+    boom = RuntimeError("histogram boom")
+
+    with (
+        mock.patch.object(
+            recorder, "record_response_body_size", side_effect=boom
+        ) as record_response,
+        mock.patch.object(
+            recorder, "record_request_body_size", side_effect=boom
+        ) as record_request,
+    ):
+        session.request.side_effect = [
+            _media_response(
+                payload,
+                status_code=200,
+                headers={"x-goog-hash": f"crc32c={_crc32c_b64(payload)}"},
+                streaming=True,
+            )
+        ]
+        assert blob.download_as_bytes() == payload
+        assert record_response.call_count == 1
+
+        # Multipart upload.
+        session.request.side_effect = [_json_response({"name": "o1", "size": "9"})]
+        blob.upload_from_string(b"123456789")
+        assert record_request.call_count == 1
+
+        # Resumable upload.
+        res_blob = bucket.blob("resumable-obj", chunk_size=256 * 1024)
+        res_data = b"a" * (256 * 1024) + b"b" * 100
+        session_uri = (
+            "https://storage.googleapis.com/upload/storage/v1/b/b1/o"
+            "?uploadType=resumable&upload_id=r1"
+        )
+        session.request.side_effect = [
+            _media_response(b"", status_code=200, headers={"location": session_uri}),
+            _media_response(
+                b"",
+                status_code=http.client.PERMANENT_REDIRECT,
+                headers={"range": f"bytes=0-{256 * 1024 - 1}"},
+            ),
+            _json_response(
+                {
+                    "name": "resumable-obj",
+                    "size": str(len(res_data)),
+                    "crc32c": _crc32c_b64(res_data),
+                }
+            ),
+        ]
+        res_blob.upload_from_file(io.BytesIO(res_data))
+        assert record_request.call_count == 2

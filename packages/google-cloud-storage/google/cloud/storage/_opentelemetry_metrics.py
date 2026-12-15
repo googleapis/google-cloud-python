@@ -29,11 +29,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import (
     Any,
+    Callable,
     Deque,
     Dict,
-    FrozenSet,
     Iterator,
     List,
+    Mapping,
     Optional,
     Set,
     Tuple,
@@ -75,6 +76,12 @@ METRIC_STORAGE_REQUEST_BODY_SIZE = "gcp.storage.client.request.body.size"
 METRIC_STORAGE_RESPONSE_BODY_SIZE = "gcp.storage.client.response.body.size"
 METRIC_STORAGE_CLIENT_TTFB = "gcp.storage.client.ttfb"
 METRIC_STORAGE_CLIENT_ERRORS = "gcp.storage.client.errors"
+METRIC_STORAGE_SERVER_UNREACHED = "gcp.storage.client.server.unreached"
+
+_AMBIGUOUS_CLIENT_ABORT_ERRORS = {"CANCELLED", "TIMEOUT", "DEADLINE_EXCEEDED"}
+
+# Response headers that only a Cloud Storage frontend attaches.
+_HTTP_SERVER_REACHED_HEADERS = ("X-Goog-Gfe-Service-Time", "X-GUploader-UploadID")
 
 _LATENCY_METRIC_NAMES = (
     METRIC_RPC_CLIENT_CALL_DURATION,
@@ -346,14 +353,40 @@ _HTTP_STATUS_TO_ERROR_TYPE: Dict[int, str] = {
     499: "CANCELLED",
     500: "INTERNAL",
     501: "UNIMPLEMENTED",
+    502: "UNAVAILABLE",
     503: "UNAVAILABLE",
     504: "DEADLINE_EXCEEDED",
 }
 
 
+def http_response_reached_server(response: Any) -> bool:
+    """Returns True if an HTTP ``response`` carries a Cloud Storage frontend header."""
+    headers = getattr(response, "headers", None)
+    if not isinstance(headers, Mapping):
+        return False
+    return any(headers.get(name) for name in _HTTP_SERVER_REACHED_HEADERS)
+
+
 def _is_valid_status_code(val: Any) -> bool:
     """Returns True if ``val`` is a valid HTTP error status code (int in 400..599)."""
     return isinstance(val, int) and not isinstance(val, bool) and 400 <= val < 600
+
+
+def _safe_exception_attr(exc: BaseException, attr_name: str, default: Any) -> Any:
+    """Reads ``attr_name`` from ``exc``, returning ``default`` if the read raises.
+
+    Exception classes can define properties that raise. Classification runs
+    while the caller's exception is being handled, so it must not replace it.
+    """
+    try:
+        return getattr(exc, attr_name, default)
+    except Exception as attr_exc:
+        logger.debug(
+            "Failed to read %s while traversing an exception chain: %s",
+            attr_name,
+            attr_exc,
+        )
+        return default
 
 
 def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
@@ -371,13 +404,13 @@ def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
             "reason",
             "original_exception",
         ):
-            nested = getattr(current, attr_name, None)
+            nested = _safe_exception_attr(current, attr_name, None)
             if isinstance(nested, BaseException) and id(nested) not in visited:
                 visited.add(id(nested))
                 queue.append(nested)
 
         for seq_attr in ("args", "errors"):
-            seq = getattr(current, seq_attr, ())
+            seq = _safe_exception_attr(current, seq_attr, ())
             if isinstance(seq, (tuple, list)):
                 for item in seq:
                     if isinstance(item, BaseException) and id(item) not in visited:
@@ -748,35 +781,6 @@ _GRPC_LOGICAL_OPERATION_OVERRIDES: Dict[str, str] = {
     "BidiWriteObject": "WriteObject",
 }
 
-_RPC_V2_METHODS: FrozenSet[str] = frozenset(
-    {
-        "BidiReadObject",
-        "BidiWriteObject",
-        "CancelResumableWrite",
-        "ComposeObject",
-        "CreateBucket",
-        "DeleteBucket",
-        "DeleteObject",
-        "GetBucket",
-        "GetIamPolicy",
-        "GetObject",
-        "ListBuckets",
-        "ListObjects",
-        "LockBucketRetentionPolicy",
-        "MoveObject",
-        "QueryWriteStatus",
-        "ReadObject",
-        "RestoreObject",
-        "RewriteObject",
-        "SetIamPolicy",
-        "StartResumableWrite",
-        "TestIamPermissions",
-        "UpdateBucket",
-        "UpdateObject",
-        "WriteObject",
-    }
-)
-
 
 def normalize_logical_operation(operation: Optional[str]) -> str:
     """Normalizes an RPC path or method name into a short logical ``gcp.storage.operation``."""
@@ -801,11 +805,7 @@ def resolve_rpc_method(
         return "UNKNOWN"
     if "/" in cleaned:
         return cleaned
-    if cleaned in _RPC_V2_METHODS:
-        return f"google.storage.v2.Storage/{cleaned}"
-    if "." in cleaned:
-        return cleaned
-    return f"google.storage.v1.Storage/{cleaned}"
+    return f"google.storage.v2.Storage/{cleaned}"
 
 
 @dataclass
@@ -1099,11 +1099,15 @@ class _MetricsRecorder:
                 unit="s",
                 description="Time elapsed from attempt initiation to receipt of the first response byte.",
             )
-            self.operation_ttfb = self.ttfb
             self.errors_counter = self.meter.create_counter(
                 METRIC_STORAGE_CLIENT_ERRORS,
                 unit="{error}",
                 description="Number of physical network transport attempts terminating with a non-OK status.",
+            )
+            self.server_unreached_counter = self.meter.create_counter(
+                METRIC_STORAGE_SERVER_UNREACHED,
+                unit="{request}",
+                description="Number of GCS requests that did not reach a Cloud Storage server.",
             )
         else:
             self.rpc_call_duration = None
@@ -1115,8 +1119,8 @@ class _MetricsRecorder:
             self.request_body_size = None
             self.response_body_size = None
             self.ttfb = None
-            self.operation_ttfb = None
             self.errors_counter = None
+            self.server_unreached_counter = None
 
     def get_base_attributes(self) -> Dict[str, Any]:
         """Returns a copy of the base attributes for this recorder instance."""
@@ -1193,6 +1197,37 @@ class _MetricsRecorder:
             retry_attrs["network.path"] = network_path
         self.retries_counter.add(1, attributes=retry_attrs)
 
+    def _record_attempt_retry_and_error(
+        self,
+        op_state: Optional[_OperationState],
+        resolved_op: Optional[str],
+        error_type: str,
+        network_path: Optional[str],
+    ) -> None:
+        """Updates operation retry bookkeeping and records non-OK attempt errors."""
+        if op_state is not None:
+            op_state.recorded_attempts += 1
+            prior_error = op_state.consume_retry_error()
+            if prior_error is not None:
+                self.record_retry(
+                    operation=resolved_op,
+                    error_type=prior_error,
+                    network_path=network_path,
+                )
+            if error_type != "OK":
+                op_state.mark_attempt_failed(error_type)
+
+        if error_type != "OK":
+            error_attrs: Dict[str, Any] = {
+                **self._base_attributes,
+                "error.type": error_type,
+            }
+            if resolved_op is not None:
+                error_attrs["gcp.storage.operation"] = resolved_op
+            if network_path is not None:
+                error_attrs["network.path"] = network_path
+            self.errors_counter.add(1, attributes=error_attrs)
+
     def record_http_attempt(
         self,
         duration: float,
@@ -1201,29 +1236,16 @@ class _MetricsRecorder:
         status_code: Optional[int] = None,
         error_type: str = "OK",
         operation: Optional[str] = None,
-        client_method: Optional[str] = None,
         network_path: Optional[str] = None,
     ) -> None:
         """Records a single physical HTTP request attempt."""
         if not self.standard_enabled or self.meter is None:
             return
-        del client_method
         current_op = get_current_operation()
         raw_op = operation or (current_op.operation if current_op else None)
         resolved_op = (
             normalize_logical_operation(raw_op) if raw_op is not None else None
         )
-        if current_op is not None:
-            current_op.recorded_attempts += 1
-            prior_error = current_op.consume_retry_error()
-            if prior_error is not None:
-                self.record_retry(
-                    operation=resolved_op,
-                    error_type=prior_error,
-                    network_path=network_path,
-                )
-            if error_type != "OK":
-                current_op.mark_attempt_failed(error_type)
 
         valid_code = (
             isinstance(status_code, int)
@@ -1257,18 +1279,12 @@ class _MetricsRecorder:
 
         self.http_request_duration.record(max(0.0, duration), attributes=http_attrs)
         self.attempts_counter.add(1, attributes=attempt_attrs)
-
-        # 3. gcp.storage.client.errors attributes
-        if error_type != "OK":
-            error_attrs: Dict[str, Any] = {
-                **self._base_attributes,
-                "error.type": error_type,
-            }
-            if resolved_op is not None:
-                error_attrs["gcp.storage.operation"] = resolved_op
-            if network_path is not None:
-                error_attrs["network.path"] = network_path
-            self.errors_counter.add(1, attributes=error_attrs)
+        self._record_attempt_retry_and_error(
+            op_state=current_op,
+            resolved_op=resolved_op,
+            error_type=error_type,
+            network_path=network_path,
+        )
 
     def record_rpc_attempt(
         self,
@@ -1290,18 +1306,6 @@ class _MetricsRecorder:
         resolved_rpc_method = resolve_rpc_method(operation, rpc_method=raw_rpc)
         raw_op = operation or rpc_method or (active_op.operation if active_op else None)
         resolved_op = normalize_logical_operation(raw_op)
-
-        if active_op is not None:
-            active_op.recorded_attempts += 1
-            prior_error = active_op.consume_retry_error()
-            if prior_error is not None:
-                self.record_retry(
-                    operation=resolved_op,
-                    error_type=prior_error,
-                    network_path=network_path,
-                )
-            if error_type != "OK":
-                active_op.mark_attempt_failed(error_type)
 
         # 1. rpc.client.call.duration attributes
         rpc_attrs: Dict[str, Any] = {
@@ -1327,17 +1331,12 @@ class _MetricsRecorder:
 
         self.rpc_call_duration.record(max(0.0, duration), attributes=rpc_attrs)
         self.attempts_counter.add(1, attributes=attempt_attrs)
-
-        # 3. gcp.storage.client.errors attributes
-        if error_type != "OK":
-            error_attrs: Dict[str, Any] = {
-                **self._base_attributes,
-                "gcp.storage.operation": resolved_op,
-                "error.type": error_type,
-            }
-            if network_path is not None:
-                error_attrs["network.path"] = network_path
-            self.errors_counter.add(1, attributes=error_attrs)
+        self._record_attempt_retry_and_error(
+            op_state=active_op,
+            resolved_op=resolved_op,
+            error_type=error_type,
+            network_path=network_path,
+        )
 
     def record_request_body_size(
         self,
@@ -1387,8 +1386,6 @@ class _MetricsRecorder:
         if not self.standard_enabled or self.meter is None:
             return
         current_op = get_current_operation()
-        if current_op is not None and current_op.suppressed:
-            return
         raw_op = operation or (current_op.operation if current_op else None)
         attrs: Dict[str, Any] = self._base_attributes.copy()
         if raw_op is not None:
@@ -1396,6 +1393,37 @@ class _MetricsRecorder:
         if network_path is not None:
             attrs["network.path"] = network_path
         self.ttfb.record(max(0.0, duration), attributes=attrs)
+
+    def record_server_unreached(
+        self,
+        error_type: str = "UNKNOWN",
+        operation: Optional[str] = None,
+        network_path: Optional[str] = None,
+        op_state: Optional[_OperationState] = None,
+        received_response: bool = False,
+    ) -> None:
+        """Records a request attempt that did not reach a GCS server.
+
+        Without a response, client aborts and timeouts are ambiguous and are
+        skipped. Pass ``received_response=True`` when a response arrived without
+        any Cloud Storage frontend header (for example from a proxy); its
+        ``error_type`` then describes that response and is always counted.
+        """
+        if not self.standard_enabled or self.meter is None:
+            return
+        if not received_response and error_type in _AMBIGUOUS_CLIENT_ABORT_ERRORS:
+            return
+        active_op = op_state if op_state is not None else get_current_operation()
+        raw_op = operation or (active_op.operation if active_op else None)
+        attrs: Dict[str, Any] = {
+            **self._base_attributes,
+            "error.type": error_type,
+        }
+        if raw_op is not None:
+            attrs["gcp.storage.operation"] = normalize_logical_operation(raw_op)
+        if network_path is not None:
+            attrs["network.path"] = network_path
+        self.server_unreached_counter.add(1, attributes=attrs)
 
     def shutdown(self) -> None:
         """Flushes pending metrics on a custom MeterProvider if configured."""
@@ -1409,3 +1437,59 @@ class _MetricsRecorder:
                     "Failed to force_flush custom MeterProvider during client shutdown: %s",
                     exc,
                 )
+
+
+def record_safely(record: Callable[..., None], *args: Any, **kwargs: Any) -> None:
+    """Calls a recorder method and logs, instead of raising, if it fails.
+
+    Use this for recording that runs after the user's operation has already
+    succeeded, where a metrics failure must not turn it into an error.
+    """
+    try:
+        record(*args, **kwargs)
+    except Exception as metrics_exc:
+        logger.debug(
+            "Failed to record metrics via %s: %s",
+            getattr(record, "__name__", "recorder"),
+            metrics_exc,
+        )
+
+
+def safe_classify_error_type(
+    exc: Optional[BaseException], status_code: Optional[int] = None
+) -> str:
+    """Classifies ``error.type`` and returns ``"UNKNOWN"`` if classification fails.
+
+    Transports call this while the caller's exception is being handled, so a
+    classification bug must not replace that exception.
+    """
+    try:
+        return classify_error_type(exc, status_code=status_code)
+    except Exception as metrics_exc:
+        logger.debug("Failed to classify error.type for metrics: %s", metrics_exc)
+        return "UNKNOWN"
+
+
+def record_http_server_unreached(
+    recorder: "_MetricsRecorder", response: Any, error_type: str
+) -> None:
+    """Records ``server.unreached`` for an HTTP attempt with no proof of reaching GCS.
+
+    An attempt reached GCS when its response carries a GFE or upload ID header.
+    Without a response, local validation errors never left the client and are
+    not counted; the recorder also skips ambiguous client aborts and timeouts.
+    Recording failures are logged and never raised.
+    """
+    try:
+        if response is None:
+            if error_type == "CLIENT_VALIDATION_ERROR":
+                return
+        elif http_response_reached_server(response):
+            return
+        recorder.record_server_unreached(
+            error_type=error_type,
+            network_path="cloudpath",
+            received_response=response is not None,
+        )
+    except Exception as metrics_exc:
+        logger.debug("Failed to record server.unreached metric: %s", metrics_exc)

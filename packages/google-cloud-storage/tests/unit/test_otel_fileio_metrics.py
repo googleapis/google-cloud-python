@@ -26,13 +26,17 @@ import pytest
 import requests
 from google.auth import credentials as auth_credentials
 from google.cloud.exceptions import NotFound
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from google.cloud.storage import _helpers, _opentelemetry_metrics, fileio
 from google.cloud.storage._media.requests import _request_helpers
 from google.cloud.storage.client import Client
 from google.cloud.storage.exceptions import InvalidResponse
+
+# The lower-bound opentelemetry-sdk predates the metrics SDK.
+MeterProvider = pytest.importorskip("opentelemetry.sdk.metrics").MeterProvider
+InMemoryMetricReader = pytest.importorskip(
+    "opentelemetry.sdk.metrics.export"
+).InMemoryMetricReader
 
 
 def _make_credentials():
@@ -482,10 +486,16 @@ def test_text_io_wrapper_gc_safety_and_error_recovery(metrics_env):
 
     f_detached = txt_blob.open("rt", chunk_size=16, encoding="utf-8")
     raw_detached = f_detached.detach()
+    assert f_detached.buffer is None
     with pytest.raises(ValueError, match="detached"):
         f_detached.read()
     with pytest.raises(ValueError, match="detached"):
         next(f_detached)
+    with pytest.raises(ValueError, match="detached"):
+        f_detached.__exit__(None, None, None)
+    # Finalizing a detached wrapper must not raise or close the detached stream.
+    f_detached.__del__()
+    assert not raw_detached.closed
     del f_detached
     gc.collect()
     raw_detached.close()
@@ -680,4 +690,44 @@ def test_text_io_wrapper_gc_safety_and_error_recovery(metrics_env):
         ("WriteObject", "CANCELLED"): 1,
         ("WriteObject", "PERMISSION_DENIED"): 1,
         ("WriteObject", "UNAVAILABLE"): 1,
+    }
+
+
+def test_stream_finalization_survives_recording_failures(metrics_env):
+    client, session, reader = metrics_env
+    recorder = client._metrics_recorder
+    blob = client.bucket("b1").blob("o1")
+    boom = RuntimeError("recorder boom")
+
+    with (
+        mock.patch.object(
+            recorder, "record_response_body_size", side_effect=boom
+        ) as record_response,
+        mock.patch.object(
+            recorder, "record_request_body_size", side_effect=boom
+        ) as record_request,
+        mock.patch.object(
+            recorder, "record_logical_operation", side_effect=boom
+        ) as record_operation,
+        mock.patch.object(
+            _opentelemetry_metrics, "classify_error_type", side_effect=boom
+        ),
+    ):
+        for is_read in (True, False):
+            stream = blob.open("rb")
+            stream._finalize_metrics(
+                exc=ValueError("stream error"),
+                record_body=True,
+                body_bytes=3,
+                is_read=is_read,
+            )
+            assert stream._metrics_finalized is True
+            stream.close()
+
+    assert record_response.call_count == 1
+    assert record_request.call_count == 1
+    assert record_operation.call_count == 2
+    # Classification failed, so the operation falls back to UNKNOWN.
+    assert {c.kwargs["error_type"] for c in record_operation.call_args_list} == {
+        "UNKNOWN"
     }
