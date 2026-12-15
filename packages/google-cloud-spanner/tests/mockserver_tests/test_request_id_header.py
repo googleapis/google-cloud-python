@@ -13,17 +13,28 @@
 # limitations under the License.
 
 import asyncio
+import os
 import random
+import re
 import threading
+from unittest import mock
+
+from google.api_core.client_options import ClientOptions
+from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.spanner_v1 import (
     BatchCreateSessionsRequest,
     BeginTransactionRequest,
+    Client,
     CreateSessionRequest,
     ExecuteSqlRequest,
+    FixedSizePool,
 )
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
-from google.cloud.spanner_v1.request_id_header import REQ_RAND_PROCESS_ID
+from google.cloud.spanner_v1.request_id_header import (
+    REQ_RAND_PROCESS_ID,
+    _get_process_id,
+)
 from tests._interceptors import (
     XGoogRequestIDHeaderAsyncInterceptor,
     XGoogRequestIDHeaderInterceptor,
@@ -327,6 +338,107 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
             TransactionType.READ_ONLY,
             allow_multiple_batch_create=True,
         )
+
+    def _new_client_database(self, database_id):
+        """Creates a database on a brand new Client against the mock server."""
+        interceptor = XGoogRequestIDHeaderInterceptor()
+        client = Client(
+            project="p",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(
+                api_endpoint="localhost:" + str(MockServerTestBase.port),
+            ),
+        )
+        database = self.create_database(
+            database_id,
+            client=client,
+            pool=FixedSizePool(size=10),
+            interceptors=[interceptor],
+            logger=self.logger,
+        )
+        return database, interceptor
+
+    def _run_select1(self, database, interceptor=None):
+        if interceptor is None:
+            interceptor = self._x_goog_request_id_interceptor
+        add_select1_result()
+        with database.snapshot() as snapshot:
+            list(snapshot.execute_sql("select 1"))
+        return [
+            seg[1]
+            for seg in interceptor.stream_request_ids + interceptor.unary_request_ids
+        ]
+
+    def test_process_id_is_shared_across_clients(self):
+        first = self._run_select1(self.database)
+        other_db, other_interceptor = self._new_client_database("other-database")
+        second = self._run_select1(other_db, other_interceptor)
+
+        self.assertTrue(first and second)
+        process_ids = {seg[1] for seg in first + second}
+        self.assertEqual(process_ids, {REQ_RAND_PROCESS_ID})
+
+    def test_process_id_is_16_lowercase_hex_chars(self):
+        self.assertRegex(REQ_RAND_PROCESS_ID, r"^[0-9a-f]{16}$")
+        for seg in self._run_select1(self.database):
+            self.assertIsNotNone(re.fullmatch(r"[0-9a-f]{16}", seg[1]), seg)
+
+    def test_process_id_env_var_override(self):
+        env = {"SPANNER_PROCESS_ID": "", "GOOGLE_CLOUD_SPANNER_PROCESS_ID": ""}
+        with mock.patch.dict(os.environ, env):
+            self.assertRegex(_get_process_id(), r"^[0-9a-f]{16}$")
+            os.environ["GOOGLE_CLOUD_SPANNER_PROCESS_ID"] = "google-cloud-id"
+            self.assertEqual(_get_process_id(), "google-cloud-id")
+            os.environ["SPANNER_PROCESS_ID"] = "spanner-id"
+            self.assertEqual(_get_process_id(), "spanner-id")
+
+    def test_client_id_differs_and_increments_per_client(self):
+        first = self._run_select1(self.database)
+        other_db, other_interceptor = self._new_client_database("other-database")
+        second = self._run_select1(other_db, other_interceptor)
+
+        first_client_ids = {seg[2] for seg in first}
+        second_client_ids = {seg[2] for seg in second}
+        self.assertEqual(len(first_client_ids), 1)
+        self.assertEqual(len(second_client_ids), 1)
+        (first_client_id,) = first_client_ids
+        (second_client_id,) = second_client_ids
+        self.assertGreaterEqual(first_client_id, 1)
+        self.assertEqual(second_client_id, first_client_id + 1)
+
+    def test_sync_and_async_clients_share_client_id_counter(self):
+        from google.cloud.spanner_v1._async.client import Client as AsyncClient
+
+        sync_client = Client(
+            project="p",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(
+                api_endpoint="localhost:" + str(MockServerTestBase.port),
+            ),
+        )
+        async_client = AsyncClient(
+            project="p",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(
+                api_endpoint="localhost:" + str(MockServerTestBase.port),
+            ),
+        )
+        try:
+            self.assertIs(Client.NTH_CLIENT, AsyncClient.NTH_CLIENT)
+            self.assertEqual(
+                async_client._nth_client_id, sync_client._nth_client_id + 1
+            )
+        finally:
+            sync_client.close()
+            async_client.close()
+
+    def test_channel_id_is_one(self):
+        segments = self._run_select1(self.database)
+        other_db, other_interceptor = self._new_client_database("other-database")
+        segments += self._run_select1(other_db, other_interceptor)
+
+        self.assertTrue(segments)
+        self.assertEqual({seg[3] for seg in segments}, {1})
 
 
 class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBase):
