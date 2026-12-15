@@ -1010,7 +1010,26 @@ def test_media_server_unreached_and_recording_failures(metrics_env):
     session.request.side_effect = requests.Timeout("read timed out")
     with pytest.raises(requests.Timeout):
         _run()
-    assert _unreached() == {"CONNECTION_ERROR": 1}
+    # Neither are an interrupt, a failure while reading the response body, or
+    # an exception whose ``response`` attribute cannot be read.
+    session.request.side_effect = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        _run()
+    session.request.side_effect = requests.exceptions.ChunkedEncodingError(
+        "Connection broken: IncompleteRead"
+    )
+    with pytest.raises(requests.exceptions.ChunkedEncodingError):
+        _run()
+
+    class _UnreadableResponseError(Exception):
+        @property
+        def response(self):
+            raise RuntimeError("response boom")
+
+    session.request.side_effect = _UnreadableResponseError("bad argument")
+    with pytest.raises(_UnreadableResponseError):
+        _run()
+    assert _unreached() == {"CONNECTION_ERROR": 1, "UNKNOWN": 1}
     point = _collect_metrics(reader)["gcp.storage.client.server.unreached"][0]
     assert point.attributes["network.path"] == "cloudpath"
     assert "gcp.client.method" not in point.attributes
@@ -1024,11 +1043,11 @@ def test_media_server_unreached_and_recording_failures(metrics_env):
     session.request.side_effect = [plain, with_gfe, with_upload_id]
     for _ in range(3):
         _run()
-    assert _unreached() == {"CONNECTION_ERROR": 1, "OK": 1}
+    assert _unreached() == {"CONNECTION_ERROR": 1, "UNKNOWN": 1, "OK": 1}
 
     # 3. A result that is not an HTTP response proves nothing either way.
     assert _run(func=lambda: "not-a-response") == "not-a-response"
-    assert _unreached() == {"CONNECTION_ERROR": 1, "OK": 1}
+    assert _unreached() == {"CONNECTION_ERROR": 1, "UNKNOWN": 1, "OK": 1}
 
     # 4. Recording failures never fail the request or replace its error.
     def _streaming_request():
@@ -1056,7 +1075,7 @@ def test_media_server_unreached_and_recording_failures(metrics_env):
         session.request.side_effect = requests.ConnectionError("connection refused")
         with pytest.raises(requests.ConnectionError):
             _run()
-    assert _unreached()["UNKNOWN"] == 1
+    assert _unreached()["UNKNOWN"] == 2
 
 
 def test_body_size_recording_failures_do_not_fail_transfers(metrics_env):

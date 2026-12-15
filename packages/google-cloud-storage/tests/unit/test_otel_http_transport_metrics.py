@@ -21,6 +21,7 @@ from unittest import mock
 
 import pytest
 import requests
+from google.api_core import exceptions as api_exceptions
 from google.api_core import retry
 from google.auth import credentials as auth_credentials
 from opentelemetry.sdk.trace import TracerProvider
@@ -848,7 +849,7 @@ def test_server_unreached_on_http_json_transport(metrics_env):
         _json_response({"error": {"message": "proxy timeout"}}, status_code=504),
     ]
     conn.api_request(method="GET", path="/b/b1", retry=None)
-    with pytest.raises(Exception):
+    with pytest.raises(api_exceptions.GatewayTimeout):
         conn.api_request(method="GET", path="/b/b1", retry=None)
     assert _unreached_counts(reader) == {
         ("GetBucket", "CONNECTION_ERROR"): 1,
@@ -856,10 +857,16 @@ def test_server_unreached_on_http_json_transport(metrics_env):
         (None, "DEADLINE_EXCEEDED"): 1,
     }
 
-    # 4. Without a response, client timeouts are ambiguous and local validation
-    #    errors never left the client. Neither is counted.
+    # 4. Without a response, these do not show that the server was unreached:
+    #    client timeouts, local validation errors, interrupts of an in-flight
+    #    request, and a connection that drops while the body is being read.
     before = _unreached_counts(reader)
-    for exc in (requests.Timeout("read timed out"), ValueError("bad argument")):
+    for exc in (
+        requests.Timeout("read timed out"),
+        ValueError("bad argument"),
+        KeyboardInterrupt(),
+        requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead"),
+    ):
         session.request.side_effect = exc
         with pytest.raises(type(exc)):
             conn.api_request(method="GET", path="/b/b1", retry=None)
