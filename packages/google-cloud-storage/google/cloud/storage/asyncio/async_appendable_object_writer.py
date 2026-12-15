@@ -943,11 +943,6 @@ class AsyncAppendableObjectWriter:
                                     f"Unrecoverable data loss during reconnect. Expected offset {expected_offset}, got {self.offset}"
                                 )
 
-                        attempts_before = (
-                            current_op.recorded_attempts
-                            if current_op is not None
-                            else 0
-                        )
                         await self.write_obj_stream.close()
                     except Exception as exc:
                         if recorder is not None:
@@ -1080,11 +1075,6 @@ class AsyncAppendableObjectWriter:
                                     f"Unrecoverable data loss during reconnect. Expected offset {expected_offset}, got {self.offset}"
                                 )
 
-                        attempts_before = (
-                            current_op.recorded_attempts
-                            if current_op is not None
-                            else 0
-                        )
                         await self.write_obj_stream.send(finalize_req)
                         response = await self.write_obj_stream.recv()
                     except Exception as exc:

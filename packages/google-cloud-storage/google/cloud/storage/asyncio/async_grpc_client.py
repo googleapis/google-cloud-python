@@ -45,7 +45,6 @@ _GFE_METADATA_KEYS = frozenset({"x-goog-gfe-service-time", "x-guploader-uploadid
 _PRE_RESPONSE_UNREACHED_ERROR_TYPES = frozenset(
     {
         "AUTHENTICATION_ERROR",
-        "CLIENT_VALIDATION_ERROR",
         "CONNECTION_ERROR",
         "DNS_FAILURE",
         "TLS_FAILURE",
@@ -67,9 +66,6 @@ def _extract_rpc_method(method_name: Any) -> str:
         return "UNKNOWN"
     normalized = method_name.strip().strip("/")
     return normalized if normalized else "UNKNOWN"
-
-
-_extract_rpc_operation = _extract_rpc_method
 
 
 def _extract_logical_operation(rpc_method: str) -> str:
@@ -179,6 +175,43 @@ def _iter_wrapped_calls(call: Any) -> Iterator[Any]:
                 pass
 
 
+def _call_status(current: Any) -> Any:
+    """Returns the Cython ``_status`` object of a gRPC call, if it has one."""
+    cython_call = getattr(current, "_cython_call", None)
+    return getattr(cython_call, "_status", None) if cython_call is not None else None
+
+
+def _iter_response_metadata(
+    call: Any = None,
+    exc: Optional[BaseException] = None,
+) -> Iterator[Any]:
+    """Yields every initial and trailing metadata candidate on ``call`` and ``exc``."""
+    if call is not None:
+        for current in _iter_wrapped_calls(call):
+            inst_dict = getattr(current, "__dict__", None)
+            cython_call = getattr(current, "_cython_call", None)
+            if cython_call is not None:
+                yield getattr(cython_call, "_initial_metadata", None)
+                yield getattr(cython_call, "_trailing_metadata", None)
+            status_obj = _call_status(current)
+            if status_obj is not None:
+                trailing_fn = getattr(status_obj, "trailing_metadata", None)
+                yield (
+                    trailing_fn()
+                    if callable(trailing_fn)
+                    else getattr(status_obj, "_trailing_metadata", None)
+                )
+            if isinstance(inst_dict, dict):
+                yield inst_dict.get("_initial_metadata")
+                yield inst_dict.get("_trailing_metadata")
+
+    if exc is not None:
+        for item in _opentelemetry_metrics._iter_exception_chain(exc):
+            for md_attr in ("initial_metadata", "trailing_metadata"):
+                md_fn = getattr(item, md_attr, None)
+                yield md_fn() if callable(md_fn) else md_fn
+
+
 def _resolve_network_path(
     call: Any = None,
     exc: Optional[BaseException] = None,
@@ -199,50 +232,19 @@ def _resolve_network_path(
        received (e.g. DNS or pre-connection failure), ``'unknown'``.
     """
     has_server_metadata = False
+    for md in _iter_response_metadata(call=call, exc=exc):
+        entries, is_gfe = _inspect_metadata(md)
+        if is_gfe:
+            return "cloudpath"
+        if entries:
+            has_server_metadata = True
+
     detected_peer_ip: Optional[str] = None
 
     if call is not None:
         for current in _iter_wrapped_calls(call):
             if direct_path_attempted is None and isinstance(current, _TrackedCallBase):
                 direct_path_attempted = current._direct_path_attempted
-
-            inst_dict = getattr(current, "__dict__", None)
-            cython_call = getattr(current, "_cython_call", None)
-            status_obj = (
-                getattr(cython_call, "_status", None)
-                if cython_call is not None
-                else None
-            )
-            status_trailing = None
-            if status_obj is not None:
-                trailing_fn = getattr(status_obj, "trailing_metadata", None)
-                status_trailing = (
-                    trailing_fn()
-                    if callable(trailing_fn)
-                    else getattr(status_obj, "_trailing_metadata", None)
-                )
-
-            md_candidates = [
-                getattr(cython_call, "_initial_metadata", None)
-                if cython_call is not None
-                else None,
-                getattr(cython_call, "_trailing_metadata", None)
-                if cython_call is not None
-                else None,
-                status_trailing,
-                inst_dict.get("_initial_metadata")
-                if isinstance(inst_dict, dict)
-                else None,
-                inst_dict.get("_trailing_metadata")
-                if isinstance(inst_dict, dict)
-                else None,
-            ]
-            for md in md_candidates:
-                entries, is_gfe = _inspect_metadata(md)
-                if is_gfe:
-                    return "cloudpath"
-                if entries:
-                    has_server_metadata = True
 
             if detected_peer_ip is None:
                 peer_fn = getattr(current, "peer", None)
@@ -256,6 +258,7 @@ def _resolve_network_path(
                     except Exception:  # pragma: NO COVER
                         pass
 
+            status_obj = _call_status(current)
             if detected_peer_ip is None and status_obj is not None:
                 dbg_fn = getattr(status_obj, "debug_error_string", None)
                 dbg_val = (
@@ -268,24 +271,16 @@ def _resolve_network_path(
                 if isinstance(dbg_val, str):
                     detected_peer_ip = _extract_peer_ip(dbg_val)
 
-    if exc is not None:
+    if exc is not None and detected_peer_ip is None:
         for item in _opentelemetry_metrics._iter_exception_chain(exc):
-            for md_attr in ("initial_metadata", "trailing_metadata"):
-                md_fn = getattr(item, md_attr, None)
-                md = md_fn() if callable(md_fn) else md_fn
-                entries, is_gfe = _inspect_metadata(md)
-                if is_gfe:
-                    return "cloudpath"
-                if entries:
-                    has_server_metadata = True
-
-            if detected_peer_ip is None:
-                dbg_fn = getattr(item, "debug_error_string", None)
-                dbg_val = dbg_fn() if callable(dbg_fn) else dbg_fn
-                if isinstance(dbg_val, bytes):
-                    dbg_val = dbg_val.decode("utf-8", errors="replace")
-                if isinstance(dbg_val, str):
-                    detected_peer_ip = _extract_peer_ip(dbg_val)
+            dbg_fn = getattr(item, "debug_error_string", None)
+            dbg_val = dbg_fn() if callable(dbg_fn) else dbg_fn
+            if isinstance(dbg_val, bytes):
+                dbg_val = dbg_val.decode("utf-8", errors="replace")
+            if isinstance(dbg_val, str):
+                detected_peer_ip = _extract_peer_ip(dbg_val)
+            if detected_peer_ip is not None:
+                break
 
     if detected_peer_ip is not None:
         return _classify_ip(detected_peer_ip)
@@ -303,54 +298,9 @@ def _has_server_metadata(
     exc: Optional[BaseException] = None,
 ) -> bool:
     """Returns True if ``call`` or ``exc`` contains any server response metadata."""
-    if call is not None:
-        for current in _iter_wrapped_calls(call):
-            inst_dict = getattr(current, "__dict__", None)
-            cython_call = getattr(current, "_cython_call", None)
-            status_obj = (
-                getattr(cython_call, "_status", None)
-                if cython_call is not None
-                else None
-            )
-            status_trailing = None
-            if status_obj is not None:
-                trailing_fn = getattr(status_obj, "trailing_metadata", None)
-                status_trailing = (
-                    trailing_fn()
-                    if callable(trailing_fn)
-                    else getattr(status_obj, "_trailing_metadata", None)
-                )
-
-            md_candidates = [
-                getattr(cython_call, "_initial_metadata", None)
-                if cython_call is not None
-                else None,
-                getattr(cython_call, "_trailing_metadata", None)
-                if cython_call is not None
-                else None,
-                status_trailing,
-                inst_dict.get("_initial_metadata")
-                if isinstance(inst_dict, dict)
-                else None,
-                inst_dict.get("_trailing_metadata")
-                if isinstance(inst_dict, dict)
-                else None,
-            ]
-            for md in md_candidates:
-                entries, is_gfe = _inspect_metadata(md)
-                if entries or is_gfe:
-                    return True
-
-    if exc is not None:
-        for item in _opentelemetry_metrics._iter_exception_chain(exc):
-            for md_attr in ("initial_metadata", "trailing_metadata"):
-                md_fn = getattr(item, md_attr, None)
-                md = md_fn() if callable(md_fn) else md_fn
-                entries, is_gfe = _inspect_metadata(md)
-                if entries or is_gfe:
-                    return True
-
-    return False
+    return any(
+        _inspect_metadata(md)[0] for md in _iter_response_metadata(call=call, exc=exc)
+    )
 
 
 def _should_record_server_unreached(
@@ -368,23 +318,6 @@ def _should_record_server_unreached(
     if _has_server_metadata(call=call, exc=exc):
         return False
     return True
-
-
-def _is_call_suppressed(
-    op_state: Optional[_opentelemetry_metrics._OperationState],
-    suppressed_tasks: Optional[Any] = None,
-) -> bool:
-    """Returns True if transport metrics should be suppressed for this gRPC call."""
-    if _opentelemetry_metrics.is_metrics_suppressed():
-        return True
-    if suppressed_tasks is not None:
-        try:
-            current_task = asyncio.current_task()
-        except RuntimeError:
-            current_task = None
-        if current_task is not None and current_task in suppressed_tasks:
-            return True
-    return False
 
 
 def _mark_call_closing_cleanly(call: Any) -> None:
@@ -736,284 +669,138 @@ class _TrackedStreamStreamCall(
     """Tracked ``grpc.aio.StreamStreamCall`` proxy."""
 
 
-class _MetricsUnaryUnaryInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
+class _MetricsInterceptorBase:
+    """Shared attempt recording for the four ``grpc.aio`` client interceptors."""
+
+    _tracked_call_cls: Any = None
+
+    def __init__(
+        self,
+        recorder: _opentelemetry_metrics._MetricsRecorder,
+        direct_path_attempted: bool = False,
+    ) -> None:
+        self._recorder = recorder
+        self._direct_path_attempted = direct_path_attempted
+
+    async def _intercept(self, continuation, client_call_details, request):
+        """Starts the call and wraps it in ``_tracked_call_cls`` for recording."""
+        if _opentelemetry_metrics.is_metrics_suppressed():
+            return await continuation(client_call_details, request)
+        op_state = _opentelemetry_metrics.get_current_operation()
+        rpc_method = _extract_rpc_method(getattr(client_call_details, "method", None))
+        logical_operation = _extract_logical_operation(rpc_method)
+        start_time = time.perf_counter()
+        try:
+            call = await continuation(client_call_details, request)
+        except BaseException as exc:
+            duration = max(0.0, time.perf_counter() - start_time)
+            status_code, error_type = _resolve_status_and_error(exc)
+            resolved_path = _resolve_network_path(
+                exc=exc,
+                direct_path_attempted=self._direct_path_attempted,
+                received_server_response=False,
+            )
+            self._recorder.record_rpc_attempt(
+                duration=duration,
+                operation=logical_operation,
+                status_code=status_code,
+                error_type=error_type,
+                rpc_method=rpc_method,
+                network_path=resolved_path,
+                op_state=op_state,
+            )
+            if _should_record_server_unreached(
+                exc=exc,
+                received_server_response=False,
+                error_type=error_type,
+            ):
+                self._recorder.record_server_unreached(
+                    error_type=error_type,
+                    operation=logical_operation,
+                    network_path=resolved_path,
+                    op_state=op_state,
+                )
+            raise
+        return self._tracked_call_cls(
+            call,
+            self._recorder,
+            rpc_method,
+            logical_operation,
+            start_time,
+            op_state,
+            direct_path_attempted=self._direct_path_attempted,
+        )
+
+
+class _MetricsUnaryUnaryInterceptor(
+    _MetricsInterceptorBase, grpc.aio.UnaryUnaryClientInterceptor
+):
     """Client interceptor recording metrics for unary-unary gRPC attempts."""
 
-    def __init__(
-        self,
-        recorder: _opentelemetry_metrics._MetricsRecorder,
-        direct_path_attempted: bool = False,
-        suppressed_tasks: Optional[Any] = None,
-    ) -> None:
-        self._recorder = recorder
-        self._direct_path_attempted = direct_path_attempted
-        self._suppressed_tasks = suppressed_tasks
+    _tracked_call_cls = _TrackedUnaryUnaryCall
 
     async def intercept_unary_unary(self, continuation, client_call_details, request):
-        op_state = _opentelemetry_metrics.get_current_operation()
-        if _is_call_suppressed(op_state, self._suppressed_tasks):
-            return await continuation(client_call_details, request)
-        rpc_method = _extract_rpc_method(getattr(client_call_details, "method", None))
-        logical_operation = _extract_logical_operation(rpc_method)
-        start_time = time.perf_counter()
-        try:
-            call = await continuation(client_call_details, request)
-        except BaseException as exc:
-            duration = max(0.0, time.perf_counter() - start_time)
-            status_code, error_type = _resolve_status_and_error(exc)
-            resolved_path = _resolve_network_path(
-                exc=exc,
-                direct_path_attempted=self._direct_path_attempted,
-                received_server_response=False,
-            )
-            self._recorder.record_rpc_attempt(
-                duration=duration,
-                operation=logical_operation,
-                status_code=status_code,
-                error_type=error_type,
-                rpc_method=rpc_method,
-                network_path=resolved_path,
-                op_state=op_state,
-            )
-            if _should_record_server_unreached(
-                exc=exc,
-                received_server_response=False,
-                error_type=error_type,
-            ):
-                self._recorder.record_server_unreached(
-                    error_type=error_type,
-                    operation=logical_operation,
-                    network_path=resolved_path,
-                    op_state=op_state,
-                )
-            raise
-        return _TrackedUnaryUnaryCall(
-            call,
-            self._recorder,
-            rpc_method,
-            logical_operation,
-            start_time,
-            op_state,
-            direct_path_attempted=self._direct_path_attempted,
-        )
+        return await self._intercept(continuation, client_call_details, request)
 
 
-class _MetricsUnaryStreamInterceptor(grpc.aio.UnaryStreamClientInterceptor):
+class _MetricsUnaryStreamInterceptor(
+    _MetricsInterceptorBase, grpc.aio.UnaryStreamClientInterceptor
+):
     """Client interceptor recording metrics for unary-stream gRPC attempts."""
 
-    def __init__(
-        self,
-        recorder: _opentelemetry_metrics._MetricsRecorder,
-        direct_path_attempted: bool = False,
-        suppressed_tasks: Optional[Any] = None,
-    ) -> None:
-        self._recorder = recorder
-        self._direct_path_attempted = direct_path_attempted
-        self._suppressed_tasks = suppressed_tasks
+    _tracked_call_cls = _TrackedUnaryStreamCall
 
     async def intercept_unary_stream(self, continuation, client_call_details, request):
-        op_state = _opentelemetry_metrics.get_current_operation()
-        if _is_call_suppressed(op_state, self._suppressed_tasks):
-            return await continuation(client_call_details, request)
-        rpc_method = _extract_rpc_method(getattr(client_call_details, "method", None))
-        logical_operation = _extract_logical_operation(rpc_method)
-        start_time = time.perf_counter()
-        try:
-            call = await continuation(client_call_details, request)
-        except BaseException as exc:
-            duration = max(0.0, time.perf_counter() - start_time)
-            status_code, error_type = _resolve_status_and_error(exc)
-            resolved_path = _resolve_network_path(
-                exc=exc,
-                direct_path_attempted=self._direct_path_attempted,
-                received_server_response=False,
-            )
-            self._recorder.record_rpc_attempt(
-                duration=duration,
-                operation=logical_operation,
-                status_code=status_code,
-                error_type=error_type,
-                rpc_method=rpc_method,
-                network_path=resolved_path,
-                op_state=op_state,
-            )
-            if _should_record_server_unreached(
-                exc=exc,
-                received_server_response=False,
-                error_type=error_type,
-            ):
-                self._recorder.record_server_unreached(
-                    error_type=error_type,
-                    operation=logical_operation,
-                    network_path=resolved_path,
-                    op_state=op_state,
-                )
-            raise
-        return _TrackedUnaryStreamCall(
-            call,
-            self._recorder,
-            rpc_method,
-            logical_operation,
-            start_time,
-            op_state,
-            direct_path_attempted=self._direct_path_attempted,
-        )
+        return await self._intercept(continuation, client_call_details, request)
 
 
-class _MetricsStreamUnaryInterceptor(grpc.aio.StreamUnaryClientInterceptor):
+class _MetricsStreamUnaryInterceptor(
+    _MetricsInterceptorBase, grpc.aio.StreamUnaryClientInterceptor
+):
     """Client interceptor recording metrics for stream-unary gRPC attempts."""
 
-    def __init__(
-        self,
-        recorder: _opentelemetry_metrics._MetricsRecorder,
-        direct_path_attempted: bool = False,
-        suppressed_tasks: Optional[Any] = None,
-    ) -> None:
-        self._recorder = recorder
-        self._direct_path_attempted = direct_path_attempted
-        self._suppressed_tasks = suppressed_tasks
+    _tracked_call_cls = _TrackedStreamUnaryCall
 
     async def intercept_stream_unary(
         self, continuation, client_call_details, request_iterator
     ):
-        op_state = _opentelemetry_metrics.get_current_operation()
-        if _is_call_suppressed(op_state, self._suppressed_tasks):
-            return await continuation(client_call_details, request_iterator)
-        rpc_method = _extract_rpc_method(getattr(client_call_details, "method", None))
-        logical_operation = _extract_logical_operation(rpc_method)
-        start_time = time.perf_counter()
-        try:
-            call = await continuation(client_call_details, request_iterator)
-        except BaseException as exc:
-            duration = max(0.0, time.perf_counter() - start_time)
-            status_code, error_type = _resolve_status_and_error(exc)
-            resolved_path = _resolve_network_path(
-                exc=exc,
-                direct_path_attempted=self._direct_path_attempted,
-                received_server_response=False,
-            )
-            self._recorder.record_rpc_attempt(
-                duration=duration,
-                operation=logical_operation,
-                status_code=status_code,
-                error_type=error_type,
-                rpc_method=rpc_method,
-                network_path=resolved_path,
-                op_state=op_state,
-            )
-            if _should_record_server_unreached(
-                exc=exc,
-                received_server_response=False,
-                error_type=error_type,
-            ):
-                self._recorder.record_server_unreached(
-                    error_type=error_type,
-                    operation=logical_operation,
-                    network_path=resolved_path,
-                    op_state=op_state,
-                )
-            raise
-        return _TrackedStreamUnaryCall(
-            call,
-            self._recorder,
-            rpc_method,
-            logical_operation,
-            start_time,
-            op_state,
-            direct_path_attempted=self._direct_path_attempted,
+        return await self._intercept(
+            continuation, client_call_details, request_iterator
         )
 
 
-class _MetricsStreamStreamInterceptor(grpc.aio.StreamStreamClientInterceptor):
+class _MetricsStreamStreamInterceptor(
+    _MetricsInterceptorBase, grpc.aio.StreamStreamClientInterceptor
+):
     """Client interceptor recording metrics for stream-stream gRPC attempts."""
 
-    def __init__(
-        self,
-        recorder: _opentelemetry_metrics._MetricsRecorder,
-        direct_path_attempted: bool = False,
-        suppressed_tasks: Optional[Any] = None,
-    ) -> None:
-        self._recorder = recorder
-        self._direct_path_attempted = direct_path_attempted
-        self._suppressed_tasks = suppressed_tasks
+    _tracked_call_cls = _TrackedStreamStreamCall
 
     async def intercept_stream_stream(
         self, continuation, client_call_details, request_iterator
     ):
-        op_state = _opentelemetry_metrics.get_current_operation()
-        if _is_call_suppressed(op_state, self._suppressed_tasks):
-            return await continuation(client_call_details, request_iterator)
-        rpc_method = _extract_rpc_method(getattr(client_call_details, "method", None))
-        logical_operation = _extract_logical_operation(rpc_method)
-        start_time = time.perf_counter()
-        try:
-            call = await continuation(client_call_details, request_iterator)
-        except BaseException as exc:
-            duration = max(0.0, time.perf_counter() - start_time)
-            status_code, error_type = _resolve_status_and_error(exc)
-            resolved_path = _resolve_network_path(
-                exc=exc,
-                direct_path_attempted=self._direct_path_attempted,
-                received_server_response=False,
-            )
-            self._recorder.record_rpc_attempt(
-                duration=duration,
-                operation=logical_operation,
-                status_code=status_code,
-                error_type=error_type,
-                rpc_method=rpc_method,
-                network_path=resolved_path,
-                op_state=op_state,
-            )
-            if _should_record_server_unreached(
-                exc=exc,
-                received_server_response=False,
-                error_type=error_type,
-            ):
-                self._recorder.record_server_unreached(
-                    error_type=error_type,
-                    operation=logical_operation,
-                    network_path=resolved_path,
-                    op_state=op_state,
-                )
-            raise
-        return _TrackedStreamStreamCall(
-            call,
-            self._recorder,
-            rpc_method,
-            logical_operation,
-            start_time,
-            op_state,
-            direct_path_attempted=self._direct_path_attempted,
+        return await self._intercept(
+            continuation, client_call_details, request_iterator
         )
 
 
 def _create_metrics_interceptors(
     recorder: _opentelemetry_metrics._MetricsRecorder,
     direct_path_attempted: bool = False,
-    suppressed_tasks: Optional[Any] = None,
 ) -> Tuple[grpc.aio.ClientInterceptor, ...]:
     """Creates the 4 ``grpc.aio`` client interceptors for ``recorder``."""
     return (
         _MetricsUnaryUnaryInterceptor(
-            recorder,
-            direct_path_attempted=direct_path_attempted,
-            suppressed_tasks=suppressed_tasks,
+            recorder, direct_path_attempted=direct_path_attempted
         ),
         _MetricsUnaryStreamInterceptor(
-            recorder,
-            direct_path_attempted=direct_path_attempted,
-            suppressed_tasks=suppressed_tasks,
+            recorder, direct_path_attempted=direct_path_attempted
         ),
         _MetricsStreamUnaryInterceptor(
-            recorder,
-            direct_path_attempted=direct_path_attempted,
-            suppressed_tasks=suppressed_tasks,
+            recorder, direct_path_attempted=direct_path_attempted
         ),
         _MetricsStreamStreamInterceptor(
-            recorder,
-            direct_path_attempted=direct_path_attempted,
-            suppressed_tasks=suppressed_tasks,
+            recorder, direct_path_attempted=direct_path_attempted
         ),
     )
 
@@ -1171,7 +958,6 @@ class AsyncGrpcClient:
                 interceptors=_create_metrics_interceptors(
                     self._metrics_recorder,
                     direct_path_attempted=False,
-                    suppressed_tasks=self._bucket_metadata_cache._background_tasks,
                 ),
             )
         else:
@@ -1220,7 +1006,6 @@ class AsyncGrpcClient:
             extra_channel_kwargs["interceptors"] = _create_metrics_interceptors(
                 self._metrics_recorder,
                 direct_path_attempted=direct_path_attempted,
-                suppressed_tasks=self._bucket_metadata_cache._background_tasks,
             )
 
         if attempt_direct_path_xds_over_interconnect:

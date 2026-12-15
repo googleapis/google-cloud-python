@@ -745,13 +745,13 @@ class TestAsyncGrpcClient:
     @pytest.mark.asyncio
     async def test_tracked_calls_and_interceptors(self):
         assert (
-            async_grpc_client._extract_rpc_operation(
+            async_grpc_client._extract_rpc_method(
                 b"/google.storage.v2.Storage/GetObject"
             )
             == "google.storage.v2.Storage/GetObject"
         )
-        assert async_grpc_client._extract_rpc_operation(None) == "UNKNOWN"
-        assert async_grpc_client._extract_rpc_operation("/") == "UNKNOWN"
+        assert async_grpc_client._extract_rpc_method(None) == "UNKNOWN"
+        assert async_grpc_client._extract_rpc_method("/") == "UNKNOWN"
 
         status_code, err_type = async_grpc_client._resolve_status_and_error(
             asyncio.CancelledError()
@@ -1271,24 +1271,13 @@ class TestAsyncGrpcClient:
         assert len(list(async_grpc_client._iter_wrapped_calls(head))) == 16
 
     @pytest.mark.asyncio
-    async def test_unary_retry_and_bidi_active_operation_metrics(self, monkeypatch):
+    async def test_unary_retry_and_bidi_active_operation_metrics(
+        self, grpc_metrics_recorder
+    ):
         from google.api_core import exceptions as api_exceptions
         from google.api_core.retry_async import AsyncRetry
 
-        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
-        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
-        mock_metrics = mock.Mock()
-        mock_meter = mock.Mock()
-        mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
-        mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
-        mock_metrics.get_meter.return_value = mock_meter
-        monkeypatch.setattr(
-            _opentelemetry_metrics, "metrics", mock_metrics, raising=False
-        )
-
-        recorder = _opentelemetry_metrics._MetricsRecorder(
-            enable_metrics=True, rpc_system="grpc"
-        )
+        recorder = grpc_metrics_recorder
         u_u, _, _, s_s = async_grpc_client._create_metrics_interceptors(
             recorder, direct_path_attempted=True
         )
@@ -1476,25 +1465,12 @@ class TestAsyncGrpcClient:
         )
 
     @pytest.mark.asyncio
-    async def test_server_unreached_suppressed_tasks_and_started_after_failure_reset(
-        self, monkeypatch
+    async def test_server_unreached_suppression_and_started_after_failure_reset(
+        self, grpc_metrics_recorder
     ):
         from google.api_core import exceptions as api_exceptions
 
-        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
-        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
-        mock_metrics = mock.Mock()
-        mock_meter = mock.Mock()
-        mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
-        mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
-        mock_metrics.get_meter.return_value = mock_meter
-        monkeypatch.setattr(
-            _opentelemetry_metrics, "metrics", mock_metrics, raising=False
-        )
-
-        recorder = _opentelemetry_metrics._MetricsRecorder(
-            enable_metrics=True, rpc_system="grpc"
-        )
+        recorder = grpc_metrics_recorder
 
         # 1. _has_server_metadata & _should_record_server_unreached coverage
         assert async_grpc_client._has_server_metadata() is False
@@ -1562,40 +1538,33 @@ class TestAsyncGrpcClient:
             is True
         )
 
-        # 2. _is_call_suppressed coverage (contextvar, suppressed_tasks, RuntimeError fallback)
-        suppressed_tasks = set()
-        assert async_grpc_client._is_call_suppressed(None, suppressed_tasks) is False
-        current_task = asyncio.current_task()
-        suppressed_tasks.add(current_task)
-        assert async_grpc_client._is_call_suppressed(None, suppressed_tasks) is True
-        suppressed_tasks.clear()
+        # Local validation errors never reach the network, so they are not "unreached".
+        assert (
+            async_grpc_client._should_record_server_unreached(
+                received_server_response=False, error_type="CLIENT_VALIDATION_ERROR"
+            )
+            is False
+        )
 
-        with mock.patch("asyncio.current_task", side_effect=RuntimeError("no loop")):
-            assert async_grpc_client._is_call_suppressed(None, {object()}) is False
-
-        with _opentelemetry_metrics.suppress_metrics():
-            assert async_grpc_client._is_call_suppressed(None, None) is True
-
-        # 3. All 4 interceptors bypass tracking when suppressed, and record server_unreached on continuation failure
+        # 2. All 4 interceptors bypass tracking inside suppress_metrics(), and record server_unreached on continuation failure
         u_u, u_s, s_u, s_s = async_grpc_client._create_metrics_interceptors(
-            recorder, direct_path_attempted=False, suppressed_tasks=suppressed_tasks
+            recorder, direct_path_attempted=False
         )
         details = mock.MagicMock(method="/google.storage.v2.Storage/GetBucket")
 
-        suppressed_tasks.add(current_task)
-        for interceptor, method_name in (
-            (u_u, "intercept_unary_unary"),
-            (u_s, "intercept_unary_stream"),
-            (s_u, "intercept_stream_unary"),
-            (s_s, "intercept_stream_stream"),
-        ):
-            sentinel = object()
-            res = await getattr(interceptor, method_name)(
-                mock.AsyncMock(return_value=sentinel), details, "req"
-            )
-            assert res is sentinel
+        with _opentelemetry_metrics.suppress_metrics():
+            for interceptor, method_name in (
+                (u_u, "intercept_unary_unary"),
+                (u_s, "intercept_unary_stream"),
+                (s_u, "intercept_stream_unary"),
+                (s_s, "intercept_stream_stream"),
+            ):
+                sentinel = object()
+                res = await getattr(interceptor, method_name)(
+                    mock.AsyncMock(return_value=sentinel), details, "req"
+                )
+                assert res is sentinel
         recorder.attempts_counter.add.assert_not_called()
-        suppressed_tasks.clear()
 
         # Continuation failure with NotFound does NOT record server_unreached
         for interceptor, method_name in (
@@ -1631,7 +1600,7 @@ class TestAsyncGrpcClient:
                 )
             recorder.server_unreached_counter.add.assert_called_once()
 
-        # 4. _started_after_failure reset on response across unary, __aiter__, and read()
+        # 3. _started_after_failure reset on response across unary, __aiter__, and read()
         op = _opentelemetry_metrics._OperationState(
             client_method="storage.asyncio.AsyncMultiRangeDownloader.download_ranges",
             operation="ReadObject",
@@ -1711,3 +1680,111 @@ class TestAsyncGrpcClient:
         assert op.last_failure_error_type == "ABORTED"
         recorder.retries_counter.add.assert_not_called()
         recorder.server_unreached_counter.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_tracked_call_record_once_server_unreached(
+        self, grpc_metrics_recorder
+    ):
+        from google.api_core import exceptions as api_exceptions
+
+        recorder = grpc_metrics_recorder
+        unreached = recorder.server_unreached_counter.add
+        server_metadata = (("x-server", "1"),)
+
+        class _UnavailableWithMetadata(api_exceptions.ServiceUnavailable):
+            trailing_metadata = None
+
+            def initial_metadata(self):
+                return server_metadata
+
+        class _FailingUnary:
+            def __init__(self, exc):
+                self._exc = exc
+
+            async def _coro(self):
+                raise self._exc
+
+            def __await__(self):
+                return self._coro().__await__()
+
+        def _tracked_unary(exc):
+            return async_grpc_client._TrackedUnaryUnaryCall(
+                _FailingUnary(exc),
+                recorder,
+                "google.storage.v2.Storage/GetObject",
+                "GetObject",
+                0.0,
+                None,
+                direct_path_attempted=False,
+            )
+
+        def _tracked_stream(exc, initial_metadata=None):
+            raw = types.SimpleNamespace(
+                read=mock.AsyncMock(side_effect=exc),
+                _cython_call=types.SimpleNamespace(
+                    _initial_metadata=initial_metadata,
+                    _trailing_metadata=None,
+                    _status=None,
+                ),
+            )
+            return async_grpc_client._TrackedStreamStreamCall(
+                raw,
+                recorder,
+                "google.storage.v2.Storage/BidiReadObject",
+                "ReadObject",
+                0.0,
+                None,
+                direct_path_attempted=True,
+            )
+
+        # (a) ``await call`` fails without server metadata -> recorded once.
+        with pytest.raises(api_exceptions.ServiceUnavailable):
+            await _tracked_unary(api_exceptions.ServiceUnavailable("503"))
+        unreached.assert_called_once()
+        args, kwargs = unreached.call_args
+        assert args == (1,)
+        attrs = kwargs["attributes"]
+        assert attrs["error.type"] == "UNAVAILABLE"
+        assert attrs["gcp.storage.operation"] == "GetObject"
+        assert attrs["network.path"] == "unknown"
+        assert attrs["rpc.system.name"] == "grpc"
+        assert "gcp.client.method" not in attrs
+        assert "rpc.method" not in attrs
+        recorder.attempts_counter.add.assert_called_once()
+
+        # (b) ``await call`` fails with server metadata -> the server was reached.
+        unreached.reset_mock()
+        recorder.attempts_counter.add.reset_mock()
+        with pytest.raises(api_exceptions.ServiceUnavailable):
+            await _tracked_unary(_UnavailableWithMetadata("503"))
+        unreached.assert_not_called()
+        recorder.attempts_counter.add.assert_called_once()
+
+        # (c) ``await call`` fails with a local validation error -> not recorded.
+        recorder.attempts_counter.add.reset_mock()
+        with pytest.raises(ValueError):
+            await _tracked_unary(ValueError("bad argument"))
+        unreached.assert_not_called()
+        _, attempt_kwargs = recorder.attempts_counter.add.call_args
+        assert attempt_kwargs["attributes"]["error.type"] == "CLIENT_VALIDATION_ERROR"
+
+        # (d) ``call.read()`` fails without server metadata -> recorded once.
+        with pytest.raises(api_exceptions.ServiceUnavailable):
+            await _tracked_stream(api_exceptions.ServiceUnavailable("503")).read()
+        unreached.assert_called_once()
+        _, kwargs = unreached.call_args
+        attrs = kwargs["attributes"]
+        assert attrs["error.type"] == "UNAVAILABLE"
+        assert attrs["gcp.storage.operation"] == "ReadObject"
+        assert attrs["network.path"] == "unknown"
+        assert "gcp.client.method" not in attrs
+        assert "rpc.method" not in attrs
+
+        # (e) ``call.read()`` fails after the call received server metadata.
+        unreached.reset_mock()
+        with pytest.raises(api_exceptions.ServiceUnavailable):
+            await _tracked_stream(
+                api_exceptions.ServiceUnavailable("503"),
+                initial_metadata=server_metadata,
+            ).read()
+        unreached.assert_not_called()

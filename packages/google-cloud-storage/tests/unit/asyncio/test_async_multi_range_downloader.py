@@ -2788,26 +2788,11 @@ class TestAsyncMultiRangeDownloader:
     )
     @pytest.mark.asyncio
     async def test_mrd_retry_metrics_accounting(
-        self, mock_cls_async_read_object_stream, mock_random_int, monkeypatch
+        self, mock_cls_async_read_object_stream, mock_random_int, grpc_metrics_recorder
     ):
         from google.api_core.retry_async import AsyncRetry
 
-        from google.cloud.storage import _opentelemetry_metrics
-
-        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
-        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
-        mock_metrics = mock.Mock()
-        mock_meter = mock.Mock()
-        mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
-        mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
-        mock_metrics.get_meter.return_value = mock_meter
-        monkeypatch.setattr(
-            _opentelemetry_metrics, "metrics", mock_metrics, raising=False
-        )
-
-        recorder = _opentelemetry_metrics._MetricsRecorder(
-            enable_metrics=True, rpc_system="grpc"
-        )
+        recorder = grpc_metrics_recorder
         mock_client = mock.MagicMock()
         mock_client._metrics_recorder = recorder
         mock_client.grpc_client = mock.AsyncMock()
@@ -2914,28 +2899,14 @@ class TestAsyncMultiRangeDownloader:
     )
     @pytest.mark.asyncio
     async def test_mrd_bidi_stream_interceptor_ttfb_duration_and_reopen_metrics(
-        self, mock_random_int, monkeypatch
+        self, mock_random_int, grpc_metrics_recorder
     ):
         import grpc
         from google.api_core.retry_async import AsyncRetry
 
-        from google.cloud.storage import _opentelemetry_metrics
         from google.cloud.storage.asyncio import async_grpc_client
 
-        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
-        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
-        mock_metrics = mock.Mock()
-        mock_meter = mock.Mock()
-        mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
-        mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
-        mock_metrics.get_meter.return_value = mock_meter
-        monkeypatch.setattr(
-            _opentelemetry_metrics, "metrics", mock_metrics, raising=False
-        )
-
-        recorder = _opentelemetry_metrics._MetricsRecorder(
-            enable_metrics=True, rpc_system="grpc"
-        )
+        recorder = grpc_metrics_recorder
         _, _, _, s_s = async_grpc_client._create_metrics_interceptors(
             recorder, direct_path_attempted=False
         )
@@ -3122,7 +3093,7 @@ class TestAsyncMultiRangeDownloader:
     )
     @pytest.mark.asyncio
     async def test_mrd_multi_stream_body_size_and_premature_stream_end_retry_metrics(
-        self, mock_cls_stream, mock_random_int, monkeypatch
+        self, mock_cls_stream, mock_random_int, grpc_metrics_recorder
     ):
         from google.api_core.retry_async import AsyncRetry
 
@@ -3132,20 +3103,7 @@ class TestAsyncMultiRangeDownloader:
             _StreamEnd,
         )
 
-        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
-        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
-        mock_metrics = mock.Mock()
-        mock_meter = mock.Mock()
-        mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
-        mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
-        mock_metrics.get_meter.return_value = mock_meter
-        monkeypatch.setattr(
-            _opentelemetry_metrics, "metrics", mock_metrics, raising=False
-        )
-
-        recorder = _opentelemetry_metrics._MetricsRecorder(
-            enable_metrics=True, rpc_system="grpc"
-        )
+        recorder = grpc_metrics_recorder
         mock_client = self._make_mock_client()
         mock_client._metrics_recorder = recorder
 

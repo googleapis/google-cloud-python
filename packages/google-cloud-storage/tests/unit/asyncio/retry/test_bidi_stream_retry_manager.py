@@ -157,24 +157,11 @@ class TestBidiStreamRetryManager:
 
     @pytest.mark.asyncio
     async def test_execute_records_retry_metrics_with_and_without_network_path_getter(
-        self, monkeypatch
+        self, grpc_metrics_recorder
     ):
         from google.cloud.storage import _opentelemetry_metrics
 
-        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
-        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
-        mock_metrics = mock.Mock()
-        mock_meter = mock.Mock()
-        mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
-        mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
-        mock_metrics.get_meter.return_value = mock_meter
-        monkeypatch.setattr(
-            _opentelemetry_metrics, "metrics", mock_metrics, raising=False
-        )
-
-        recorder = _opentelemetry_metrics._MetricsRecorder(
-            enable_metrics=True, rpc_system="grpc"
-        )
+        recorder = grpc_metrics_recorder
         mock_strategy = mock.AsyncMock(spec=base_strategy._BaseResumptionStrategy)
         attempt_count = 0
 

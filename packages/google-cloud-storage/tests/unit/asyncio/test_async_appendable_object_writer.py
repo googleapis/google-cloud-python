@@ -1278,26 +1278,13 @@ class TestAsyncAppendableObjectWriter:
 
     @pytest.mark.asyncio
     async def test_writer_retry_metrics_accounting(
-        self, mock_appendable_writer, monkeypatch
+        self, mock_appendable_writer, grpc_metrics_recorder
     ):
         from google.api_core.retry_async import AsyncRetry
 
         from google.cloud.storage import _opentelemetry_metrics
 
-        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
-        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
-        mock_metrics = mock.Mock()
-        mock_meter = mock.Mock()
-        mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
-        mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
-        mock_metrics.get_meter.return_value = mock_meter
-        monkeypatch.setattr(
-            _opentelemetry_metrics, "metrics", mock_metrics, raising=False
-        )
-
-        recorder = _opentelemetry_metrics._MetricsRecorder(
-            enable_metrics=True, rpc_system="grpc"
-        )
+        recorder = grpc_metrics_recorder
         mock_client = mock_appendable_writer["mock_client"]
         mock_client._metrics_recorder = recorder
         mock_stream = mock_appendable_writer["mock_stream"]
