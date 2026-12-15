@@ -59,7 +59,7 @@ MYPY_CONFIG_FILE = next(
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 # Error if a python version is missing
 nox.options.error_on_missing_interpreters = True

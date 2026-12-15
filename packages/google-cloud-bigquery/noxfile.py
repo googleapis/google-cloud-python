@@ -55,7 +55,7 @@ BLACK_PATHS = (
 )
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 UNIT_TEST_PYTHON_VERSIONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.

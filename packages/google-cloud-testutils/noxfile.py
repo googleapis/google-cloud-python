@@ -51,7 +51,7 @@ nox.options.sessions = [
 # Error if a python version is missing
 nox.options.error_on_missing_interpreters = True
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 BLACK_VERSION = "black==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"

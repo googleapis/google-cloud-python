@@ -49,7 +49,7 @@ RUFF_VERSION = "ruff==0.14.14"
 PYTEST_VERSION = "pytest"
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
-ALL_PYTHON = list(_nox_core.ALL_PYTHON)
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
