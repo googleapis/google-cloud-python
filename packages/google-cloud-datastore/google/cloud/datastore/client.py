@@ -16,7 +16,6 @@
 import os
 import warnings
 
-import google.api_core.client_options
 from google.auth.credentials import AnonymousCredentials  # type: ignore
 from google.cloud._helpers import _determine_default_project as _base_default_project
 from google.cloud._helpers import _LocalStack
@@ -55,6 +54,8 @@ _MAX_LOOPS = 128
 """Maximum number of iterations to wait for deferred keys."""
 _DATASTORE_BASE_URL = "https://datastore.googleapis.com"
 """Datastore API request URL base."""
+_DATASTORE_BASE_URL_TEMPLATE = "https://datastore.{universe_domain}"
+"""Template for the Datastore API request URL base."""
 
 DATASTORE_EMULATOR_HOST = "DATASTORE_EMULATOR_HOST"
 """Environment variable defining host for datastore emulator server."""
@@ -275,7 +276,8 @@ class Client(ClientWithProject):
     :type client_options: :class:`~google.api_core.client_options.ClientOptions`
                           or :class:`dict`
     :param client_options: (Optional) Client options used to set user options on the
-                           client. API Endpoint should be set through client_options.
+                           client. A non-default universe domain or API endpoint
+                           should be set through client_options.
 
     :type _http: :class:`~requests.Session`
     :param _http: (Optional) HTTP object to make requests. Can be any object
@@ -327,6 +329,7 @@ class Client(ClientWithProject):
             client_options=client_options,
             _http=_http,
         )
+        self._validate_universe_domain()
         self.namespace = namespace
         self._client_info = client_info
         self._client_options = client_options
@@ -342,15 +345,9 @@ class Client(ClientWithProject):
         if emulator_host is not None:
             self._base_url = "http://" + emulator_host
         else:
-            api_endpoint = _DATASTORE_BASE_URL
-            if client_options:
-                if isinstance(client_options, dict):
-                    client_options = google.api_core.client_options.from_dict(
-                        client_options
-                    )
-                if client_options.api_endpoint:
-                    api_endpoint = client_options.api_endpoint
-            self._base_url = api_endpoint
+            self._base_url = self._api_endpoint or _DATASTORE_BASE_URL_TEMPLATE.format(
+                universe_domain=self.universe_domain
+            )
 
     @staticmethod
     def _determine_default(project):
