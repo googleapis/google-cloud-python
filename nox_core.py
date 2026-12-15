@@ -14,6 +14,7 @@
 #
 """Centralized nox Python runtime constants for google-cloud-python."""
 
+# GA Python versions in ascending order (oldest -> newest).
 BASE_PYTHON: tuple[str, ...] = (
     "3.10",
     "3.11",
@@ -23,11 +24,18 @@ BASE_PYTHON: tuple[str, ...] = (
     "3.15",
 )
 
-DEFAULT_PYTHON_VERSION: str = "3.15"
+# Default runtime for lint/format/docs: newest GA version.
+DEFAULT_PYTHON_VERSION: str = BASE_PYTHON[-1]
 
+# Active preview/RC runtime (~9 months before GA), or BASE_PYTHON[-1] between cycles.
 PREVIEW_PYTHON_VERSION: str = "3.15"
 
-ALL_PYTHON: tuple[str, ...] = BASE_PYTHON
+# All runtimes run by nox: GA versions plus preview when a new RC is active.
+ALL_PYTHON: tuple[str, ...] = (
+    BASE_PYTHON
+    if PREVIEW_PYTHON_VERSION in BASE_PYTHON
+    else (*BASE_PYTHON, PREVIEW_PYTHON_VERSION)
+)
 
 LOWEST_PYTHON: str = ALL_PYTHON[0]
 
