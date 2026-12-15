@@ -1578,6 +1578,21 @@ def test_operation_state_and_retry_helpers(monkeypatch):
     assert unreached_explicit_kw["attributes"]["gcp.storage.operation"] == "GetObject"
     assert unreached_explicit_kw["attributes"]["network.path"] == "directpath"
 
+    # A response without a GCS frontend header is counted even for an error type
+    # that is ambiguous when no response arrived.
+    recorder.server_unreached_counter.add.reset_mock()
+    recorder.record_server_unreached(
+        error_type="DEADLINE_EXCEEDED", network_path="cloudpath"
+    )
+    recorder.server_unreached_counter.add.assert_not_called()
+    recorder.record_server_unreached(
+        error_type="DEADLINE_EXCEEDED",
+        network_path="cloudpath",
+        received_response=True,
+    )
+    _, unreached_response_kw = recorder.server_unreached_counter.add.call_args
+    assert unreached_response_kw["attributes"]["error.type"] == "DEADLINE_EXCEEDED"
+
     recorder.retries_counter.add.reset_mock()
     with _opentelemetry_metrics.start_operation(
         recorder,
@@ -1666,3 +1681,36 @@ def test_operation_state_and_retry_helpers(monkeypatch):
     # Once start_operation exits, state.finished is True even in copied contexts
     assert op_state.finished is True
     assert copied_ctx.run(_opentelemetry_metrics.get_current_operation) is None
+
+
+def test_iter_exception_chain_survives_raising_attributes():
+    class _RaisingAttrsErr(Exception):
+        @property
+        def cause(self):
+            raise RuntimeError("cause boom")
+
+        @property
+        def errors(self):
+            raise RuntimeError("errors boom")
+
+    exc = _RaisingAttrsErr("boom")
+    assert list(_opentelemetry_metrics._iter_exception_chain(exc)) == [exc]
+    assert isinstance(_opentelemetry_metrics.classify_error_type(exc), str)
+
+
+def test_http_response_reached_server():
+    reached = _opentelemetry_metrics.http_response_reached_server
+    assert reached(None) is False
+    # ``headers`` that is not a mapping (for example on a mock) proves nothing.
+    assert reached(mock.Mock()) is False
+
+    response = requests.Response()
+    assert reached(response) is False
+    response.headers["x-goog-gfe-service-time"] = ""
+    assert reached(response) is False
+    response.headers["x-goog-gfe-service-time"] = "12"
+    assert reached(response) is True
+
+    upload_response = requests.Response()
+    upload_response.headers["X-GUploader-UploadID"] = "upload-id"
+    assert reached(upload_response) is True

@@ -33,6 +33,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    Mapping,
     Optional,
     Set,
     Tuple,
@@ -77,6 +78,9 @@ METRIC_STORAGE_CLIENT_ERRORS = "gcp.storage.client.errors"
 METRIC_STORAGE_SERVER_UNREACHED = "gcp.storage.client.server.unreached"
 
 _AMBIGUOUS_CLIENT_ABORT_ERRORS = {"CANCELLED", "TIMEOUT", "DEADLINE_EXCEEDED"}
+
+# Response headers that only a Cloud Storage frontend attaches.
+_HTTP_SERVER_REACHED_HEADERS = ("X-Goog-Gfe-Service-Time", "X-GUploader-UploadID")
 
 _LATENCY_METRIC_NAMES = (
     METRIC_RPC_CLIENT_CALL_DURATION,
@@ -354,9 +358,34 @@ _HTTP_STATUS_TO_ERROR_TYPE: Dict[int, str] = {
 }
 
 
+def http_response_reached_server(response: Any) -> bool:
+    """Returns True if an HTTP ``response`` carries a Cloud Storage frontend header."""
+    headers = getattr(response, "headers", None)
+    if not isinstance(headers, Mapping):
+        return False
+    return any(headers.get(name) for name in _HTTP_SERVER_REACHED_HEADERS)
+
+
 def _is_valid_status_code(val: Any) -> bool:
     """Returns True if ``val`` is a valid HTTP error status code (int in 400..599)."""
     return isinstance(val, int) and not isinstance(val, bool) and 400 <= val < 600
+
+
+def _safe_exception_attr(exc: BaseException, attr_name: str, default: Any) -> Any:
+    """Reads ``attr_name`` from ``exc``, returning ``default`` if the read raises.
+
+    Exception classes can define properties that raise. Classification runs
+    while the caller's exception is being handled, so it must not replace it.
+    """
+    try:
+        return getattr(exc, attr_name, default)
+    except Exception as attr_exc:
+        logger.debug(
+            "Failed to read %s while traversing an exception chain: %s",
+            attr_name,
+            attr_exc,
+        )
+        return default
 
 
 def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
@@ -374,13 +403,13 @@ def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
             "reason",
             "original_exception",
         ):
-            nested = getattr(current, attr_name, None)
+            nested = _safe_exception_attr(current, attr_name, None)
             if isinstance(nested, BaseException) and id(nested) not in visited:
                 visited.add(id(nested))
                 queue.append(nested)
 
         for seq_attr in ("args", "errors"):
-            seq = getattr(current, seq_attr, ())
+            seq = _safe_exception_attr(current, seq_attr, ())
             if isinstance(seq, (tuple, list)):
                 for item in seq:
                     if isinstance(item, BaseException) and id(item) not in visited:
@@ -1370,11 +1399,18 @@ class _MetricsRecorder:
         operation: Optional[str] = None,
         network_path: Optional[str] = None,
         op_state: Optional[_OperationState] = None,
+        received_response: bool = False,
     ) -> None:
-        """Records a request attempt that failed before reaching a GCS server."""
+        """Records a request attempt that did not reach a GCS server.
+
+        Without a response, client aborts and timeouts are ambiguous and are
+        skipped. Pass ``received_response=True`` when a response arrived without
+        any Cloud Storage frontend header (for example from a proxy); its
+        ``error_type`` then describes that response and is always counted.
+        """
         if not self.standard_enabled or self.meter is None:
             return
-        if error_type in _AMBIGUOUS_CLIENT_ABORT_ERRORS:
+        if not received_response and error_type in _AMBIGUOUS_CLIENT_ABORT_ERRORS:
             return
         active_op = op_state if op_state is not None else get_current_operation()
         raw_op = operation or (active_op.operation if active_op else None)

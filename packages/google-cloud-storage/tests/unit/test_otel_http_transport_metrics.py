@@ -23,13 +23,17 @@ import pytest
 import requests
 from google.api_core import retry
 from google.auth import credentials as auth_credentials
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 
 from google.cloud.storage import _helpers, _opentelemetry_metrics
 from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
 from google.cloud.storage.client import Client
+
+# The lower-bound opentelemetry-sdk predates the metrics SDK.
+MeterProvider = pytest.importorskip("opentelemetry.sdk.metrics").MeterProvider
+InMemoryMetricReader = pytest.importorskip(
+    "opentelemetry.sdk.metrics.export"
+).InMemoryMetricReader
 
 
 def _make_credentials():
@@ -45,6 +49,20 @@ def _json_response(payload, status_code=http.client.OK):
         "GET", "https://storage.googleapis.com/storage/v1/b"
     ).prepare()
     return response
+
+
+def _gfe_json_response(payload, status_code=http.client.OK):
+    response = _json_response(payload, status_code=status_code)
+    response.headers["X-Goog-Gfe-Service-Time"] = "12"
+    return response
+
+
+def _unreached_counts(reader):
+    points = _collect_metrics(reader).get("gcp.storage.client.server.unreached", [])
+    return {
+        (p.attributes.get("gcp.storage.operation"), p.attributes["error.type"]): p.value
+        for p in points
+    }
 
 
 def _collect_metrics(reader):
@@ -788,3 +806,107 @@ def test_client_validates_enable_metrics_before_adc():
         ):
             Client(enable_debug_metrics=1)
         mock_default.assert_not_called()
+
+
+def test_server_unreached_on_http_json_transport(metrics_env):
+    from google.cloud import _http as base_http
+
+    client, session, reader = metrics_env
+    conn = client._connection
+    fast_retry = retry.Retry(initial=0.001, maximum=0.002, deadline=5.0)
+    url = "https://storage.googleapis.com/storage/v1/b/b1"
+
+    # 1. Only the attempt that got no response is unreached. Responses with a
+    #    GFE header reached GCS, whatever their status.
+    session.request.side_effect = [
+        requests.ConnectionError("connection refused"),
+        _gfe_json_response({"error": {"message": "503"}}, status_code=503),
+        _gfe_json_response({"name": "b1"}),
+    ]
+    with _helpers._start_storage_operation(
+        client, "storage.Client.get_bucket", "GetBucket"
+    ):
+        conn.api_request(method="GET", path="/b/b1", retry=fast_retry)
+    assert _unreached_counts(reader) == {("GetBucket", "CONNECTION_ERROR"): 1}
+    point = _collect_metrics(reader)["gcp.storage.client.server.unreached"][0]
+    assert point.attributes["network.path"] == "cloudpath"
+    assert point.attributes["rpc.system.name"] == "http"
+    assert "gcp.client.method" not in point.attributes
+    assert "rpc.method" not in point.attributes
+
+    # 2. An upload ID header also proves that GCS was reached.
+    upload_response = _json_response({"name": "b1"})
+    upload_response.headers["X-GUploader-UploadID"] = "upload-id"
+    session.request.side_effect = [upload_response]
+    conn.api_request(method="GET", path="/b/b1", retry=None)
+    assert _unreached_counts(reader) == {("GetBucket", "CONNECTION_ERROR"): 1}
+
+    # 3. A response without any GCS frontend header (proxy or emulator) is
+    #    unreached, including a proxy timeout that would be ambiguous otherwise.
+    session.request.side_effect = [
+        _json_response({"name": "b1"}),
+        _json_response({"error": {"message": "proxy timeout"}}, status_code=504),
+    ]
+    conn.api_request(method="GET", path="/b/b1", retry=None)
+    with pytest.raises(Exception):
+        conn.api_request(method="GET", path="/b/b1", retry=None)
+    assert _unreached_counts(reader) == {
+        ("GetBucket", "CONNECTION_ERROR"): 1,
+        (None, "OK"): 1,
+        (None, "DEADLINE_EXCEEDED"): 1,
+    }
+
+    # 4. Without a response, client timeouts are ambiguous and local validation
+    #    errors never left the client. Neither is counted.
+    before = _unreached_counts(reader)
+    for exc in (requests.Timeout("read timed out"), ValueError("bad argument")):
+        session.request.side_effect = exc
+        with pytest.raises(type(exc)):
+            conn.api_request(method="GET", path="/b/b1", retry=None)
+        with pytest.raises(type(exc)):
+            conn._make_request("GET", url)
+    assert _unreached_counts(reader) == before
+
+    # 5. Direct ``_make_request`` calls follow the same rules.
+    session.request.side_effect = requests.ConnectionError("connection refused")
+    with pytest.raises(requests.ConnectionError):
+        conn._make_request("GET", url)
+    session.request.side_effect = [
+        _json_response({"ok": True}),
+        _gfe_json_response({"ok": True}),
+    ]
+    conn._make_request("GET", url)
+    conn._make_request("GET", url)
+    assert _unreached_counts(reader) == {
+        ("GetBucket", "CONNECTION_ERROR"): 1,
+        (None, "OK"): 2,
+        (None, "DEADLINE_EXCEEDED"): 1,
+        (None, "CONNECTION_ERROR"): 1,
+    }
+
+    # 6. An attempt that returns without going through ``_make_request`` has no
+    #    response to inspect, so nothing is concluded about it.
+    before = _unreached_counts(reader)
+    with mock.patch.object(base_http.JSONConnection, "api_request", return_value={}):
+        assert conn.api_request(method="GET", path="/b/b1", retry=None) == {}
+    assert _unreached_counts(reader) == before
+
+
+def test_error_classification_failure_does_not_mask_request_error(metrics_env):
+    client, session, reader = metrics_env
+    conn = client._connection
+    session.request.side_effect = requests.ConnectionError("connection refused")
+
+    with mock.patch.object(
+        _opentelemetry_metrics,
+        "classify_error_type",
+        side_effect=RuntimeError("classifier boom"),
+    ):
+        with pytest.raises(requests.ConnectionError):
+            conn.api_request(method="GET", path="/b/b1", retry=None)
+        with pytest.raises(requests.ConnectionError):
+            conn._make_request("GET", "https://storage.googleapis.com/storage/v1/b/b1")
+
+    attempts = _collect_metrics(reader)["gcp.storage.client.attempts"]
+    assert {p.attributes["error.type"] for p in attempts} == {"UNKNOWN"}
+    assert sum(p.value for p in attempts) == 2

@@ -38,6 +38,37 @@ _IN_API_REQUEST = ContextVar("_gcs_in_api_request", default=False)
 _LAST_ATTEMPT_RESPONSE = ContextVar("_gcs_last_attempt_response", default=None)
 
 
+def _safe_classify_error_type(exc, status_code=None):
+    """Classifies ``error.type`` without letting a classification bug mask ``exc``."""
+    try:
+        return _opentelemetry_metrics.classify_error_type(exc, status_code=status_code)
+    except Exception as metrics_exc:
+        logger.debug("Failed to classify error.type for metrics: %s", metrics_exc)
+        return "UNKNOWN"
+
+
+def _record_server_unreached(recorder, response, error_type):
+    """Records ``server.unreached`` for an attempt with no proof of reaching GCS.
+
+    An attempt reached GCS when its response carries a GFE or upload ID header.
+    Without a response, local validation errors never left the client and are
+    not counted; the recorder also skips ambiguous client aborts and timeouts.
+    """
+    try:
+        if response is None:
+            if error_type == "CLIENT_VALIDATION_ERROR":
+                return
+        elif _opentelemetry_metrics.http_response_reached_server(response):
+            return
+        recorder.record_server_unreached(
+            error_type=error_type,
+            network_path="cloudpath",
+            received_response=response is not None,
+        )
+    except Exception as metrics_exc:
+        logger.debug("Failed to record server.unreached metric: %s", metrics_exc)
+
+
 class Connection(_http.JSONConnection):
     """A connection to Google Cloud Storage via the JSON REST API.
 
@@ -108,6 +139,7 @@ class Connection(_http.JSONConnection):
                     method, url, *args, **kwargs
                 )
             except BaseException as exc:
+                error_type = _safe_classify_error_type(exc)
                 try:
                     url_template = _opentelemetry_metrics.normalize_url_template(url)
                     recorder.record_http_attempt(
@@ -115,7 +147,7 @@ class Connection(_http.JSONConnection):
                         http_method=method,
                         url_template=url_template,
                         status_code=None,
-                        error_type=_opentelemetry_metrics.classify_error_type(exc),
+                        error_type=error_type,
                         network_path="cloudpath",
                     )
                 except Exception as metrics_exc:
@@ -123,6 +155,7 @@ class Connection(_http.JSONConnection):
                         "Failed to record HTTP attempt metrics in _make_request: %s",
                         metrics_exc,
                     )
+                _record_server_unreached(recorder, None, error_type)
                 raise
 
             duration = time.perf_counter() - attempt_start
@@ -140,11 +173,9 @@ class Connection(_http.JSONConnection):
                         "Failed to record TTFB metric in _make_request: %s",
                         metrics_exc,
                     )
+            error_type = _safe_classify_error_type(None, status_code=status_code)
             try:
                 url_template = _opentelemetry_metrics.normalize_url_template(url)
-                error_type = _opentelemetry_metrics.classify_error_type(
-                    None, status_code=status_code
-                )
                 recorder.record_http_attempt(
                     duration=duration,
                     http_method=method,
@@ -158,6 +189,7 @@ class Connection(_http.JSONConnection):
                     "Failed to record HTTP response metrics in _make_request: %s",
                     metrics_exc,
                 )
+            _record_server_unreached(recorder, response, error_type)
             return response
         finally:
             current_op = _opentelemetry_metrics.get_current_operation()
@@ -215,6 +247,8 @@ class Connection(_http.JSONConnection):
                 status_code,
                 error_type,
                 ttfb_dur=None,
+                response=None,
+                response_known=True,
             ):
                 nonlocal last_failure_error_type
                 if ttfb_dur is not None:
@@ -255,6 +289,10 @@ class Connection(_http.JSONConnection):
                         "Failed to record HTTP attempt metrics in api_request: %s",
                         metrics_exc,
                     )
+                # ``response_known`` is False when the attempt returned without
+                # going through ``_make_request``, so its headers were not seen.
+                if response_known:
+                    _record_server_unreached(recorder, response, error_type)
 
             def _timed_attempt():
                 _LAST_ATTEMPT_RESPONSE.set(None)
@@ -269,6 +307,7 @@ class Connection(_http.JSONConnection):
                     duration = time.perf_counter() - attempt_start
                     stashed = _LAST_ATTEMPT_RESPONSE.get()
                     _LAST_ATTEMPT_RESPONSE.set(None)
+                    resp = None
                     if stashed is not None:
                         resp, ttfb_dur, req_url = stashed
                         raw_sc = getattr(resp, "status_code", None)
@@ -285,20 +324,21 @@ class Connection(_http.JSONConnection):
                             else fallback_template
                         )
                         ttfb_to_record = ttfb_dur if status_code is not None else None
-                        err_type = _opentelemetry_metrics.classify_error_type(
+                        err_type = _safe_classify_error_type(
                             exc, status_code=status_code
                         )
                     else:
                         status_code = None
                         url_template = fallback_template
                         ttfb_to_record = None
-                        err_type = _opentelemetry_metrics.classify_error_type(exc)
+                        err_type = _safe_classify_error_type(exc)
                     _record_attempt_metrics(
                         duration=duration,
                         url_template=url_template,
                         status_code=status_code,
                         error_type=err_type,
                         ttfb_dur=ttfb_to_record,
+                        response=resp,
                     )
                     raise
 
@@ -308,6 +348,7 @@ class Connection(_http.JSONConnection):
                 status_code = 200
                 url_template = fallback_template
                 ttfb_to_record = duration
+                resp = None
                 if stashed is not None:
                     resp, ttfb_dur, req_url = stashed
                     raw_sc = getattr(resp, "status_code", None)
@@ -327,6 +368,8 @@ class Connection(_http.JSONConnection):
                     status_code=status_code,
                     error_type="OK",
                     ttfb_dur=ttfb_to_record,
+                    response=resp,
+                    response_known=stashed is not None,
                 )
                 return result
 
