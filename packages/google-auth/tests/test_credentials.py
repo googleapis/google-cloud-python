@@ -18,6 +18,7 @@ from unittest import mock
 import pytest  # type: ignore
 
 from google.auth import _helpers, credentials, environment_vars
+from tests import conftest
 
 
 class CredentialsImpl(credentials.CredentialsWithRegionalAccessBoundary):
@@ -159,17 +160,74 @@ def test_before_request_with_regional_access_boundary(monkeypatch):
 
 def test_copy_regional_access_boundary_manager_state_and_config():
     creds = CredentialsImpl()
-    creds._rab_manager._data = mock.sentinel.rab_data
+    rab_data = conftest.make_regional_access_boundary_data()
+    creds._rab_manager._data = rab_data
     creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
 
     new_creds = creds._make_copy()
 
     # Verify references to immutable boundary data are shared
-    assert new_creds._rab_manager._data == mock.sentinel.rab_data
+    assert new_creds._rab_manager._data == rab_data
     # Verify blocking config flag is preserved
     assert new_creds._rab_manager._use_blocking_regional_access_boundary_lookup is True
     # Verify target manager object is isolated (kept from constructor, not replaced)
     assert new_creds._rab_manager is not creds._rab_manager
+
+
+@pytest.mark.parametrize(
+    "target_universe",
+    [
+        pytest.param(None, id="default_omitted"),
+        pytest.param("googleapis.com", id="default_explicit"),
+        pytest.param("GoogleApis.Com", id="default_mixed_case"),
+    ],
+)
+def test_copy_regional_access_boundary_manager_default_universes(target_universe):
+    creds = CredentialsImpl()
+    rab_data = conftest.make_regional_access_boundary_data()
+    creds._rab_manager._data = rab_data
+    creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+    target = CredentialsImpl(universe_domain=target_universe)
+    creds._copy_regional_access_boundary_manager(target)
+
+    assert target._rab_manager._data == rab_data
+    assert target._rab_manager._use_blocking_regional_access_boundary_lookup is True
+    assert target._rab_manager is not creds._rab_manager
+
+
+def test_copy_regional_access_boundary_manager_skips_non_default_universe():
+    creds = CredentialsImpl()
+    creds._rab_manager._data = conftest.make_regional_access_boundary_data()
+    creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+    target = CredentialsImpl(universe_domain="example.com")
+    creds._copy_regional_access_boundary_manager(target)
+
+    assert target._rab_manager._data.encoded_locations is None
+    assert target._rab_manager._data.expiry is None
+    assert target._rab_manager._use_blocking_regional_access_boundary_lookup is False
+
+
+def test_copy_regional_access_boundary_manager_skips_lookup_when_uncached():
+    creds = CredentialsImpl()
+    rab_data = conftest.make_regional_access_boundary_data()
+    creds._rab_manager._data = rab_data
+    creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+    target = CredentialsImpl()
+    target._universe_domain_cached = False
+    with mock.patch.object(
+        CredentialsImpl,
+        "universe_domain",
+        new_callable=mock.PropertyMock,
+        side_effect=AssertionError("universe_domain should not be accessed"),
+    ) as mock_universe_domain:
+        creds._copy_regional_access_boundary_manager(target)
+
+    mock_universe_domain.assert_not_called()
+    assert target._rab_manager._data == rab_data
+    assert target._rab_manager._use_blocking_regional_access_boundary_lookup is True
 
 
 def test_before_request_metrics():
