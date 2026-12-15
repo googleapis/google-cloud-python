@@ -53,6 +53,7 @@ if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
 ALL_PYTHON = _nox_core.ALL_PYTHON
+LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
@@ -72,7 +73,7 @@ MYPY_CONFIG_FILE = next(
 
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt"
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt"
     )
 else:
     LOWER_BOUND_CONSTRAINTS_FILE = CURRENT_DIRECTORY / "constraints.txt"
@@ -244,7 +245,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -254,7 +255,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -274,7 +275,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -297,7 +298,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -306,7 +307,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -469,7 +470,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -504,7 +505,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -578,7 +579,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -694,7 +695,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

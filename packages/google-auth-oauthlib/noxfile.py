@@ -52,7 +52,8 @@ LINT_PATHS = ["docs", "google_auth_oauthlib", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-UNIT_TEST_PYTHON_VERSIONS: Sequence[str] = _nox_core.ALL_PYTHON
+ALL_PYTHON: Sequence[str] = _nox_core.ALL_PYTHON
+LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "asyncmock",
@@ -110,7 +111,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -119,7 +120,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -151,7 +152,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -160,7 +161,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -201,7 +202,7 @@ def install_unittest_dependencies(session, *constraints):
         session.install("-e", ".", *constraints)
 
 
-@nox.session(python=UNIT_TEST_PYTHON_VERSIONS)
+@nox.session(python=ALL_PYTHON)
 def unit(session):
     # Install all test dependencies, then install this package in-place.
 
@@ -312,7 +313,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -347,7 +348,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -410,9 +411,7 @@ def prerelease_deps(session):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -463,9 +462,7 @@ def core_deps_from_source(session):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY
-        / "testing"
-        / f"constraints-{UNIT_TEST_PYTHON_VERSIONS[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
