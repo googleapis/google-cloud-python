@@ -137,6 +137,8 @@ class IAMCredentialsGrpcAsyncIOTransport(IAMCredentialsTransport):
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -473,78 +475,6 @@ class IAMCredentialsGrpcAsyncIOTransport(IAMCredentialsTransport):
                 response_deserializer=common.SignJwtResponse.deserialize,
             )
         return self._stubs['sign_jwt']
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.generate_access_token: self._wrap_async_method(
-                self.generate_access_token,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.iam.credentials.v1.IAMCredentials/GenerateAccessToken",
-            ),
-            self.generate_id_token: self._wrap_async_method(
-                self.generate_id_token,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.iam.credentials.v1.IAMCredentials/GenerateIdToken",
-            ),
-            self.sign_blob: self._wrap_async_method(
-                self.sign_blob,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.iam.credentials.v1.IAMCredentials/SignBlob",
-            ),
-            self.sign_jwt: self._wrap_async_method(
-                self.sign_jwt,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.iam.credentials.v1.IAMCredentials/SignJwt",
-            ),
-        }
 
     def close(self):
         return self._logged_channel.close()

@@ -136,6 +136,8 @@ class SequenceServiceGrpcAsyncIOTransport(SequenceServiceTransport):
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -530,115 +532,6 @@ class SequenceServiceGrpcAsyncIOTransport(SequenceServiceTransport):
                 response_deserializer=sequence.AttemptStreamingSequenceResponse.deserialize,
             )
         return self._stubs['attempt_streaming_sequence']
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.create_sequence: self._wrap_async_method(
-                self.create_sequence,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.SequenceService/CreateSequence",
-            ),
-            self.create_streaming_sequence: self._wrap_async_method(
-                self.create_streaming_sequence,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.SequenceService/CreateStreamingSequence",
-            ),
-            self.get_sequence_report: self._wrap_async_method(
-                self.get_sequence_report,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.SequenceService/GetSequenceReport",
-            ),
-            self.get_streaming_sequence_report: self._wrap_async_method(
-                self.get_streaming_sequence_report,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.SequenceService/GetStreamingSequenceReport",
-            ),
-            self.attempt_sequence: self._wrap_async_method(
-                self.attempt_sequence,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=3.0,
-                    multiplier=2,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.ServiceUnavailable,
-                        core_exceptions.Unknown,
-                    ),
-                    deadline=10.0,
-                ),
-                default_timeout=10.0,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.SequenceService/AttemptSequence",
-            ),
-            self.attempt_streaming_sequence: self._wrap_async_method(
-                self.attempt_streaming_sequence,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.showcase.v1beta1.SequenceService/AttemptStreamingSequence",
-                is_streaming=True,
-            ),
-            self.list_locations: self._wrap_async_method(
-                self.list_locations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/ListLocations",
-            ),
-            self.get_location: self._wrap_async_method(
-                self.get_location,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.cloud.location.Locations/GetLocation",
-            ),
-            self.set_iam_policy: self._wrap_async_method(
-                self.set_iam_policy,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
-            ),
-            self.get_iam_policy: self._wrap_async_method(
-                self.get_iam_policy,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
-            ),
-            self.test_iam_permissions: self._wrap_async_method(
-                self.test_iam_permissions,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
-            ),
-            self.list_operations: self._wrap_async_method(
-                self.list_operations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/ListOperations",
-            ),
-            self.get_operation: self._wrap_async_method(
-                self.get_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/GetOperation",
-            ),
-            self.delete_operation: self._wrap_async_method(
-                self.delete_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/DeleteOperation",
-            ),
-            self.cancel_operation: self._wrap_async_method(
-                self.cancel_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/CancelOperation",
-            ),
-        }
 
     def close(self):
         return self._logged_channel.close()

@@ -130,6 +130,8 @@ class LoggingServiceV2GrpcAsyncIOTransport(LoggingServiceV2Transport):
 
     _grpc_channel: aio.Channel
     _stubs: Dict[str, Callable] = {}
+    _is_async: bool = True
+    _retry_type = retries.AsyncRetry
 
     @classmethod
     def create_channel(cls,
@@ -533,135 +535,6 @@ class LoggingServiceV2GrpcAsyncIOTransport(LoggingServiceV2Transport):
                 response_deserializer=logging.TailLogEntriesResponse.deserialize,
             )
         return self._stubs['tail_log_entries']
-
-    def _prep_wrapped_messages(self, client_info):
-        """Precompute and cache wrapped methods for async RPC dispatch.
-
-        Overrides the base class method to use asynchronous wrappers and retries.
-        """
-        self._wrapped_methods = {
-            self.delete_log: self._wrap_async_method(
-                self.delete_log,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.LoggingServiceV2/DeleteLog",
-            ),
-            self.write_log_entries: self._wrap_async_method(
-                self.write_log_entries,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.LoggingServiceV2/WriteLogEntries",
-            ),
-            self.list_log_entries: self._wrap_async_method(
-                self.list_log_entries,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.LoggingServiceV2/ListLogEntries",
-            ),
-            self.list_monitored_resource_descriptors: self._wrap_async_method(
-                self.list_monitored_resource_descriptors,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.LoggingServiceV2/ListMonitoredResourceDescriptors",
-            ),
-            self.list_logs: self._wrap_async_method(
-                self.list_logs,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=60.0,
-                ),
-                default_timeout=60.0,
-                client_info=client_info,
-                method_name="google.logging.v2.LoggingServiceV2/ListLogs",
-            ),
-            self.tail_log_entries: self._wrap_async_method(
-                self.tail_log_entries,
-                default_retry=retries.AsyncRetry(
-                    initial=0.1,
-                    maximum=60.0,
-                    multiplier=1.3,
-                    predicate=retries.if_exception_type(
-                        core_exceptions.DeadlineExceeded,
-                        core_exceptions.InternalServerError,
-                        core_exceptions.ServiceUnavailable,
-                    ),
-                    deadline=3600.0,
-                ),
-                default_timeout=3600.0,
-                client_info=client_info,
-                method_name="google.logging.v2.LoggingServiceV2/TailLogEntries",
-                is_streaming=True,
-            ),
-            self.cancel_operation: self._wrap_async_method(
-                self.cancel_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/CancelOperation",
-            ),
-            self.get_operation: self._wrap_async_method(
-                self.get_operation,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/GetOperation",
-            ),
-            self.list_operations: self._wrap_async_method(
-                self.list_operations,
-                default_timeout=None,
-                client_info=client_info,
-                method_name="google.longrunning.Operations/ListOperations",
-            ),
-        }
 
     def close(self):
         return self._logged_channel.close()

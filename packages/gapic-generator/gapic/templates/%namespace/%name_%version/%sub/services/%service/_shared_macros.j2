@@ -386,60 +386,6 @@ return {{ client_output_ident }}(
 {%- endmacro %}
 
 
-{% macro prep_wrapped_messages_async_method(api, service, is_rest_asyncio=False) %}
-{% set rest_async_io_enabled = api.all_library_settings[api.naming.proto_package].python_settings.experimental_features.rest_async_io_enabled %}
-def _prep_wrapped_messages(self, client_info):
-    """Precompute and cache wrapped methods for async RPC dispatch.
-
-    Overrides the base class method to use asynchronous wrappers and retries.
-    """
-    self._wrapped_methods = {
-        {% for method in service.methods.values() if not is_rest_asyncio or rest_async_io_enabled or method.is_resumable_upload %}
-        self.{{ method.transport_safe_name|snake_case }}: self._wrap_async_method(
-            self.{{ method.transport_safe_name|snake_case }},
-            {% if method.retry %}
-            default_retry=retries.AsyncRetry(
-                {% if method.retry.initial_backoff %}
-                initial={{ method.retry.initial_backoff }},
-                {% endif %}
-                {% if method.retry.max_backoff %}
-                maximum={{ method.retry.max_backoff }},
-                {% endif %}
-                {% if method.retry.backoff_multiplier %}
-                multiplier={{ method.retry.backoff_multiplier }},
-                {% endif %}
-                predicate=retries.if_exception_type(
-                    {% for ex in method.retry.retryable_exceptions|sort(attribute='__name__') %}
-                    core_exceptions.{{ ex.__name__ }},
-                    {% endfor %}
-                ),
-                deadline={{ method.timeout }},
-            ),
-            {% endif %}
-            default_timeout={{ method.timeout }},
-            client_info=client_info,
-            method_name="{{ '.'.join(method.meta.address.package) }}.{{ service.name }}/{{ method.name }}",
-            {% if method.client_streaming or method.server_streaming %}
-            is_streaming=True,
-            {% endif %}
-        ),
-        {% endfor %}{# service.methods.values() #}
-        {% if not is_rest_asyncio or rest_async_io_enabled %}
-        {% for method_name in api.mixin_api_methods.keys() %}
-        {# TODO(https://github.com/googleapis/gapic-generator-python/issues/2197): Use `transport_safe_name` similar
-         # to what we do for non-mixin methods above.
-        #}
-        self.{{ method_name|snake_case }}: self._wrap_async_method(
-            self.{{ method_name|snake_case }},
-            default_timeout=None,
-            client_info=client_info,
-            method_name="{{ api.mixin_api_signatures[method_name].rpc_name }}",
-        ),
-        {% endfor %}{# method_name in api.mixin_api_methods.keys() #}
-        {% endif %}
-    }
-{% endmacro %}
-
 {# TODO: This helper logic to check whether `kind` needs to be configured in wrap_method
 can be removed once we require the correct version of the google-api-core dependency to
 avoid having a gRPC code path in an async REST call.
