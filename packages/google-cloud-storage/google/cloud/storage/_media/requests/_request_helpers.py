@@ -61,7 +61,7 @@ def _record_ttfb(recorder, duration):
         _LOGGER.debug("Failed to record TTFB metric for media request: %s", metrics_exc)
 
 
-def _record_attempt(state, duration, status_code, error_type, response):
+def _record_attempt(state, duration, status_code, error_type, response, exc=None):
     """Records one media attempt and whether it reached a GCS server.
 
     ``response`` is ``None`` when the attempt produced no response. Pass
@@ -84,7 +84,7 @@ def _record_attempt(state, duration, status_code, error_type, response):
         )
     if response is not False:
         _opentelemetry_metrics.record_http_server_unreached(
-            recorder, response, error_type
+            recorder, response, error_type, exc=exc
         )
 
 
@@ -267,7 +267,9 @@ def wait_and_retry(
                 duration = time.perf_counter() - state.attempt_start
                 resp = state.response
                 if resp is None:
-                    resp = getattr(exc, "response", None)
+                    resp = _opentelemetry_metrics._safe_exception_attr(
+                        exc, "response", None
+                    )
                 status_code = _extract_status_code(resp)
                 if (
                     status_code is not None
@@ -286,6 +288,7 @@ def wait_and_retry(
                         exc, status_code=status_code
                     ),
                     response=resp,
+                    exc=exc,
                 )
                 raise
             finally:
