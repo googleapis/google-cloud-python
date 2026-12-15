@@ -42,9 +42,10 @@ if _nox_core_spec is None or _nox_core_spec.loader is None:
 _nox_core = importlib.util.module_from_spec(_nox_core_spec)
 _nox_core_spec.loader.exec_module(_nox_core)
 
-ALL_PYTHON = _nox_core.ALL_PYTHON
+# gapic-generator dropped Python 3.10 in #19489; simplify to _nox_core.ALL_PYTHON / _nox_core.LOWEST_PYTHON once 3.10 is removed from nox_core.py.
+ALL_PYTHON = tuple(v for v in _nox_core.ALL_PYTHON if v != "3.10")
 
-LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
+LOWEST_PYTHON = ALL_PYTHON[0]
 
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
@@ -78,7 +79,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: Sequence[str] = _nox_core.SYSTEM_TEST_PYTHON_VERSIONS
+SYSTEM_TEST_PYTHON_VERSIONS: Sequence[str] = ALL_PYTHON
 SYSTEM_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "pytest",

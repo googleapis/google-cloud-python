@@ -61,7 +61,11 @@ case ${TEST_TYPE} in
         rm -rf docs/_build
         ;;
     mypy)
-        nox -s mypy-3.14
+        if nox -l | grep -q "mypy-3.15"; then
+            nox -s mypy-3.15
+        else
+            nox -s mypy-3.14
+        fi
         retval=$?
         ;;
     prerelease)
