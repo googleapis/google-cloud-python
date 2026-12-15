@@ -1766,3 +1766,13 @@ def test_record_http_server_unreached():
     # Recording failures are swallowed.
     recorder.record_server_unreached.side_effect = RuntimeError("counter boom")
     record(recorder, None, "CONNECTION_ERROR")
+
+
+def test_record_safely():
+    record = mock.Mock(__name__="record_request_body_size")
+    _opentelemetry_metrics.record_safely(record, 10, operation="WriteObject")
+    record.assert_called_once_with(10, operation="WriteObject")
+
+    record.side_effect = RuntimeError("histogram boom")
+    _opentelemetry_metrics.record_safely(record, 10)
+    assert record.call_count == 2
