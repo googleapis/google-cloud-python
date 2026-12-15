@@ -1714,3 +1714,55 @@ def test_http_response_reached_server():
     upload_response = requests.Response()
     upload_response.headers["X-GUploader-UploadID"] = "upload-id"
     assert reached(upload_response) is True
+
+
+def test_safe_classify_error_type(monkeypatch):
+    exc = requests.exceptions.ConnectionError("connection refused")
+    assert _opentelemetry_metrics.safe_classify_error_type(
+        exc
+    ) == _opentelemetry_metrics.classify_error_type(exc)
+    assert (
+        _opentelemetry_metrics.safe_classify_error_type(None, status_code=503)
+        == "UNAVAILABLE"
+    )
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("classifier boom")
+
+    monkeypatch.setattr(_opentelemetry_metrics, "classify_error_type", _boom)
+    assert _opentelemetry_metrics.safe_classify_error_type(exc) == "UNKNOWN"
+
+
+def test_record_http_server_unreached():
+    record = _opentelemetry_metrics.record_http_server_unreached
+    recorder = mock.Mock()
+
+    # No response: validation errors never left the client.
+    record(recorder, None, "CLIENT_VALIDATION_ERROR")
+    recorder.record_server_unreached.assert_not_called()
+
+    record(recorder, None, "CONNECTION_ERROR")
+    recorder.record_server_unreached.assert_called_once_with(
+        error_type="CONNECTION_ERROR",
+        network_path="cloudpath",
+        received_response=False,
+    )
+
+    # A response with a GCS frontend header reached the server.
+    recorder.reset_mock()
+    reached = requests.Response()
+    reached.headers["X-Goog-Gfe-Service-Time"] = "12"
+    record(recorder, reached, "UNAVAILABLE")
+    recorder.record_server_unreached.assert_not_called()
+
+    # A response without one did not, whatever its error type.
+    record(recorder, requests.Response(), "DEADLINE_EXCEEDED")
+    recorder.record_server_unreached.assert_called_once_with(
+        error_type="DEADLINE_EXCEEDED",
+        network_path="cloudpath",
+        received_response=True,
+    )
+
+    # Recording failures are swallowed.
+    recorder.record_server_unreached.side_effect = RuntimeError("counter boom")
+    record(recorder, None, "CONNECTION_ERROR")
