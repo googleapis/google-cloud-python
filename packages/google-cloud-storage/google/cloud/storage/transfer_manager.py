@@ -1721,6 +1721,14 @@ class _LazyClient:
     """An object that will transform into either a cached or a new Client"""
 
     def __new__(cls, id, *args, **kwargs):
+        global _cleanup_registered_pid
+        pid = os.getpid()
+        if _cleanup_registered_pid not in (None, pid):
+            # Clients inherited across a fork belong to the parent process and
+            # share its sockets. Drop the references without closing them, so
+            # this process neither reuses nor cleans up the parent's clients.
+            _cached_clients.clear()
+            _cleanup_registered_pid = None
         cached_client = _cached_clients.get(id)
         if cached_client:
             return cached_client
@@ -1736,12 +1744,7 @@ class _LazyClient:
                         "enable_debug_metrics", args[_REDUCE_CLIENT_POS_ARGS + 2]
                     )
                 args = args[:_REDUCE_CLIENT_POS_ARGS]
-            global _cleanup_registered_pid
-            pid = os.getpid()
             if _cleanup_registered_pid != pid:
-                # Clients inherited across a fork belong to the parent process.
-                # Drop the references without closing them.
-                _cached_clients.clear()
                 atexit.register(_cleanup_cached_clients)
                 multiprocessing.util.Finalize(
                     None, _cleanup_cached_clients, exitpriority=10

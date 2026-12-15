@@ -817,9 +817,12 @@ def test_transfer_manager_cleanup_chaining_multiprocessing_and_lazy_client(
         inherited_cl.close.assert_not_called()
         assert transfer_manager._cached_clients == {"inherited": inherited_cl}
 
+        # Even a lookup with the parent's own id must not return its client.
         fake_atexit.reset_mock()
-        child_cl = transfer_manager._LazyClient("child-id", *base_pos, {}, False)
-        assert transfer_manager._cached_clients == {"child-id": child_cl}
+        child_cl = transfer_manager._LazyClient("inherited", *base_pos, {}, False)
+        assert child_cl is not inherited_cl
+        assert transfer_manager._cached_clients == {"inherited": child_cl}
+        assert transfer_manager._LazyClient("inherited", *base_pos) is child_cl
         assert transfer_manager._cleanup_registered_pid == parent_pid + 1
         fake_atexit.assert_called_once_with(transfer_manager._cleanup_cached_clients)
         inherited_cl.close.assert_not_called()
