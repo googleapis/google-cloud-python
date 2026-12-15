@@ -803,6 +803,25 @@ def test_transfer_manager_cleanup_chaining_multiprocessing_and_lazy_client(
         mp.setattr(_opentelemetry_metrics, "metrics", None)
         transfer_manager._cleanup_cached_clients()
 
+        # A forked child inherits the handler and the parent's clients. It must
+        # not close them, and it drops them when it caches a client of its own.
+        parent_pid = transfer_manager._cleanup_registered_pid
+        inherited_cl = mock.Mock(metrics_enabled=True, debug_metrics_enabled=False)
+        transfer_manager._cached_clients["inherited"] = inherited_cl
+        mp.setattr(transfer_manager.os, "getpid", lambda: parent_pid + 1)
+        transfer_manager._cleanup_cached_clients()
+        inherited_cl.close.assert_not_called()
+        assert transfer_manager._cached_clients == {"inherited": inherited_cl}
+
+        fake_atexit.reset_mock()
+        child_cl = transfer_manager._LazyClient("child-id", *base_pos, {}, False)
+        assert transfer_manager._cached_clients == {"child-id": child_cl}
+        assert transfer_manager._cleanup_registered_pid == parent_pid + 1
+        fake_atexit.assert_called_once_with(transfer_manager._cleanup_cached_clients)
+        inherited_cl.close.assert_not_called()
+        transfer_manager._cleanup_cached_clients()
+        assert transfer_manager._cached_clients == {}
+
     real_proc_client = Client(
         project="test-project",
         credentials=_make_credentials(),

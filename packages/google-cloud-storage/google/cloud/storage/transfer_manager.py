@@ -22,6 +22,7 @@ import copyreg
 import functools
 import inspect
 import io
+import logging
 import multiprocessing.util
 import os
 import pickle
@@ -71,11 +72,17 @@ but the actual crc32c checksum of the downloaded contents was:
 """
 
 
+_logger = logging.getLogger(__name__)
+
 _cached_clients = {}
 _cleanup_registered_pid = None
 
 
 def _cleanup_cached_clients():
+    # A forked child inherits this exit handler and the parent's cached clients.
+    # Only the process that registered the handler owns those clients.
+    if _cleanup_registered_pid != os.getpid():
+        return
     if not _cached_clients:
         return
     clients = list(_cached_clients.values())
@@ -88,8 +95,8 @@ def _cleanup_cached_clients():
             had_active_metrics = True
         try:
             cl.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.debug("Failed to close cached transfer manager client: %s", exc)
     if not had_active_metrics:
         return
     metrics_mod = _opentelemetry_metrics.metrics
@@ -98,8 +105,8 @@ def _cleanup_cached_clients():
             provider = metrics_mod.get_meter_provider()
             if hasattr(provider, "force_flush"):
                 provider.force_flush()
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.debug("Failed to flush metrics at process exit: %s", exc)
 
 
 def _deprecate_threads_param(func):
@@ -1723,14 +1730,17 @@ class _LazyClient:
                         "enable_debug_metrics", args[_REDUCE_CLIENT_POS_ARGS + 2]
                     )
                 args = args[:_REDUCE_CLIENT_POS_ARGS]
-            cached_client = Client(*args, **kwargs)
-            _cached_clients[id] = cached_client
             global _cleanup_registered_pid
             pid = os.getpid()
             if _cleanup_registered_pid != pid:
+                # Clients inherited across a fork belong to the parent process.
+                # Drop the references without closing them.
+                _cached_clients.clear()
                 atexit.register(_cleanup_cached_clients)
                 multiprocessing.util.Finalize(
                     None, _cleanup_cached_clients, exitpriority=10
                 )
                 _cleanup_registered_pid = pid
+            cached_client = Client(*args, **kwargs)
+            _cached_clients[id] = cached_client
             return cached_client
