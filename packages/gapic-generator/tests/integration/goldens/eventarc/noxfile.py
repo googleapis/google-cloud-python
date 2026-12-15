@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import importlib.util
 import os
 import pathlib
 import re
@@ -30,22 +31,32 @@ LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
-ALL_PYTHON = [
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+CURRENT_DIRECTORY = pathlib.Path(__file__).resolve().parent
 
-LOWEST_PYTHON = ALL_PYTHON[0]
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(parent / "nox_core.py")
+        for parent in CURRENT_DIRECTORY.parents
+        if (parent / "nox_core.py").is_file()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "nox_core.py"),
+)
+if not os.path.isfile(_NOX_CORE_PATH):
+    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
 
-DEFAULT_PYTHON_VERSION = "3.15"
+ALL_PYTHON = list(_nox_core.ALL_PYTHON)
 
-PREVIEW_PYTHON_VERSION = "3.15"
+LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
 
+DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+PREVIEW_PYTHON_VERSION = _nox_core.PREVIEW_PYTHON_VERSION
+
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
 MYPY_CONFIG_FILE = next(
@@ -74,7 +85,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ALL_PYTHON
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = list(_nox_core.SYSTEM_TEST_PYTHON_VERSIONS)
 SYSTEM_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "pytest",

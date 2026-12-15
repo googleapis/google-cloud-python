@@ -36,7 +36,7 @@ _NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
     (
         str(parent / "nox_core.py")
         for parent in Path(__file__).resolve().parents
-        if (parent / "nox_core.py").exists()
+        if (parent / "nox_core.py").is_file()
     ),
     str(Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
 )

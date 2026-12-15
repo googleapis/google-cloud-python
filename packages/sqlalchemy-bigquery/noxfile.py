@@ -34,7 +34,7 @@ _NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
     (
         str(parent / "nox_core.py")
         for parent in pathlib.Path(__file__).resolve().parents
-        if (parent / "nox_core.py").exists()
+        if (parent / "nox_core.py").is_file()
     ),
     str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
 )
@@ -109,7 +109,8 @@ UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
     ],
 }
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = list(_nox_core.SYSTEM_TEST_PYTHON_VERSIONS)
+# sqlalchemy-bigquery requires Python 3.11+; keep aligned with UNIT_TEST_PYTHON_VERSIONS until 3.10 is dropped from nox_core.py
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = UNIT_TEST_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     "pytest",
