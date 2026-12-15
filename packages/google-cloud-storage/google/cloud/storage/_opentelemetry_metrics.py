@@ -81,7 +81,9 @@ METRIC_STORAGE_SERVER_UNREACHED = "gcp.storage.client.server.unreached"
 _AMBIGUOUS_CLIENT_ABORT_ERRORS = {"CANCELLED", "TIMEOUT", "DEADLINE_EXCEEDED"}
 
 # Response headers that only a Cloud Storage frontend attaches.
-_HTTP_SERVER_REACHED_HEADERS = ("X-Goog-Gfe-Service-Time", "X-GUploader-UploadID")
+_HTTP_SERVER_REACHED_HEADERS = frozenset(
+    {"x-goog-gfe-service-time", "x-guploader-uploadid"}
+)
 
 _LATENCY_METRIC_NAMES = (
     METRIC_RPC_CLIENT_CALL_DURATION,
@@ -364,7 +366,11 @@ def http_response_reached_server(response: Any) -> bool:
     headers = getattr(response, "headers", None)
     if not isinstance(headers, Mapping):
         return False
-    return any(headers.get(name) for name in _HTTP_SERVER_REACHED_HEADERS)
+    return any(
+        value
+        for name, value in headers.items()
+        if isinstance(name, str) and name.lower() in _HTTP_SERVER_REACHED_HEADERS
+    )
 
 
 def _is_valid_status_code(val: Any) -> bool:
@@ -486,7 +492,7 @@ def classify_error_type(
     # 4. HTTP response status code on exception (checked before grpc_status_code so
     # HTTP 409 Conflict consistently maps to ABORTED across HTTP and Veneer metrics)
     for item in chain:
-        resp = getattr(item, "response", None)
+        resp = _safe_exception_attr(item, "response", None)
         resp_status = getattr(resp, "status_code", None)
         if _is_valid_status_code(resp_status):
             return _HTTP_STATUS_TO_ERROR_TYPE.get(resp_status, str(resp_status))
@@ -498,7 +504,7 @@ def classify_error_type(
 
     # 5. gRPC / GoogleAPICallError status code
     for item in chain:
-        grpc_code = getattr(item, "grpc_status_code", None)
+        grpc_code = _safe_exception_attr(item, "grpc_status_code", None)
         if grpc_code is not None:
             name = getattr(grpc_code, "name", None)
             if name:
@@ -506,7 +512,7 @@ def classify_error_type(
             return str(grpc_code)
 
         # Direct grpc.RpcError (has callable .code())
-        code_attr = getattr(item, "code", None)
+        code_attr = _safe_exception_attr(item, "code", None)
         if callable(code_attr):
             try:
                 rpc_status = code_attr()
@@ -917,7 +923,7 @@ def start_operation(
     try:
         yield state
     except BaseException as exc:
-        error_type = classify_error_type(exc)
+        error_type = safe_classify_error_type(exc)
         raise
     finally:
         state.finished = True
@@ -977,7 +983,7 @@ def handle_unrecorded_retryable_failure(
             network_path=network_path,
         )
     if will_retry:
-        current_op.mark_attempt_failed(classify_error_type(exc))
+        current_op.mark_attempt_failed(safe_classify_error_type(exc))
 
 
 def get_active_recorder(obj: Any) -> Optional["_MetricsRecorder"]:
@@ -1470,19 +1476,55 @@ def safe_classify_error_type(
         return "UNKNOWN"
 
 
+def _failed_while_reading_response(exc: BaseException) -> bool:
+    """Returns True if ``exc`` was raised while a response body was being read.
+
+    ``requests`` reads non-streamed bodies before it returns the response, so a
+    connection that drops mid-body raises without exposing the headers that
+    had already arrived.
+    """
+    for item in _iter_exception_chain(exc):
+        if (
+            isinstance(item, http.client.IncompleteRead)
+            or _is_subclass_by_module(
+                item.__class__,
+                "requests.exceptions",
+                {"ChunkedEncodingError", "ContentDecodingError"},
+            )
+            or _is_subclass_by_module(
+                item.__class__, "urllib3.exceptions", {"IncompleteRead", "DecodeError"}
+            )
+        ):
+            return True
+    return False
+
+
 def record_http_server_unreached(
-    recorder: "_MetricsRecorder", response: Any, error_type: str
+    recorder: "_MetricsRecorder",
+    response: Any,
+    error_type: str,
+    exc: Optional[BaseException] = None,
 ) -> None:
     """Records ``server.unreached`` for an HTTP attempt with no proof of reaching GCS.
 
     An attempt reached GCS when its response carries a GFE or upload ID header.
-    Without a response, local validation errors never left the client and are
-    not counted; the recorder also skips ambiguous client aborts and timeouts.
+    Without a response, these cases are not counted because they do not show
+    that the server was unreached:
+
+    - local validation errors, which never left the client;
+    - interrupts such as ``KeyboardInterrupt``, which abort an in-flight request;
+    - failures while reading a response body, where headers had already arrived;
+    - client aborts and timeouts, which the recorder skips as ambiguous.
+
     Recording failures are logged and never raised.
     """
     try:
         if response is None:
             if error_type == "CLIENT_VALIDATION_ERROR":
+                return
+            if exc is not None and (
+                not isinstance(exc, Exception) or _failed_while_reading_response(exc)
+            ):
                 return
         elif http_response_reached_server(response):
             return
