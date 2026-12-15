@@ -23,13 +23,17 @@ import pytest
 import requests
 from google.api_core import retry
 from google.auth import credentials as auth_credentials
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 
 from google.cloud.storage import _helpers, _opentelemetry_metrics
 from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
 from google.cloud.storage.client import Client
+
+# The lower-bound opentelemetry-sdk predates the metrics SDK.
+MeterProvider = pytest.importorskip("opentelemetry.sdk.metrics").MeterProvider
+InMemoryMetricReader = pytest.importorskip(
+    "opentelemetry.sdk.metrics.export"
+).InMemoryMetricReader
 
 
 def _make_credentials():
@@ -45,6 +49,20 @@ def _json_response(payload, status_code=http.client.OK):
         "GET", "https://storage.googleapis.com/storage/v1/b"
     ).prepare()
     return response
+
+
+def _gfe_json_response(payload, status_code=http.client.OK):
+    response = _json_response(payload, status_code=status_code)
+    response.headers["X-Goog-Gfe-Service-Time"] = "12"
+    return response
+
+
+def _unreached_counts(reader):
+    points = _collect_metrics(reader).get("gcp.storage.client.server.unreached", [])
+    return {
+        (p.attributes.get("gcp.storage.operation"), p.attributes["error.type"]): p.value
+        for p in points
+    }
 
 
 def _collect_metrics(reader):
@@ -533,3 +551,362 @@ def test_trace_exemplar_correlation_on_http_json_metrics(metrics_env):
     assert http_exemplars[0].trace_id == expected_trace_id
     assert http_exemplars[0].span_id != 0
     assert expected_span_id != 0
+
+
+def test_retries_recorded_on_api_request_without_active_operation(metrics_env):
+    client, session, reader = metrics_env
+    session.request.side_effect = [
+        _json_response({"error": {"message": "503-1"}}, status_code=503),
+        requests.ConnectionError("transient reset"),
+        _json_response({"id": "my-bucket", "name": "my-bucket"}, status_code=200),
+    ]
+    fast_retry = retry.Retry(initial=0.001, maximum=0.002, deadline=5.0)
+    resp = client._connection.api_request(
+        method="GET", path="/b/my-bucket", retry=fast_retry
+    )
+    assert resp["name"] == "my-bucket"
+
+    pts = _collect_metrics(reader)
+    assert "gcp.storage.client.operations" not in pts
+    attempts = pts["gcp.storage.client.attempts"]
+    assert sum(p.value for p in attempts) == 3
+    retries_pts = pts["gcp.storage.client.retries"]
+    assert sum(p.value for p in retries_pts) == 2
+    assert {p.attributes["error.type"] for p in retries_pts} == {
+        "UNAVAILABLE",
+        "CONNECTION_ERROR",
+    }
+    assert all(p.attributes["network.path"] == "cloudpath" for p in retries_pts)
+    assert sum(p.value for p in pts["gcp.storage.client.errors"]) == 2
+    assert sum(p.count for p in pts["gcp.storage.client.ttfb"]) == 2
+
+
+def test_failed_requests_do_not_leak_retry_state_across_sequential_calls(metrics_env):
+    client, session, reader = metrics_env
+    conn = client._connection
+
+    with _helpers._start_storage_operation(
+        client, "storage.Client.get_bucket", "GetBucket"
+    ):
+        # 1. Failed api_request followed by unrelated api_request
+        session.request.side_effect = [
+            _json_response({"error": {"message": "not found"}}, status_code=404),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        with pytest.raises(Exception):
+            conn.api_request(method="GET", path="/b/missing-bucket", retry=None)
+        resp = conn.api_request(method="GET", path="/b/my-bucket", retry=None)
+        assert resp["name"] == "my-bucket"
+
+        # 2. Failed direct _make_request (exception and 503) followed by unrelated request
+        session.request.side_effect = [
+            requests.ConnectionError("reset"),
+            _json_response({"error": {"message": "unavailable"}}, status_code=503),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        with pytest.raises(requests.ConnectionError):
+            conn._make_request(
+                "POST", "https://storage.googleapis.com/batch/storage/v1"
+            )
+        resp_503 = conn._make_request(
+            "POST", "https://storage.googleapis.com/batch/storage/v1"
+        )
+        assert resp_503.status_code == 503
+        resp2 = conn.api_request(method="GET", path="/b/my-bucket", retry=None)
+        assert resp2["name"] == "my-bucket"
+
+    pts = _collect_metrics(reader)
+    assert "gcp.storage.client.retries" not in pts
+    assert sum(p.value for p in pts["gcp.storage.client.attempts"]) == 5
+
+
+def test_batch_finish_end_to_end_records_attempt_and_ttfb(metrics_env):
+    client, session, reader = metrics_env
+    batch_resp = requests.Response()
+    batch_resp.status_code = http.client.OK
+    batch_resp.headers["content-type"] = "multipart/mixed; boundary=batch_boundary"
+    batch_resp._content = (
+        b"--batch_boundary\n"
+        b"Content-Type: application/http\n"
+        b"Content-ID: <response-1>\n\n"
+        b"HTTP/1.1 200 OK\n"
+        b"Content-Type: application/json; charset=UTF-8\n\n"
+        b'{"name": "b1", "storageClass": "NEARLINE"}\n'
+        b"--batch_boundary--\n"
+    )
+    batch_resp.request = requests.Request(
+        "POST", "https://storage.googleapis.com/batch/storage/v1"
+    ).prepare()
+    session.request.return_value = batch_resp
+
+    with client.batch():
+        bkt = client.bucket("b1")
+        bkt.storage_class = "NEARLINE"
+        bkt.patch()
+        assert _collect_metrics(reader) == {}
+
+    assert bkt.storage_class == "NEARLINE"
+    pts = _collect_metrics(reader)
+    assert sum(p.value for p in pts["gcp.storage.client.attempts"]) == 1
+    assert sum(p.count for p in pts["gcp.storage.client.ttfb"]) == 1
+    http_dur = pts["http.client.request.duration"][0]
+    assert http_dur.attributes["url.template"] == "/batch/storage/v1"
+    assert http_dur.attributes["http.request.method"] == "POST"
+    assert http_dur.attributes["http.response.status_code"] == 200
+    assert http_dur.attributes["error.type"] == "OK"
+
+
+def test_metrics_recording_errors_do_not_abort_or_mask_gcs_calls():
+    from google.cloud.exceptions import NotFound
+
+    broken_instrument = mock.MagicMock()
+    broken_instrument.record.side_effect = RuntimeError("broken histogram")
+    broken_instrument.add.side_effect = RuntimeError("broken counter")
+    broken_meter = mock.MagicMock()
+    broken_meter.create_histogram.return_value = broken_instrument
+    broken_meter.create_counter.return_value = broken_instrument
+    broken_provider = mock.MagicMock()
+    broken_provider.get_meter.return_value = broken_meter
+
+    session = mock.MagicMock()
+    client = Client(
+        project="test-project",
+        credentials=_make_credentials(),
+        _http=session,
+        enable_metrics=True,
+        meter_provider=broken_provider,
+    )
+    client._bucket_metadata_cache = None
+
+    try:
+        # 1. Successful api_request inside _start_storage_operation still returns
+        session.request.return_value = _json_response({"name": "my-bucket"})
+        with _helpers._start_storage_operation(
+            client, "storage.Client.get_bucket", "GetBucket"
+        ):
+            resp = client._connection.api_request(method="GET", path="/b/my-bucket")
+        assert resp["name"] == "my-bucket"
+
+        # 2. Failed api_request (404) preserves NotFound instead of masking with RuntimeError
+        session.request.return_value = _json_response(
+            {"error": {"message": "missing"}}, status_code=404
+        )
+        with pytest.raises(NotFound):
+            with _helpers._start_storage_operation(
+                client, "storage.Client.get_bucket", "GetBucket"
+            ):
+                client._connection.api_request(
+                    method="GET", path="/b/missing", retry=None
+                )
+
+        # 3. Retried api_request without and with active operation still retries on 503
+        session.request.side_effect = [
+            _json_response({"error": {"message": "503"}}, status_code=503),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        fast_retry = retry.Retry(initial=0.001, maximum=0.002, deadline=5.0)
+        resp_retried = client._connection.api_request(
+            method="GET", path="/b/my-bucket", retry=fast_retry
+        )
+        assert resp_retried["name"] == "my-bucket"
+
+        session.request.side_effect = [
+            _json_response({"error": {"message": "503"}}, status_code=503),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        with _helpers._start_storage_operation(
+            client, "storage.Client.get_bucket", "GetBucket"
+        ):
+            resp_retried_op = client._connection.api_request(
+                method="GET", path="/b/my-bucket", retry=fast_retry
+            )
+        assert resp_retried_op["name"] == "my-bucket"
+
+        # 4. Direct _make_request preserves both success and ConnectionError
+        session.request.side_effect = None
+        session.request.return_value = _json_response({"ok": True})
+        raw_resp = client._connection._make_request(
+            "POST", "https://storage.googleapis.com/batch/storage/v1"
+        )
+        assert raw_resp.status_code == 200
+
+        session.request.side_effect = requests.ConnectionError("reset")
+        with pytest.raises(requests.ConnectionError):
+            client._connection._make_request(
+                "POST", "https://storage.googleapis.com/batch/storage/v1"
+            )
+    finally:
+        client.close()
+
+
+def test_retry_on_error_direct_make_request_records_independently(metrics_env):
+    client, session, reader = metrics_env
+    conn = client._connection
+
+    session.request.side_effect = [
+        _json_response({"error": {"message": "503"}}, status_code=503),
+        _json_response({"batch": "ok"}, status_code=200),
+        _json_response({"name": "my-bucket"}, status_code=200),
+    ]
+
+    def _on_error(_exc):
+        resp = conn._make_request(
+            "POST", "https://storage.googleapis.com/batch/storage/v1"
+        )
+        assert resp.status_code == 200
+
+    fast_retry = retry.Retry(
+        initial=0.001, maximum=0.002, deadline=5.0, on_error=_on_error
+    )
+    result = conn.api_request(method="GET", path="/b/my-bucket", retry=fast_retry)
+    assert result["name"] == "my-bucket"
+
+    pts = _collect_metrics(reader)
+    templates = [
+        p.attributes["url.template"] for p in pts["http.client.request.duration"]
+    ]
+    assert "/batch/storage/v1" in templates
+    assert "/storage/v1/b/{bucket}" in templates
+    assert sum(p.value for p in pts["gcp.storage.client.attempts"]) == 3
+    assert sum(p.count for p in pts["gcp.storage.client.ttfb"]) == 3
+    assert sum(p.value for p in pts["gcp.storage.client.retries"]) == 1
+
+
+def test_start_storage_operation_does_not_leak_recorder_if_enter_fails(metrics_env):
+    client, _session, _reader = metrics_env
+
+    class _FailingEnterCM:
+        def __enter__(self):
+            raise RuntimeError("enter failed")
+
+        def __exit__(self, *args):
+            return False  # pragma: NO COVER
+
+    with mock.patch.object(
+        _opentelemetry_metrics, "start_operation", return_value=_FailingEnterCM()
+    ):
+        with pytest.raises(RuntimeError, match="enter failed"):
+            with _helpers._start_storage_operation(
+                client, "storage.Client.get_bucket", "GetBucket"
+            ):
+                pass  # pragma: NO COVER
+
+    assert _helpers._ACTIVE_METRICS_RECORDER.get() is None
+
+
+def test_client_validates_enable_metrics_before_adc():
+    with mock.patch(
+        "google.auth.default",
+        side_effect=AssertionError("ADC discovery should not run"),
+    ) as mock_default:
+        with pytest.raises(TypeError, match="enable_metrics must be a boolean or None"):
+            Client(enable_metrics="true")
+        with pytest.raises(
+            TypeError, match="enable_debug_metrics must be a boolean or None"
+        ):
+            Client(enable_debug_metrics=1)
+        mock_default.assert_not_called()
+
+
+def test_server_unreached_on_http_json_transport(metrics_env):
+    from google.cloud import _http as base_http
+
+    client, session, reader = metrics_env
+    conn = client._connection
+    fast_retry = retry.Retry(initial=0.001, maximum=0.002, deadline=5.0)
+    url = "https://storage.googleapis.com/storage/v1/b/b1"
+
+    # 1. Only the attempt that got no response is unreached. Responses with a
+    #    GFE header reached GCS, whatever their status.
+    session.request.side_effect = [
+        requests.ConnectionError("connection refused"),
+        _gfe_json_response({"error": {"message": "503"}}, status_code=503),
+        _gfe_json_response({"name": "b1"}),
+    ]
+    with _helpers._start_storage_operation(
+        client, "storage.Client.get_bucket", "GetBucket"
+    ):
+        conn.api_request(method="GET", path="/b/b1", retry=fast_retry)
+    assert _unreached_counts(reader) == {("GetBucket", "CONNECTION_ERROR"): 1}
+    point = _collect_metrics(reader)["gcp.storage.client.server.unreached"][0]
+    assert point.attributes["network.path"] == "cloudpath"
+    assert point.attributes["rpc.system.name"] == "http"
+    assert "gcp.client.method" not in point.attributes
+    assert "rpc.method" not in point.attributes
+
+    # 2. An upload ID header also proves that GCS was reached.
+    upload_response = _json_response({"name": "b1"})
+    upload_response.headers["X-GUploader-UploadID"] = "upload-id"
+    session.request.side_effect = [upload_response]
+    conn.api_request(method="GET", path="/b/b1", retry=None)
+    assert _unreached_counts(reader) == {("GetBucket", "CONNECTION_ERROR"): 1}
+
+    # 3. A response without any GCS frontend header (proxy or emulator) is
+    #    unreached, including a proxy timeout that would be ambiguous otherwise.
+    session.request.side_effect = [
+        _json_response({"name": "b1"}),
+        _json_response({"error": {"message": "proxy timeout"}}, status_code=504),
+    ]
+    conn.api_request(method="GET", path="/b/b1", retry=None)
+    with pytest.raises(Exception):
+        conn.api_request(method="GET", path="/b/b1", retry=None)
+    assert _unreached_counts(reader) == {
+        ("GetBucket", "CONNECTION_ERROR"): 1,
+        (None, "OK"): 1,
+        (None, "DEADLINE_EXCEEDED"): 1,
+    }
+
+    # 4. Without a response, client timeouts are ambiguous and local validation
+    #    errors never left the client. Neither is counted.
+    before = _unreached_counts(reader)
+    for exc in (requests.Timeout("read timed out"), ValueError("bad argument")):
+        session.request.side_effect = exc
+        with pytest.raises(type(exc)):
+            conn.api_request(method="GET", path="/b/b1", retry=None)
+        with pytest.raises(type(exc)):
+            conn._make_request("GET", url)
+    assert _unreached_counts(reader) == before
+
+    # 5. Direct ``_make_request`` calls follow the same rules.
+    session.request.side_effect = requests.ConnectionError("connection refused")
+    with pytest.raises(requests.ConnectionError):
+        conn._make_request("GET", url)
+    session.request.side_effect = [
+        _json_response({"ok": True}),
+        _gfe_json_response({"ok": True}),
+    ]
+    conn._make_request("GET", url)
+    conn._make_request("GET", url)
+    assert _unreached_counts(reader) == {
+        ("GetBucket", "CONNECTION_ERROR"): 1,
+        (None, "OK"): 2,
+        (None, "DEADLINE_EXCEEDED"): 1,
+        (None, "CONNECTION_ERROR"): 1,
+    }
+
+    # 6. An attempt that returns without going through ``_make_request`` has no
+    #    response to inspect, so nothing is concluded about it.
+    before = _unreached_counts(reader)
+    with mock.patch.object(base_http.JSONConnection, "api_request", return_value={}):
+        assert conn.api_request(method="GET", path="/b/b1", retry=None) == {}
+    assert _unreached_counts(reader) == before
+
+
+def test_error_classification_failure_does_not_mask_request_error(metrics_env):
+    client, session, reader = metrics_env
+    conn = client._connection
+    session.request.side_effect = requests.ConnectionError("connection refused")
+
+    with mock.patch.object(
+        _opentelemetry_metrics,
+        "classify_error_type",
+        side_effect=RuntimeError("classifier boom"),
+    ):
+        with pytest.raises(requests.ConnectionError):
+            conn.api_request(method="GET", path="/b/b1", retry=None)
+        with pytest.raises(requests.ConnectionError):
+            conn._make_request("GET", "https://storage.googleapis.com/storage/v1/b/b1")
+
+    attempts = _collect_metrics(reader)["gcp.storage.client.attempts"]
+    assert {p.attributes["error.type"] for p in attempts} == {"UNKNOWN"}
+    assert sum(p.value for p in attempts) == 2
