@@ -17,6 +17,7 @@
 import copy
 import logging
 import warnings
+import weakref
 from typing import Any, Dict, Optional, Tuple, Union
 
 from google.api_core.client_options import ClientOptions
@@ -29,6 +30,7 @@ from google.cloud.spanner_dbapi import partition_helper
 from google.cloud.spanner_dbapi._client_cache import (
     _DEFAULT_CLIENT_CACHE,
     _build_client_key,
+    _close_client_resources,
 )
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchDmlExecutor, BatchMode
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
@@ -148,6 +150,8 @@ class Connection:
         # this connection should be cleared on the
         # connection close
         self._own_pool = True
+        self._own_client = False
+        self._cache_finalizer: Optional[weakref.finalize] = None
         self._read_only = read_only
         self._data_boost_enabled = bool(data_boost_enabled)
         self._auto_partition_mode = bool(auto_partition_mode)
@@ -551,22 +555,36 @@ class Connection:
 
             return self._snapshot
 
+    def _release_cache_lease(self) -> None:
+        finalizer = self._cache_finalizer
+        if finalizer is not None:
+            self._cache_finalizer = None
+            finalizer()
+
     def close(self):
         """Closes this connection.
 
         The connection will be unusable from this point forward. If the
         connection has an active transaction, it will be rolled back.
         """
-        if self._spanner_transaction_started and not self._read_only:
-            self._transaction.rollback()
-
-        self._ddl_statements = []
-        self._aborted_transaction_error = None
-
-        if self._own_pool and self.database:
-            self.database._sessions_manager._pool.clear()
-
-        self.is_closed = True
+        if self.is_closed:
+            return
+        try:
+            if self._spanner_transaction_started and not self._read_only:
+                self._transaction.rollback()
+        finally:
+            self.is_closed = True
+            self._ddl_statements = []
+            self._aborted_transaction_error = None
+            self._spanner_transaction_started = False
+            self._transaction = None
+            try:
+                if self._own_pool and self.database:
+                    self.database._sessions_manager._pool.clear()
+            finally:
+                self._release_cache_lease()
+                if self._own_client:
+                    _close_client_resources(self.spanner_client, self.database)
 
     @check_not_closed
     def begin(self, isolation_level=None):
@@ -1364,8 +1382,7 @@ def connect(
 
         Connections using multiplexed sessions share cached
         :class:`~google.cloud.spanner_v1.client.Client` and
-        :class:`~google.cloud.spanner_v1.database.Database` handles for the
-        lifetime of the process when:
+        :class:`~google.cloud.spanner_v1.database.Database` handles when:
 
         - ``client``, ``pool``, and ``logger`` are not specified.
         - ``credentials`` is ``None`` (ADC), a service-account JSON file path,
@@ -1375,13 +1392,24 @@ def connect(
           ``universe_domain``, or ``quota_project_id``.
 
         Other options bypass the cache; future versions may cache additional
-        options.
+        options. Cached clients and databases stay warm while in use and are
+        reused when you reconnect with the same configuration. Idle handles
+        (those with no open connections) are closed after 5 minutes of
+        inactivity during subsequent cached ``connect()`` calls, unless you
+        reconnect to that same handle first. If the cache is full (up to 16
+        clients or 64 databases by default), new connections are created
+        without caching and close their client and database when closed. Any
+        remaining cached handles are closed when the process exits.
 
         **When using cached connections:**
 
         - Do not mutate or close ``connection.spanner_client``,
           ``connection.instance``, or ``connection.database`` on cached
-          connections. Pass a custom ``client`` if you need a private handle.
+          connections. Do not continue using those handles after closing a
+          connection: cached handles may be evicted and closed when idle, and
+          uncached connections created without a custom ``client`` or ``pool``
+          close them on ``close()``. Pass a custom ``client`` if you need a
+          private handle.
         - Call :func:`~google.cloud.spanner_dbapi.close_client_cache` (after
           closing open connections) if you overwrite a credentials file
           in-place, drop and recreate a database with the same name, restart
@@ -1392,7 +1420,8 @@ def connect(
         - Cached handles are dropped automatically in forked child processes
           so subsequent ``connect()`` calls create fresh clients.
         - Avoid passing a unique ``user_agent`` per request, since each
-          distinct value creates a separate cached client.
+          distinct value creates a separate cached client and can fill the
+          cache.
 
     :rtype: :class:`google.cloud.spanner_dbapi.connection.Connection`
     :returns: Connection object associated with the given Google Cloud Spanner
@@ -1411,6 +1440,10 @@ def connect(
         "logger": kwargs.get("logger"),
     }
     own_pool = pool is None
+    # Keep handles open when a caller-provided pool is bound so callers can
+    # still call pool.clear() after closing the connection.
+    own_client = client is None and pool is None
+    cache_lease = None
     instance = None
     database = None
 
@@ -1451,14 +1484,19 @@ def connect(
                     }
                 return _create_client(kwargs_for_client, service_account_json_path)
 
-            instance, database = _DEFAULT_CLIENT_CACHE.acquire(
+            cache_lease = _DEFAULT_CLIENT_CACHE.acquire(
                 client_key=client_cache_key,
                 client_creator=_create_cached_client,
                 instance_id=instance_id,
                 database_id=database_id,
                 database_kwargs=database_kwargs,
             )
+
+        if cache_lease is not None:
+            instance = cache_lease.instance
+            database = cache_lease.database
             own_pool = False
+            own_client = False
         else:
             client = _create_client(client_kwargs, service_account_json_path)
     else:
@@ -1471,20 +1509,33 @@ def connect(
                 "client_options cannot be specified when a custom client is provided"
             )
 
-    if instance is None:
-        instance = client.instance(instance_id)
-        if database_id:
-            database = instance.database(database_id, **database_kwargs)
+    try:
+        if instance is None:
+            instance = client.instance(instance_id)
+            if database_id:
+                database = instance.database(database_id, **database_kwargs)
 
-    conn = Connection(
-        instance,
-        database,
-        data_boost_enabled=data_boost_enabled,
-        auto_partition_mode=auto_partition_mode,
-        timeout=timeout,
-        **kwargs,
-    )
-    if not own_pool:
-        conn._own_pool = False
+        conn = Connection(
+            instance,
+            database,
+            data_boost_enabled=data_boost_enabled,
+            auto_partition_mode=auto_partition_mode,
+            timeout=timeout,
+            **kwargs,
+        )
+        if not own_pool:
+            conn._own_pool = False
+        if cache_lease is not None:
+            finalizer = weakref.finalize(conn, cache_lease.release)
+            finalizer.atexit = False
+            conn._cache_finalizer = finalizer
+        elif own_client:
+            conn._own_client = True
+    except BaseException:
+        if cache_lease is not None:
+            cache_lease.release()
+        elif own_client:
+            _close_client_resources(client, database)
+        raise
 
     return conn
