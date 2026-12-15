@@ -101,44 +101,68 @@ class Connection(_http.JSONConnection):
             _LAST_ATTEMPT_RESPONSE.set((response, time.perf_counter() - req_start, url))
             return response
 
-        url_template = _opentelemetry_metrics.normalize_url_template(url)
         attempt_start = time.perf_counter()
         try:
-            response = super(Connection, self)._make_request(
-                method, url, *args, **kwargs
-            )
-        except BaseException as exc:
-            recorder.record_http_attempt(
-                duration=time.perf_counter() - attempt_start,
-                http_method=method,
-                url_template=url_template,
-                status_code=None,
-                error_type=_opentelemetry_metrics.classify_error_type(exc),
-                network_path="cloudpath",
-            )
-            raise
+            try:
+                response = super(Connection, self)._make_request(
+                    method, url, *args, **kwargs
+                )
+            except BaseException as exc:
+                try:
+                    url_template = _opentelemetry_metrics.normalize_url_template(url)
+                    recorder.record_http_attempt(
+                        duration=time.perf_counter() - attempt_start,
+                        http_method=method,
+                        url_template=url_template,
+                        status_code=None,
+                        error_type=_opentelemetry_metrics.classify_error_type(exc),
+                        network_path="cloudpath",
+                    )
+                except Exception as metrics_exc:
+                    logger.debug(
+                        "Failed to record HTTP attempt metrics in _make_request: %s",
+                        metrics_exc,
+                    )
+                raise
 
-        duration = time.perf_counter() - attempt_start
-        raw_sc = getattr(response, "status_code", None)
-        status_code = (
-            raw_sc
-            if (isinstance(raw_sc, int) and not isinstance(raw_sc, bool))
-            else None
-        )
-        if status_code is not None:
-            recorder.record_ttfb(duration, network_path="cloudpath")
-        error_type = _opentelemetry_metrics.classify_error_type(
-            None, status_code=status_code
-        )
-        recorder.record_http_attempt(
-            duration=duration,
-            http_method=method,
-            url_template=url_template,
-            status_code=status_code,
-            error_type=error_type,
-            network_path="cloudpath",
-        )
-        return response
+            duration = time.perf_counter() - attempt_start
+            raw_sc = getattr(response, "status_code", None)
+            status_code = (
+                raw_sc
+                if (isinstance(raw_sc, int) and not isinstance(raw_sc, bool))
+                else None
+            )
+            if status_code is not None:
+                try:
+                    recorder.record_ttfb(duration, network_path="cloudpath")
+                except Exception as metrics_exc:
+                    logger.debug(
+                        "Failed to record TTFB metric in _make_request: %s",
+                        metrics_exc,
+                    )
+            try:
+                url_template = _opentelemetry_metrics.normalize_url_template(url)
+                error_type = _opentelemetry_metrics.classify_error_type(
+                    None, status_code=status_code
+                )
+                recorder.record_http_attempt(
+                    duration=duration,
+                    http_method=method,
+                    url_template=url_template,
+                    status_code=status_code,
+                    error_type=error_type,
+                    network_path="cloudpath",
+                )
+            except Exception as metrics_exc:
+                logger.debug(
+                    "Failed to record HTTP response metrics in _make_request: %s",
+                    metrics_exc,
+                )
+            return response
+        finally:
+            current_op = _opentelemetry_metrics.get_current_operation()
+            if current_op is not None:
+                current_op.last_failure_error_type = None
 
     def api_request(self, *args, **kwargs):
         retry = kwargs.pop("retry", None)
@@ -183,6 +207,54 @@ class Connection(_http.JSONConnection):
             http_method = args[0] if len(args) >= 1 else kwargs.get("method", "")
             raw_path = args[1] if len(args) >= 2 else kwargs.get("path", "")
             fallback_template = _opentelemetry_metrics.normalize_url_template(raw_path)
+            last_failure_error_type = None
+
+            def _record_attempt_metrics(
+                duration,
+                url_template,
+                status_code,
+                error_type,
+                ttfb_dur=None,
+            ):
+                nonlocal last_failure_error_type
+                if ttfb_dur is not None:
+                    try:
+                        recorder.record_ttfb(ttfb_dur, network_path="cloudpath")
+                    except Exception as metrics_exc:
+                        logger.debug(
+                            "Failed to record TTFB metric in api_request: %s",
+                            metrics_exc,
+                        )
+                if _opentelemetry_metrics.get_current_operation() is None:
+                    if last_failure_error_type is not None:
+                        prior_error = last_failure_error_type
+                        last_failure_error_type = None
+                        try:
+                            recorder.record_retry(
+                                error_type=prior_error,
+                                network_path="cloudpath",
+                            )
+                        except Exception as metrics_exc:
+                            logger.debug(
+                                "Failed to record retry metric in api_request: %s",
+                                metrics_exc,
+                            )
+                    if error_type != "OK":
+                        last_failure_error_type = error_type
+                try:
+                    recorder.record_http_attempt(
+                        duration=duration,
+                        http_method=http_method,
+                        url_template=url_template,
+                        status_code=status_code,
+                        error_type=error_type,
+                        network_path="cloudpath",
+                    )
+                except Exception as metrics_exc:
+                    logger.debug(
+                        "Failed to record HTTP attempt metrics in api_request: %s",
+                        metrics_exc,
+                    )
 
             def _timed_attempt():
                 _LAST_ATTEMPT_RESPONSE.set(None)
@@ -208,22 +280,21 @@ class Connection(_http.JSONConnection):
                             if req_url
                             else fallback_template
                         )
-                        if status_code is not None:
-                            recorder.record_ttfb(ttfb_dur, network_path="cloudpath")
+                        ttfb_to_record = ttfb_dur if status_code is not None else None
                         err_type = _opentelemetry_metrics.classify_error_type(
                             exc, status_code=status_code
                         )
                     else:
                         status_code = None
                         url_template = fallback_template
+                        ttfb_to_record = None
                         err_type = _opentelemetry_metrics.classify_error_type(exc)
-                    recorder.record_http_attempt(
+                    _record_attempt_metrics(
                         duration=duration,
-                        http_method=http_method,
                         url_template=url_template,
                         status_code=status_code,
                         error_type=err_type,
-                        network_path="cloudpath",
+                        ttfb_dur=ttfb_to_record,
                     )
                     raise
 
@@ -232,6 +303,7 @@ class Connection(_http.JSONConnection):
                 _LAST_ATTEMPT_RESPONSE.set(None)
                 status_code = 200
                 url_template = fallback_template
+                ttfb_to_record = duration
                 if stashed is not None:
                     resp, ttfb_dur, req_url = stashed
                     raw_sc = getattr(resp, "status_code", None)
@@ -244,18 +316,13 @@ class Connection(_http.JSONConnection):
                         url_template = _opentelemetry_metrics.normalize_url_template(
                             req_url
                         )
-                    if status_code is not None:
-                        recorder.record_ttfb(ttfb_dur, network_path="cloudpath")
-                else:
-                    recorder.record_ttfb(duration, network_path="cloudpath")
-
-                recorder.record_http_attempt(
+                    ttfb_to_record = ttfb_dur if status_code is not None else None
+                _record_attempt_metrics(
                     duration=duration,
-                    http_method=http_method,
                     url_template=url_template,
                     status_code=status_code,
                     error_type="OK",
-                    network_path="cloudpath",
+                    ttfb_dur=ttfb_to_record,
                 )
                 return result
 

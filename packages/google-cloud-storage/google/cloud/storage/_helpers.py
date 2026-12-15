@@ -138,15 +138,25 @@ def _start_storage_operation(client, client_method, operation):
 
     effective_method = _CLIENT_METHOD_OVERRIDE.get() or client_method
     rec_token = _ACTIVE_METRICS_RECORDER.set(recorder)
+    op_cm = _opentelemetry_metrics.start_operation(
+        recorder=recorder,
+        client_method=effective_method,
+        operation=operation,
+    )
+    state = op_cm.__enter__()
+    exc_info = (None, None, None)
     try:
-        with _opentelemetry_metrics.start_operation(
-            recorder=recorder,
-            client_method=effective_method,
-            operation=operation,
-        ) as state:
-            yield state
+        yield state
+    except BaseException:
+        exc_info = sys.exc_info()
+        raise
     finally:
-        _ACTIVE_METRICS_RECORDER.reset(rec_token)
+        try:
+            op_cm.__exit__(*exc_info)
+        except Exception as exc:
+            _logger.debug("Failed to record storage operation metrics: %s", exc)
+        finally:
+            _ACTIVE_METRICS_RECORDER.reset(rec_token)
 
 
 STORAGE_EMULATOR_ENV_VAR = "STORAGE_EMULATOR_HOST"  # Despite name, includes scheme.

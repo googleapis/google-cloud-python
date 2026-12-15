@@ -533,3 +533,191 @@ def test_trace_exemplar_correlation_on_http_json_metrics(metrics_env):
     assert http_exemplars[0].trace_id == expected_trace_id
     assert http_exemplars[0].span_id != 0
     assert expected_span_id != 0
+
+
+def test_retries_recorded_on_api_request_without_active_operation(metrics_env):
+    client, session, reader = metrics_env
+    session.request.side_effect = [
+        _json_response({"error": {"message": "503-1"}}, status_code=503),
+        requests.ConnectionError("transient reset"),
+        _json_response({"id": "my-bucket", "name": "my-bucket"}, status_code=200),
+    ]
+    fast_retry = retry.Retry(initial=0.001, maximum=0.002, deadline=5.0)
+    resp = client._connection.api_request(
+        method="GET", path="/b/my-bucket", retry=fast_retry
+    )
+    assert resp["name"] == "my-bucket"
+
+    pts = _collect_metrics(reader)
+    assert "gcp.storage.client.operations" not in pts
+    attempts = pts["gcp.storage.client.attempts"]
+    assert sum(p.value for p in attempts) == 3
+    retries_pts = pts["gcp.storage.client.retries"]
+    assert sum(p.value for p in retries_pts) == 2
+    assert {p.attributes["error.type"] for p in retries_pts} == {
+        "UNAVAILABLE",
+        "CONNECTION_ERROR",
+    }
+    assert all(p.attributes["network.path"] == "cloudpath" for p in retries_pts)
+    assert sum(p.value for p in pts["gcp.storage.client.errors"]) == 2
+    assert sum(p.count for p in pts["gcp.storage.client.ttfb"]) == 2
+
+
+def test_failed_requests_do_not_leak_retry_state_across_sequential_calls(metrics_env):
+    client, session, reader = metrics_env
+    conn = client._connection
+
+    with _helpers._start_storage_operation(
+        client, "storage.Client.get_bucket", "GetBucket"
+    ):
+        # 1. Failed api_request followed by unrelated api_request
+        session.request.side_effect = [
+            _json_response({"error": {"message": "not found"}}, status_code=404),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        with pytest.raises(Exception):
+            conn.api_request(method="GET", path="/b/missing-bucket", retry=None)
+        resp = conn.api_request(method="GET", path="/b/my-bucket", retry=None)
+        assert resp["name"] == "my-bucket"
+
+        # 2. Failed direct _make_request (exception and 503) followed by unrelated request
+        session.request.side_effect = [
+            requests.ConnectionError("reset"),
+            _json_response({"error": {"message": "unavailable"}}, status_code=503),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        with pytest.raises(requests.ConnectionError):
+            conn._make_request(
+                "POST", "https://storage.googleapis.com/batch/storage/v1"
+            )
+        resp_503 = conn._make_request(
+            "POST", "https://storage.googleapis.com/batch/storage/v1"
+        )
+        assert resp_503.status_code == 503
+        resp2 = conn.api_request(method="GET", path="/b/my-bucket", retry=None)
+        assert resp2["name"] == "my-bucket"
+
+    pts = _collect_metrics(reader)
+    assert "gcp.storage.client.retries" not in pts
+    assert sum(p.value for p in pts["gcp.storage.client.attempts"]) == 5
+
+
+def test_batch_finish_end_to_end_records_attempt_and_ttfb(metrics_env):
+    client, session, reader = metrics_env
+    batch_resp = requests.Response()
+    batch_resp.status_code = http.client.OK
+    batch_resp.headers["content-type"] = "multipart/mixed; boundary=batch_boundary"
+    batch_resp._content = (
+        b"--batch_boundary\n"
+        b"Content-Type: application/http\n"
+        b"Content-ID: <response-1>\n\n"
+        b"HTTP/1.1 200 OK\n"
+        b"Content-Type: application/json; charset=UTF-8\n\n"
+        b'{"name": "b1", "storageClass": "NEARLINE"}\n'
+        b"--batch_boundary--\n"
+    )
+    batch_resp.request = requests.Request(
+        "POST", "https://storage.googleapis.com/batch/storage/v1"
+    ).prepare()
+    session.request.return_value = batch_resp
+
+    with client.batch():
+        bkt = client.bucket("b1")
+        bkt.storage_class = "NEARLINE"
+        bkt.patch()
+        assert _collect_metrics(reader) == {}
+
+    assert bkt.storage_class == "NEARLINE"
+    pts = _collect_metrics(reader)
+    assert sum(p.value for p in pts["gcp.storage.client.attempts"]) == 1
+    assert sum(p.count for p in pts["gcp.storage.client.ttfb"]) == 1
+    http_dur = pts["http.client.request.duration"][0]
+    assert http_dur.attributes["url.template"] == "/batch/storage/v1"
+    assert http_dur.attributes["http.request.method"] == "POST"
+    assert http_dur.attributes["http.response.status_code"] == 200
+    assert http_dur.attributes["error.type"] == "OK"
+
+
+def test_metrics_recording_errors_do_not_abort_or_mask_gcs_calls():
+    from google.cloud.exceptions import NotFound
+
+    broken_instrument = mock.MagicMock()
+    broken_instrument.record.side_effect = RuntimeError("broken histogram")
+    broken_instrument.add.side_effect = RuntimeError("broken counter")
+    broken_meter = mock.MagicMock()
+    broken_meter.create_histogram.return_value = broken_instrument
+    broken_meter.create_counter.return_value = broken_instrument
+    broken_provider = mock.MagicMock()
+    broken_provider.get_meter.return_value = broken_meter
+
+    session = mock.MagicMock()
+    client = Client(
+        project="test-project",
+        credentials=_make_credentials(),
+        _http=session,
+        enable_metrics=True,
+        meter_provider=broken_provider,
+    )
+    client._bucket_metadata_cache = None
+
+    try:
+        # 1. Successful api_request inside _start_storage_operation still returns
+        session.request.return_value = _json_response({"name": "my-bucket"})
+        with _helpers._start_storage_operation(
+            client, "storage.Client.get_bucket", "GetBucket"
+        ):
+            resp = client._connection.api_request(method="GET", path="/b/my-bucket")
+        assert resp["name"] == "my-bucket"
+
+        # 2. Failed api_request (404) preserves NotFound instead of masking with RuntimeError
+        session.request.return_value = _json_response(
+            {"error": {"message": "missing"}}, status_code=404
+        )
+        with pytest.raises(NotFound):
+            with _helpers._start_storage_operation(
+                client, "storage.Client.get_bucket", "GetBucket"
+            ):
+                client._connection.api_request(
+                    method="GET", path="/b/missing", retry=None
+                )
+
+        # 3. Retried api_request without active operation still retries on 503
+        session.request.side_effect = [
+            _json_response({"error": {"message": "503"}}, status_code=503),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        fast_retry = retry.Retry(initial=0.001, maximum=0.002, deadline=5.0)
+        resp_retried = client._connection.api_request(
+            method="GET", path="/b/my-bucket", retry=fast_retry
+        )
+        assert resp_retried["name"] == "my-bucket"
+
+        # 4. Direct _make_request preserves both success and ConnectionError
+        session.request.side_effect = None
+        session.request.return_value = _json_response({"ok": True})
+        raw_resp = client._connection._make_request(
+            "POST", "https://storage.googleapis.com/batch/storage/v1"
+        )
+        assert raw_resp.status_code == 200
+
+        session.request.side_effect = requests.ConnectionError("reset")
+        with pytest.raises(requests.ConnectionError):
+            client._connection._make_request(
+                "POST", "https://storage.googleapis.com/batch/storage/v1"
+            )
+    finally:
+        client.close()
+
+
+def test_client_validates_enable_metrics_before_adc():
+    with mock.patch(
+        "google.auth.default",
+        side_effect=AssertionError("ADC discovery should not run"),
+    ) as mock_default:
+        with pytest.raises(TypeError, match="enable_metrics must be a boolean or None"):
+            Client(enable_metrics="true")
+        with pytest.raises(
+            TypeError, match="enable_debug_metrics must be a boolean or None"
+        ):
+            Client(enable_debug_metrics=1)
+        mock_default.assert_not_called()
