@@ -392,20 +392,22 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.15")
+@nox.session(python="3.10")
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".")
     session.install(
-        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
-        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
+        # We need to pin to specific versions of the `sphinxcontrib-*` packages
+        # which still support sphinx 4.x.
+        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
+        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==7.2.2",
+        "sphinx==4.5.0",
         "alabaster",
         "recommonmark",
     )
@@ -425,20 +427,22 @@ def docs(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python="3.10")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
     session.install("-e", ".")
     session.install(
-        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
-        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
+        # We need to pin to specific versions of the `sphinxcontrib-*` packages
+        # which still support sphinx 4.x.
+        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
+        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "gcp-sphinx-docfx-yaml>=3.5.0",
+        "gcp-sphinx-docfx-yaml",
         "alabaster",
         "recommonmark",
     )
