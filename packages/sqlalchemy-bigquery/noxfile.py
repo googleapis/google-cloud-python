@@ -18,7 +18,6 @@
 
 from __future__ import absolute_import
 
-import importlib.util
 import os
 import pathlib
 import re
@@ -26,25 +25,9 @@ import shutil
 import time
 import warnings
 from functools import wraps
-from typing import Dict, List, Sequence
+from typing import Dict, List
 
 import nox
-
-_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
-    (
-        str(parent / "nox_core.py")
-        for parent in pathlib.Path(__file__).resolve().parents
-        if (parent / "nox_core.py").is_file()
-    ),
-    str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
-)
-if not os.path.isfile(_NOX_CORE_PATH):
-    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
-_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
-if _nox_core_spec is None or _nox_core_spec.loader is None:
-    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
-_nox_core = importlib.util.module_from_spec(_nox_core_spec)
-_nox_core_spec.loader.exec_module(_nox_core)
 
 FLAKE8_VERSION = "flake8==6.1.0"
 RUFF_VERSION = "ruff==0.14.14"
@@ -58,9 +41,16 @@ LINT_PATHS = [
     "setup.py",
 ]
 
-DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
+DEFAULT_PYTHON_VERSION = "3.14"
 
-ALL_PYTHON: Sequence[str] = _nox_core.ALL_PYTHON
+ALL_PYTHON: List[str] = [
+    "3.10",
+    "3.11",
+    "3.12",
+    "3.13",
+    "3.14",
+    "3.15",
+]
 UNIT_TEST_PYTHON_VERSIONS: List[str] = [
     "3.11",
     "3.12",
@@ -109,7 +99,6 @@ UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
     ],
 }
 
-# sqlalchemy-bigquery requires Python 3.11+; keep aligned with UNIT_TEST_PYTHON_VERSIONS until 3.10 is dropped from nox_core.py
 SYSTEM_TEST_PYTHON_VERSIONS: List[str] = UNIT_TEST_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
