@@ -26,6 +26,8 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 if [ -z "${TEST_TYPE}" ]; then
     echo "missing TEST_TYPE env var"
     exit 1
@@ -81,37 +83,47 @@ case ${TEST_TYPE} in
         retval=$?
         ;;
     unit)
-        case ${PY_VERSION} in
-        "3.10")
-            nox --stop-on-first-error -s unit-3.10
-            retval=$?
-            ;;
-        "3.11")
-            nox --stop-on-first-error -s unit-3.11
-            retval=$?
-            ;;
-        "3.12")
-            nox --stop-on-first-error -s unit-3.12
-            retval=$?
-            ;;
-        "3.13")
-            nox --stop-on-first-error -s unit-3.13
-            retval=$?
-            ;;
-        "3.14")
-            nox --stop-on-first-error -s unit-3.14
-            retval=$?
-            ;;
-        "3.15")
-            # This is needed to speed up builds
-            nox --stop-on-first-error --force-venv-backend uv -s unit-3.15
-            retval=$?
-            ;;
-        *)
-            echo "unsupported PY_VERSION"
-            exit 1
-            ;;
-        esac
+        set +e
+        python3 "${SCRIPT_DIR}/check_python_requires.py" "${PY_VERSION}"
+        check_rc=$?
+        set -e
+        if [ ${check_rc} -eq 10 ]; then
+            retval=0
+        elif [ ${check_rc} -ne 0 ]; then
+            retval=${check_rc}
+        else
+            case ${PY_VERSION} in
+            "3.10")
+                nox --stop-on-first-error -s unit-3.10
+                retval=$?
+                ;;
+            "3.11")
+                nox --stop-on-first-error -s unit-3.11
+                retval=$?
+                ;;
+            "3.12")
+                nox --stop-on-first-error -s unit-3.12
+                retval=$?
+                ;;
+            "3.13")
+                nox --stop-on-first-error -s unit-3.13
+                retval=$?
+                ;;
+            "3.14")
+                nox --stop-on-first-error -s unit-3.14
+                retval=$?
+                ;;
+            "3.15")
+                # This is needed to speed up builds
+                nox --stop-on-first-error --force-venv-backend uv -s unit-3.15
+                retval=$?
+                ;;
+            *)
+                echo "unsupported PY_VERSION"
+                exit 1
+                ;;
+            esac
+        fi
         ;;
     import_profile)
         if [ -f setup.py ] || [ -f pyproject.toml ]; then
