@@ -114,10 +114,12 @@ class GbqConnector:
         if self.project_id is None:
             raise ValueError("Could not determine project ID and one was not supplied.")
 
-        # Cache the credentials if they haven't been set yet.
-        if context.credentials is None:
+        # Cache the credentials and project if they haven't been set yet. After
+        # reauth, replace both, so that later calls don't go back to the old
+        # account or its project.
+        if reauth or context.credentials is None:
             context.credentials = self.credentials
-        if context.project is None:
+        if reauth or context.project is None:
             context.project = self.project_id
 
         self.client = _get_client(

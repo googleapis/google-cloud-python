@@ -178,6 +178,8 @@ def read_gbq(
     reauth : boolean, default False
         Force Google BigQuery to re-authenticate the user. This is useful
         if multiple accounts are used.
+        The credentials and project used by this call replace the ones
+        saved in ``pandas_gbq.context``, so later calls use them too.
     auth_local_webserver : bool, default True
         Use the `local webserver flow
         <https://googleapis.dev/python/google-auth-oauthlib/latest/reference/google_auth_oauthlib.flow.html#google_auth_oauthlib.flow.InstalledAppFlow.run_local_server>`_
@@ -474,6 +476,8 @@ def to_gbq(
     reauth : bool, default False
         Force Google BigQuery to re-authenticate the user. This is useful
         if multiple accounts are used.
+        The credentials and project used by this call replace the ones
+        saved in ``pandas_gbq.context``, so later calls use them too.
     if_exists : str, default 'fail'
         Behavior when the destination table exists. Value can be one of:
 
