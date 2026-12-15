@@ -349,6 +349,7 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
                 api_endpoint="localhost:" + str(MockServerTestBase.port),
             ),
         )
+        self.addCleanup(client.close)
         database = self.create_database(
             database_id,
             client=client,

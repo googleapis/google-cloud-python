@@ -3440,6 +3440,14 @@ class TestRequestIdHelpers(unittest.TestCase):
 
         parsed = parse_request_id("1.12345.2.3.4.5")
         self.assertEqual(parsed, (1, "12345", 2, 3, 4, 5))
+        self.assertEqual(
+            parse_request_id("1.0123456789abcdef.2.3.4.5"),
+            (1, "0123456789abcdef", 2, 3, 4, 5),
+        )
+        with self.assertRaisesRegex(ValueError, "must have 6 dot-separated components"):
+            parse_request_id("1.12345.2.3")
+        with self.assertRaisesRegex(ValueError, "process ID must be non-empty"):
+            parse_request_id("1..2.3.4.5")
 
     def test_with_request_id_metadata_only_span_recording(self):
         from unittest import mock

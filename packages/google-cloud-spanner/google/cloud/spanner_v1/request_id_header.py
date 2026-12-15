@@ -107,6 +107,8 @@ def parse_request_id(request_id_str):
             f"{request_id_str!r}"
         )
     version, rand_process_id, client_id, channel_id, nth_request, nth_attempt = splits
+    if not rand_process_id:
+        raise ValueError(f"Request ID process ID must be non-empty: {request_id_str!r}")
     return (
         int(version),
         rand_process_id,
