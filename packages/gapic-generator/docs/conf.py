@@ -196,3 +196,7 @@ try:
         intersphinx_mapping["python"] = ("https://docs.python.org/3/", None)
 except Exception:
     pass
+
+# Mock grpc during autodoc to avoid absl::log_internal::SetTimeZone()
+# double-initialization SIGABRT when grpcio and protobuf both load absl.
+autodoc_mock_imports = ["grpc"]

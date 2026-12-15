@@ -801,9 +801,7 @@ def snippetgen(session):
     session.run("py.test", "-vv", "tests/snippetgen")
 
 
-# Keep docs on Python 3.10 until the absl::log_internal::SetTimeZone() SIGABRT
-# when importing reference/generator under Python 3.15 is resolved.
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docs(session):
     """Build the docs for this generator."""
 
