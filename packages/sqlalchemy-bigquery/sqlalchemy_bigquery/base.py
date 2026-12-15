@@ -1412,6 +1412,17 @@ class BigQueryDialect(DefaultDialect):
             kwargs["job_config"] = context.execution_options.get("job_config")
         cursor.execute(statement, parameters, **kwargs)
 
+    def _should_use_credentials_from_url(self) -> bool:
+        # Use the credentials from the URL only when
+        # none was provided by keyword argument.
+        if self.credentials_path:
+            return False
+        if self.credentials_info:
+            return False
+        if self.credentials_base64:
+            return False
+        return True
+
     def create_connect_args(self, url):
         (
             self.project_id,
@@ -1428,8 +1439,11 @@ class BigQueryDialect(DefaultDialect):
         self.arraysize = arraysize or self.arraysize
         self.list_tables_page_size = list_tables_page_size or self.list_tables_page_size
         self.location = location or self.location
-        self.credentials_path = credentials_path or self.credentials_path
-        self.credentials_base64 = credentials_base64 or self.credentials_base64
+
+        if self._should_use_credentials_from_url():
+            self.credentials_path = credentials_path
+            self.credentials_base64 = credentials_base64
+
         self.dataset_id = dataset_id
         self.billing_project_id = self.billing_project_id or self.project_id
 
