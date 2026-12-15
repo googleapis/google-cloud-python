@@ -61,12 +61,14 @@ case ${TEST_TYPE} in
         rm -rf docs/_build
         ;;
     mypy)
-        if nox -l | grep -q "mypy-3.15"; then
-            nox -s mypy-3.15
-        else
-            nox -s mypy-3.14
-        fi
+        set +e
+        nox -s mypy-3.15
         retval=$?
+        set -e
+        if [ ${retval} -eq 3 ]; then
+            nox -s mypy-3.14
+            retval=$?
+        fi
         ;;
     prerelease)
         if [[ "$(pwd)" == */preview-packages/* ]]; then

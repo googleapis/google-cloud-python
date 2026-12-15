@@ -13,39 +13,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import importlib.util
 import os
 import pathlib
 import re
 import shutil
 import warnings
-from typing import Dict, List, Sequence
+from typing import Dict, List
 
 import nox
-
-_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
-    (
-        str(parent / "nox_core.py")
-        for parent in pathlib.Path(__file__).resolve().parents
-        if (parent / "nox_core.py").is_file()
-    ),
-    str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
-)
-if not os.path.isfile(_NOX_CORE_PATH):
-    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
-_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
-if _nox_core_spec is None or _nox_core_spec.loader is None:
-    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
-_nox_core = importlib.util.module_from_spec(_nox_core_spec)
-_nox_core_spec.loader.exec_module(_nox_core)
 
 RUFF_VERSION = "ruff==0.14.14"
 LINT_PATHS = ["google", "samples", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
+DEFAULT_PYTHON_VERSION = "3.14"
 
-ALL_PYTHON = _nox_core.ALL_PYTHON
-LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
+ALL_PYTHON = [
+    "3.10",
+    "3.11",
+    "3.12",
+    "3.13",
+    "3.14",
+    "3.15",
+]
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
@@ -61,7 +50,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: Sequence[str] = _nox_core.SYSTEM_TEST_PYTHON_VERSIONS
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.10", "3.14"]
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     "pytest",
@@ -128,7 +117,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -138,7 +127,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -158,7 +147,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -181,7 +170,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -190,7 +179,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -341,7 +330,7 @@ def system_emulated(session):
 
 
 # Run the system/emulator/samples tests
-@nox.session(py=DEFAULT_PYTHON_VERSION)
+@nox.session(py="3.12")
 @nox.parametrize(
     "test_type",
     ["system_default", "system_emulated", "samples"],
@@ -471,7 +460,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python="3.10")
 def docs(session):
     """Build the docs for this library."""
 
@@ -506,7 +495,7 @@ def docs(session):
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python="3.10")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -573,7 +562,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -664,7 +653,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

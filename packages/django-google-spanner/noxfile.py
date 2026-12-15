@@ -42,7 +42,7 @@ LINT_PATHS = [
     "setup.py",
 ]
 
-MOCKSERVER_TEST_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
+MOCKSERVER_TEST_PYTHON_VERSION = "3.12"
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
 ALL_PYTHON = _nox_core.ALL_PYTHON
@@ -270,7 +270,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python="3.10")
 def docs(session):
     """Build the docs for this library."""
 
@@ -307,7 +307,7 @@ def docs(session):
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python="3.10")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
