@@ -1057,3 +1057,61 @@ def test_media_server_unreached_and_recording_failures(metrics_env):
         with pytest.raises(requests.ConnectionError):
             _run()
     assert _unreached()["UNKNOWN"] == 1
+
+
+def test_body_size_recording_failures_do_not_fail_transfers(metrics_env):
+    client, session, reader = metrics_env
+    recorder = client._metrics_recorder
+    bucket = client.bucket("b1")
+    blob = bucket.blob("o1")
+    payload = b"storage-payload"
+    boom = RuntimeError("histogram boom")
+
+    with (
+        mock.patch.object(
+            recorder, "record_response_body_size", side_effect=boom
+        ) as record_response,
+        mock.patch.object(
+            recorder, "record_request_body_size", side_effect=boom
+        ) as record_request,
+    ):
+        session.request.side_effect = [
+            _media_response(
+                payload,
+                status_code=200,
+                headers={"x-goog-hash": f"crc32c={_crc32c_b64(payload)}"},
+                streaming=True,
+            )
+        ]
+        assert blob.download_as_bytes() == payload
+        assert record_response.call_count == 1
+
+        # Multipart upload.
+        session.request.side_effect = [_json_response({"name": "o1", "size": "9"})]
+        blob.upload_from_string(b"123456789")
+        assert record_request.call_count == 1
+
+        # Resumable upload.
+        res_blob = bucket.blob("resumable-obj", chunk_size=256 * 1024)
+        res_data = b"a" * (256 * 1024) + b"b" * 100
+        session_uri = (
+            "https://storage.googleapis.com/upload/storage/v1/b/b1/o"
+            "?uploadType=resumable&upload_id=r1"
+        )
+        session.request.side_effect = [
+            _media_response(b"", status_code=200, headers={"location": session_uri}),
+            _media_response(
+                b"",
+                status_code=http.client.PERMANENT_REDIRECT,
+                headers={"range": f"bytes=0-{256 * 1024 - 1}"},
+            ),
+            _json_response(
+                {
+                    "name": "resumable-obj",
+                    "size": str(len(res_data)),
+                    "crc32c": _crc32c_b64(res_data),
+                }
+            ),
+        ]
+        res_blob.upload_from_file(io.BytesIO(res_data))
+        assert record_request.call_count == 2
