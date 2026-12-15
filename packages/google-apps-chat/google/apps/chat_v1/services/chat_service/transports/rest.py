@@ -43,6 +43,8 @@ from google.apps.chat_v1.types import (
     space_notification_setting,
     space_read_state,
     space_setup,
+    stream_message,
+    thread,
     thread_read_state,
 )
 from google.apps.chat_v1.types import availability as gc_availability
@@ -56,6 +58,9 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import stream_message as gc_stream_message
+from google.apps.chat_v1.types import thread as gc_thread
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
 from .rest_base import _BaseChatServiceRestTransport
@@ -98,6 +103,22 @@ class ChatServiceRestInterceptor:
 
     .. code-block:: python
         class MyCustomChatServiceInterceptor(ChatServiceRestInterceptor):
+            def pre_append_stream_message_content(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_append_stream_message_content(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_commit_stream_message(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_commit_stream_message(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_complete_import_space(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -162,6 +183,14 @@ class ChatServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_stream_message(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_stream_message(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_delete_custom_emoji(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -191,6 +220,10 @@ class ChatServiceRestInterceptor:
                 return request, metadata
 
             def pre_delete_space(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def pre_delete_stream_message(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
@@ -282,6 +315,14 @@ class ChatServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_thread(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_thread(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_thread_read_state(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -359,6 +400,14 @@ class ChatServiceRestInterceptor:
                 return request, metadata
 
             def post_list_spaces(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_threads(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_threads(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -490,6 +539,30 @@ class ChatServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_update_stream_message(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_stream_message(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_thread(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_thread(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_thread_read_state(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_thread_read_state(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_upload_attachment(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -503,6 +576,107 @@ class ChatServiceRestInterceptor:
 
 
     """
+
+    def pre_append_stream_message_content(
+        self,
+        request: stream_message.AppendStreamMessageContentRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        stream_message.AppendStreamMessageContentRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for append_stream_message_content
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_append_stream_message_content(
+        self, response: stream_message.StreamMessage
+    ) -> stream_message.StreamMessage:
+        """Post-rpc interceptor for append_stream_message_content
+
+        DEPRECATED. Please use the `post_append_stream_message_content_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_append_stream_message_content` interceptor runs
+        before the `post_append_stream_message_content_with_metadata` interceptor.
+        """
+        return response
+
+    def post_append_stream_message_content_with_metadata(
+        self,
+        response: stream_message.StreamMessage,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[stream_message.StreamMessage, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for append_stream_message_content
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_append_stream_message_content_with_metadata`
+        interceptor in new development instead of the `post_append_stream_message_content` interceptor.
+        When both interceptors are used, this `post_append_stream_message_content_with_metadata` interceptor runs after the
+        `post_append_stream_message_content` interceptor. The (possibly modified) response returned by
+        `post_append_stream_message_content` will be passed to
+        `post_append_stream_message_content_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_commit_stream_message(
+        self,
+        request: stream_message.CommitStreamMessageRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        stream_message.CommitStreamMessageRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for commit_stream_message
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_commit_stream_message(
+        self, response: stream_message.CommitStreamMessageResponse
+    ) -> stream_message.CommitStreamMessageResponse:
+        """Post-rpc interceptor for commit_stream_message
+
+        DEPRECATED. Please use the `post_commit_stream_message_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_commit_stream_message` interceptor runs
+        before the `post_commit_stream_message_with_metadata` interceptor.
+        """
+        return response
+
+    def post_commit_stream_message_with_metadata(
+        self,
+        response: stream_message.CommitStreamMessageResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        stream_message.CommitStreamMessageResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for commit_stream_message
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_commit_stream_message_with_metadata`
+        interceptor in new development instead of the `post_commit_stream_message` interceptor.
+        When both interceptors are used, this `post_commit_stream_message_with_metadata` interceptor runs after the
+        `post_commit_stream_message` interceptor. The (possibly modified) response returned by
+        `post_commit_stream_message` will be passed to
+        `post_commit_stream_message_with_metadata`.
+        """
+        return response, metadata
 
     def pre_complete_import_space(
         self,
@@ -882,6 +1056,57 @@ class ChatServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_stream_message(
+        self,
+        request: gc_stream_message.CreateStreamMessageRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_stream_message.CreateStreamMessageRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_stream_message
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_create_stream_message(
+        self, response: gc_stream_message.StreamMessage
+    ) -> gc_stream_message.StreamMessage:
+        """Post-rpc interceptor for create_stream_message
+
+        DEPRECATED. Please use the `post_create_stream_message_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_create_stream_message` interceptor runs
+        before the `post_create_stream_message_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_stream_message_with_metadata(
+        self,
+        response: gc_stream_message.StreamMessage,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_stream_message.StreamMessage, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for create_stream_message
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_create_stream_message_with_metadata`
+        interceptor in new development instead of the `post_create_stream_message` interceptor.
+        When both interceptors are used, this `post_create_stream_message_with_metadata` interceptor runs after the
+        `post_create_stream_message` interceptor. The (possibly modified) response returned by
+        `post_create_stream_message` will be passed to
+        `post_create_stream_message_with_metadata`.
+        """
+        return response, metadata
+
     def pre_delete_custom_emoji(
         self,
         request: reaction.DeleteCustomEmojiRequest,
@@ -1000,6 +1225,21 @@ class ChatServiceRestInterceptor:
         metadata: Sequence[Tuple[str, Union[str, bytes]]],
     ) -> Tuple[space.DeleteSpaceRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
         """Pre-rpc interceptor for delete_space
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def pre_delete_stream_message(
+        self,
+        request: stream_message.DeleteStreamMessageRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        stream_message.DeleteStreamMessageRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_stream_message
 
         Override in a subclass to manipulate the request or metadata
         before they are sent to the ChatService server.
@@ -1521,6 +1761,50 @@ class ChatServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_thread(
+        self,
+        request: thread.GetThreadRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[thread.GetThreadRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for get_thread
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_get_thread(self, response: message.Thread) -> message.Thread:
+        """Post-rpc interceptor for get_thread
+
+        DEPRECATED. Please use the `post_get_thread_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_get_thread` interceptor runs
+        before the `post_get_thread_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_thread_with_metadata(
+        self,
+        response: message.Thread,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[message.Thread, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_thread
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_get_thread_with_metadata`
+        interceptor in new development instead of the `post_get_thread` interceptor.
+        When both interceptors are used, this `post_get_thread_with_metadata` interceptor runs after the
+        `post_get_thread` interceptor. The (possibly modified) response returned by
+        `post_get_thread` will be passed to
+        `post_get_thread_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_thread_read_state(
         self,
         request: thread_read_state.GetThreadReadStateRequest,
@@ -2003,6 +2287,52 @@ class ChatServiceRestInterceptor:
         `post_list_spaces` interceptor. The (possibly modified) response returned by
         `post_list_spaces` will be passed to
         `post_list_spaces_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_threads(
+        self,
+        request: thread.ListThreadsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[thread.ListThreadsRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for list_threads
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_list_threads(
+        self, response: thread.ListThreadsResponse
+    ) -> thread.ListThreadsResponse:
+        """Post-rpc interceptor for list_threads
+
+        DEPRECATED. Please use the `post_list_threads_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_list_threads` interceptor runs
+        before the `post_list_threads_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_threads_with_metadata(
+        self,
+        response: thread.ListThreadsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[thread.ListThreadsResponse, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for list_threads
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_list_threads_with_metadata`
+        interceptor in new development instead of the `post_list_threads` interceptor.
+        When both interceptors are used, this `post_list_threads_with_metadata` interceptor runs after the
+        `post_list_threads` interceptor. The (possibly modified) response returned by
+        `post_list_threads` will be passed to
+        `post_list_threads_with_metadata`.
         """
         return response, metadata
 
@@ -2764,6 +3094,152 @@ class ChatServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_update_stream_message(
+        self,
+        request: gc_stream_message.UpdateStreamMessageRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_stream_message.UpdateStreamMessageRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_stream_message
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_update_stream_message(
+        self, response: gc_stream_message.StreamMessage
+    ) -> gc_stream_message.StreamMessage:
+        """Post-rpc interceptor for update_stream_message
+
+        DEPRECATED. Please use the `post_update_stream_message_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_update_stream_message` interceptor runs
+        before the `post_update_stream_message_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_stream_message_with_metadata(
+        self,
+        response: gc_stream_message.StreamMessage,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_stream_message.StreamMessage, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for update_stream_message
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_update_stream_message_with_metadata`
+        interceptor in new development instead of the `post_update_stream_message` interceptor.
+        When both interceptors are used, this `post_update_stream_message_with_metadata` interceptor runs after the
+        `post_update_stream_message` interceptor. The (possibly modified) response returned by
+        `post_update_stream_message` will be passed to
+        `post_update_stream_message_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_thread(
+        self,
+        request: gc_thread.UpdateThreadRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[gc_thread.UpdateThreadRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for update_thread
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_update_thread(self, response: message.Thread) -> message.Thread:
+        """Post-rpc interceptor for update_thread
+
+        DEPRECATED. Please use the `post_update_thread_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_update_thread` interceptor runs
+        before the `post_update_thread_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_thread_with_metadata(
+        self,
+        response: message.Thread,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[message.Thread, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_thread
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_update_thread_with_metadata`
+        interceptor in new development instead of the `post_update_thread` interceptor.
+        When both interceptors are used, this `post_update_thread_with_metadata` interceptor runs after the
+        `post_update_thread` interceptor. The (possibly modified) response returned by
+        `post_update_thread` will be passed to
+        `post_update_thread_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_thread_read_state(
+        self,
+        request: gc_thread_read_state.UpdateThreadReadStateRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_thread_read_state.UpdateThreadReadStateRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_thread_read_state
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ChatService server.
+        """
+        return request, metadata
+
+    def post_update_thread_read_state(
+        self, response: gc_thread_read_state.ThreadReadState
+    ) -> gc_thread_read_state.ThreadReadState:
+        """Post-rpc interceptor for update_thread_read_state
+
+        DEPRECATED. Please use the `post_update_thread_read_state_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ChatService server but before
+        it is returned to user code. This `post_update_thread_read_state` interceptor runs
+        before the `post_update_thread_read_state_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_thread_read_state_with_metadata(
+        self,
+        response: gc_thread_read_state.ThreadReadState,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gc_thread_read_state.ThreadReadState, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for update_thread_read_state
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ChatService server but before it is returned to user code.
+
+        We recommend only using this `post_update_thread_read_state_with_metadata`
+        interceptor in new development instead of the `post_update_thread_read_state` interceptor.
+        When both interceptors are used, this `post_update_thread_read_state_with_metadata` interceptor runs after the
+        `post_update_thread_read_state` interceptor. The (possibly modified) response returned by
+        `post_update_thread_read_state` will be passed to
+        `post_update_thread_read_state_with_metadata`.
+        """
+        return response, metadata
+
     def pre_upload_attachment(
         self,
         request: attachment.UploadAttachmentRequest,
@@ -2908,6 +3384,317 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
             self._session.configure_mtls_channel(client_cert_source_for_mtls)
         self._interceptor = interceptor or ChatServiceRestInterceptor()
         self._prep_wrapped_messages(client_info)
+
+    class _AppendStreamMessageContent(
+        _BaseChatServiceRestTransport._BaseAppendStreamMessageContent,
+        ChatServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.AppendStreamMessageContent")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: stream_message.AppendStreamMessageContentRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> stream_message.StreamMessage:
+            r"""Call the append stream message
+            content method over HTTP.
+
+                Args:
+                    request (~.stream_message.AppendStreamMessageContentRequest):
+                        The request object. Request message for appending content
+                    to a stream message.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.stream_message.StreamMessage:
+                        A streaming message in a Google Chat
+                    space. Stream messages let Chat apps
+                    display incremental progress updates,
+                    steps, citations, and text chunks before
+                    committing a finalized message.
+
+            """
+
+            http_options = _BaseChatServiceRestTransport._BaseAppendStreamMessageContent._get_http_options()
+            request, metadata = self._interceptor.pre_append_stream_message_content(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseAppendStreamMessageContent,
+                    "_BaseAppendStreamMessageContent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.AppendStreamMessageContent",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "AppendStreamMessageContent",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                ChatServiceRestTransport._AppendStreamMessageContent._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = stream_message.StreamMessage()
+            pb_resp = stream_message.StreamMessage.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_append_stream_message_content(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_append_stream_message_content_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = stream_message.StreamMessage.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.append_stream_message_content",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "AppendStreamMessageContent",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _CommitStreamMessage(
+        _BaseChatServiceRestTransport._BaseCommitStreamMessage, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.CommitStreamMessage")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: stream_message.CommitStreamMessageRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> stream_message.CommitStreamMessageResponse:
+            r"""Call the commit stream message method over HTTP.
+
+            Args:
+                request (~.stream_message.CommitStreamMessageRequest):
+                    The request object. Request message for committing a
+                stream message.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.stream_message.CommitStreamMessageResponse:
+                    Response message for committing a
+                stream message.
+
+            """
+
+            http_options = _BaseChatServiceRestTransport._BaseCommitStreamMessage._get_http_options()
+            request, metadata = self._interceptor.pre_commit_stream_message(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseCommitStreamMessage,
+                    "_BaseCommitStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.CommitStreamMessage",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "CommitStreamMessage",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._CommitStreamMessage._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = stream_message.CommitStreamMessageResponse()
+            pb_resp = stream_message.CommitStreamMessageResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_commit_stream_message(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_commit_stream_message_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        stream_message.CommitStreamMessageResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.commit_stream_message",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "CommitStreamMessage",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
 
     class _CompleteImportSpace(
         _BaseChatServiceRestTransport._BaseCompleteImportSpace, ChatServiceRestStub
@@ -4132,6 +4919,159 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
                 )
             return resp
 
+    class _CreateStreamMessage(
+        _BaseChatServiceRestTransport._BaseCreateStreamMessage, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.CreateStreamMessage")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: gc_stream_message.CreateStreamMessageRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gc_stream_message.StreamMessage:
+            r"""Call the create stream message method over HTTP.
+
+            Args:
+                request (~.gc_stream_message.CreateStreamMessageRequest):
+                    The request object. Request message for creating a stream
+                message.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gc_stream_message.StreamMessage:
+                    A streaming message in a Google Chat
+                space. Stream messages let Chat apps
+                display incremental progress updates,
+                steps, citations, and text chunks before
+                committing a finalized message.
+
+            """
+
+            http_options = _BaseChatServiceRestTransport._BaseCreateStreamMessage._get_http_options()
+            request, metadata = self._interceptor.pre_create_stream_message(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseCreateStreamMessage,
+                    "_BaseCreateStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.CreateStreamMessage",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "CreateStreamMessage",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._CreateStreamMessage._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gc_stream_message.StreamMessage()
+            pb_resp = gc_stream_message.StreamMessage.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_create_stream_message(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_stream_message_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gc_stream_message.StreamMessage.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.create_stream_message",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "CreateStreamMessage",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteCustomEmoji(
         _BaseChatServiceRestTransport._BaseDeleteCustomEmoji, ChatServiceRestStub
     ):
@@ -4919,6 +5859,114 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
 
             # Send the request
             response = ChatServiceRestTransport._DeleteSpace._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+    class _DeleteStreamMessage(
+        _BaseChatServiceRestTransport._BaseDeleteStreamMessage, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.DeleteStreamMessage")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: stream_message.DeleteStreamMessageRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the delete stream message method over HTTP.
+
+            Args:
+                request (~.stream_message.DeleteStreamMessageRequest):
+                    The request object. Request message for deleting a stream
+                message.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = _BaseChatServiceRestTransport._BaseDeleteStreamMessage._get_http_options()
+            request, metadata = self._interceptor.pre_delete_stream_message(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseDeleteStreamMessage,
+                    "_BaseDeleteStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.DeleteStreamMessage",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "DeleteStreamMessage",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._DeleteStreamMessage._get_response(
                 self._host,
                 metadata,
                 query_params,
@@ -6585,6 +7633,158 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
                 )
             return resp
 
+    class _GetThread(_BaseChatServiceRestTransport._BaseGetThread, ChatServiceRestStub):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.GetThread")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: thread.GetThreadRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> message.Thread:
+            r"""Call the get thread method over HTTP.
+
+            Args:
+                request (~.thread.GetThreadRequest):
+                    The request object. Request message for GetThread.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.message.Thread:
+                    A thread in a Google Chat space. For example usage, see
+                `Start or reply to a message
+                thread <https://developers.google.com/workspace/chat/create-messages#create-message-thread>`__.
+
+                If you specify a thread when creating a message, you can
+                set the
+                ```messageReplyOption`` <https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages/create#messagereplyoption>`__
+                field to determine what happens if no matching thread is
+                found.
+
+            """
+
+            http_options = (
+                _BaseChatServiceRestTransport._BaseGetThread._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_thread(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseGetThread,
+                    "_BaseGetThread__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.GetThread",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "GetThread",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._GetThread._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = message.Thread()
+            pb_resp = message.Thread.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_thread(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_thread_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = message.Thread.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.get_thread",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "GetThread",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetThreadReadState(
         _BaseChatServiceRestTransport._BaseGetThreadReadState, ChatServiceRestStub
     ):
@@ -8076,6 +9276,151 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
                     extra={
                         "serviceName": "google.chat.v1.ChatService",
                         "rpcName": "ListSpaces",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListThreads(
+        _BaseChatServiceRestTransport._BaseListThreads, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.ListThreads")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: thread.ListThreadsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> thread.ListThreadsResponse:
+            r"""Call the list threads method over HTTP.
+
+            Args:
+                request (~.thread.ListThreadsRequest):
+                    The request object. Request message for ListThreads.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.thread.ListThreadsResponse:
+                    Response message for ListThreads.
+            """
+
+            http_options = (
+                _BaseChatServiceRestTransport._BaseListThreads._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_threads(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseListThreads,
+                    "_BaseListThreads__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.ListThreads",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "ListThreads",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._ListThreads._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = thread.ListThreadsResponse()
+            pb_resp = thread.ListThreadsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_threads(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_threads_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = thread.ListThreadsResponse.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.list_threads",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "ListThreads",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -10532,6 +11877,468 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
                 )
             return resp
 
+    class _UpdateStreamMessage(
+        _BaseChatServiceRestTransport._BaseUpdateStreamMessage, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.UpdateStreamMessage")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: gc_stream_message.UpdateStreamMessageRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gc_stream_message.StreamMessage:
+            r"""Call the update stream message method over HTTP.
+
+            Args:
+                request (~.gc_stream_message.UpdateStreamMessageRequest):
+                    The request object. Request message for updating a stream
+                message.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gc_stream_message.StreamMessage:
+                    A streaming message in a Google Chat
+                space. Stream messages let Chat apps
+                display incremental progress updates,
+                steps, citations, and text chunks before
+                committing a finalized message.
+
+            """
+
+            http_options = _BaseChatServiceRestTransport._BaseUpdateStreamMessage._get_http_options()
+            request, metadata = self._interceptor.pre_update_stream_message(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseUpdateStreamMessage,
+                    "_BaseUpdateStreamMessage__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.UpdateStreamMessage",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateStreamMessage",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._UpdateStreamMessage._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gc_stream_message.StreamMessage()
+            pb_resp = gc_stream_message.StreamMessage.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_stream_message(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_stream_message_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gc_stream_message.StreamMessage.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.update_stream_message",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateStreamMessage",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _UpdateThread(
+        _BaseChatServiceRestTransport._BaseUpdateThread, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.UpdateThread")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: gc_thread.UpdateThreadRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> message.Thread:
+            r"""Call the update thread method over HTTP.
+
+            Args:
+                request (~.gc_thread.UpdateThreadRequest):
+                    The request object. Request message for UpdateThread.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.message.Thread:
+                    A thread in a Google Chat space. For example usage, see
+                `Start or reply to a message
+                thread <https://developers.google.com/workspace/chat/create-messages#create-message-thread>`__.
+
+                If you specify a thread when creating a message, you can
+                set the
+                ```messageReplyOption`` <https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages/create#messagereplyoption>`__
+                field to determine what happens if no matching thread is
+                found.
+
+            """
+
+            http_options = (
+                _BaseChatServiceRestTransport._BaseUpdateThread._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_update_thread(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseUpdateThread,
+                    "_BaseUpdateThread__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.UpdateThread",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateThread",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._UpdateThread._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = message.Thread()
+            pb_resp = message.Thread.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_thread(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_thread_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = message.Thread.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.update_thread",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateThread",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _UpdateThreadReadState(
+        _BaseChatServiceRestTransport._BaseUpdateThreadReadState, ChatServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("ChatServiceRestTransport.UpdateThreadReadState")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: gc_thread_read_state.UpdateThreadReadStateRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gc_thread_read_state.ThreadReadState:
+            r"""Call the update thread read state method over HTTP.
+
+            Args:
+                request (~.gc_thread_read_state.UpdateThreadReadStateRequest):
+                    The request object. Request message for
+                UpdateThreadReadState API.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gc_thread_read_state.ThreadReadState:
+                    A user's read state within a thread,
+                used to identify read and unread
+                messages.
+
+            """
+
+            http_options = _BaseChatServiceRestTransport._BaseUpdateThreadReadState._get_http_options()
+            request, metadata = self._interceptor.pre_update_thread_read_state(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseChatServiceRestTransport._BaseUpdateThreadReadState,
+                    "_BaseUpdateThreadReadState__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.chat_v1.ChatServiceClient.UpdateThreadReadState",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateThreadReadState",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ChatServiceRestTransport._UpdateThreadReadState._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gc_thread_read_state.ThreadReadState()
+            pb_resp = gc_thread_read_state.ThreadReadState.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_thread_read_state(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_thread_read_state_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gc_thread_read_state.ThreadReadState.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.chat_v1.ChatServiceClient.update_thread_read_state",
+                    extra={
+                        "serviceName": "google.chat.v1.ChatService",
+                        "rpcName": "UpdateThreadReadState",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UploadAttachment(
         _BaseChatServiceRestTransport._BaseUploadAttachment, ChatServiceRestStub
     ):
@@ -10684,6 +12491,29 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
             return resp
 
     @property
+    def append_stream_message_content(
+        self,
+    ) -> Callable[
+        [stream_message.AppendStreamMessageContentRequest], stream_message.StreamMessage
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AppendStreamMessageContent(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def commit_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.CommitStreamMessageRequest],
+        stream_message.CommitStreamMessageResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CommitStreamMessage(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def complete_import_space(
         self,
     ) -> Callable[
@@ -10748,6 +12578,16 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
         return self._CreateSpace(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def create_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.CreateStreamMessageRequest], gc_stream_message.StreamMessage
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateStreamMessage(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def delete_custom_emoji(
         self,
     ) -> Callable[[reaction.DeleteCustomEmojiRequest], empty_pb2.Empty]:
@@ -10800,6 +12640,14 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteSpace(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def delete_stream_message(
+        self,
+    ) -> Callable[[stream_message.DeleteStreamMessageRequest], empty_pb2.Empty]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteStreamMessage(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def find_direct_message(
@@ -10893,6 +12741,12 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
         return self._GetSpaceReadState(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def get_thread(self) -> Callable[[thread.GetThreadRequest], message.Thread]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetThread(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -10981,6 +12835,14 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListSpaces(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def list_threads(
+        self,
+    ) -> Callable[[thread.ListThreadsRequest], thread.ListThreadsResponse]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListThreads(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def mark_as_active(
@@ -11117,6 +12979,35 @@ class ChatServiceRestTransport(_BaseChatServiceRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateSpaceReadState(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.UpdateStreamMessageRequest], gc_stream_message.StreamMessage
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateStreamMessage(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_thread(
+        self,
+    ) -> Callable[[gc_thread.UpdateThreadRequest], message.Thread]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateThread(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        gc_thread_read_state.ThreadReadState,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateThreadReadState(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def upload_attachment(

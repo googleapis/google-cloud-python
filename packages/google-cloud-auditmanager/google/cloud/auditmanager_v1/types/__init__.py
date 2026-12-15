@@ -40,12 +40,21 @@ from .auditmanager import (
     ListResourceEnrollmentStatusesResponse,
     OperationMetadata,
     OperationState,
+    ReportExportFormat,
     ReportGenerationProgress,
     ReportSummary,
     ResourceEnrollmentStatus,
     ScheduleConfig,
     ScheduleState,
     UpdateAuditScheduleRequest,
+)
+from .parameters import (
+    CloudControlParameterStates,
+    Parameter,
+    ParameterOverrides,
+    ParameterState,
+    ParamValue,
+    StringList,
 )
 
 __all__ = (
@@ -80,5 +89,12 @@ __all__ = (
     "UpdateAuditScheduleRequest",
     "ComplianceState",
     "OperationState",
+    "ReportExportFormat",
     "ScheduleState",
+    "CloudControlParameterStates",
+    "Parameter",
+    "ParameterOverrides",
+    "ParameterState",
+    "ParamValue",
+    "StringList",
 )

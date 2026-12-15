@@ -290,6 +290,10 @@ def install_unittest_dependencies(session, *constraints):
 def unit(session, protobuf_implementation):
     # Install all test dependencies, then install this package in-place.
 
+    if session.python == "3.15":
+        session.skip(
+            "Skipping 3.15 until compatible wheels are available for google-crc32c"
+        )
     constraints_path = str(
         CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
     )
@@ -444,7 +448,8 @@ def conftest_retry(session):
     )
     session.install("-e", ".", "-c", constraints_path)
 
-    # Run #CPU processes in parallel if no test session arguments are passed in.
+    # Cap parallel workers at 4 (each worker runs its own storage-testbench
+    # container) to avoid excessive memory pressure on CI workers.
     if session.posargs:
         test_cmd = [
             "pytest",
@@ -454,7 +459,8 @@ def conftest_retry(session):
             *session.posargs,
         ]
     else:
-        test_cmd = ["pytest", "-vv", "-s", "-n", "auto", json_conformance_tests]
+        workers = str(min(4, os.cpu_count() or 1))
+        test_cmd = ["pytest", "-vv", "-s", "-n", workers, json_conformance_tests]
 
     # Run pytest against the conformance tests.
     session.run(*test_cmd, env={"DOCKER_API_VERSION": "1.39"})

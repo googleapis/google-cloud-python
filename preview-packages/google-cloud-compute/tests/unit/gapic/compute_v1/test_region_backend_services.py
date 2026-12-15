@@ -5095,6 +5095,7 @@ def test_get_rest_call_success(request_type):
             locality_lb_policy="locality_lb_policy_value",
             name="name_value",
             network="network_value",
+            network_attachment="network_attachment_value",
             port=453,
             port_name="port_name_value",
             protocol="protocol_value",
@@ -5102,6 +5103,7 @@ def test_get_rest_call_success(request_type):
             security_policy="security_policy_value",
             self_link="self_link_value",
             service_bindings=["service_bindings_value"],
+            service_class_id="service_class_id_value",
             service_lb_policy="service_lb_policy_value",
             session_affinity="session_affinity_value",
             timeout_sec=1185,
@@ -5147,6 +5149,7 @@ def test_get_rest_call_success(request_type):
     assert response.locality_lb_policy == "locality_lb_policy_value"
     assert response.name == "name_value"
     assert response.network == "network_value"
+    assert response.network_attachment == "network_attachment_value"
     assert response.port == 453
     assert response.port_name == "port_name_value"
     assert response.protocol == "protocol_value"
@@ -5154,6 +5157,7 @@ def test_get_rest_call_success(request_type):
     assert response.security_policy == "security_policy_value"
     assert response.self_link == "self_link_value"
     assert response.service_bindings == ["service_bindings_value"]
+    assert response.service_class_id == "service_class_id_value"
     assert response.service_lb_policy == "service_lb_policy_value"
     assert response.session_affinity == "session_affinity_value"
     assert response.timeout_sec == 1185
@@ -5759,6 +5763,7 @@ def test_insert_rest_call_success(request_type):
         "metadatas": {},
         "name": "name_value",
         "network": "network_value",
+        "network_attachment": "network_attachment_value",
         "network_pass_through_lb_traffic_policy": {
             "zonal_affinity": {"spillover": "spillover_value", "spillover_ratio": 0.163}
         },
@@ -5797,6 +5802,7 @@ def test_insert_rest_call_success(request_type):
         },
         "self_link": "self_link_value",
         "service_bindings": ["service_bindings_value1", "service_bindings_value2"],
+        "service_class_id": "service_class_id_value",
         "service_lb_policy": "service_lb_policy_value",
         "session_affinity": "session_affinity_value",
         "strong_session_affinity_cookie": {
@@ -6487,6 +6493,7 @@ def test_patch_rest_call_success(request_type):
         "metadatas": {},
         "name": "name_value",
         "network": "network_value",
+        "network_attachment": "network_attachment_value",
         "network_pass_through_lb_traffic_policy": {
             "zonal_affinity": {"spillover": "spillover_value", "spillover_ratio": 0.163}
         },
@@ -6525,6 +6532,7 @@ def test_patch_rest_call_success(request_type):
         },
         "self_link": "self_link_value",
         "service_bindings": ["service_bindings_value1", "service_bindings_value2"],
+        "service_class_id": "service_class_id_value",
         "service_lb_policy": "service_lb_policy_value",
         "session_affinity": "session_affinity_value",
         "strong_session_affinity_cookie": {
@@ -7656,6 +7664,7 @@ def test_update_rest_call_success(request_type):
         "metadatas": {},
         "name": "name_value",
         "network": "network_value",
+        "network_attachment": "network_attachment_value",
         "network_pass_through_lb_traffic_policy": {
             "zonal_affinity": {"spillover": "spillover_value", "spillover_ratio": 0.163}
         },
@@ -7694,6 +7703,7 @@ def test_update_rest_call_success(request_type):
         },
         "self_link": "self_link_value",
         "service_bindings": ["service_bindings_value1", "service_bindings_value2"],
+        "service_class_id": "service_class_id_value",
         "service_lb_policy": "service_lb_policy_value",
         "session_affinity": "session_affinity_value",
         "strong_session_affinity_cookie": {

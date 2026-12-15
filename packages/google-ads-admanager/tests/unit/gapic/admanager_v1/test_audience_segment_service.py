@@ -3203,6 +3203,7 @@ def test_get_audience_segment_rest_call_success(request_type):
             shared_id=931,
             display_name="display_name_value",
             category_ids=[1277],
+            audience_segment_categories=["audience_segment_categories_value"],
             description="description_value",
             status=audience_segment_enums.AudienceSegmentStatusEnum.AudienceSegmentStatus.ACTIVE,
             size=443,
@@ -3232,6 +3233,7 @@ def test_get_audience_segment_rest_call_success(request_type):
     assert response.shared_id == 931
     assert response.display_name == "display_name_value"
     assert response.category_ids == [1277]
+    assert response.audience_segment_categories == ["audience_segment_categories_value"]
     assert response.description == "description_value"
     assert (
         response.status
@@ -3572,6 +3574,10 @@ def test_create_audience_segment_rest_call_success(request_type):
         "shared_id": 931,
         "display_name": "display_name_value",
         "category_ids": [1278, 1279],
+        "audience_segment_categories": [
+            "audience_segment_categories_value1",
+            "audience_segment_categories_value2",
+        ],
         "description": "description_value",
         "status": 1,
         "size": 443,
@@ -3661,6 +3667,7 @@ def test_create_audience_segment_rest_call_success(request_type):
             shared_id=931,
             display_name="display_name_value",
             category_ids=[1277],
+            audience_segment_categories=["audience_segment_categories_value"],
             description="description_value",
             status=audience_segment_enums.AudienceSegmentStatusEnum.AudienceSegmentStatus.ACTIVE,
             size=443,
@@ -3690,6 +3697,7 @@ def test_create_audience_segment_rest_call_success(request_type):
     assert response.shared_id == 931
     assert response.display_name == "display_name_value"
     assert response.category_ids == [1277]
+    assert response.audience_segment_categories == ["audience_segment_categories_value"]
     assert response.description == "description_value"
     assert (
         response.status
@@ -4036,6 +4044,10 @@ def test_update_audience_segment_rest_call_success(request_type):
         "shared_id": 931,
         "display_name": "display_name_value",
         "category_ids": [1278, 1279],
+        "audience_segment_categories": [
+            "audience_segment_categories_value1",
+            "audience_segment_categories_value2",
+        ],
         "description": "description_value",
         "status": 1,
         "size": 443,
@@ -4125,6 +4137,7 @@ def test_update_audience_segment_rest_call_success(request_type):
             shared_id=931,
             display_name="display_name_value",
             category_ids=[1277],
+            audience_segment_categories=["audience_segment_categories_value"],
             description="description_value",
             status=audience_segment_enums.AudienceSegmentStatusEnum.AudienceSegmentStatus.ACTIVE,
             size=443,
@@ -4154,6 +4167,7 @@ def test_update_audience_segment_rest_call_success(request_type):
     assert response.shared_id == 931
     assert response.display_name == "display_name_value"
     assert response.category_ids == [1277]
+    assert response.audience_segment_categories == ["audience_segment_categories_value"]
     assert response.description == "description_value"
     assert (
         response.status
@@ -5747,9 +5761,34 @@ def test_parse_audience_segment_path():
     assert expected == actual
 
 
-def test_cms_metadata_value_path():
+def test_audience_segment_category_path():
     network_code = "winkle"
-    cms_metadata_value = "nautilus"
+    audience_segment_category = "nautilus"
+    expected = "networks/{network_code}/audienceSegmentCategories/{audience_segment_category}".format(
+        network_code=network_code,
+        audience_segment_category=audience_segment_category,
+    )
+    actual = AudienceSegmentServiceClient.audience_segment_category_path(
+        network_code, audience_segment_category
+    )
+    assert expected == actual
+
+
+def test_parse_audience_segment_category_path():
+    expected = {
+        "network_code": "scallop",
+        "audience_segment_category": "abalone",
+    }
+    path = AudienceSegmentServiceClient.audience_segment_category_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = AudienceSegmentServiceClient.parse_audience_segment_category_path(path)
+    assert expected == actual
+
+
+def test_cms_metadata_value_path():
+    network_code = "squid"
+    cms_metadata_value = "clam"
     expected = "networks/{network_code}/cmsMetadataValues/{cms_metadata_value}".format(
         network_code=network_code,
         cms_metadata_value=cms_metadata_value,
@@ -5762,8 +5801,8 @@ def test_cms_metadata_value_path():
 
 def test_parse_cms_metadata_value_path():
     expected = {
-        "network_code": "scallop",
-        "cms_metadata_value": "abalone",
+        "network_code": "whelk",
+        "cms_metadata_value": "octopus",
     }
     path = AudienceSegmentServiceClient.cms_metadata_value_path(**expected)
 
@@ -5773,8 +5812,8 @@ def test_parse_cms_metadata_value_path():
 
 
 def test_custom_targeting_key_path():
-    network_code = "squid"
-    custom_targeting_key = "clam"
+    network_code = "oyster"
+    custom_targeting_key = "nudibranch"
     expected = (
         "networks/{network_code}/customTargetingKeys/{custom_targeting_key}".format(
             network_code=network_code,
@@ -5789,8 +5828,8 @@ def test_custom_targeting_key_path():
 
 def test_parse_custom_targeting_key_path():
     expected = {
-        "network_code": "whelk",
-        "custom_targeting_key": "octopus",
+        "network_code": "cuttlefish",
+        "custom_targeting_key": "mussel",
     }
     path = AudienceSegmentServiceClient.custom_targeting_key_path(**expected)
 
@@ -5800,8 +5839,8 @@ def test_parse_custom_targeting_key_path():
 
 
 def test_custom_targeting_value_path():
-    network_code = "oyster"
-    custom_targeting_value = "nudibranch"
+    network_code = "winkle"
+    custom_targeting_value = "nautilus"
     expected = (
         "networks/{network_code}/customTargetingValues/{custom_targeting_value}".format(
             network_code=network_code,
@@ -5816,8 +5855,8 @@ def test_custom_targeting_value_path():
 
 def test_parse_custom_targeting_value_path():
     expected = {
-        "network_code": "cuttlefish",
-        "custom_targeting_value": "mussel",
+        "network_code": "scallop",
+        "custom_targeting_value": "abalone",
     }
     path = AudienceSegmentServiceClient.custom_targeting_value_path(**expected)
 
@@ -5827,7 +5866,7 @@ def test_parse_custom_targeting_value_path():
 
 
 def test_network_path():
-    network_code = "winkle"
+    network_code = "squid"
     expected = "networks/{network_code}".format(
         network_code=network_code,
     )
@@ -5837,7 +5876,7 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "network_code": "nautilus",
+        "network_code": "clam",
     }
     path = AudienceSegmentServiceClient.network_path(**expected)
 
@@ -5847,8 +5886,8 @@ def test_parse_network_path():
 
 
 def test_placement_path():
-    network_code = "scallop"
-    placement = "abalone"
+    network_code = "whelk"
+    placement = "octopus"
     expected = "networks/{network_code}/placements/{placement}".format(
         network_code=network_code,
         placement=placement,
@@ -5859,8 +5898,8 @@ def test_placement_path():
 
 def test_parse_placement_path():
     expected = {
-        "network_code": "squid",
-        "placement": "clam",
+        "network_code": "oyster",
+        "placement": "nudibranch",
     }
     path = AudienceSegmentServiceClient.placement_path(**expected)
 
@@ -5870,7 +5909,7 @@ def test_parse_placement_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "whelk"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -5880,7 +5919,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "octopus",
+        "billing_account": "mussel",
     }
     path = AudienceSegmentServiceClient.common_billing_account_path(**expected)
 
@@ -5890,7 +5929,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "oyster"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -5900,7 +5939,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nudibranch",
+        "folder": "nautilus",
     }
     path = AudienceSegmentServiceClient.common_folder_path(**expected)
 
@@ -5910,7 +5949,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "cuttlefish"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -5920,7 +5959,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "mussel",
+        "organization": "abalone",
     }
     path = AudienceSegmentServiceClient.common_organization_path(**expected)
 
@@ -5930,7 +5969,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "winkle"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -5940,7 +5979,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nautilus",
+        "project": "clam",
     }
     path = AudienceSegmentServiceClient.common_project_path(**expected)
 
@@ -5950,8 +5989,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "scallop"
-    location = "abalone"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -5962,8 +6001,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = AudienceSegmentServiceClient.common_location_path(**expected)
 

@@ -45,6 +45,8 @@ from google.apps.chat_v1.types import (
     space_notification_setting,
     space_read_state,
     space_setup,
+    stream_message,
+    thread,
     thread_read_state,
 )
 from google.apps.chat_v1.types import availability as gc_availability
@@ -58,6 +60,9 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import stream_message as gc_stream_message
+from google.apps.chat_v1.types import thread as gc_thread
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO, ChatServiceTransport
 from .grpc import ChatServiceGrpcTransport
@@ -827,6 +832,185 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
         return self._stubs["search_messages"]
 
     @property
+    def create_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.CreateStreamMessageRequest],
+        Awaitable[gc_stream_message.StreamMessage],
+    ]:
+        r"""Return a callable for the create stream message method over gRPC.
+
+        Initiates a new stream message in a Google Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.CreateStreamMessageRequest],
+                    Awaitable[~.StreamMessage]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_stream_message" not in self._stubs:
+            self._stubs["create_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/CreateStreamMessage",
+                request_serializer=gc_stream_message.CreateStreamMessageRequest.serialize,
+                response_deserializer=gc_stream_message.StreamMessage.deserialize,
+            )
+        return self._stubs["create_stream_message"]
+
+    @property
+    def append_stream_message_content(
+        self,
+    ) -> Callable[
+        [stream_message.AppendStreamMessageContentRequest],
+        Awaitable[stream_message.StreamMessage],
+    ]:
+        r"""Return a callable for the append stream message content method over gRPC.
+
+        Appends content chunks to an existing stream message in a Google
+        Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.AppendStreamMessageContentRequest],
+                    Awaitable[~.StreamMessage]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "append_stream_message_content" not in self._stubs:
+            self._stubs["append_stream_message_content"] = (
+                self._logged_channel.unary_unary(
+                    "/google.chat.v1.ChatService/AppendStreamMessageContent",
+                    request_serializer=stream_message.AppendStreamMessageContentRequest.serialize,
+                    response_deserializer=stream_message.StreamMessage.deserialize,
+                )
+            )
+        return self._stubs["append_stream_message_content"]
+
+    @property
+    def update_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.UpdateStreamMessageRequest],
+        Awaitable[gc_stream_message.StreamMessage],
+    ]:
+        r"""Return a callable for the update stream message method over gRPC.
+
+        Updates fields in an active stream message in a Google Chat
+        space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.UpdateStreamMessageRequest],
+                    Awaitable[~.StreamMessage]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_stream_message" not in self._stubs:
+            self._stubs["update_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateStreamMessage",
+                request_serializer=gc_stream_message.UpdateStreamMessageRequest.serialize,
+                response_deserializer=gc_stream_message.StreamMessage.deserialize,
+            )
+        return self._stubs["update_stream_message"]
+
+    @property
+    def commit_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.CommitStreamMessageRequest],
+        Awaitable[stream_message.CommitStreamMessageResponse],
+    ]:
+        r"""Return a callable for the commit stream message method over gRPC.
+
+        Commits an active stream message into a finalized message in a
+        Google Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.CommitStreamMessageRequest],
+                    Awaitable[~.CommitStreamMessageResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "commit_stream_message" not in self._stubs:
+            self._stubs["commit_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/CommitStreamMessage",
+                request_serializer=stream_message.CommitStreamMessageRequest.serialize,
+                response_deserializer=stream_message.CommitStreamMessageResponse.deserialize,
+            )
+        return self._stubs["commit_stream_message"]
+
+    @property
+    def delete_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.DeleteStreamMessageRequest], Awaitable[empty_pb2.Empty]
+    ]:
+        r"""Return a callable for the delete stream message method over gRPC.
+
+        Deletes an active stream message in a Google Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.DeleteStreamMessageRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_stream_message" not in self._stubs:
+            self._stubs["delete_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/DeleteStreamMessage",
+                request_serializer=stream_message.DeleteStreamMessageRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_stream_message"]
+
+    @property
     def get_attachment(
         self,
     ) -> Callable[[attachment.GetAttachmentRequest], Awaitable[attachment.Attachment]]:
@@ -876,15 +1060,30 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
         file
         attachment <https://developers.google.com/workspace/chat/upload-media-attachments>`__.
 
-        Requires user
-        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
-        with one of the following `authorization
-        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
 
-        - ``https://www.googleapis.com/auth/chat.messages.create``
-        - ``https://www.googleapis.com/auth/chat.messages``
-        - ``https://www.googleapis.com/auth/chat.import`` (import mode
-          spaces only)
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        - `User
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+          with one of the following authorization scopes:
+
+          - ``https://www.googleapis.com/auth/chat.messages.create``
+          - ``https://www.googleapis.com/auth/chat.messages``
+          - ``https://www.googleapis.com/auth/chat.import`` (import mode
+            spaces only)
+
+        App authentication is only supported for private apps, which are
+        Chat apps that aren't published publicly to the Google Workspace
+        Marketplace and are only available to a single Google Workspace
+        organization. Private apps can only upload attachments to spaces
+        and direct messages that belong to that organization and don't
+        allow external users.
 
         You can upload attachments up to 200 MB. Certain file types
         aren't supported. For details, see `File types blocked by Google
@@ -2175,6 +2374,45 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
         return self._stubs["update_space_read_state"]
 
     @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        Awaitable[gc_thread_read_state.ThreadReadState],
+    ]:
+        r"""Return a callable for the update thread read state method over gRPC.
+
+        Updates a user's read state within a thread, used to identify
+        read and unread messages. For an example, see `Update a user's
+        thread read
+        state <https://developers.google.com/workspace/chat/update-thread-read-state>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.readstate``
+
+        Returns:
+            Callable[[~.UpdateThreadReadStateRequest],
+                    Awaitable[~.ThreadReadState]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_thread_read_state" not in self._stubs:
+            self._stubs["update_thread_read_state"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateThreadReadState",
+                request_serializer=gc_thread_read_state.UpdateThreadReadStateRequest.serialize,
+                response_deserializer=gc_thread_read_state.ThreadReadState.deserialize,
+            )
+        return self._stubs["update_thread_read_state"]
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -2213,6 +2451,120 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
                 response_deserializer=thread_read_state.ThreadReadState.deserialize,
             )
         return self._stubs["get_thread_read_state"]
+
+    @property
+    def get_thread(
+        self,
+    ) -> Callable[[thread.GetThreadRequest], Awaitable[message.Thread]]:
+        r"""Return a callable for the get thread method over gRPC.
+
+        Gets details about a thread in a 1:1 App DM space.
+
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        Only supported in 1:1 App DM spaces. Calls in other space types
+        or using user authentication will return an error.
+
+        Returns:
+            Callable[[~.GetThreadRequest],
+                    Awaitable[~.Thread]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_thread" not in self._stubs:
+            self._stubs["get_thread"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/GetThread",
+                request_serializer=thread.GetThreadRequest.serialize,
+                response_deserializer=message.Thread.deserialize,
+            )
+        return self._stubs["get_thread"]
+
+    @property
+    def update_thread(
+        self,
+    ) -> Callable[[gc_thread.UpdateThreadRequest], Awaitable[message.Thread]]:
+        r"""Return a callable for the update thread method over gRPC.
+
+        Updates a thread in a 1:1 App DM space.
+
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        Only supported in 1:1 App DM spaces. Calls in other space types
+        or using user authentication will return an error.
+
+        Returns:
+            Callable[[~.UpdateThreadRequest],
+                    Awaitable[~.Thread]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_thread" not in self._stubs:
+            self._stubs["update_thread"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateThread",
+                request_serializer=gc_thread.UpdateThreadRequest.serialize,
+                response_deserializer=message.Thread.deserialize,
+            )
+        return self._stubs["update_thread"]
+
+    @property
+    def list_threads(
+        self,
+    ) -> Callable[[thread.ListThreadsRequest], Awaitable[thread.ListThreadsResponse]]:
+        r"""Return a callable for the list threads method over gRPC.
+
+        Lists threads in a 1:1 App DM space.
+
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        Only supported in 1:1 App DM spaces. Calls in other space types
+        or using user authentication will return an error.
+
+        Returns:
+            Callable[[~.ListThreadsRequest],
+                    Awaitable[~.ListThreadsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_threads" not in self._stubs:
+            self._stubs["list_threads"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/ListThreads",
+                request_serializer=thread.ListThreadsRequest.serialize,
+                response_deserializer=thread.ListThreadsResponse.deserialize,
+            )
+        return self._stubs["list_threads"]
 
     @property
     def get_availability(
@@ -3074,6 +3426,76 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
                 default_timeout=30.0,
                 client_info=client_info,
             ),
+            self.create_stream_message: self._wrap_method(
+                self.create_stream_message,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.append_stream_message_content: self._wrap_method(
+                self.append_stream_message_content,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.update_stream_message: self._wrap_method(
+                self.update_stream_message,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.commit_stream_message: self._wrap_method(
+                self.commit_stream_message,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.delete_stream_message: self._wrap_method(
+                self.delete_stream_message,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
             self.get_attachment: self._wrap_method(
                 self.get_attachment,
                 default_retry=retries.AsyncRetry(
@@ -3425,8 +3847,64 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
                 default_timeout=30.0,
                 client_info=client_info,
             ),
+            self.update_thread_read_state: self._wrap_method(
+                self.update_thread_read_state,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
             self.get_thread_read_state: self._wrap_method(
                 self.get_thread_read_state,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.get_thread: self._wrap_method(
+                self.get_thread,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.update_thread: self._wrap_method(
+                self.update_thread,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.list_threads: self._wrap_method(
+                self.list_threads,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
                     maximum=10.0,

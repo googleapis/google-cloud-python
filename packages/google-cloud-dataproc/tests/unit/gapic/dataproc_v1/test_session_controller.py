@@ -41,6 +41,7 @@ except ImportError:  # pragma: NO COVER
 import google.api_core.operation_async as operation_async  # type: ignore
 import google.auth
 import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.api_core import (
     client_options,
@@ -70,7 +71,7 @@ from google.cloud.dataproc_v1.services.session_controller import (
     pagers,
     transports,
 )
-from google.cloud.dataproc_v1.types import operations, sessions, shared
+from google.cloud.dataproc_v1.types import operations, sessions, shared, spark_common
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
@@ -2998,6 +2999,10134 @@ async def test_delete_session_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationsRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_applications(request_type, transport: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_session_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_applications_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationsRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_applications(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationsRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_applications_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_applications
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_applications
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_applications(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_applications_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_applications
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_applications
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_applications(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationsRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_applications_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_applications_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationsResponse()
+        client.search_session_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_applications_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationsResponse()
+        )
+        await client.search_session_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_applications_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_applications(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_session_spark_applications_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_applications(
+            sessions.SearchSessionSparkApplicationsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_applications_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_applications(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_applications_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_applications(
+            sessions.SearchSessionSparkApplicationsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_applications_pager(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.search_session_spark_applications(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, shared.SparkApplication) for i in results)
+
+
+def test_search_session_spark_applications_pages(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_session_spark_applications(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_applications_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_applications(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, shared.SparkApplication) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_applications_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_applications(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application(request_type, transport: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationResponse()
+        response = client.access_session_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationResponse)
+
+
+def test_access_session_spark_application_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationResponse()
+        )
+        response = await client.access_session_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationResponse)
+
+
+def test_access_session_spark_application_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationResponse()
+        client.access_session_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationResponse()
+        )
+        await client.access_session_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application(
+            sessions.AccessSessionSparkApplicationRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application(
+            sessions.AccessSessionSparkApplicationRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_jobs(request_type, transport: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationJobsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationJobsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_jobs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationJobsRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_jobs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationJobsRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_jobs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_jobs
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_jobs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_jobs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_jobs_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationJobsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_jobs_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationJobsResponse()
+        client.search_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_jobs_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationJobsResponse()
+        )
+        await client.search_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_jobs_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationJobsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_jobs_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_jobs(
+            sessions.SearchSessionSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_jobs_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationJobsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationJobsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_jobs_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_jobs(
+            sessions.SearchSessionSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_jobs_pager(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_jobs(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.JobData) for i in results)
+
+
+def test_search_session_spark_application_jobs_pages(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_session_spark_application_jobs(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_jobs_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_application_jobs(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.JobData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_jobs_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_jobs(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationJobRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_job(request_type, transport: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationJobResponse()
+        response = client.access_session_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationJobRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationJobResponse)
+
+
+def test_access_session_spark_application_job_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationJobRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_job(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationJobRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_job_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_job
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_job
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_job(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_job_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_job
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_job
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_job(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationJobRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_job_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationJobResponse()
+        )
+        response = await client.access_session_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationJobRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationJobResponse)
+
+
+def test_access_session_spark_application_job_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationJobRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationJobResponse()
+        client.access_session_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_job_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationJobRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationJobResponse()
+        )
+        await client.access_session_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_job_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationJobResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_job(
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].job_id
+        mock_val = 615
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_job_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_job(
+            sessions.AccessSessionSparkApplicationJobRequest(),
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_job_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationJobResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationJobResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application_job(
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].job_id
+        mock_val = 615
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_job_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_job(
+            sessions.AccessSessionSparkApplicationJobRequest(),
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_stages(request_type, transport: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationStagesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationStagesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_stages_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationStagesRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_stages(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStagesRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_stages_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_stages
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stages_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_stages
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_stages_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationStagesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_stages_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationStagesResponse()
+        client.search_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stages_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStagesResponse()
+        )
+        await client.search_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_stages_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationStagesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_stages_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_stages(
+            sessions.SearchSessionSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stages_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationStagesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStagesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stages_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_stages(
+            sessions.SearchSessionSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_stages_pager(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_stages(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+
+def test_search_session_spark_application_stages_pages(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_session_spark_application_stages(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stages_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_application_stages(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stages_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_stages(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStageAttemptsRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_stage_attempts(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationStageAttemptsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_stage_attempts_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationStageAttemptsRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_stage_attempts(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptsRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_stage_attempts_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_stage_attempts
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_stage_attempts
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempts_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_stage_attempts
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_stage_attempts
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStageAttemptsRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_stage_attempts_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationStageAttemptsAsyncPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_stage_attempts_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+        )
+        client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempts_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+        )
+        await client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_stage_attempts_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_stage_attempts(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_stage_attempts_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_stage_attempts(
+            sessions.SearchSessionSparkApplicationStageAttemptsRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempts_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_stage_attempts(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempts_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_stage_attempts(
+            sessions.SearchSessionSparkApplicationStageAttemptsRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+def test_search_session_spark_application_stage_attempts_pager(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_stage_attempts(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+
+def test_search_session_spark_application_stage_attempts_pages(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_session_spark_application_stage_attempts(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempts_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_application_stage_attempts(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempts_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_stage_attempts(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationStageAttemptRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_stage_attempt(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        response = client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationStageAttemptResponse
+    )
+
+
+def test_access_session_spark_application_stage_attempt_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationStageAttemptRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_stage_attempt(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationStageAttemptRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_stage_attempt_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_stage_attempt
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_stage_attempt
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_attempt_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_stage_attempt
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_stage_attempt
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationStageAttemptRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_stage_attempt_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        )
+        response = await client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationStageAttemptResponse
+    )
+
+
+def test_access_session_spark_application_stage_attempt_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_attempt_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        )
+        await client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_stage_attempt_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_stage_attempt(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_stage_attempt_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_stage_attempt(
+            sessions.AccessSessionSparkApplicationStageAttemptRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_attempt_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application_stage_attempt(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_attempt_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_stage_attempt(
+            sessions.AccessSessionSparkApplicationStageAttemptRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_stage_attempt_tasks(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationStageAttemptTasksPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_stage_attempt_tasks_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_stage_attempt_tasks(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_stage_attempt_tasks_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempt_tasks_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_stage_attempt_tasks
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_stage_attempt_tasks_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_stage_attempt_tasks(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationStageAttemptTasksAsyncPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_stage_attempt_tasks_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempt_tasks_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        await client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_stage_attempt_tasks_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_stage_attempt_tasks_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_stage_attempt_tasks(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempt_tasks_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempt_tasks_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_stage_attempt_tasks(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_session_spark_application_stage_attempt_tasks_pager(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_stage_attempt_tasks(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.TaskData) for i in results)
+
+
+def test_search_session_spark_application_stage_attempt_tasks_pages(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_session_spark_application_stage_attempt_tasks(
+                request={}
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempt_tasks_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_application_stage_attempt_tasks(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.TaskData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempt_tasks_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_stage_attempt_tasks(
+                request={}
+            )
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_executors(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationExecutorsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationExecutorsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_executors_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationExecutorsRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_executors(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationExecutorsRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_executors_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_executors
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executors_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_executors
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_executors_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationExecutorsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_executors_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationExecutorsResponse()
+        client.search_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executors_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorsResponse()
+        )
+        await client.search_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_executors_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationExecutorsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_executors_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_executors(
+            sessions.SearchSessionSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executors_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationExecutorsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executors_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_executors(
+            sessions.SearchSessionSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_executors_pager(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_executors(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorSummary) for i in results)
+
+
+def test_search_session_spark_application_executors_pages(transport_name: str = "grpc"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_session_spark_application_executors(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executors_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_application_executors(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.ExecutorSummary) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executors_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_executors(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_executor_stage_summary(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = client.search_session_spark_application_executor_stage_summary(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationExecutorStageSummaryPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_executor_stage_summary_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_executor_stage_summary(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_executor_stage_summary_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_executor_stage_summary
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_executor_stage_summary
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executor_stage_summary_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_executor_stage_summary
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_executor_stage_summary
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_executor_stage_summary_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_executor_stage_summary(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationExecutorStageSummaryAsyncPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_executor_stage_summary_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+        client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executor_stage_summary_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+        await client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_executor_stage_summary_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_executor_stage_summary(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_executor_stage_summary_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_executor_stage_summary(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executor_stage_summary_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_executor_stage_summary(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executor_stage_summary_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_executor_stage_summary(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_session_spark_application_executor_stage_summary_pager(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_executor_stage_summary(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorStageSummary) for i in results)
+
+
+def test_search_session_spark_application_executor_stage_summary_pages(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_session_spark_application_executor_stage_summary(
+                request={}
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executor_stage_summary_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = (
+            await client.search_session_spark_application_executor_stage_summary(
+                request={},
+            )
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.ExecutorStageSummary) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executor_stage_summary_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_executor_stage_summary(
+                request={}
+            )
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationSqlQueriesRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_sql_queries(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_session_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationSqlQueriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_sql_queries_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationSqlQueriesRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_sql_queries(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationSqlQueriesRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_sql_queries_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_sql_queries
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_sql_queries_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_sql_queries
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationSqlQueriesRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_sql_queries_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationSqlQueriesAsyncPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_sql_queries_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+        client.search_session_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_sql_queries_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+        )
+        await client.search_session_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_sql_queries_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_sql_queries_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_sql_queries(
+            sessions.SearchSessionSparkApplicationSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_sql_queries_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_sql_queries_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_sql_queries(
+            sessions.SearchSessionSparkApplicationSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_sql_queries_pager(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_sql_queries(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.SqlExecutionUiData) for i in results)
+
+
+def test_search_session_spark_application_sql_queries_pages(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_session_spark_application_sql_queries(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_sql_queries_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_application_sql_queries(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.SqlExecutionUiData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_sql_queries_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_sql_queries(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationSqlQueryRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_sql_query(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        response = client.access_session_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationSqlQueryResponse)
+
+
+def test_access_session_spark_application_sql_query_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationSqlQueryRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_sql_query(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlQueryRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_sql_query_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_sql_query
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_query_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_sql_query
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_sql_query
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationSqlQueryRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_sql_query_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        )
+        response = await client.access_session_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationSqlQueryResponse)
+
+
+def test_access_session_spark_application_sql_query_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        client.access_session_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_query_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        )
+        await client.access_session_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_sql_query_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_sql_query_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_sql_query(
+            sessions.AccessSessionSparkApplicationSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_query_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_query_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_sql_query(
+            sessions.AccessSessionSparkApplicationSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_sql_spark_plan_graph(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        response = client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse
+    )
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_sql_spark_plan_graph(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_sql_spark_plan_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_sql_spark_plan_graph
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_spark_plan_graph_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_sql_spark_plan_graph
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_sql_spark_plan_graph
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_sql_spark_plan_graph_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        response = await client.access_session_spark_application_sql_spark_plan_graph(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse
+    )
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_spark_plan_graph_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        await client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_sql_spark_plan_graph(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_sql_spark_plan_graph(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_spark_plan_graph_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application_sql_spark_plan_graph(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_spark_plan_graph_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_sql_spark_plan_graph(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_stage_rdd_operation_graph(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        response = client.access_session_spark_application_stage_rdd_operation_graph(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse
+    )
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_stage_rdd_operation_graph(
+            request=request
+        )
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest(
+                name="name_value",
+                parent="parent_value",
+            )
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_stage_rdd_operation_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_stage_rdd_operation_graph
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_rdd_operation_graph_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_stage_rdd_operation_graph
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_stage_rdd_operation_graph
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_stage_rdd_operation_graph_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        response = (
+            await client.access_session_spark_application_stage_rdd_operation_graph(
+                request
+            )
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse
+    )
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_rdd_operation_graph_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        await client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_stage_rdd_operation_graph(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_stage_rdd_operation_graph(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_rdd_operation_graph_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = (
+            await client.access_session_spark_application_stage_rdd_operation_graph(
+                name="name_value",
+                parent="parent_value",
+                stage_id=832,
+            )
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_rdd_operation_graph_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_stage_rdd_operation_graph(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationEnvironmentInfoRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_environment_info(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        response = client.access_session_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationEnvironmentInfoResponse
+    )
+
+
+def test_access_session_spark_application_environment_info_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_environment_info(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_environment_info_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_environment_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_environment_info
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_environment_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_environment_info_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_environment_info
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_environment_info
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_environment_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationEnvironmentInfoRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_environment_info_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        response = await client.access_session_spark_application_environment_info(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationEnvironmentInfoResponse
+    )
+
+
+def test_access_session_spark_application_environment_info_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        client.access_session_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_environment_info_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        await client.access_session_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_environment_info_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_environment_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_environment_info_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_environment_info(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_environment_info_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application_environment_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_environment_info_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_environment_info(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+def test_summarize_session_spark_application_jobs(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+        response = client.summarize_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.SummarizeSessionSparkApplicationJobsResponse)
+
+
+def test_summarize_session_spark_application_jobs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SummarizeSessionSparkApplicationJobsRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_session_spark_application_jobs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationJobsRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_session_spark_application_jobs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_jobs
+        ] = mock_rpc
+        request = {}
+        client.summarize_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_jobs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_session_spark_application_jobs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_session_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_session_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+async def test_summarize_session_spark_application_jobs_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationJobsResponse()
+        )
+        response = await client.summarize_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.SummarizeSessionSparkApplicationJobsResponse)
+
+
+def test_summarize_session_spark_application_jobs_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+        client.summarize_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_jobs_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationJobsResponse()
+        )
+        await client.summarize_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_session_spark_application_jobs_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_session_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_summarize_session_spark_application_jobs_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_jobs(
+            sessions.SummarizeSessionSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_jobs_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationJobsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_session_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_jobs_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_session_spark_application_jobs(
+            sessions.SummarizeSessionSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+def test_summarize_session_spark_application_stages(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+        response = client.summarize_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.SummarizeSessionSparkApplicationStagesResponse)
+
+
+def test_summarize_session_spark_application_stages_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SummarizeSessionSparkApplicationStagesRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_session_spark_application_stages(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationStagesRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_session_spark_application_stages_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_stages
+        ] = mock_rpc
+        request = {}
+        client.summarize_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stages_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_session_spark_application_stages
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_session_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_session_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+async def test_summarize_session_spark_application_stages_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStagesResponse()
+        )
+        response = await client.summarize_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.SummarizeSessionSparkApplicationStagesResponse)
+
+
+def test_summarize_session_spark_application_stages_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+        client.summarize_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stages_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStagesResponse()
+        )
+        await client.summarize_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_session_spark_application_stages_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_session_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_summarize_session_spark_application_stages_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_stages(
+            sessions.SummarizeSessionSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stages_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStagesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_session_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stages_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_session_spark_application_stages(
+            sessions.SummarizeSessionSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+def test_summarize_session_spark_application_stage_attempt_tasks(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        response = client.summarize_session_spark_application_stage_attempt_tasks(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse
+    )
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_session_spark_application_stage_attempt_tasks(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+        request = {}
+        client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stage_attempt_tasks_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_session_spark_application_stage_attempt_tasks
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_session_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+async def test_summarize_session_spark_application_stage_attempt_tasks_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        response = await client.summarize_session_spark_application_stage_attempt_tasks(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse
+    )
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stage_attempt_tasks_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        await client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_session_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_stage_attempt_tasks(
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stage_attempt_tasks_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_session_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stage_attempt_tasks_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_session_spark_application_stage_attempt_tasks(
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+def test_summarize_session_spark_application_executors(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse(
+            application_id="application_id_value",
+        )
+        response = client.summarize_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.SummarizeSessionSparkApplicationExecutorsResponse
+    )
+    assert response.application_id == "application_id_value"
+
+
+def test_summarize_session_spark_application_executors_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SummarizeSessionSparkApplicationExecutorsRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_session_spark_application_executors(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationExecutorsRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_session_spark_application_executors_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_executors
+        ] = mock_rpc
+        request = {}
+        client.summarize_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_executors_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_session_spark_application_executors
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_session_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_session_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+async def test_summarize_session_spark_application_executors_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationExecutorsResponse(
+                application_id="application_id_value",
+            )
+        )
+        response = await client.summarize_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.SummarizeSessionSparkApplicationExecutorsResponse
+    )
+    assert response.application_id == "application_id_value"
+
+
+def test_summarize_session_spark_application_executors_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+        client.summarize_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_executors_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+        )
+        await client.summarize_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_session_spark_application_executors_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_session_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_summarize_session_spark_application_executors_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_executors(
+            sessions.SummarizeSessionSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_executors_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_session_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_executors_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_session_spark_application_executors(
+            sessions.SummarizeSessionSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest(),
+        {},
+    ],
+)
+def test_search_session_spark_application_native_sql_queries(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationNativeSqlQueriesPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_native_sql_queries_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_session_spark_application_native_sql_queries(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_session_spark_application_native_sql_queries_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_native_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_native_sql_queries
+        ] = mock_rpc
+        request = {}
+        client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_native_sql_queries_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_session_spark_application_native_sql_queries
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_session_spark_application_native_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        await client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest(),
+        {},
+    ],
+)
+async def test_search_session_spark_application_native_sql_queries_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_session_spark_application_native_sql_queries(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationNativeSqlQueriesAsyncPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_session_spark_application_native_sql_queries_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+        )
+        client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_native_sql_queries_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+        )
+        await client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_session_spark_application_native_sql_queries_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_session_spark_application_native_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_session_spark_application_native_sql_queries_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_native_sql_queries(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_native_sql_queries_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_session_spark_application_native_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_native_sql_queries_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_session_spark_application_native_sql_queries(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_native_sql_queries_pager(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_session_spark_application_native_sql_queries(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(
+            isinstance(i, spark_common.NativeSqlExecutionUiData) for i in results
+        )
+
+
+def test_search_session_spark_application_native_sql_queries_pages(
+    transport_name: str = "grpc",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_session_spark_application_native_sql_queries(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_native_sql_queries_async_pager():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_session_spark_application_native_sql_queries(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(
+            isinstance(i, spark_common.NativeSqlExecutionUiData) for i in responses
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_session_spark_application_native_sql_queries_async_pages():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_session_spark_application_native_sql_queries(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationNativeSqlQueryRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_native_sql_query(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        response = client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationNativeSqlQueryResponse
+    )
+
+
+def test_access_session_spark_application_native_sql_query_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_native_sql_query(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_native_sql_query_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_native_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_native_sql_query
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_sql_query_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_native_sql_query
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_native_sql_query
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationNativeSqlQueryRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_native_sql_query_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        response = await client.access_session_spark_application_native_sql_query(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationNativeSqlQueryResponse
+    )
+
+
+def test_access_session_spark_application_native_sql_query_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_sql_query_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        await client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_native_sql_query_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_native_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_native_sql_query_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_native_sql_query(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_sql_query_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application_native_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_sql_query_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_native_sql_query(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationNativeBuildInfoRequest(),
+        {},
+    ],
+)
+def test_access_session_spark_application_native_build_info(
+    request_type, transport: str = "grpc"
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        response = client.access_session_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationNativeBuildInfoResponse
+    )
+
+
+def test_access_session_spark_application_native_build_info_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_session_spark_application_native_build_info(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_session_spark_application_native_build_info_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_native_build_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_native_build_info
+        ] = mock_rpc
+        request = {}
+        client.access_session_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_native_build_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_build_info_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = SessionControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_session_spark_application_native_build_info
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_session_spark_application_native_build_info
+        ] = mock_rpc
+
+        request = {}
+        await client.access_session_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_session_spark_application_native_build_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationNativeBuildInfoRequest(),
+        {},
+    ],
+)
+async def test_access_session_spark_application_native_build_info_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        response = await client.access_session_spark_application_native_build_info(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationNativeBuildInfoResponse
+    )
+
+
+def test_access_session_spark_application_native_build_info_field_headers():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        client.access_session_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_build_info_field_headers_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        await client.access_session_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_session_spark_application_native_build_info_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_session_spark_application_native_build_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_access_session_spark_application_native_build_info_flattened_error():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_native_build_info(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_build_info_flattened_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_session_spark_application_native_build_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_build_info_flattened_error_async():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_session_spark_application_native_build_info(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
 def test_create_session_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -3937,6 +14066,5421 @@ def test_delete_session_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_search_session_spark_applications_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_applications
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_applications
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_applications(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_applications_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationsRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplications,
+        "_BaseSearchSessionSparkApplications__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.SearchSessionSparkApplicationsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_applications(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_applications_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/sessions/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_applications(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*/sessions/*}/sparkApplications:search"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_applications_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_applications(
+            sessions.SearchSessionSparkApplicationsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_applications_rest_pager(transport: str = "rest"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/sessions/sample3"
+        }
+
+        pager = client.search_session_spark_applications(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, shared.SparkApplication) for i in results)
+
+        pages = list(
+            client.search_session_spark_applications(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_session_spark_application_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplication,
+        "_BaseAccessSessionSparkApplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.AccessSessionSparkApplicationResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:access"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_rest_flattened_error(transport: str = "rest"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application(
+            sessions.AccessSessionSparkApplicationRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_jobs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_jobs_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationJobsRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationJobs,
+        "_BaseSearchSessionSparkApplicationJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "jobIds",
+            "jobStatus",
+            "pageSize",
+            "pageToken",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationJobsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.SearchSessionSparkApplicationJobsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_jobs(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_jobs_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationJobsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationJobsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_jobs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchJobs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_jobs_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_jobs(
+            sessions.SearchSessionSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_jobs_rest_pager(transport: str = "rest"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationJobsResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_jobs(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.JobData) for i in results)
+
+        pages = list(
+            client.search_session_spark_application_jobs(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_session_spark_application_job_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_job
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_job
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_job(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_job_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationJobRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["job_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "jobId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationJob,
+        "_BaseAccessSessionSparkApplicationJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "jobId" in jsonified_request
+    assert jsonified_request["jobId"] == request_init["job_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["jobId"] = 615
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "jobId",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "jobId" in jsonified_request
+    assert jsonified_request["jobId"] == 615
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationJobResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.AccessSessionSparkApplicationJobResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application_job(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "jobId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_job_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationJobResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationJobResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_job(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessJob"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_job_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_job(
+            sessions.AccessSessionSparkApplicationJobRequest(),
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+
+def test_search_session_spark_application_stages_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_stages_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationStagesRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationStages,
+        "_BaseSearchSessionSparkApplicationStages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageIds",
+            "stageStatus",
+            "summaryMetricsMask",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationStagesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.SearchSessionSparkApplicationStagesResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_stages(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_stages_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationStagesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationStagesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_stages(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchStages"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_stages_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_stages(
+            sessions.SearchSessionSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_stages_rest_pager(transport: str = "rest"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationStagesResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_stages(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+        pages = list(
+            client.search_session_spark_application_stages(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_session_spark_application_stage_attempts_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_stage_attempts
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_stage_attempts
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_stage_attempts(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_stage_attempts_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationStageAttemptsRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationStageAttempts,
+        "_BaseSearchSessionSparkApplicationStageAttempts__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageId",
+            "summaryMetricsMask",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.SearchSessionSparkApplicationStageAttemptsResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_stage_attempts(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_stage_attempts_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationStageAttemptsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_stage_attempts(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchStageAttempts"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_stage_attempts_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_stage_attempts(
+            sessions.SearchSessionSparkApplicationStageAttemptsRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+def test_search_session_spark_application_stage_attempts_rest_pager(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_stage_attempts(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+        pages = list(
+            client.search_session_spark_application_stage_attempts(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_session_spark_application_stage_attempt_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_stage_attempt
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_stage_attempt
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_stage_attempt(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_stage_attempt_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationStageAttemptRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationStageAttempt,
+        "_BaseAccessSessionSparkApplicationStageAttempt__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "parent",
+            "stageAttemptId",
+            "stageId",
+            "summaryMetricsMask",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.AccessSessionSparkApplicationStageAttemptResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application_stage_attempt(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_stage_attempt_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_stage_attempt(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessStageAttempt"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_stage_attempt_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_stage_attempt(
+            sessions.AccessSessionSparkApplicationStageAttemptRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_session_spark_application_stage_attempt_tasks_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_stage_attempt_tasks_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationStageAttemptTasksRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationStageAttemptTasks,
+        "_BaseSearchSessionSparkApplicationStageAttemptTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageAttemptId",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_stage_attempt_tasks(
+                request
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_stage_attempt_tasks_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_stage_attempt_tasks(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchStageAttemptTasks"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_stage_attempt_tasks_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_stage_attempt_tasks(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_session_spark_application_stage_attempt_tasks_rest_pager(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_stage_attempt_tasks(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.TaskData) for i in results)
+
+        pages = list(
+            client.search_session_spark_application_stage_attempt_tasks(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_session_spark_application_executors_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_executors_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationExecutorsRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationExecutors,
+        "_BaseSearchSessionSparkApplicationExecutors__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "executorStatus",
+            "pageSize",
+            "pageToken",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationExecutorsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.SearchSessionSparkApplicationExecutorsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_executors(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_executors_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationExecutorsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationExecutorsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_executors(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchExecutors"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_executors_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_executors(
+            sessions.SearchSessionSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_executors_rest_pager(transport: str = "rest"):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationExecutorsResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_executors(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorSummary) for i in results)
+
+        pages = list(
+            client.search_session_spark_application_executors(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_session_spark_application_executor_stage_summary_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_executor_stage_summary
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_executor_stage_summary
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_executor_stage_summary(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_executor_stage_summary_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationExecutorStageSummary,
+        "_BaseSearchSessionSparkApplicationExecutorStageSummary__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageAttemptId",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_executor_stage_summary(
+                request
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_executor_stage_summary_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_executor_stage_summary(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchExecutorStageSummary"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_executor_stage_summary_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_executor_stage_summary(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_session_spark_application_executor_stage_summary_rest_pager(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.to_json(
+                x
+            )
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_executor_stage_summary(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorStageSummary) for i in results)
+
+        pages = list(
+            client.search_session_spark_application_executor_stage_summary(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_session_spark_application_sql_queries_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_sql_queries_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationSqlQueriesRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationSqlQueries,
+        "_BaseSearchSessionSparkApplicationSqlQueries__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "details",
+            "operationIds",
+            "pageSize",
+            "pageToken",
+            "parent",
+            "planDescription",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_sql_queries(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_sql_queries_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_sql_queries(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchSqlQueries"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_sql_queries_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_sql_queries(
+            sessions.SearchSessionSparkApplicationSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_sql_queries_rest_pager(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_sql_queries(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.SqlExecutionUiData) for i in results)
+
+        pages = list(
+            client.search_session_spark_application_sql_queries(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_session_spark_application_sql_query_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_sql_query
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_sql_query_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationSqlQueryRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["execution_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "executionId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationSqlQuery,
+        "_BaseAccessSessionSparkApplicationSqlQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == request_init["execution_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["executionId"] = 1280
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "details",
+            "executionId",
+            "parent",
+            "planDescription",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == 1280
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application_sql_query(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "executionId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_sql_query_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_sql_query(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessSqlQuery"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_sql_query_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_sql_query(
+            sessions.AccessSessionSparkApplicationSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_sql_spark_plan_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_sql_spark_plan_graph
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["execution_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "executionId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationSqlSparkPlanGraph,
+        "_BaseAccessSessionSparkApplicationSqlSparkPlanGraph__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == request_init["execution_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["executionId"] = 1280
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "executionId",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == 1280
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application_sql_spark_plan_graph(
+                request
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "executionId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_sql_spark_plan_graph(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessSqlPlan"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_sql_spark_plan_graph(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_stage_rdd_operation_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_stage_rdd_operation_graph
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationStageRddOperationGraph,
+        "_BaseAccessSessionSparkApplicationStageRddOperationGraph__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "parent",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = (
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+    )
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = (
+                client.access_session_spark_application_stage_rdd_operation_graph(
+                    request
+                )
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_stage_rdd_operation_graph(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessStageRddGraph"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_stage_rdd_operation_graph(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+def test_access_session_spark_application_environment_info_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_environment_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_environment_info
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_environment_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_environment_info_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationEnvironmentInfoRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationEnvironmentInfo,
+        "_BaseAccessSessionSparkApplicationEnvironmentInfo__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.AccessSessionSparkApplicationEnvironmentInfoResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application_environment_info(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_environment_info_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_environment_info(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessEnvironmentInfo"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_environment_info_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_environment_info(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_summarize_session_spark_application_jobs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_session_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_session_spark_application_jobs_rest_required_fields(
+    request_type=sessions.SummarizeSessionSparkApplicationJobsRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSessionSparkApplicationJobs,
+        "_BaseSummarizeSessionSparkApplicationJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "jobIds",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.SummarizeSessionSparkApplicationJobsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_session_spark_application_jobs(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_session_spark_application_jobs_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SummarizeSessionSparkApplicationJobsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_session_spark_application_jobs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeJobs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_session_spark_application_jobs_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_jobs(
+            sessions.SummarizeSessionSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_summarize_session_spark_application_stages_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_session_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_session_spark_application_stages_rest_required_fields(
+    request_type=sessions.SummarizeSessionSparkApplicationStagesRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSessionSparkApplicationStages,
+        "_BaseSummarizeSessionSparkApplicationStages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "parent",
+            "stageIds",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = sessions.SummarizeSessionSparkApplicationStagesResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_session_spark_application_stages(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_session_spark_application_stages_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SummarizeSessionSparkApplicationStagesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_session_spark_application_stages(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeStages"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_session_spark_application_stages_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_stages(
+            sessions.SummarizeSessionSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_rest_required_fields(
+    request_type=sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSessionSparkApplicationStageAttemptTasks,
+        "_BaseSummarizeSessionSparkApplicationStageAttemptTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "parent",
+            "stageAttemptId",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_session_spark_application_stage_attempt_tasks(
+                request
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_session_spark_application_stage_attempt_tasks(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeStageAttemptTasks"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_stage_attempt_tasks(
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_summarize_session_spark_application_executors_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_session_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_session_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_session_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_session_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_session_spark_application_executors_rest_required_fields(
+    request_type=sessions.SummarizeSessionSparkApplicationExecutorsRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSessionSparkApplicationExecutors,
+        "_BaseSummarizeSessionSparkApplicationExecutors__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.SummarizeSessionSparkApplicationExecutorsResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_session_spark_application_executors(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_session_spark_application_executors_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_session_spark_application_executors(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:summarizeExecutors"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_session_spark_application_executors_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_session_spark_application_executors(
+            sessions.SummarizeSessionSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_native_sql_queries_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_session_spark_application_native_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_session_spark_application_native_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_session_spark_application_native_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_session_spark_application_native_sql_queries_rest_required_fields(
+    request_type=sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSessionSparkApplicationNativeSqlQueries,
+        "_BaseSearchSessionSparkApplicationNativeSqlQueries__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_session_spark_application_native_sql_queries(
+                request
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_session_spark_application_native_sql_queries_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_session_spark_application_native_sql_queries(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:searchNativeSqlQueries"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_session_spark_application_native_sql_queries_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_session_spark_application_native_sql_queries(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_session_spark_application_native_sql_queries_rest_pager(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_session_spark_application_native_sql_queries(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(
+            isinstance(i, spark_common.NativeSqlExecutionUiData) for i in results
+        )
+
+        pages = list(
+            client.search_session_spark_application_native_sql_queries(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_session_spark_application_native_sql_query_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_native_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_native_sql_query
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_native_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_native_sql_query_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationNativeSqlQueryRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["execution_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "executionId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationNativeSqlQuery,
+        "_BaseAccessSessionSparkApplicationNativeSqlQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == request_init["execution_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["executionId"] = 1280
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "executionId",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == 1280
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.AccessSessionSparkApplicationNativeSqlQueryResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application_native_sql_query(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "executionId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_native_sql_query_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_native_sql_query(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessNativeSqlQuery"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_native_sql_query_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_native_sql_query(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+def test_access_session_spark_application_native_build_info_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = SessionControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_session_spark_application_native_build_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_session_spark_application_native_build_info
+        ] = mock_rpc
+
+        request = {}
+        client.access_session_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_session_spark_application_native_build_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_session_spark_application_native_build_info_rest_required_fields(
+    request_type=sessions.AccessSessionSparkApplicationNativeBuildInfoRequest,
+):
+    transport_class = transports.SessionControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSessionSparkApplicationNativeBuildInfo,
+        "_BaseAccessSessionSparkApplicationNativeBuildInfo__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                sessions.AccessSessionSparkApplicationNativeBuildInfoResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_session_spark_application_native_build_info(
+                request
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_session_spark_application_native_build_info_rest_flattened():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_session_spark_application_native_build_info(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/sessions/*/sparkApplications/*}:accessNativeBuildInfo"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_session_spark_application_native_build_info_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_session_spark_application_native_build_info(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
 def test_credentials_transport_error():
     # It is an error to provide credentials and a transport instance.
     transport = transports.SessionControllerGrpcTransport(
@@ -4145,6 +19689,529 @@ def test_delete_session_empty_call_grpc():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_applications_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationsResponse()
+        client.search_session_spark_applications(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationResponse()
+        client.access_session_spark_application(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_jobs_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationJobsResponse()
+        client.search_session_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_job_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationJobResponse()
+        client.access_session_spark_application_job(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationJobRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_stages_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationStagesResponse()
+        client.search_session_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_stage_attempts_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+        )
+        client.search_session_spark_application_stage_attempts(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_stage_attempt_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        client.access_session_spark_application_stage_attempt(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_stage_attempt_tasks_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        client.search_session_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_executors_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationExecutorsResponse()
+        client.search_session_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_executor_stage_summary_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+        client.search_session_spark_application_executor_stage_summary(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_sql_queries_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+        client.search_session_spark_application_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_sql_query_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        client.access_session_spark_application_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_sql_spark_plan_graph_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        client.access_session_spark_application_sql_spark_plan_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_stage_rdd_operation_graph_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        client.access_session_spark_application_stage_rdd_operation_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_environment_info_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        client.access_session_spark_application_environment_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_jobs_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+        client.summarize_session_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_stages_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+        client.summarize_session_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_stage_attempt_tasks_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        client.summarize_session_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_executors_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+        client.summarize_session_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_native_sql_queries_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+        )
+        client.search_session_spark_application_native_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_native_sql_query_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        client.access_session_spark_application_native_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_native_build_info_empty_call_grpc():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        client.access_session_spark_application_native_build_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+        assert args[0] == request_msg
+
+
 def test_transport_kind_grpc_asyncio():
     transport = SessionControllerAsyncClient.get_transport_class("grpc_asyncio")(
         credentials=async_anonymous_credentials()
@@ -4288,6 +20355,623 @@ async def test_delete_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = sessions.DeleteSessionRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_applications_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_applications(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationResponse()
+        )
+        await client.access_session_spark_application(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_jobs_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationJobsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_job_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationJobResponse()
+        )
+        await client.access_session_spark_application_job(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationJobRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stages_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStagesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempts_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_stage_attempts(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_attempt_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        )
+        await client.access_session_spark_application_stage_attempt(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_stage_attempt_tasks_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executors_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_executor_stage_summary_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_executor_stage_summary(
+            request=None
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_sql_queries_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_query_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        )
+        await client.access_session_spark_application_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_sql_spark_plan_graph_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        await client.access_session_spark_application_sql_spark_plan_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_stage_rdd_operation_graph_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        await client.access_session_spark_application_stage_rdd_operation_graph(
+            request=None
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_environment_info_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        await client.access_session_spark_application_environment_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_jobs_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationJobsResponse()
+        )
+        await client.summarize_session_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stages_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStagesResponse()
+        )
+        await client.summarize_session_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_stage_attempt_tasks_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        await client.summarize_session_spark_application_stage_attempt_tasks(
+            request=None
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_session_spark_application_executors_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SummarizeSessionSparkApplicationExecutorsResponse(
+                application_id="application_id_value",
+            )
+        )
+        await client.summarize_session_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_session_spark_application_native_sql_queries_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_session_spark_application_native_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_sql_query_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        await client.access_session_spark_application_native_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_session_spark_application_native_build_info_empty_call_grpc_asyncio():
+    client = SessionControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        await client.access_session_spark_application_native_build_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
         assert args[0] == request_msg
 
 
@@ -5071,6 +21755,3270 @@ def test_delete_session_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_search_session_spark_applications_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationsRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/sessions/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_applications(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationsRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_applications_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/sessions/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_applications(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_applications_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_applications",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_applications_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_applications",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationsRequest.pb(
+            sessions.SearchSessionSparkApplicationsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.SearchSessionSparkApplicationsResponse.to_json(
+            sessions.SearchSessionSparkApplicationsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SearchSessionSparkApplicationsResponse()
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationsResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_applications(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationRequest.pb(
+            sessions.AccessSessionSparkApplicationRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.AccessSessionSparkApplicationResponse.to_json(
+            sessions.AccessSessionSparkApplicationResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.AccessSessionSparkApplicationResponse()
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_jobs_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationJobsRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_jobs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationJobsRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_jobs_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationJobsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationJobsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_jobs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationJobsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_jobs_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_jobs",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_jobs_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_jobs",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationJobsRequest.pb(
+            sessions.SearchSessionSparkApplicationJobsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.SearchSessionSparkApplicationJobsResponse.to_json(
+            sessions.SearchSessionSparkApplicationJobsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationJobsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SearchSessionSparkApplicationJobsResponse()
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationJobsResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_jobs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_job_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationJobRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_job(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationJobRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_job_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationJobResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationJobResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_job(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationJobResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_job_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_job",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_job_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_job",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationJobRequest.pb(
+            sessions.AccessSessionSparkApplicationJobRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.AccessSessionSparkApplicationJobResponse.to_json(
+            sessions.AccessSessionSparkApplicationJobResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationJobRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.AccessSessionSparkApplicationJobResponse()
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationJobResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_job(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_stages_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationStagesRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_stages(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStagesRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_stages_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationStagesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationStagesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_stages(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationStagesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_stages_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_stages",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_stages_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_stages",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationStagesRequest.pb(
+            sessions.SearchSessionSparkApplicationStagesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.SearchSessionSparkApplicationStagesResponse.to_json(
+            sessions.SearchSessionSparkApplicationStagesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationStagesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SearchSessionSparkApplicationStagesResponse()
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationStagesResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_stages(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_stage_attempts_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationStageAttemptsRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_stage_attempts(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStageAttemptsRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_stage_attempts_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationStageAttemptsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationStageAttemptsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_stage_attempts(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationStageAttemptsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_stage_attempts_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_stage_attempts",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_stage_attempts_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_stage_attempts",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationStageAttemptsRequest.pb(
+            sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse.to_json(
+                sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_stage_attempts(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_stage_attempt_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationStageAttemptRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_stage_attempt(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationStageAttemptRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_stage_attempt_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_stage_attempt(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationStageAttemptResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_stage_attempt_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_stage_attempt",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_stage_attempt_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_stage_attempt",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationStageAttemptRequest.pb(
+            sessions.AccessSessionSparkApplicationStageAttemptRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.AccessSessionSparkApplicationStageAttemptResponse.to_json(
+                sessions.AccessSessionSparkApplicationStageAttemptResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationStageAttemptResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_stage_attempt(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_stage_attempt_tasks_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationStageAttemptTasksRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_stage_attempt_tasks(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationStageAttemptTasksRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_stage_attempt_tasks_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_stage_attempt_tasks(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationStageAttemptTasksPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_stage_attempt_tasks_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_stage_attempt_tasks",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_stage_attempt_tasks_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_stage_attempt_tasks",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest.pb(
+            sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.to_json(
+                sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_stage_attempt_tasks(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_executors_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationExecutorsRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_executors(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationExecutorsRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_executors_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationExecutorsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationExecutorsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_executors(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationExecutorsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_executors_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_executors",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_executors_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_executors",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationExecutorsRequest.pb(
+            sessions.SearchSessionSparkApplicationExecutorsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.SearchSessionSparkApplicationExecutorsResponse.to_json(
+            sessions.SearchSessionSparkApplicationExecutorsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationExecutorsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SearchSessionSparkApplicationExecutorsResponse()
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorsResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_executors(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_executor_stage_summary_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_executor_stage_summary(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_executor_stage_summary_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_executor_stage_summary(
+            request
+        )
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationExecutorStageSummaryPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_executor_stage_summary_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_executor_stage_summary",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_executor_stage_summary_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_executor_stage_summary",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest.pb(
+                sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+            )
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.to_json(
+                sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_executor_stage_summary(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_sql_queries_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationSqlQueriesRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_sql_queries(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationSqlQueriesRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_sql_queries_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_sql_queries(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSessionSparkApplicationSqlQueriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_sql_queries_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_sql_queries",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_sql_queries_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_sql_queries",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationSqlQueriesRequest.pb(
+            sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse.to_json(
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_sql_queries(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_sql_query_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationSqlQueryRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_sql_query(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationSqlQueryRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_sql_query_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_sql_query(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.AccessSessionSparkApplicationSqlQueryResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_sql_query_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_sql_query",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_sql_query_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_sql_query",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationSqlQueryRequest.pb(
+            sessions.AccessSessionSparkApplicationSqlQueryRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse.to_json(
+            sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationSqlQueryResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_sql_query(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_sql_spark_plan_graph_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_sql_spark_plan_graph(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_sql_spark_plan_graph_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_sql_spark_plan_graph(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_sql_spark_plan_graph_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_sql_spark_plan_graph",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_sql_spark_plan_graph_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_sql_spark_plan_graph",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest.pb(
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse.to_json(
+                sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_sql_spark_plan_graph(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_stage_rdd_operation_graph_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_stage_rdd_operation_graph(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_stage_rdd_operation_graph_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_stage_rdd_operation_graph(
+            request
+        )
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_stage_rdd_operation_graph_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_stage_rdd_operation_graph",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_stage_rdd_operation_graph_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_stage_rdd_operation_graph",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest.pb(
+                sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+            )
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse.to_json(
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_stage_rdd_operation_graph(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_environment_info_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationEnvironmentInfoRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_environment_info(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationEnvironmentInfoRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_environment_info_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_environment_info(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationEnvironmentInfoResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_environment_info_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_environment_info",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_environment_info_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_environment_info",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest.pb(
+            sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse.to_json(
+                sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_environment_info(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_session_spark_application_jobs_rest_bad_request(
+    request_type=sessions.SummarizeSessionSparkApplicationJobsRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_session_spark_application_jobs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationJobsRequest,
+        dict,
+    ],
+)
+def test_summarize_session_spark_application_jobs_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SummarizeSessionSparkApplicationJobsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_session_spark_application_jobs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.SummarizeSessionSparkApplicationJobsResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_session_spark_application_jobs_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_jobs",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_jobs_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_summarize_session_spark_application_jobs",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SummarizeSessionSparkApplicationJobsRequest.pb(
+            sessions.SummarizeSessionSparkApplicationJobsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.SummarizeSessionSparkApplicationJobsResponse.to_json(
+            sessions.SummarizeSessionSparkApplicationJobsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SummarizeSessionSparkApplicationJobsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SummarizeSessionSparkApplicationJobsResponse()
+        post_with_metadata.return_value = (
+            sessions.SummarizeSessionSparkApplicationJobsResponse(),
+            metadata,
+        )
+
+        client.summarize_session_spark_application_jobs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_session_spark_application_stages_rest_bad_request(
+    request_type=sessions.SummarizeSessionSparkApplicationStagesRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_session_spark_application_stages(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationStagesRequest,
+        dict,
+    ],
+)
+def test_summarize_session_spark_application_stages_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SummarizeSessionSparkApplicationStagesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_session_spark_application_stages(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, sessions.SummarizeSessionSparkApplicationStagesResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_session_spark_application_stages_rest_interceptors(null_interceptor):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_stages",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_stages_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_summarize_session_spark_application_stages",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SummarizeSessionSparkApplicationStagesRequest.pb(
+            sessions.SummarizeSessionSparkApplicationStagesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = sessions.SummarizeSessionSparkApplicationStagesResponse.to_json(
+            sessions.SummarizeSessionSparkApplicationStagesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SummarizeSessionSparkApplicationStagesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SummarizeSessionSparkApplicationStagesResponse()
+        post_with_metadata.return_value = (
+            sessions.SummarizeSessionSparkApplicationStagesResponse(),
+            metadata,
+        )
+
+        client.summarize_session_spark_application_stages(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_session_spark_application_stage_attempt_tasks_rest_bad_request(
+    request_type=sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_session_spark_application_stage_attempt_tasks(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest,
+        dict,
+    ],
+)
+def test_summarize_session_spark_application_stage_attempt_tasks_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_session_spark_application_stage_attempt_tasks(
+            request
+        )
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_session_spark_application_stage_attempt_tasks_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_stage_attempt_tasks",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_stage_attempt_tasks_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_summarize_session_spark_application_stage_attempt_tasks",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest.pb(
+                sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+            )
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse.to_json(
+                sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse(),
+            metadata,
+        )
+
+        client.summarize_session_spark_application_stage_attempt_tasks(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_session_spark_application_executors_rest_bad_request(
+    request_type=sessions.SummarizeSessionSparkApplicationExecutorsRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_session_spark_application_executors(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SummarizeSessionSparkApplicationExecutorsRequest,
+        dict,
+    ],
+)
+def test_summarize_session_spark_application_executors_rest_call_success(request_type):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse(
+            application_id="application_id_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_session_spark_application_executors(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.SummarizeSessionSparkApplicationExecutorsResponse
+    )
+    assert response.application_id == "application_id_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_session_spark_application_executors_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_executors",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_summarize_session_spark_application_executors_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_summarize_session_spark_application_executors",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SummarizeSessionSparkApplicationExecutorsRequest.pb(
+            sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.SummarizeSessionSparkApplicationExecutorsResponse.to_json(
+                sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+        post_with_metadata.return_value = (
+            sessions.SummarizeSessionSparkApplicationExecutorsResponse(),
+            metadata,
+        )
+
+        client.summarize_session_spark_application_executors(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_session_spark_application_native_sql_queries_rest_bad_request(
+    request_type=sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_session_spark_application_native_sql_queries(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest,
+        dict,
+    ],
+)
+def test_search_session_spark_application_native_sql_queries_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.pb(
+                return_value
+            )
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_session_spark_application_native_sql_queries(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSessionSparkApplicationNativeSqlQueriesPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_session_spark_application_native_sql_queries_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_native_sql_queries",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_search_session_spark_application_native_sql_queries_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_search_session_spark_application_native_sql_queries",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest.pb(
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.to_json(
+                sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse(),
+            metadata,
+        )
+
+        client.search_session_spark_application_native_sql_queries(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_native_sql_query_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationNativeSqlQueryRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_native_sql_query(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationNativeSqlQueryRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_native_sql_query_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_native_sql_query(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationNativeSqlQueryResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_native_sql_query_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_native_sql_query",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_native_sql_query_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_native_sql_query",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest.pb(
+            sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse.to_json(
+                sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_native_sql_query(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_session_spark_application_native_build_info_rest_bad_request(
+    request_type=sessions.AccessSessionSparkApplicationNativeBuildInfoRequest,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_session_spark_application_native_build_info(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        sessions.AccessSessionSparkApplicationNativeBuildInfoRequest,
+        dict,
+    ],
+)
+def test_access_session_spark_application_native_build_info_rest_call_success(
+    request_type,
+):
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/sessions/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_session_spark_application_native_build_info(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, sessions.AccessSessionSparkApplicationNativeBuildInfoResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_session_spark_application_native_build_info_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.SessionControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.SessionControllerRestInterceptor(),
+    )
+    client = SessionControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_native_build_info",
+        ) as post,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "post_access_session_spark_application_native_build_info_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.SessionControllerRestInterceptor,
+            "pre_access_session_spark_application_native_build_info",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest.pb(
+            sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse.to_json(
+                sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+        )
+        post_with_metadata.return_value = (
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse(),
+            metadata,
+        )
+
+        client.access_session_spark_application_native_build_info(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_iam_policy_rest_bad_request(
     request_type=iam_policy_pb2.GetIamPolicyRequest,
 ):
@@ -5616,6 +25564,487 @@ def test_delete_session_empty_call_rest():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_applications_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_applications), "__call__"
+    ) as call:
+        client.search_session_spark_applications(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application), "__call__"
+    ) as call:
+        client.access_session_spark_application(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_jobs_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_jobs), "__call__"
+    ) as call:
+        client.search_session_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_job_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_job), "__call__"
+    ) as call:
+        client.access_session_spark_application_job(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationJobRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_stages_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stages), "__call__"
+    ) as call:
+        client.search_session_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_stage_attempts_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempts),
+        "__call__",
+    ) as call:
+        client.search_session_spark_application_stage_attempts(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_stage_attempt_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_stage_attempt),
+        "__call__",
+    ) as call:
+        client.access_session_spark_application_stage_attempt(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationStageAttemptRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_stage_attempt_tasks_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        client.search_session_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_executors_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executors), "__call__"
+    ) as call:
+        client.search_session_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_executor_stage_summary_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        client.search_session_spark_application_executor_stage_summary(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_sql_queries_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_sql_queries), "__call__"
+    ) as call:
+        client.search_session_spark_application_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_sql_query_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_query), "__call__"
+    ) as call:
+        client.access_session_spark_application_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_sql_spark_plan_graph_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_sql_spark_plan_graph),
+        "__call__",
+    ) as call:
+        client.access_session_spark_application_sql_spark_plan_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_stage_rdd_operation_graph_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(
+            client.transport.access_session_spark_application_stage_rdd_operation_graph
+        ),
+        "__call__",
+    ) as call:
+        client.access_session_spark_application_stage_rdd_operation_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_environment_info_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_environment_info),
+        "__call__",
+    ) as call:
+        client.access_session_spark_application_environment_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_jobs_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_jobs), "__call__"
+    ) as call:
+        client.summarize_session_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_stages_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stages), "__call__"
+    ) as call:
+        client.summarize_session_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_stage_attempt_tasks_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        client.summarize_session_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_session_spark_application_executors_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_session_spark_application_executors), "__call__"
+    ) as call:
+        client.summarize_session_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SummarizeSessionSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_session_spark_application_native_sql_queries_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_session_spark_application_native_sql_queries),
+        "__call__",
+    ) as call:
+        client.search_session_spark_application_native_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_native_sql_query_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_sql_query),
+        "__call__",
+    ) as call:
+        client.access_session_spark_application_native_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_session_spark_application_native_build_info_empty_call_rest():
+    client = SessionControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_session_spark_application_native_build_info),
+        "__call__",
+    ) as call:
+        client.access_session_spark_application_native_build_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = sessions.AccessSessionSparkApplicationNativeBuildInfoRequest()
+        assert args[0] == request_msg
+
+
 def test_session_controller_rest_lro_client():
     client = SessionControllerClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -5671,6 +26100,28 @@ def test_session_controller_base_transport():
         "list_sessions",
         "terminate_session",
         "delete_session",
+        "search_session_spark_applications",
+        "access_session_spark_application",
+        "search_session_spark_application_jobs",
+        "access_session_spark_application_job",
+        "search_session_spark_application_stages",
+        "search_session_spark_application_stage_attempts",
+        "access_session_spark_application_stage_attempt",
+        "search_session_spark_application_stage_attempt_tasks",
+        "search_session_spark_application_executors",
+        "search_session_spark_application_executor_stage_summary",
+        "search_session_spark_application_sql_queries",
+        "access_session_spark_application_sql_query",
+        "access_session_spark_application_sql_spark_plan_graph",
+        "access_session_spark_application_stage_rdd_operation_graph",
+        "access_session_spark_application_environment_info",
+        "summarize_session_spark_application_jobs",
+        "summarize_session_spark_application_stages",
+        "summarize_session_spark_application_stage_attempt_tasks",
+        "summarize_session_spark_application_executors",
+        "search_session_spark_application_native_sql_queries",
+        "access_session_spark_application_native_sql_query",
+        "access_session_spark_application_native_build_info",
         "set_iam_policy",
         "get_iam_policy",
         "test_iam_permissions",
@@ -5979,6 +26430,100 @@ def test_session_controller_client_transport_session_collision(transport_name):
     session1 = client1.transport.delete_session._session
     session2 = client2.transport.delete_session._session
     assert session1 != session2
+    session1 = client1.transport.search_session_spark_applications._session
+    session2 = client2.transport.search_session_spark_applications._session
+    assert session1 != session2
+    session1 = client1.transport.access_session_spark_application._session
+    session2 = client2.transport.access_session_spark_application._session
+    assert session1 != session2
+    session1 = client1.transport.search_session_spark_application_jobs._session
+    session2 = client2.transport.search_session_spark_application_jobs._session
+    assert session1 != session2
+    session1 = client1.transport.access_session_spark_application_job._session
+    session2 = client2.transport.access_session_spark_application_job._session
+    assert session1 != session2
+    session1 = client1.transport.search_session_spark_application_stages._session
+    session2 = client2.transport.search_session_spark_application_stages._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.search_session_spark_application_stage_attempts._session
+    )
+    session2 = (
+        client2.transport.search_session_spark_application_stage_attempts._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.access_session_spark_application_stage_attempt._session
+    session2 = client2.transport.access_session_spark_application_stage_attempt._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.search_session_spark_application_stage_attempt_tasks._session
+    )
+    session2 = (
+        client2.transport.search_session_spark_application_stage_attempt_tasks._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.search_session_spark_application_executors._session
+    session2 = client2.transport.search_session_spark_application_executors._session
+    assert session1 != session2
+    session1 = client1.transport.search_session_spark_application_executor_stage_summary._session
+    session2 = client2.transport.search_session_spark_application_executor_stage_summary._session
+    assert session1 != session2
+    session1 = client1.transport.search_session_spark_application_sql_queries._session
+    session2 = client2.transport.search_session_spark_application_sql_queries._session
+    assert session1 != session2
+    session1 = client1.transport.access_session_spark_application_sql_query._session
+    session2 = client2.transport.access_session_spark_application_sql_query._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.access_session_spark_application_sql_spark_plan_graph._session
+    )
+    session2 = (
+        client2.transport.access_session_spark_application_sql_spark_plan_graph._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.access_session_spark_application_stage_rdd_operation_graph._session
+    session2 = client2.transport.access_session_spark_application_stage_rdd_operation_graph._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.access_session_spark_application_environment_info._session
+    )
+    session2 = (
+        client2.transport.access_session_spark_application_environment_info._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.summarize_session_spark_application_jobs._session
+    session2 = client2.transport.summarize_session_spark_application_jobs._session
+    assert session1 != session2
+    session1 = client1.transport.summarize_session_spark_application_stages._session
+    session2 = client2.transport.summarize_session_spark_application_stages._session
+    assert session1 != session2
+    session1 = client1.transport.summarize_session_spark_application_stage_attempt_tasks._session
+    session2 = client2.transport.summarize_session_spark_application_stage_attempt_tasks._session
+    assert session1 != session2
+    session1 = client1.transport.summarize_session_spark_application_executors._session
+    session2 = client2.transport.summarize_session_spark_application_executors._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.search_session_spark_application_native_sql_queries._session
+    )
+    session2 = (
+        client2.transport.search_session_spark_application_native_sql_queries._session
+    )
+    assert session1 != session2
+    session1 = (
+        client1.transport.access_session_spark_application_native_sql_query._session
+    )
+    session2 = (
+        client2.transport.access_session_spark_application_native_sql_query._session
+    )
+    assert session1 != session2
+    session1 = (
+        client1.transport.access_session_spark_application_native_build_info._session
+    )
+    session2 = (
+        client2.transport.access_session_spark_application_native_build_info._session
+    )
+    assert session1 != session2
 
 
 def test_session_controller_grpc_transport_channel():
@@ -6253,8 +26798,39 @@ def test_parse_session_template_path():
     assert expected == actual
 
 
+def test_spark_application_path():
+    project = "whelk"
+    location = "octopus"
+    batch = "oyster"
+    application = "nudibranch"
+    expected = "projects/{project}/locations/{location}/batches/{batch}/sparkApplications/{application}".format(
+        project=project,
+        location=location,
+        batch=batch,
+        application=application,
+    )
+    actual = SessionControllerClient.spark_application_path(
+        project, location, batch, application
+    )
+    assert expected == actual
+
+
+def test_parse_spark_application_path():
+    expected = {
+        "project": "cuttlefish",
+        "location": "mussel",
+        "batch": "winkle",
+        "application": "nautilus",
+    }
+    path = SessionControllerClient.spark_application_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = SessionControllerClient.parse_spark_application_path(path)
+    assert expected == actual
+
+
 def test_common_billing_account_path():
-    billing_account = "whelk"
+    billing_account = "scallop"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -6264,7 +26840,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "octopus",
+        "billing_account": "abalone",
     }
     path = SessionControllerClient.common_billing_account_path(**expected)
 
@@ -6274,7 +26850,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "oyster"
+    folder = "squid"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -6284,7 +26860,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nudibranch",
+        "folder": "clam",
     }
     path = SessionControllerClient.common_folder_path(**expected)
 
@@ -6294,7 +26870,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "cuttlefish"
+    organization = "whelk"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -6304,7 +26880,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "mussel",
+        "organization": "octopus",
     }
     path = SessionControllerClient.common_organization_path(**expected)
 
@@ -6314,7 +26890,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "winkle"
+    project = "oyster"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -6324,7 +26900,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nautilus",
+        "project": "nudibranch",
     }
     path = SessionControllerClient.common_project_path(**expected)
 
@@ -6334,8 +26910,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "scallop"
-    location = "abalone"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -6346,8 +26922,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = SessionControllerClient.common_location_path(**expected)
 

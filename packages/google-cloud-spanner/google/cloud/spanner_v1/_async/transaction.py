@@ -29,7 +29,7 @@ from google.cloud.spanner_v1._async._helpers import _retry
 from google.cloud.spanner_v1._async.batch import _BatchBase
 from google.cloud.spanner_v1._async.snapshot import _SnapshotBase
 from google.cloud.spanner_v1._helpers import (
-    _check_rst_stream_error,
+    _is_retryable_internal_error,
     _make_value_pb,
     _merge_client_context,
     _merge_query_options,
@@ -67,6 +67,16 @@ class Transaction(_SnapshotBase, _BatchBase):
     :type session: :class:`~google.cloud.spanner_v1.session.Session`
     :param session: the session used to perform the commit
 
+    :type client_context: :class:`~google.cloud.spanner_v1.types.RequestOptions.ClientContext` or :class:`dict`
+    :param client_context: (Optional) client context to use for the transaction.
+
+    :type _previous_transaction_id: Optional[bytes]
+    :param _previous_transaction_id:
+        (Optional) Internal parameter intended for libraries such as
+        ``spanner_dbapi``. Identifier of the previous aborted transaction when
+        retrying on a multiplexed session, used by the server to preserve lock
+        priority. Ignored for non-multiplexed sessions.
+
     :raises ValueError: if session has an existing transaction
     """
 
@@ -82,7 +92,13 @@ class Transaction(_SnapshotBase, _BatchBase):
     _multi_use: bool = True
     _read_only: bool = False
 
-    def __init__(self, session, client_context=None):
+    def __init__(
+        self,
+        session: Any,
+        client_context: Any = None,
+        *,
+        _previous_transaction_id: Optional[bytes] = None,
+    ) -> None:
         super(Transaction, self).__init__(
             session, client_context=client_context, multi_use=True
         )
@@ -91,8 +107,11 @@ class Transaction(_SnapshotBase, _BatchBase):
         # If this transaction is used to retry a previous aborted transaction with a
         # multiplexed session, the identifier for that transaction is used to increase
         # the lock order of the new transaction (see :meth:`_build_transaction_options_pb`).
-        # This attribute should only be set by :meth:`~google.cloud.spanner_v1.session.Session.run_in_transaction`.
-        self._multiplexed_session_previous_transaction_id: Optional[bytes] = None
+        self._multiplexed_session_previous_transaction_id: Optional[bytes] = (
+            _previous_transaction_id
+            if _previous_transaction_id and session.is_multiplexed
+            else None
+        )
 
     def _build_transaction_options_pb(self) -> TransactionOptions:
         """Builds and returns transaction options for this transaction.
@@ -161,7 +180,7 @@ class Transaction(_SnapshotBase, _BatchBase):
             method = functools.partial(method, request=request, span=span)
             response = await _retry(
                 method,
-                allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
             )
 
         return response
@@ -222,7 +241,9 @@ class Transaction(_SnapshotBase, _BatchBase):
 
                 await _retry(
                     wrapped_method,
-                    allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                    allowed_exceptions={
+                        InternalServerError: _is_retryable_internal_error
+                    },
                 )
 
         self.rolled_back = True
@@ -361,7 +382,7 @@ class Transaction(_SnapshotBase, _BatchBase):
 
             commit_response_pb: CommitResponse = await _retry(
                 wrapped_method,
-                allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
                 before_next_retry=before_next_retry,
             )
 

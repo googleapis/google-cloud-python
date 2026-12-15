@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import IO, Any, Dict, List, Optional, Tuple, Union
+from io import BytesIO
+from typing import Any, Dict, List, Optional, Tuple
 
 from google.api_core import exceptions
 from google.api_core.retry_async import AsyncRetry
@@ -39,13 +40,12 @@ from google.cloud.storage.asyncio.retry.bidi_stream_retry_manager import (
     _BidiStreamRetryManager,
 )
 from google.cloud.storage.asyncio.retry.reads_resumption_strategy import (
-    _CRC32C_MAX_PENDING,
     _DownloadState,
     _ReadResumptionStrategy,
 )
 from google.cloud.storage.exceptions import DataCorruption
 
-from ._utils import create_top_level_trace_span, raise_if_no_fast_crc32c
+from ._utils import raise_if_no_fast_crc32c
 
 _MAX_READ_RANGES_PER_BIDI_READ_REQUEST = 100
 _COMMON_READ_RETRYABLE_EXCEPTIONS = (
@@ -78,61 +78,6 @@ def _is_read_retryable(exc):
     )
 
 
-class _BytesWriter:
-    """Ensures a ``write()`` destination always receives ``bytes``."""
-
-    __slots__ = ("_buffer",)
-
-    def __init__(self, buffer):
-        self._buffer = buffer
-
-    def write(self, data):
-        return self._buffer.write(data if isinstance(data, bytes) else bytes(data))
-
-
-class _BufferWriter:
-    """Copies chunks directly into a writable buffer supporting the buffer protocol."""
-
-    __slots__ = ("_view", "_pos")
-
-    def __init__(self, buffer, length: int):
-        if length <= 0:
-            raise ValueError("A writable buffer destination requires bytes_to_read > 0")
-        view = memoryview(buffer)
-        try:
-            if view.readonly or not view.c_contiguous:
-                raise ValueError(
-                    "Buffer destination must be a writable, C-contiguous buffer"
-                )
-            nbytes = view.nbytes
-            if nbytes < length:
-                raise ValueError(
-                    f"Buffer destination ({nbytes} bytes) is smaller than "
-                    f"bytes_to_read ({length})"
-                )
-            self._view = view.cast("B")[:length]
-        finally:
-            view.release()
-        self._pos = 0
-
-    def write(self, data):
-        n = len(data)
-        end = self._pos + n
-        self._view[self._pos : end] = data
-        self._pos = end
-        return n
-
-    def close(self):
-        # Lets the caller resize the buffer again.
-        self._view.release()
-
-
-def _wrap_user_buffer(user_buffer, length: int, accepts_memoryview: bool = False):
-    if hasattr(user_buffer, "write"):
-        return user_buffer if accepts_memoryview else _BytesWriter(user_buffer)
-    return _BufferWriter(user_buffer, length)
-
-
 class AsyncMultiRangeDownloader:
     """Provides an interface for downloading multiple ranges of a GCS ``Object``
     concurrently.
@@ -145,7 +90,7 @@ class AsyncMultiRangeDownloader:
         mrd = await AsyncMultiRangeDownloader.create_mrd(
             client, bucket_name="chandrasiri-rs", object_name="test_open9"
         )
-        my_buff1 = open("my_fav_file.txt", "wb")
+        my_buff1 = open('my_fav_file.txt', 'wb')
         my_buff2 = BytesIO()
         my_buff3 = BytesIO()
         my_buff4 = any_object_which_provides_BytesIO_like_interface()
@@ -271,20 +216,6 @@ class AsyncMultiRangeDownloader:
         self.is_finalized: bool = False
         self.full_obj_server_crc32c: Optional[int] = None
 
-    def _trace_span(
-        self,
-        name: str,
-        attributes: Optional[Dict[str, Union[str, int]]] = None,
-    ):
-        """Creates a T2 OpenTelemetry span only for top-level public API calls."""
-        return create_top_level_trace_span(
-            self,
-            self.client,
-            self.bucket_name,
-            name,
-            attributes=attributes,
-        )
-
     async def __aenter__(self):
         """Opens the underlying bidi-gRPC connection to read from the object."""
         await self.open()
@@ -313,83 +244,79 @@ class AsyncMultiRangeDownloader:
         if self._is_stream_open:
             raise ValueError("Underlying bidi-gRPC stream is already open")
 
-        async with self._trace_span("Storage.AsyncMultiRangeDownloader.open"):
-            if retry_policy is None:
+        if retry_policy is None:
 
-                def on_error_wrapper(exc):
-                    self._open_retries += 1
-                    self._on_open_error(exc)
+            def on_error_wrapper(exc):
+                self._open_retries += 1
+                self._on_open_error(exc)
 
-                retry_policy = AsyncRetry(
-                    predicate=_is_open_retryable, on_error=on_error_wrapper
-                )
-            else:
-                original_on_error = retry_policy._on_error
+            retry_policy = AsyncRetry(
+                predicate=_is_open_retryable, on_error=on_error_wrapper
+            )
+        else:
+            original_on_error = retry_policy._on_error
 
-                def combined_on_error(exc):
-                    self._open_retries += 1
-                    self._on_open_error(exc)
-                    if original_on_error:
-                        original_on_error(exc)
+            def combined_on_error(exc):
+                self._open_retries += 1
+                self._on_open_error(exc)
+                if original_on_error:
+                    original_on_error(exc)
 
-                retry_policy = AsyncRetry(
-                    predicate=_is_open_retryable,
-                    initial=retry_policy._initial,
-                    maximum=retry_policy._maximum,
-                    multiplier=retry_policy._multiplier,
-                    deadline=retry_policy._deadline,
-                    on_error=combined_on_error,
-                )
+            retry_policy = AsyncRetry(
+                predicate=_is_open_retryable,
+                initial=retry_policy._initial,
+                maximum=retry_policy._maximum,
+                multiplier=retry_policy._multiplier,
+                deadline=retry_policy._deadline,
+                on_error=combined_on_error,
+            )
 
-            async def _do_open():
-                current_metadata = list(metadata) if metadata else []
+        async def _do_open():
+            current_metadata = list(metadata) if metadata else []
 
-                # Cleanup stream from previous failed attempt, if any.
-                if self.read_obj_str:
-                    if self.read_obj_str.is_stream_open:
-                        try:
-                            await self.read_obj_str.close()
-                        except exceptions.GoogleAPICallError as e:
-                            logger.warning(
-                                f"Failed to close existing stream during resumption: {e}"
-                            )
-                    self.read_obj_str = None
-                    self._is_stream_open = False
-
-                self.read_obj_str = _AsyncReadObjectStream(
-                    client=self.client.grpc_client,
-                    bucket_name=self.bucket_name,
-                    object_name=self.object_name,
-                    generation_number=self.generation,
-                    read_handle=self.read_handle,
-                )
-
-                if self._routing_token:
-                    current_metadata.append(
-                        (
-                            "x-goog-request-params",
-                            f"routing_token={self._routing_token}",
+            # Cleanup stream from previous failed attempt, if any.
+            if self.read_obj_str:
+                if self.read_obj_str.is_stream_open:
+                    try:
+                        await self.read_obj_str.close()
+                    except exceptions.GoogleAPICallError as e:
+                        logger.warning(
+                            f"Failed to close existing stream during resumption: {e}"
                         )
-                    )
-                    self._routing_token = None
+                self.read_obj_str = None
+                self._is_stream_open = False
 
-                await self.read_obj_str.open(
-                    metadata=current_metadata if current_metadata else None
+            self.read_obj_str = _AsyncReadObjectStream(
+                client=self.client.grpc_client,
+                bucket_name=self.bucket_name,
+                object_name=self.object_name,
+                generation_number=self.generation,
+                read_handle=self.read_handle,
+            )
+
+            if self._routing_token:
+                current_metadata.append(
+                    ("x-goog-request-params", f"routing_token={self._routing_token}")
                 )
+                self._routing_token = None
 
-                if self.read_obj_str.generation_number:
-                    self.generation = self.read_obj_str.generation_number
-                if self.read_obj_str.read_handle:
-                    self.read_handle = self.read_obj_str.read_handle
-                if self.read_obj_str.persisted_size is not None:
-                    self.persisted_size = self.read_obj_str.persisted_size
-                self.is_finalized = self.read_obj_str.is_finalized
-                self.full_obj_server_crc32c = self.read_obj_str.full_obj_server_crc32c
+            await self.read_obj_str.open(
+                metadata=current_metadata if current_metadata else None
+            )
 
-                self._is_stream_open = True
+            if self.read_obj_str.generation_number:
+                self.generation = self.read_obj_str.generation_number
+            if self.read_obj_str.read_handle:
+                self.read_handle = self.read_obj_str.read_handle
+            if self.read_obj_str.persisted_size is not None:
+                self.persisted_size = self.read_obj_str.persisted_size
+            self.is_finalized = self.read_obj_str.is_finalized
+            self.full_obj_server_crc32c = self.read_obj_str.full_obj_server_crc32c
 
-            await retry_policy(_do_open)()
-            self._multiplexer = _StreamMultiplexer(self.read_obj_str)
+            self._is_stream_open = True
+
+        await retry_policy(_do_open)()
+        self._multiplexer = _StreamMultiplexer(self.read_obj_str)
 
     def _create_stream_factory(self, state, metadata):
         """Create a factory that opens a new stream with current routing state."""
@@ -433,48 +360,30 @@ class AsyncMultiRangeDownloader:
 
     async def download_ranges(
         self,
-        read_ranges: List[Tuple[int, int, Union[IO[bytes], bytearray, memoryview]]],
-        lock: Optional[asyncio.Lock] = None,
+        read_ranges: List[Tuple[int, int, BytesIO]],
+        lock: asyncio.Lock = None,
         retry_policy: Optional[AsyncRetry] = None,
         metadata: Optional[List[Tuple[str, str]]] = None,
         enable_checksum: bool = True,
-        accepts_memoryview: bool = False,
     ) -> None:
         """Downloads multiple byte ranges from the object into the buffers
         provided by user with automatic retries.
 
-        :type read_ranges: List[Tuple[int, int, Union[IO[bytes], bytearray, memoryview]]]
+        :type read_ranges: List[Tuple[int, int, "BytesIO"]]
         :param read_ranges: A list of tuples, where each tuple represents a
             combination of byte_range and writeable buffer in format -
             (`start_byte`, `bytes_to_read`, `writeable_buffer`). Buffer has
             to be provided by the user, and user has to make sure appropriate
             memory is available in the application to avoid out-of-memory crash.
 
-            If ``writeable_buffer`` has a ``write()`` method (e.g.
-            :class:`io.BytesIO`, an open file, or a custom stream), each
-            chunk is passed to ``writeable_buffer.write()`` as ``bytes``
-            (or as a ``memoryview`` when ``accepts_memoryview`` is True).
-            Otherwise, ``writeable_buffer`` must be a writable, C-contiguous
-            buffer supporting the buffer protocol (e.g. :class:`bytearray`
-            or a writable :class:`memoryview` slice) of at least
-            ``bytes_to_read`` bytes (with ``bytes_to_read > 0``), and the SDK
-            copies each chunk directly into it in place (straight from the
-            gRPC response buffer, without an intermediate ``bytes``, when the
-            zero-copy parser is enabled with
-            ``GCS_PYTHON_CLIENT_ZERO_COPY_BIDI_READ=1`` and the installed
-            ``google-crc32c`` accepts ``memoryview``). If fewer than
-            ``bytes_to_read`` bytes are available before end of object,
-            :exc:`BufferError` is raised.
-
             Special cases:
             if the value of `bytes_to_read` is 0, it'll be interpreted as
-            download all contents until the end of the file from `start_byte`
-            (requires a ``write()`` destination).
+            download all contents until the end of the file from `start_byte`.
             Examples:
                 * (0, 0, buffer) : downloads 0 to end , i.e. entire object.
                 * (100, 0, buffer) : downloads from 100 to end.
 
-        :type lock: Optional[asyncio.Lock]
+        :type lock: asyncio.Lock
         :param lock: (Deprecated) This parameter is deprecated and has no effect.
 
         :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
@@ -485,37 +394,9 @@ class AsyncMultiRangeDownloader:
 
         :type enable_checksum: bool
         :param enable_checksum: (Optional) If True, checksums are verified for downloaded data. Defaults to True.
-            Chunks of ``GCS_PYTHON_CLIENT_CRC32C_OFFLOAD_MIN_BYTES`` bytes or
-            more (default 1 MiB) are verified on a worker thread and written to
-            their buffer once the checksum matches; chunks still waiting are
-            discarded if the call is cancelled or a mismatch is found, and a
-            retry requests them again. Setting
-            ``GCS_PYTHON_CLIENT_CRC32C_OFFLOAD_MIN_BYTES=0`` verifies every
-            chunk inline.
-
-        :type accepts_memoryview: bool
-        :param accepts_memoryview: (Optional) If True, ``write()`` destinations
-            may receive each chunk as a read-only :class:`memoryview` of the
-            received gRPC message instead of ``bytes`` (only when the zero-copy
-            parser is enabled with ``GCS_PYTHON_CLIENT_ZERO_COPY_BIDI_READ=1``).
-            The view keeps that message (the whole response, which may also
-            carry other ranges' chunks) alive while the destination or the
-            SDK's most recently processed response references it; use
-            ``bytes(data)`` to keep the data without the message. Destinations
-            must still accept ``bytes``, which the generated parser produces.
-            Unlike buffer destinations (which raise :exc:`BufferError` on
-            short reads), ``write()`` destinations observe each chunk's length
-            and allow short reads clamped at end of object as well as
-            ``bytes_to_read=0``. No effect on buffer destinations. Defaults
-            to False.
 
         :raises ValueError: if the underlying bidi-GRPC stream is not open.
         :raises ValueError: if the length of read_ranges is more than 1000.
-        :raises ValueError: if a buffer destination is read-only, not
-            C-contiguous, smaller than ``bytes_to_read``, or used with
-            ``bytes_to_read <= 0``.
-        :raises BufferError: if fewer than ``bytes_to_read`` bytes are returned
-            for a buffer destination.
         :raises DataCorruption: if a checksum mismatch is detected while reading data.
 
         """
@@ -531,188 +412,136 @@ class AsyncMultiRangeDownloader:
         if not self._is_stream_open:
             raise ValueError("Underlying bidi-gRPC stream is not open")
 
-        async with self._trace_span(
-            "Storage.AsyncMultiRangeDownloader.downloadRanges",
-            attributes={"gcp.storage.range.count": len(read_ranges)},
-        ):
-            if retry_policy is None:
-                retry_policy = AsyncRetry(predicate=_is_read_retryable)
+        if retry_policy is None:
+            retry_policy = AsyncRetry(predicate=_is_read_retryable)
 
-            # Initialize Global State for Retry Strategy
-            download_states = {}
-            read_ids = set()
-            try:
-                for read_range in read_ranges:
-                    read_id = generate_random_56_bit_integer()
-                    # Unpack tuple into self-documenting variable names to improve readability.
-                    offset, length, user_buffer = read_range
+        # Initialize Global State for Retry Strategy
+        download_states = {}
+        for read_range in read_ranges:
+            read_id = generate_random_56_bit_integer()
+            # Unpack tuple into self-documenting variable names to improve readability.
+            offset, length, user_buffer = read_range
 
-                    # Heuristic to detect full object reads:
-                    # - Implicit full object read: start offset is 0 and length is 0 (read all).
-                    # - Explicit full object read: start offset is 0 and length matches the exact persisted size.
-                    is_full_object_read = (offset == 0 and length == 0) or (
-                        self.persisted_size is not None
-                        and offset == 0
-                        and length == self.persisted_size
-                    )
-                    download_states[read_id] = _DownloadState(
-                        initial_offset=offset,
-                        initial_length=length,
-                        user_buffer=_wrap_user_buffer(
-                            user_buffer, length, accepts_memoryview
-                        ),
-                        is_full_object_read=is_full_object_read,
-                    )
+            # Heuristic to detect full object reads:
+            # - Implicit full object read: start offset is 0 and length is 0 (read all).
+            # - Explicit full object read: start offset is 0 and length matches the exact persisted size.
+            is_full_object_read = (offset == 0 and length == 0) or (
+                self.persisted_size is not None
+                and offset == 0
+                and length == self.persisted_size
+            )
+            download_states[read_id] = _DownloadState(
+                initial_offset=offset,
+                initial_length=length,
+                user_buffer=user_buffer,
+                is_full_object_read=is_full_object_read,
+            )
 
-                initial_state = {
-                    "download_states": download_states,
-                    "read_handle": self.read_handle,
-                    "routing_token": None,
-                    "enable_checksum": enable_checksum,
-                    "full_obj_server_crc32c": self.full_obj_server_crc32c,
-                }
+        initial_state = {
+            "download_states": download_states,
+            "read_handle": self.read_handle,
+            "routing_token": None,
+            "enable_checksum": enable_checksum,
+            "full_obj_server_crc32c": self.full_obj_server_crc32c,
+        }
 
-                read_ids = set(download_states.keys())
-                queue = self._multiplexer.register(read_ids)
-                strategy = _ReadResumptionStrategy()
+        read_ids = set(download_states.keys())
+        queue = self._multiplexer.register(read_ids)
 
-                attempt_count = 0
-                last_broken_generation = None
+        try:
+            attempt_count = 0
+            last_broken_generation = None
 
-                def send_and_recv_via_multiplexer(
-                    requests: List[_storage_v2.ReadRange],
-                    state: Dict[str, Any],
-                ):
-                    async def generator():
-                        nonlocal attempt_count, last_broken_generation
-                        attempt_count += 1
+            def send_and_recv_via_multiplexer(
+                requests: List[_storage_v2.ReadRange],
+                state: Dict[str, Any],
+            ):
+                async def generator():
+                    nonlocal attempt_count, last_broken_generation
+                    attempt_count += 1
 
-                        if attempt_count > 1:
-                            logger.info(
-                                f"Resuming download (attempt {attempt_count}) for {len(requests)} ranges."
-                            )
-
-                        # Reopen stream if needed
-                        should_reopen = (
-                            attempt_count > 1 and last_broken_generation is not None
-                        ) or (attempt_count == 1 and metadata is not None)
-                        if should_reopen:
-                            broken_gen = (
-                                last_broken_generation
-                                if attempt_count > 1
-                                else self._multiplexer.stream_generation
-                            )
-                            stream_factory = self._create_stream_factory(
-                                state, metadata
-                            )
-                            await self._multiplexer.reopen_stream(
-                                broken_gen, stream_factory
-                            )
-
-                        stream_generation = self._multiplexer.stream_generation
-
-                        # Send Requests
-                        pending_read_ids = {r.read_id for r in requests}
-                        for i in range(
-                            0, len(requests), _MAX_READ_RANGES_PER_BIDI_READ_REQUEST
-                        ):
-                            batch = requests[
-                                i : i + _MAX_READ_RANGES_PER_BIDI_READ_REQUEST
-                            ]
-                            try:
-                                await self._multiplexer.send(
-                                    _storage_v2.BidiReadObjectRequest(read_ranges=batch)
-                                )
-                            except Exception:
-                                last_broken_generation = stream_generation
-                                raise
-
-                        # Receive Responses
-                        while pending_read_ids:
-                            item = await queue.get()
-
-                            if isinstance(item, _StreamEnd):
-                                if pending_read_ids:
-                                    last_broken_generation = stream_generation
-                                    raise exceptions.ServiceUnavailable(
-                                        "Stream ended with pending read_ids"
-                                    )
-                                break
-
-                            if isinstance(item, _StreamError):
-                                if item.generation < stream_generation:
-                                    continue  # stale error, skip
-                                last_broken_generation = item.generation
-                                raise item.exception
-
-                            # Track completion
-                            if item.object_data_ranges:
-                                for data_range in item.object_data_ranges:
-                                    if data_range.range_end:
-                                        pending_read_ids.discard(
-                                            data_range.read_range.read_id
-                                        )
-                            yield item
-                            # The strategy has consumed `item` by now: write the
-                            # chunks whose checksums are done, and keep the
-                            # backlog bounded.
-                            await strategy.verify_pending_checksums(
-                                state, _CRC32C_MAX_PENDING
-                            )
-
-                        # Write (or reject) every held chunk before the attempt
-                        # ends, so a mismatch is raised inside the retry loop,
-                        # as an inline one is.
-                        await strategy.verify_pending_checksums(state)
-
-                    return generator()
-
-                retry_manager = _BidiStreamRetryManager(
-                    strategy, send_and_recv_via_multiplexer
-                )
-
-                try:
-                    try:
-                        await retry_manager.execute(initial_state, retry_policy)
-                    except DataCorruption:
-                        raise
-                    except Exception:
-                        # Chunks received before the stream error still have
-                        # in-flight checksum futures in initial_state. Verify them
-                        # before raising the stream error so an earlier corrupt
-                        # chunk raises DataCorruption (matching inline verification)
-                        # and valid chunks already received are written.
-                        await strategy.verify_pending_checksums(initial_state)
-                        raise
-                    await strategy.verify_pending_checksums(initial_state)
-                except DataCorruption:
-                    if self.is_stream_open:
-                        await self.close()
-                    raise
-                finally:
-                    # Drop chunks still held, e.g. after cancellation.
-                    strategy.discard_pending_checksums(initial_state)
-
-                if initial_state.get("read_handle"):
-                    self.read_handle = initial_state["read_handle"]
-
-                for download_state in download_states.values():
-                    if (
-                        isinstance(download_state.user_buffer, _BufferWriter)
-                        and download_state.bytes_written
-                        != download_state.initial_length
-                    ):
-                        raise BufferError(
-                            f"Buffer destination expected {download_state.initial_length} "
-                            f"bytes at offset {download_state.initial_offset}, got "
-                            f"{download_state.bytes_written}"
+                    if attempt_count > 1:
+                        logger.info(
+                            f"Resuming download (attempt {attempt_count}) for {len(requests)} ranges."
                         )
-            finally:
-                if self._multiplexer is not None:
-                    self._multiplexer.unregister(read_ids)
-                for download_state in download_states.values():
-                    if isinstance(download_state.user_buffer, _BufferWriter):
-                        download_state.user_buffer.close()
+
+                    # Reopen stream if needed
+                    should_reopen = (
+                        attempt_count > 1 and last_broken_generation is not None
+                    ) or (attempt_count == 1 and metadata is not None)
+                    if should_reopen:
+                        broken_gen = (
+                            last_broken_generation
+                            if attempt_count > 1
+                            else self._multiplexer.stream_generation
+                        )
+                        stream_factory = self._create_stream_factory(state, metadata)
+                        await self._multiplexer.reopen_stream(
+                            broken_gen, stream_factory
+                        )
+
+                    stream_generation = self._multiplexer.stream_generation
+
+                    # Send Requests
+                    pending_read_ids = {r.read_id for r in requests}
+                    for i in range(
+                        0, len(requests), _MAX_READ_RANGES_PER_BIDI_READ_REQUEST
+                    ):
+                        batch = requests[i : i + _MAX_READ_RANGES_PER_BIDI_READ_REQUEST]
+                        try:
+                            await self._multiplexer.send(
+                                _storage_v2.BidiReadObjectRequest(read_ranges=batch)
+                            )
+                        except Exception:
+                            last_broken_generation = stream_generation
+                            raise
+
+                    # Receive Responses
+                    while pending_read_ids:
+                        item = await queue.get()
+
+                        if isinstance(item, _StreamEnd):
+                            if pending_read_ids:
+                                last_broken_generation = stream_generation
+                                raise exceptions.ServiceUnavailable(
+                                    "Stream ended with pending read_ids"
+                                )
+                            break
+
+                        if isinstance(item, _StreamError):
+                            if item.generation < stream_generation:
+                                continue  # stale error, skip
+                            last_broken_generation = item.generation
+                            raise item.exception
+
+                        # Track completion
+                        if item.object_data_ranges:
+                            for data_range in item.object_data_ranges:
+                                if data_range.range_end:
+                                    pending_read_ids.discard(
+                                        data_range.read_range.read_id
+                                    )
+                        yield item
+
+                return generator()
+
+            strategy = _ReadResumptionStrategy()
+            retry_manager = _BidiStreamRetryManager(
+                strategy, send_and_recv_via_multiplexer
+            )
+
+            try:
+                await retry_manager.execute(initial_state, retry_policy)
+            except DataCorruption:
+                if self.is_stream_open:
+                    await self.close()
+                raise
+
+            if initial_state.get("read_handle"):
+                self.read_handle = initial_state["read_handle"]
+        finally:
+            if self._multiplexer is not None:
+                self._multiplexer.unregister(read_ids)
 
     async def close(self):
         """
@@ -721,18 +550,17 @@ class AsyncMultiRangeDownloader:
         if not self._is_stream_open:
             raise ValueError("Underlying bidi-gRPC stream is not open")
 
-        async with self._trace_span("Storage.AsyncMultiRangeDownloader.close"):
-            if self._multiplexer:
-                await self._multiplexer.close()
-                self._multiplexer = None
+        if self._multiplexer:
+            await self._multiplexer.close()
+            self._multiplexer = None
 
-            if self.read_obj_str:
-                try:
-                    await self.read_obj_str.close()
-                except (asyncio.CancelledError, exceptions.GoogleAPICallError):
-                    pass
-            self.read_obj_str = None
-            self._is_stream_open = False
+        if self.read_obj_str:
+            try:
+                await self.read_obj_str.close()
+            except (asyncio.CancelledError, exceptions.GoogleAPICallError):
+                pass
+        self.read_obj_str = None
+        self._is_stream_open = False
 
     @property
     def is_stream_open(self) -> bool:

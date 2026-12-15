@@ -40,6 +40,8 @@ from google.apps.chat_v1.types import (
     space_notification_setting,
     space_read_state,
     space_setup,
+    stream_message,
+    thread,
     thread_read_state,
 )
 from google.apps.chat_v1.types import availability as gc_availability
@@ -53,6 +55,9 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import stream_message as gc_stream_message
+from google.apps.chat_v1.types import thread as gc_thread
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
@@ -308,6 +313,76 @@ class ChatServiceTransport(abc.ABC):
             ),
             self.search_messages: gapic_v1.method.wrap_method(
                 self.search_messages,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.create_stream_message: gapic_v1.method.wrap_method(
+                self.create_stream_message,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.append_stream_message_content: gapic_v1.method.wrap_method(
+                self.append_stream_message_content,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.update_stream_message: gapic_v1.method.wrap_method(
+                self.update_stream_message,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.commit_stream_message: gapic_v1.method.wrap_method(
+                self.commit_stream_message,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.delete_stream_message: gapic_v1.method.wrap_method(
+                self.delete_stream_message,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -671,8 +746,64 @@ class ChatServiceTransport(abc.ABC):
                 default_timeout=30.0,
                 client_info=client_info,
             ),
+            self.update_thread_read_state: gapic_v1.method.wrap_method(
+                self.update_thread_read_state,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
             self.get_thread_read_state: gapic_v1.method.wrap_method(
                 self.get_thread_read_state,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.get_thread: gapic_v1.method.wrap_method(
+                self.get_thread,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.update_thread: gapic_v1.method.wrap_method(
+                self.update_thread,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.list_threads: gapic_v1.method.wrap_method(
+                self.list_threads,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -1011,6 +1142,58 @@ class ChatServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def create_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.CreateStreamMessageRequest],
+        Union[
+            gc_stream_message.StreamMessage, Awaitable[gc_stream_message.StreamMessage]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def append_stream_message_content(
+        self,
+    ) -> Callable[
+        [stream_message.AppendStreamMessageContentRequest],
+        Union[stream_message.StreamMessage, Awaitable[stream_message.StreamMessage]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.UpdateStreamMessageRequest],
+        Union[
+            gc_stream_message.StreamMessage, Awaitable[gc_stream_message.StreamMessage]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def commit_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.CommitStreamMessageRequest],
+        Union[
+            stream_message.CommitStreamMessageResponse,
+            Awaitable[stream_message.CommitStreamMessageResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.DeleteStreamMessageRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def get_attachment(
         self,
     ) -> Callable[
@@ -1265,6 +1448,18 @@ class ChatServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        Union[
+            gc_thread_read_state.ThreadReadState,
+            Awaitable[gc_thread_read_state.ThreadReadState],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -1273,6 +1468,32 @@ class ChatServiceTransport(abc.ABC):
             thread_read_state.ThreadReadState,
             Awaitable[thread_read_state.ThreadReadState],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_thread(
+        self,
+    ) -> Callable[
+        [thread.GetThreadRequest], Union[message.Thread, Awaitable[message.Thread]]
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_thread(
+        self,
+    ) -> Callable[
+        [gc_thread.UpdateThreadRequest],
+        Union[message.Thread, Awaitable[message.Thread]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_threads(
+        self,
+    ) -> Callable[
+        [thread.ListThreadsRequest],
+        Union[thread.ListThreadsResponse, Awaitable[thread.ListThreadsResponse]],
     ]:
         raise NotImplementedError()
 

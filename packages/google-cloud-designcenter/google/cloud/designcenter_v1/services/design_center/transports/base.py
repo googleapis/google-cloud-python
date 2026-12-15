@@ -584,6 +584,20 @@ class DesignCenterTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.fetch_shared_template_revision_assessment_report: gapic_v1.method.wrap_method(
+                self.fetch_shared_template_revision_assessment_report,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
             self.create_catalog_template_revision: gapic_v1.method.wrap_method(
                 self.create_catalog_template_revision,
                 default_timeout=60.0,
@@ -605,6 +619,20 @@ class DesignCenterTransport(abc.ABC):
             ),
             self.list_catalog_template_revisions: gapic_v1.method.wrap_method(
                 self.list_catalog_template_revisions,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.fetch_catalog_template_revision_assessment_report: gapic_v1.method.wrap_method(
+                self.fetch_catalog_template_revision_assessment_report,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -1387,6 +1415,20 @@ class DesignCenterTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def fetch_shared_template_revision_assessment_report(
+        self,
+    ) -> Callable[
+        [sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest],
+        Union[
+            sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse,
+            Awaitable[
+                sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse
+            ],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def create_catalog_template_revision(
         self,
     ) -> Callable[
@@ -1415,6 +1457,22 @@ class DesignCenterTransport(abc.ABC):
         Union[
             catalog_management_messages.ListCatalogTemplateRevisionsResponse,
             Awaitable[catalog_management_messages.ListCatalogTemplateRevisionsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def fetch_catalog_template_revision_assessment_report(
+        self,
+    ) -> Callable[
+        [
+            catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest
+        ],
+        Union[
+            catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse,
+            Awaitable[
+                catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse
+            ],
         ],
     ]:
         raise NotImplementedError()

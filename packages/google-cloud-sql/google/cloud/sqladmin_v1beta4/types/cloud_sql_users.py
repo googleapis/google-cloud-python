@@ -33,6 +33,7 @@ __protobuf__ = proto.module(
         "PasswordStatus",
         "User",
         "SqlServerUserDetails",
+        "SqlServerUserPasswordPolicy",
         "UsersListResponse",
     },
 )
@@ -560,6 +561,12 @@ class SqlServerUserDetails(proto.Message):
             Indicates if the user has been disabled.
         server_roles (MutableSequence[str]):
             Indicates the server roles for this user.
+        password_policy (google.cloud.sqladmin_v1beta4.types.SqlServerUserPasswordPolicy):
+            Optional. Lists the password policy boolean
+            flags for this user. This includes flags to
+            enable or disable password policy and password
+            expiration rules configured on the Cloud SQL for
+            SQL Server instance.
     """
 
     disabled: bool = proto.Field(
@@ -569,6 +576,53 @@ class SqlServerUserDetails(proto.Message):
     server_roles: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=2,
+    )
+    password_policy: "SqlServerUserPasswordPolicy" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message="SqlServerUserPasswordPolicy",
+    )
+
+
+class SqlServerUserPasswordPolicy(proto.Message):
+    r"""Represents password policy boolean flags for a SQL Server
+    login that control whether instance-level password policy and
+    expiration rules apply to this user.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        check_policy (bool):
+            Optional. Indicates whether the SQL Server ``CHECK_POLICY``
+            policy is enforced for this login. If set to ``true``, the
+            login follows the custom password policy configured on the
+            instance (or the default policy if no custom policy is
+            configured). If set to ``false``, password policy rules are
+            ignored for this login.
+
+            This field is a member of `oneof`_ ``_check_policy``.
+        check_expiry (bool):
+            Optional. Indicates whether the SQL Server
+            ``CHECK_EXPIRATION`` policy is enforced for this login. If
+            set to ``true``, the login follows the password expiration
+            rules configured on the instance, and the password
+            periodically expires, requiring the user to change it to
+            maintain access. If set to ``false``, expiration rules are
+            ignored for this login.
+
+            This field is a member of `oneof`_ ``_check_expiry``.
+    """
+
+    check_policy: bool = proto.Field(
+        proto.BOOL,
+        number=1,
+        optional=True,
+    )
+    check_expiry: bool = proto.Field(
+        proto.BOOL,
+        number=2,
+        optional=True,
     )
 
 

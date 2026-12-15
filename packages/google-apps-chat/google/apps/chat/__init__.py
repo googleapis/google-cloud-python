@@ -55,8 +55,12 @@ from google.apps.chat_v1.types.availability import (
     MarkAsDoNotDisturbRequest,
     UpdateAvailabilityRequest,
 )
+from google.apps.chat_v1.types.citation import Citation
+from google.apps.chat_v1.types.cited_source import CitedSource
 from google.apps.chat_v1.types.contextual_addon import ContextualAddOnMarkup
 from google.apps.chat_v1.types.deletion_metadata import DeletionMetadata
+from google.apps.chat_v1.types.elements import Elements
+from google.apps.chat_v1.types.elements_common import ElementsImage
 from google.apps.chat_v1.types.event_payload import (
     MembershipBatchCreatedEventData,
     MembershipBatchDeletedEventData,
@@ -79,6 +83,7 @@ from google.apps.chat_v1.types.event_payload import (
 )
 from google.apps.chat_v1.types.group import Group
 from google.apps.chat_v1.types.history_state import HistoryState
+from google.apps.chat_v1.types.icon import Icon
 from google.apps.chat_v1.types.markup_syntax import MarkupSyntax
 from google.apps.chat_v1.types.matched_url import MatchedUrl
 from google.apps.chat_v1.types.membership import (
@@ -113,6 +118,7 @@ from google.apps.chat_v1.types.message import (
     SearchMessagesRequest,
     SearchMessagesResponse,
     Thread,
+    ThreadMetadata,
     UpdateMessageRequest,
 )
 from google.apps.chat_v1.types.message_pin import (
@@ -187,9 +193,29 @@ from google.apps.chat_v1.types.space_read_state import (
     UpdateSpaceReadStateRequest,
 )
 from google.apps.chat_v1.types.space_setup import SetUpSpaceRequest
+from google.apps.chat_v1.types.step import Step
+from google.apps.chat_v1.types.steps import Steps
+from google.apps.chat_v1.types.stream_message import (
+    AppendStreamMessageContentRequest,
+    CommitStreamMessageRequest,
+    CommitStreamMessageResponse,
+    CreateStreamMessageRequest,
+    DeleteStreamMessageRequest,
+    StreamContentChunk,
+    StreamMessage,
+    UpdateStreamMessageRequest,
+)
+from google.apps.chat_v1.types.system_command_metadata import SystemCommandMetadata
+from google.apps.chat_v1.types.thread import (
+    GetThreadRequest,
+    ListThreadsRequest,
+    ListThreadsResponse,
+    UpdateThreadRequest,
+)
 from google.apps.chat_v1.types.thread_read_state import (
     GetThreadReadStateRequest,
     ThreadReadState,
+    UpdateThreadReadStateRequest,
 )
 from google.apps.chat_v1.types.user import User
 from google.apps.chat_v1.types.widgets import WidgetMarkup
@@ -224,8 +250,12 @@ __all__ = (
     "MarkAsAwayRequest",
     "MarkAsDoNotDisturbRequest",
     "UpdateAvailabilityRequest",
+    "Citation",
+    "CitedSource",
     "ContextualAddOnMarkup",
     "DeletionMetadata",
+    "Elements",
+    "ElementsImage",
     "MembershipBatchCreatedEventData",
     "MembershipBatchDeletedEventData",
     "MembershipBatchUpdatedEventData",
@@ -246,6 +276,7 @@ __all__ = (
     "SpaceUpdatedEventData",
     "Group",
     "HistoryState",
+    "Icon",
     "MarkupSyntax",
     "MatchedUrl",
     "CreateMembershipRequest",
@@ -277,6 +308,7 @@ __all__ = (
     "SearchMessagesRequest",
     "SearchMessagesResponse",
     "Thread",
+    "ThreadMetadata",
     "UpdateMessageRequest",
     "CreateMessagePinRequest",
     "DeleteMessagePinRequest",
@@ -336,8 +368,24 @@ __all__ = (
     "SpaceReadState",
     "UpdateSpaceReadStateRequest",
     "SetUpSpaceRequest",
+    "Step",
+    "Steps",
+    "AppendStreamMessageContentRequest",
+    "CommitStreamMessageRequest",
+    "CommitStreamMessageResponse",
+    "CreateStreamMessageRequest",
+    "DeleteStreamMessageRequest",
+    "StreamContentChunk",
+    "StreamMessage",
+    "UpdateStreamMessageRequest",
+    "SystemCommandMetadata",
+    "GetThreadRequest",
+    "ListThreadsRequest",
+    "ListThreadsResponse",
+    "UpdateThreadRequest",
     "GetThreadReadStateRequest",
     "ThreadReadState",
+    "UpdateThreadReadStateRequest",
     "User",
     "WidgetMarkup",
 )

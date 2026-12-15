@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/bigquery-magics/#history
 
+## [0.15.3](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.2...bigquery-magics-v0.15.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **bigquery-magics:** fix escaped character regex in lexer ([#19309](https://github.com/googleapis/google-cloud-python/issues/19309)) ([f67ea90](https://github.com/googleapis/google-cloud-python/commit/f67ea90207ca45f282d22d1c5a707e1ecddedf88))
+
 ## [0.15.2](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.1...bigquery-magics-v0.15.2) (2026-10-23)
 
 

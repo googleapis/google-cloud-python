@@ -2722,7 +2722,6 @@ def test_get_placement_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = placement_messages.Placement(
             name="name_value",
-            placement_id=1253,
             display_name="display_name_value",
             description="description_value",
             placement_code="placement_code_value",
@@ -2745,7 +2744,6 @@ def test_get_placement_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, placement_messages.Placement)
     assert response.name == "name_value"
-    assert response.placement_id == 1253
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.placement_code == "placement_code_value"
@@ -3000,7 +2998,6 @@ def test_create_placement_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["placement"] = {
         "name": "name_value",
-        "placement_id": 1253,
         "display_name": "display_name_value",
         "description": "description_value",
         "placement_code": "placement_code_value",
@@ -3082,7 +3079,6 @@ def test_create_placement_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = placement_messages.Placement(
             name="name_value",
-            placement_id=1253,
             display_name="display_name_value",
             description="description_value",
             placement_code="placement_code_value",
@@ -3105,7 +3101,6 @@ def test_create_placement_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, placement_messages.Placement)
     assert response.name == "name_value"
-    assert response.placement_id == 1253
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.placement_code == "placement_code_value"
@@ -3222,7 +3217,6 @@ def test_update_placement_rest_call_success(request_type):
     request_init = {"placement": {"name": "networks/sample1/placements/sample2"}}
     request_init["placement"] = {
         "name": "networks/sample1/placements/sample2",
-        "placement_id": 1253,
         "display_name": "display_name_value",
         "description": "description_value",
         "placement_code": "placement_code_value",
@@ -3304,7 +3298,6 @@ def test_update_placement_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = placement_messages.Placement(
             name="name_value",
-            placement_id=1253,
             display_name="display_name_value",
             description="description_value",
             placement_code="placement_code_value",
@@ -3327,7 +3320,6 @@ def test_update_placement_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, placement_messages.Placement)
     assert response.name == "name_value"
-    assert response.placement_id == 1253
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.placement_code == "placement_code_value"

@@ -187,11 +187,6 @@ class ChildPublisherServiceTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
-            self.batch_reject_child_publishers: gapic_v1.method.wrap_method(
-                self.batch_reject_child_publishers,
-                default_timeout=None,
-                client_info=client_info,
-            ),
             self.batch_withdraw_child_publishers: gapic_v1.method.wrap_method(
                 self.batch_withdraw_child_publishers,
                 default_timeout=None,
@@ -314,18 +309,6 @@ class ChildPublisherServiceTransport(abc.ABC):
             Awaitable[
                 child_publisher_service.BatchRenegotiateChildPublisherAgreementsResponse
             ],
-        ],
-    ]:
-        raise NotImplementedError()
-
-    @property
-    def batch_reject_child_publishers(
-        self,
-    ) -> Callable[
-        [child_publisher_service.BatchRejectChildPublishersRequest],
-        Union[
-            child_publisher_service.BatchRejectChildPublishersResponse,
-            Awaitable[child_publisher_service.BatchRejectChildPublishersResponse],
         ],
     ]:
         raise NotImplementedError()

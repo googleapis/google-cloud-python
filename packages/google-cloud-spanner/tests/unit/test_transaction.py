@@ -142,6 +142,30 @@ class TestTransaction(OpenTelemetryBase):
 
         self.assertFalse(transaction.rolled_back)
 
+    def test_ctor_previous_transaction_id_multiplexed_and_regular(self):
+        database = _Database()
+        cases = [
+            (True, TRANSACTION_ID, TRANSACTION_ID),
+            (True, b"", b""),
+            (True, None, b""),
+            (False, TRANSACTION_ID, b""),
+        ]
+        for is_multiplexed, previous_id, expected_id in cases:
+            with self.subTest(is_multiplexed=is_multiplexed, previous_id=previous_id):
+                session = _Session(database)
+                session.is_multiplexed = is_multiplexed
+                transaction = Transaction(
+                    session=session, _previous_transaction_id=previous_id
+                )
+                options = transaction._build_transaction_options_pb()
+                self.assertEqual(
+                    options.read_write.multiplexed_session_previous_transaction_id,
+                    expected_id,
+                )
+
+        with self.assertRaisesRegex(TypeError, r"positional arguments"):
+            Transaction(_Session(database), None, TRANSACTION_ID)
+
     def test_begin_already_rolled_back(self):
         session = _Session()
         transaction = self._make_one(session)
@@ -549,6 +573,8 @@ class TestTransaction(OpenTelemetryBase):
             begin_transaction.assert_called_once_with(
                 request=expected_begin_transaction_request,
                 metadata=expected_begin_metadata,
+                retry=None,
+                timeout=None,
             )
 
         # Verify commit API call(s).
