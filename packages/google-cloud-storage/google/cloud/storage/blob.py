@@ -38,6 +38,7 @@ from google.cloud._helpers import (
 from google.cloud.exceptions import NotFound
 
 from google.cloud import exceptions
+from google.cloud.storage import _opentelemetry_metrics
 from google.cloud.storage._helpers import (
     _API_VERSION,
     _SUPPRESS_BODY_SIZE,
@@ -1168,7 +1169,11 @@ class Blob(_PropertyMixin):
             if recorder is not None:
                 received = getattr(download, "_bytes_downloaded", 0)
                 if isinstance(received, int) and not isinstance(received, bool):
-                    recorder.record_response_body_size(received, operation="ReadObject")
+                    _opentelemetry_metrics.record_safely(
+                        recorder.record_response_body_size,
+                        received,
+                        operation="ReadObject",
+                    )
 
     def download_to_file(
         self,
@@ -2145,8 +2150,10 @@ class Blob(_PropertyMixin):
             if not _SUPPRESS_BODY_SIZE.get():
                 recorder = _media_request_helpers.resolve_transport_recorder(transport)
                 if recorder is not None:
-                    recorder.record_request_body_size(
-                        len(data), operation="WriteObject"
+                    _opentelemetry_metrics.record_safely(
+                        recorder.record_request_body_size,
+                        len(data),
+                        operation="WriteObject",
                     )
 
             return response
@@ -2562,8 +2569,10 @@ class Blob(_PropertyMixin):
                 if recorder is not None:
                     uploaded = getattr(upload, "bytes_uploaded", 0)
                     if isinstance(uploaded, int) and not isinstance(uploaded, bool):
-                        recorder.record_request_body_size(
-                            uploaded, operation="WriteObject"
+                        _opentelemetry_metrics.record_safely(
+                            recorder.record_request_body_size,
+                            uploaded,
+                            operation="WriteObject",
                         )
             return response
 
