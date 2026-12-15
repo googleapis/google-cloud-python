@@ -613,3 +613,38 @@ class Test__build_label_filter(unittest.TestCase):
         actual = self._call_fut("resource", resource_type_suffix="-foo")
         expected = 'resource.type = ends_with("-foo")'
         self.assertEqual(actual, expected)
+
+    def test_resource_type_fullmatch(self):
+        actual = self._call_fut("resource", resource_type_fullmatch="gce_.*")
+        expected = 'resource.type = monitoring.regex.full_match("gce_.*")'
+        self.assertEqual(actual, expected)
+
+    def test_metric_label_fullmatch(self):
+        actual = self._call_fut("metric", instance_name_fullmatch="web-[0-9]+")
+        expected = (
+            'metric.label.instance_name = monitoring.regex.full_match("web-[0-9]+")'
+        )
+        self.assertEqual(actual, expected)
+
+    def test_resource_label_fullmatch_and_literal(self):
+        actual = self._call_fut(
+            "resource",
+            function_name='monitoring.regex.full_match(".*-something-.*")',
+            region="europe-west1",
+        )
+        expected = (
+            'resource.label.function_name = monitoring.regex.full_match(".*-something-.*")'
+            ' AND resource.label.region = "europe-west1"'
+        )
+        self.assertEqual(actual, expected)
+
+    def test_unclosed_full_match_stays_quoted(self):
+        actual = self._call_fut(
+            "resource",
+            function_name='monitoring.regex.full_match(".*") OR resource.type = "foo"',
+        )
+        expected = (
+            "resource.label.function_name = "
+            '"monitoring.regex.full_match(".*") OR resource.type = "foo""'
+        )
+        self.assertEqual(actual, expected)
