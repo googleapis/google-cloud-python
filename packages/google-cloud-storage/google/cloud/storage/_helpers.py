@@ -137,13 +137,13 @@ def _start_storage_operation(client, client_method, operation):
         return
 
     effective_method = _CLIENT_METHOD_OVERRIDE.get() or client_method
-    rec_token = _ACTIVE_METRICS_RECORDER.set(recorder)
     op_cm = _opentelemetry_metrics.start_operation(
         recorder=recorder,
         client_method=effective_method,
         operation=operation,
     )
     state = op_cm.__enter__()
+    rec_token = _ACTIVE_METRICS_RECORDER.set(recorder)
     exc_info = (None, None, None)
     try:
         yield state

@@ -681,7 +681,7 @@ def test_metrics_recording_errors_do_not_abort_or_mask_gcs_calls():
                     method="GET", path="/b/missing", retry=None
                 )
 
-        # 3. Retried api_request without active operation still retries on 503
+        # 3. Retried api_request without and with active operation still retries on 503
         session.request.side_effect = [
             _json_response({"error": {"message": "503"}}, status_code=503),
             _json_response({"name": "my-bucket"}, status_code=200),
@@ -691,6 +691,18 @@ def test_metrics_recording_errors_do_not_abort_or_mask_gcs_calls():
             method="GET", path="/b/my-bucket", retry=fast_retry
         )
         assert resp_retried["name"] == "my-bucket"
+
+        session.request.side_effect = [
+            _json_response({"error": {"message": "503"}}, status_code=503),
+            _json_response({"name": "my-bucket"}, status_code=200),
+        ]
+        with _helpers._start_storage_operation(
+            client, "storage.Client.get_bucket", "GetBucket"
+        ):
+            resp_retried_op = client._connection.api_request(
+                method="GET", path="/b/my-bucket", retry=fast_retry
+            )
+        assert resp_retried_op["name"] == "my-bucket"
 
         # 4. Direct _make_request preserves both success and ConnectionError
         session.request.side_effect = None
@@ -707,6 +719,61 @@ def test_metrics_recording_errors_do_not_abort_or_mask_gcs_calls():
             )
     finally:
         client.close()
+
+
+def test_retry_on_error_direct_make_request_records_independently(metrics_env):
+    client, session, reader = metrics_env
+    conn = client._connection
+
+    session.request.side_effect = [
+        _json_response({"error": {"message": "503"}}, status_code=503),
+        _json_response({"batch": "ok"}, status_code=200),
+        _json_response({"name": "my-bucket"}, status_code=200),
+    ]
+
+    def _on_error(_exc):
+        resp = conn._make_request(
+            "POST", "https://storage.googleapis.com/batch/storage/v1"
+        )
+        assert resp.status_code == 200
+
+    fast_retry = retry.Retry(
+        initial=0.001, maximum=0.002, deadline=5.0, on_error=_on_error
+    )
+    result = conn.api_request(method="GET", path="/b/my-bucket", retry=fast_retry)
+    assert result["name"] == "my-bucket"
+
+    pts = _collect_metrics(reader)
+    templates = [
+        p.attributes["url.template"] for p in pts["http.client.request.duration"]
+    ]
+    assert "/batch/storage/v1" in templates
+    assert "/storage/v1/b/{bucket}" in templates
+    assert sum(p.value for p in pts["gcp.storage.client.attempts"]) == 3
+    assert sum(p.count for p in pts["gcp.storage.client.ttfb"]) == 3
+    assert sum(p.value for p in pts["gcp.storage.client.retries"]) == 1
+
+
+def test_start_storage_operation_does_not_leak_recorder_if_enter_fails(metrics_env):
+    client, _session, _reader = metrics_env
+
+    class _FailingEnterCM:
+        def __enter__(self):
+            raise RuntimeError("enter failed")
+
+        def __exit__(self, *args):
+            return False  # pragma: NO COVER
+
+    with mock.patch.object(
+        _opentelemetry_metrics, "start_operation", return_value=_FailingEnterCM()
+    ):
+        with pytest.raises(RuntimeError, match="enter failed"):
+            with _helpers._start_storage_operation(
+                client, "storage.Client.get_bucket", "GetBucket"
+            ):
+                pass  # pragma: NO COVER
+
+    assert _helpers._ACTIVE_METRICS_RECORDER.get() is None
 
 
 def test_client_validates_enable_metrics_before_adc():

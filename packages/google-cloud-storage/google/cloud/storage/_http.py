@@ -260,7 +260,11 @@ class Connection(_http.JSONConnection):
                 _LAST_ATTEMPT_RESPONSE.set(None)
                 attempt_start = time.perf_counter()
                 try:
-                    result = base_call()
+                    in_api_token = _IN_API_REQUEST.set(True)
+                    try:
+                        result = base_call()
+                    finally:
+                        _IN_API_REQUEST.reset(in_api_token)
                 except BaseException as exc:
                     duration = time.perf_counter() - attempt_start
                     stashed = _LAST_ATTEMPT_RESPONSE.get()
@@ -345,7 +349,6 @@ class Connection(_http.JSONConnection):
                     pass
                 if retry:
                     call = retry(call)
-            in_api_token = _IN_API_REQUEST.set(True) if recorder is not None else None
             try:
                 return call()
             except (NotFound, api_exceptions.NotFound):
@@ -368,8 +371,7 @@ class Connection(_http.JSONConnection):
                             )
                 raise
             finally:
-                if in_api_token is not None:
-                    _IN_API_REQUEST.reset(in_api_token)
+                if recorder is not None:
                     _LAST_ATTEMPT_RESPONSE.set(None)
                     current_op = _opentelemetry_metrics.get_current_operation()
                     if current_op is not None:
