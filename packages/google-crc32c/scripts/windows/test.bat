@@ -17,7 +17,7 @@
 
 set PYTHON_VERSION=%1
 if "%PYTHON_VERSION%"=="" (
-  echo "Python version was not provided, using Python 3.11"
+  echo "Python version was not provided, using Lowest Python supported"
   set PYTHON_VERSION=3.11
 )
 
