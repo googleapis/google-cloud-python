@@ -125,7 +125,7 @@ class Connection(_http.JSONConnection):
                         metrics_exc,
                     )
                 _opentelemetry_metrics.record_http_server_unreached(
-                    recorder, None, error_type
+                    recorder, None, error_type, exc=exc
                 )
                 raise
 
@@ -224,6 +224,7 @@ class Connection(_http.JSONConnection):
                 ttfb_dur=None,
                 response=None,
                 response_known=True,
+                exc=None,
             ):
                 nonlocal last_failure_error_type
                 if ttfb_dur is not None:
@@ -268,7 +269,7 @@ class Connection(_http.JSONConnection):
                 # going through ``_make_request``, so its headers were not seen.
                 if response_known:
                     _opentelemetry_metrics.record_http_server_unreached(
-                        recorder, response, error_type
+                        recorder, response, error_type, exc=exc
                     )
 
             def _timed_attempt():
@@ -316,6 +317,7 @@ class Connection(_http.JSONConnection):
                         error_type=err_type,
                         ttfb_dur=ttfb_to_record,
                         response=resp,
+                        exc=exc,
                     )
                     raise
 
