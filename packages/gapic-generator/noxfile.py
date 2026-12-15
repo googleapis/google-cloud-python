@@ -820,6 +820,8 @@ def docs(session):
     )
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
+    # Use pure-Python protobuf during autodoc to avoid absl::log_internal::SetTimeZone()
+    # double-initialization SIGABRT on Python 3.15.
     session.run(
         "sphinx-build",
         "-W",  # warnings as errors
@@ -832,6 +834,7 @@ def docs(session):
         # paths to build:
         os.path.join("docs", ""),
         os.path.join("docs", "_build", "html", ""),
+        env={"PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": "python"},
     )
 
 
