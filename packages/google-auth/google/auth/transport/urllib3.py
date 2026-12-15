@@ -475,8 +475,10 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
         response. The certificate check and the channel reconfiguration run
         while holding ``_mtls_reauth_lock``. When several threads receive a 401
         response at the same time, only the first one reads the current
-        certificate and replaces the pool manager. The other threads see that
-        the channel has already been reconfigured and reuse it.
+        certificate and replaces the pool manager. Waiting threads reuse the
+        reconfigured channel or skip the check if another thread already ran
+        it while they waited (including when that check failed or found no
+        certificate change).
 
         Args:
             cert_at_request (Optional[bytes]): The cached client certificate at

@@ -32,6 +32,10 @@ from urllib.parse import urlsplit
 
 from google.auth import _agent_identity_utils, _cloud_sdk, environment_vars, exceptions
 
+# Keep cryptography imports lazy inside helper functions rather than at module
+# top level: callers such as gcloud import _mtls_helper on startup in
+# environments where cryptography is optional.
+
 CONTEXT_AWARE_METADATA_PATH = "~/.secureConnect/context_aware_metadata.json"
 
 # Default gcloud config path, to be used with path.expanduser for cross-platform compatibility.

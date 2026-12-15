@@ -17,6 +17,7 @@ import inspect
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from unittest import mock
@@ -1009,6 +1010,19 @@ class TestReadCertAndKeyFile(object):
                 pytest.private_key_bytes,
             )
         mock_sleep.assert_not_called()
+
+    def test_import_without_cryptography(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.modules['cryptography'] = None; "
+                "import google.auth.transport._mtls_helper",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
 
     @pytest.mark.skipif(
         not _mtls_helper._get_key_match_load_kwargs(),

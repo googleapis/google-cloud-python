@@ -1719,9 +1719,13 @@ class TestAuthorizedSession(object):
         assert new_auth_adapter is not old_auth_adapter
         assert not authed_session._mtls_reauth_lock.locked()
 
+    @pytest.mark.parametrize(
+        "check_outcome",
+        ["failed_check", "unchanged_cert"],
+    )
     @mock.patch.object(requests.adapters.HTTPAdapter, "send", autospec=True)
-    def test_concurrent_unauthorized_responses_failed_cert_check_runs_once(
-        self, mock_send
+    def test_concurrent_unauthorized_responses_non_rotating_cert_check_runs_once(
+        self, mock_send, check_outcome
     ):
         num_threads = 5
         old_cert = b"old_cert"
@@ -1760,7 +1764,9 @@ class TestAuthorizedSession(object):
 
         def check_params(cached_cert):
             assert all_queued.wait(timeout=10)
-            raise exceptions.ClientCertError("Certificate and key do not match")
+            if check_outcome == "failed_check":
+                raise exceptions.ClientCertError("Certificate and key do not match")
+            return (old_cert, b"old_key", "same_fp", "same_fp")
 
         results = []
         errors = []
