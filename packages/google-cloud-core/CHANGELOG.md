@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-core/#history
 
+## [2.9.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.9.1...google-cloud-core-v2.9.2) (2026-12-15)
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [2.9.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.9.0...google-cloud-core-v2.9.1) (2026-12-10)
 
 
