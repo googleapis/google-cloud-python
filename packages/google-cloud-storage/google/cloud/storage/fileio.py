@@ -97,25 +97,24 @@ class _StreamMetricsMixin(object):
         recorder = self._metrics_recorder
         if recorder is None:
             return
+        # Runs while the stream is closing, so a recording failure must not
+        # replace the stream's own result or error.
         if record_body:
-            if is_read:
-                recorder.record_response_body_size(
-                    body_bytes,
-                    operation=self._metrics_operation,
-                    client_method=self._metrics_client_method,
-                )
-            else:
-                recorder.record_request_body_size(
-                    body_bytes,
-                    operation=self._metrics_operation,
-                    client_method=self._metrics_client_method,
-                )
+            _opentelemetry_metrics.record_safely(
+                recorder.record_response_body_size
+                if is_read
+                else recorder.record_request_body_size,
+                body_bytes,
+                operation=self._metrics_operation,
+                client_method=self._metrics_client_method,
+            )
         error_type = (
-            _opentelemetry_metrics.classify_error_type(exc)
+            _opentelemetry_metrics.safe_classify_error_type(exc)
             if exc is not None
             else default_error_type
         )
-        recorder.record_logical_operation(
+        _opentelemetry_metrics.record_safely(
+            recorder.record_logical_operation,
             duration=time.perf_counter() - self._metrics_start,
             client_method=self._metrics_client_method,
             operation=self._metrics_operation,

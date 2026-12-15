@@ -691,3 +691,43 @@ def test_text_io_wrapper_gc_safety_and_error_recovery(metrics_env):
         ("WriteObject", "PERMISSION_DENIED"): 1,
         ("WriteObject", "UNAVAILABLE"): 1,
     }
+
+
+def test_stream_finalization_survives_recording_failures(metrics_env):
+    client, session, reader = metrics_env
+    recorder = client._metrics_recorder
+    blob = client.bucket("b1").blob("o1")
+    boom = RuntimeError("recorder boom")
+
+    with (
+        mock.patch.object(
+            recorder, "record_response_body_size", side_effect=boom
+        ) as record_response,
+        mock.patch.object(
+            recorder, "record_request_body_size", side_effect=boom
+        ) as record_request,
+        mock.patch.object(
+            recorder, "record_logical_operation", side_effect=boom
+        ) as record_operation,
+        mock.patch.object(
+            _opentelemetry_metrics, "classify_error_type", side_effect=boom
+        ),
+    ):
+        for is_read in (True, False):
+            stream = blob.open("rb")
+            stream._finalize_metrics(
+                exc=ValueError("stream error"),
+                record_body=True,
+                body_bytes=3,
+                is_read=is_read,
+            )
+            assert stream._metrics_finalized is True
+            stream.close()
+
+    assert record_response.call_count == 1
+    assert record_request.call_count == 1
+    assert record_operation.call_count == 2
+    # Classification failed, so the operation falls back to UNKNOWN.
+    assert {c.kwargs["error_type"] for c in record_operation.call_args_list} == {
+        "UNKNOWN"
+    }
