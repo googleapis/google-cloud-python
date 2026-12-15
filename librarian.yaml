@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 language: python
-version: v0.55.0
+version: v0.58.0
 repo: googleapis/google-cloud-python
 sources:
   googleapis:
@@ -244,7 +244,7 @@ libraries:
       metadata_name_override: type
       default_version: apiVersion
   - name: google-auth
-    version: 2.63.5
+    version: 2.63.6
     python:
       library_type: AUTH
   - name: google-auth-httplib2
@@ -2640,7 +2640,7 @@ libraries:
       metadata_name_override: grpc-iam
       default_version: apiVersion
   - name: pandas-gbq
-    version: 0.35.6
+    version: 0.35.7
     python:
       library_type: INTEGRATION
   - name: proto-plus

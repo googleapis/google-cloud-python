@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/pandas-gbq/#history
 
+## [0.35.7](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.6...pandas-gbq-v0.35.7) (2026-12-14)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** increase minimum version of pydata-google-auth to 1.10.0  ([#19539](https://github.com/googleapis/google-cloud-python/issues/19539)) ([70494f3](https://github.com/googleapis/google-cloud-python/commit/70494f32affc8cc7ad16279182fd7d3dda30d43a))
+
 ## [0.35.6](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.5...pandas-gbq-v0.35.6) (2026-12-10)
 
 
