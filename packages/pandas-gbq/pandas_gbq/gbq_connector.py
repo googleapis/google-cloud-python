@@ -192,16 +192,13 @@ class GbqConnector:
     ):
         from google.cloud import bigquery
 
-        job_config_dict = {
-            "query": {
-                "useLegacySql": self.dialect == "legacy"
-                # 'allowLargeResults', 'createDisposition',
-                # 'preserveNulls', destinationTable, useQueryCache
-            }
-        }
+        job_config_dict: dict = {}
         config = kwargs.get("configuration")
         if config is not None:
             job_config_dict.update(config)
+        query_config = dict(job_config_dict.get("query") or {})
+        query_config.setdefault("useLegacySql", self.dialect == "legacy")
+        job_config_dict["query"] = query_config
 
         timeout_ms = job_config_dict.get("jobTimeoutMs") or job_config_dict[
             "query"
