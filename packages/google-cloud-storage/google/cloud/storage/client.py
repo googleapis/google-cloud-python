@@ -194,6 +194,10 @@ class Client(ClientWithProject):
         self._enable_metrics = enable_metrics
         self._enable_debug_metrics = enable_debug_metrics
         self._meter_provider = meter_provider
+        if enable_metrics is not None:
+            _opentelemetry_metrics.is_metrics_enabled(enable_metrics)
+        if enable_debug_metrics is not None:
+            _opentelemetry_metrics.is_debug_metrics_enabled(enable_debug_metrics)
 
         connection_kw_args = {"client_info": client_info}
 
