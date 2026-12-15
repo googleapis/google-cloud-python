@@ -615,6 +615,7 @@ _FILTER_TERM_BY_SUFFIX = {
     "lessequal": "{key} <= {value}",
     "notequal": "{key} != {value}",
 }
+_FILTER_SUFFIXES = tuple(f"_{s}" for s in _FILTER_TERM_BY_SUFFIX)
 
 
 def _build_label_filter(category, *args, **kwargs):
@@ -625,7 +626,7 @@ def _build_label_filter(category, *args, **kwargs):
             continue
 
         suffix = None
-        if key.endswith(tuple(f"_{s}" for s in _FILTER_TERM_BY_SUFFIX)):
+        if key.endswith(_FILTER_SUFFIXES):
             key, suffix = key.rsplit("_", 1)
 
         if category == "resource" and key == "resource_type":
