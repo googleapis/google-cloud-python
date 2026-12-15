@@ -1776,3 +1776,81 @@ def test_record_safely():
     record.side_effect = RuntimeError("histogram boom")
     _opentelemetry_metrics.record_safely(record, 10)
     assert record.call_count == 2
+
+
+def test_http_response_reached_server_plain_dict_headers():
+    reached = _opentelemetry_metrics.http_response_reached_server
+    assert reached(types.SimpleNamespace(headers={"x-guploader-uploadid": "u"}))
+    assert reached(types.SimpleNamespace(headers={"X-GOOG-GFE-SERVICE-TIME": "3"}))
+    assert not reached(types.SimpleNamespace(headers={1: "x", "other": "y"}))
+
+
+def test_record_http_server_unreached_skips_inconclusive_failures():
+    record = _opentelemetry_metrics.record_http_server_unreached
+    recorder = mock.Mock()
+
+    # An interrupt aborts an in-flight request; it says nothing about the server.
+    record(recorder, None, "UNKNOWN", exc=KeyboardInterrupt())
+    # A failure while reading the body means response headers had arrived.
+    for body_exc in (
+        requests.exceptions.ChunkedEncodingError("Connection broken"),
+        requests.exceptions.ContentDecodingError("bad gzip"),
+        requests.exceptions.ConnectionError(http.client.IncompleteRead(b"par")),
+        urllib3.exceptions.DecodeError("bad gzip"),
+    ):
+        record(recorder, None, "CONNECTION_ERROR", exc=body_exc)
+    recorder.record_server_unreached.assert_not_called()
+
+    record(
+        recorder,
+        None,
+        "CONNECTION_ERROR",
+        exc=requests.exceptions.ConnectionError("connection refused"),
+    )
+    recorder.record_server_unreached.assert_called_once_with(
+        error_type="CONNECTION_ERROR",
+        network_path="cloudpath",
+        received_response=False,
+    )
+
+
+def test_classification_survives_raising_exception_properties(monkeypatch):
+    class _RaisingPropsErr(Exception):
+        @property
+        def response(self):
+            raise RuntimeError("response boom")
+
+        @property
+        def grpc_status_code(self):
+            raise RuntimeError("grpc_status_code boom")
+
+        @property
+        def code(self):
+            raise RuntimeError("code boom")
+
+    assert isinstance(
+        _opentelemetry_metrics.classify_error_type(_RaisingPropsErr("boom")), str
+    )
+
+    # If classification itself fails, a failed operation is recorded as
+    # UNKNOWN, never as OK.
+    monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
+    mock_metrics = mock.Mock()
+    mock_meter = mock.Mock()
+    mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
+    mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
+    mock_metrics.get_meter.return_value = mock_meter
+    monkeypatch.setattr(_opentelemetry_metrics, "metrics", mock_metrics, raising=False)
+    recorder = _opentelemetry_metrics._MetricsRecorder(enable_metrics=True)
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("classifier boom")
+
+    monkeypatch.setattr(_opentelemetry_metrics, "classify_error_type", _boom)
+    with pytest.raises(ValueError):
+        with _opentelemetry_metrics.start_operation(
+            recorder, "storage.Bucket.get_blob", "GetObject"
+        ):
+            raise ValueError("user error")
+    _, kwargs = recorder.operations_counter.add.call_args
+    assert kwargs["attributes"]["error.type"] == "UNKNOWN"
