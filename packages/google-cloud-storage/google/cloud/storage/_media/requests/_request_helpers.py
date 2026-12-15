@@ -17,6 +17,7 @@
 This utilities are explicitly catered to ``requests``-like transports.
 """
 
+import logging
 import time
 from contextvars import ContextVar
 
@@ -49,6 +50,43 @@ class _MediaAttemptState(object):
 
 _MEDIA_ATTEMPT_STATE = ContextVar("_gcs_media_attempt_state", default=None)
 
+_LOGGER = logging.getLogger(__name__)
+
+
+def _record_ttfb(recorder, duration):
+    """Records TTFB. A recording failure must not fail the media request."""
+    try:
+        recorder.record_ttfb(duration, network_path="cloudpath")
+    except Exception as metrics_exc:
+        _LOGGER.debug("Failed to record TTFB metric for media request: %s", metrics_exc)
+
+
+def _record_attempt(state, duration, status_code, error_type, response):
+    """Records one media attempt and whether it reached a GCS server.
+
+    ``response`` is ``None`` when the attempt produced no response. Pass
+    ``False`` when the attempt's response was not observed, so nothing is
+    concluded about whether it reached a server.
+    """
+    recorder = state.recorder
+    try:
+        recorder.record_http_attempt(
+            duration=duration,
+            http_method=state.method or "UNKNOWN",
+            url_template=_opentelemetry_metrics.normalize_url_template(state.url),
+            status_code=status_code,
+            error_type=error_type,
+            network_path="cloudpath",
+        )
+    except Exception as metrics_exc:
+        _LOGGER.debug(
+            "Failed to record HTTP attempt metrics for media request: %s", metrics_exc
+        )
+    if response is not False:
+        _opentelemetry_metrics.record_http_server_unreached(
+            recorder, response, error_type
+        )
+
 
 def resolve_transport_recorder(transport):
     """Resolves the active ``_MetricsRecorder`` for a media ``transport``."""
@@ -72,10 +110,7 @@ def record_streaming_ttfb():
         and _extract_status_code(state.response) is not None
     ):
         state.ttfb_recorded = True
-        state.recorder.record_ttfb(
-            time.perf_counter() - state.attempt_start,
-            network_path="cloudpath",
-        )
+        _record_ttfb(state.recorder, time.perf_counter() - state.attempt_start)
 
 
 def transport_request(transport, method, url, **kwargs):
@@ -96,7 +131,7 @@ def transport_request(transport, method, url, **kwargs):
         and _extract_status_code(response) is not None
     ):
         state.ttfb_recorded = True
-        state.recorder.record_ttfb(state.header_duration, network_path="cloudpath")
+        _record_ttfb(state.recorder, state.header_duration)
     return response
 
 
@@ -242,20 +277,15 @@ def wait_and_retry(
                     and state.header_duration is not None
                 ):
                     state.ttfb_recorded = True
-                    recorder.record_ttfb(
-                        state.header_duration, network_path="cloudpath"
-                    )
-                recorder.record_http_attempt(
+                    _record_ttfb(recorder, state.header_duration)
+                _record_attempt(
+                    state,
                     duration=duration,
-                    http_method=state.method or "UNKNOWN",
-                    url_template=_opentelemetry_metrics.normalize_url_template(
-                        state.url
-                    ),
                     status_code=status_code,
-                    error_type=_opentelemetry_metrics.classify_error_type(
+                    error_type=_opentelemetry_metrics.safe_classify_error_type(
                         exc, status_code=status_code
                     ),
-                    network_path="cloudpath",
+                    response=resp,
                 )
                 raise
             finally:
@@ -271,14 +301,14 @@ def wait_and_retry(
                     else duration
                 )
                 state.ttfb_recorded = True
-                recorder.record_ttfb(ttfb_dur, network_path="cloudpath")
-            recorder.record_http_attempt(
+                _record_ttfb(recorder, ttfb_dur)
+            _record_attempt(
+                state,
                 duration=duration,
-                http_method=state.method or "UNKNOWN",
-                url_template=_opentelemetry_metrics.normalize_url_template(state.url),
                 status_code=status_code,
                 error_type="OK",
-                network_path="cloudpath",
+                # Without a status code the result is not an HTTP response.
+                response=resp if status_code is not None else False,
             )
             return result
 
