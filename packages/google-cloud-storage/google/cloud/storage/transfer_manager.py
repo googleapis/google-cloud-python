@@ -1192,7 +1192,11 @@ def download_chunks_concurrently(
                 and isinstance(blob.size, int)
                 and not isinstance(blob.size, bool)
             ):
-                recorder.record_response_body_size(blob.size, operation="ReadObject")
+                _opentelemetry_metrics.record_safely(
+                    recorder.record_response_body_size,
+                    blob.size,
+                    operation="ReadObject",
+                )
         return None
 
 
@@ -1448,7 +1452,9 @@ def upload_chunks_concurrently(
         ):
             recorder = _opentelemetry_metrics.get_active_recorder(client)
             if recorder is not None:
-                recorder.record_request_body_size(size, operation="WriteObject")
+                _opentelemetry_metrics.record_safely(
+                    recorder.record_request_body_size, size, operation="WriteObject"
+                )
 
 
 def _upload_part(

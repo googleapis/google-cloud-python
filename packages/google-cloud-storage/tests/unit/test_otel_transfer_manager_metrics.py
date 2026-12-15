@@ -25,8 +25,6 @@ import google_crc32c
 import pytest
 import requests
 from google.auth import credentials as auth_credentials
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from google.cloud.storage import (
     _helpers,
@@ -36,6 +34,12 @@ from google.cloud.storage import (
 from google.cloud.storage._media.requests.upload import XMLMPUContainer, XMLMPUPart
 from google.cloud.storage.client import Client
 from google.cloud.storage.exceptions import DataCorruption, InvalidResponse
+
+# The lower-bound opentelemetry-sdk predates the metrics SDK.
+MeterProvider = pytest.importorskip("opentelemetry.sdk.metrics").MeterProvider
+InMemoryMetricReader = pytest.importorskip(
+    "opentelemetry.sdk.metrics.export"
+).InMemoryMetricReader
 
 
 def _make_credentials():
@@ -869,3 +873,86 @@ def test_transfer_manager_cleanup_chaining_multiprocessing_and_lazy_client(
         "ReadObject",
         "OK",
     ) in by_method_err
+
+
+def test_chunked_transfers_survive_body_size_recording_failures(metrics_env, tmp_path):
+    client, session, reader = metrics_env
+    recorder = client._metrics_recorder
+    bucket = client.bucket("chunked-bucket")
+    boom = RuntimeError("histogram boom")
+
+    full_data = b"0123456789"
+    d_blob = bucket.blob("sharded-dl")
+
+    def _sharded_get(method, url, **kwargs):
+        if "/storage/v1/b/" in url and "/download/" not in url:
+            return _json_response(
+                {
+                    "name": "sharded-dl",
+                    "size": "10",
+                    "generation": "42",
+                    "crc32c": _crc32c_b64(full_data),
+                }
+            )
+        rng = (kwargs.get("headers") or {}).get("range", "")
+        first = rng == "bytes=0-5"
+        return _media_response(
+            b"012345" if first else b"6789",
+            status_code=http.client.PARTIAL_CONTENT,
+            headers={
+                "content-range": "bytes 0-5/10" if first else "bytes 6-9/10",
+                "x-goog-generation": "42",
+            },
+            streaming=True,
+        )
+
+    session.request.side_effect = _sharded_get
+    dl_target = tmp_path / "sharded_out.bin"
+    with mock.patch.object(
+        recorder, "record_response_body_size", side_effect=boom
+    ) as record_response:
+        transfer_manager.download_chunks_concurrently(
+            d_blob,
+            str(dl_target),
+            chunk_size=6,
+            worker_type=transfer_manager.THREAD,
+            max_workers=2,
+            crc32c_checksum=True,
+        )
+    assert record_response.call_count == 1
+    assert dl_target.read_bytes() == full_data
+
+    up_src = tmp_path / "sharded_up.bin"
+    up_src.write_bytes(b"abcdefghij")
+    u_blob = bucket.blob("sharded-up")
+    xml_ns = 'xmlns="http://s3.amazonaws.com/doc/2006-03-01/"'
+
+    def _mpu_transport(method, url, **kwargs):
+        if method == "POST" and "uploads" in url:
+            body = f"<InitiateMultipartUploadResult {xml_ns}><UploadId>mpu-1</UploadId></InitiateMultipartUploadResult>"
+            return _media_response(body.encode("utf-8"), status_code=200)
+        if method == "PUT":
+            part_bytes = kwargs.get("data", b"")
+            return _media_response(
+                b"",
+                status_code=200,
+                headers={
+                    "ETag": '"part-etag"',
+                    "x-goog-hash": f"crc32c={_crc32c_b64(part_bytes)}",
+                },
+            )
+        body = f'<CompleteMultipartUploadResult {xml_ns}><ETag>"done"</ETag></CompleteMultipartUploadResult>'
+        return _media_response(body.encode("utf-8"), status_code=200)
+
+    session.request.side_effect = _mpu_transport
+    with mock.patch.object(
+        recorder, "record_request_body_size", side_effect=boom
+    ) as record_request:
+        transfer_manager.upload_chunks_concurrently(
+            str(up_src),
+            u_blob,
+            chunk_size=6,
+            worker_type=transfer_manager.THREAD,
+            max_workers=2,
+        )
+    assert record_request.call_count == 1
