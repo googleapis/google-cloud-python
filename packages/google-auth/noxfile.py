@@ -242,13 +242,15 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".[aiohttp]")
     session.install("requests==2.31.0")
-    session.install("sphinx", "alabaster", "recommonmark", "sphinx-docstring-typing")
+    session.install(
+        "sphinx==7.2.2", "alabaster", "recommonmark", "sphinx-docstring-typing"
+    )
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
     session.run(
@@ -265,7 +267,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docfx(session):
     """Build the docfx yaml files for this library."""
     session.skip("This package does not have documentation in cloud.google.com")

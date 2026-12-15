@@ -213,13 +213,13 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docs(session):
     """Run all docs tests."""
     session.skip("Docs tests are not supported")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docfx(session):
     """Run all docfx tests."""
     session.skip("Docfx tests are not supported")

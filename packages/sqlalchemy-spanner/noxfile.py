@@ -697,13 +697,13 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docs(session):
     """Build the docs for this library."""
     session.skip("There is no docs directory, thus docs builds do not run")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docfx(session):
     """Build the docfx yaml files for this library."""
     session.skip("There is no docs directory, thus docfx builds do not run")
