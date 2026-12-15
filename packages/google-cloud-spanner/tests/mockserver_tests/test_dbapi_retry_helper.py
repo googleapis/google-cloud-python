@@ -14,26 +14,80 @@
 
 """End-to-end mockserver tests for DB-API transaction retry error handling."""
 
+from contextlib import contextmanager
 from unittest import mock
 
-from google.api_core.exceptions import Aborted
+from google.api_core.exceptions import Aborted, FailedPrecondition
+from google.protobuf import any_pb2
+from google.protobuf.duration_pb2 import Duration
 from google.rpc import code_pb2, status_pb2
+from google.rpc.error_details_pb2 import RetryInfo
 from grpc_status._common import code_to_grpc_status_code
 from grpc_status.rpc_status import _Status
 
 from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
-from google.cloud.spanner_dbapi.exceptions import ProgrammingError, RetryAborted
+from google.cloud.spanner_dbapi.exceptions import (
+    OperationalError,
+    ProgrammingError,
+    RetryAborted,
+)
+from google.cloud.spanner_v1 import (
+    BeginTransactionRequest,
+    CommitRequest,
+    ExecuteBatchDmlRequest,
+    ExecuteSqlRequest,
+    RollbackRequest,
+    TypeCode,
+)
+from google.cloud.spanner_v1._helpers import _MAX_RETRY_DELAY_SECS
+from google.cloud.spanner_v1.database_sessions_manager import TransactionType
+from tests._helpers import is_multiplexed_enabled
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
     aborted_status,
     add_error,
+    add_execute_streaming_sql_error,
+    add_single_result,
     add_update_count,
 )
 from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 _BATCH_INSERT_SQL = "insert into singers (id, name) values (1, 'Some Singer')"
 _UPDATE_SQL = "update singers set name = 'Updated' where id = 1"
+_SELECT_SQL = "select name from singers where id = 1"
+
+
+def _aborted_status_with_retry_info(
+    seconds: int = 0,
+    nanos: int = 0,
+    *,
+    use_status_details: bool = False,
+) -> _Status:
+    retry_info = RetryInfo(retry_delay=Duration(seconds=seconds, nanos=nanos))
+    if use_status_details:
+        packed_detail = any_pb2.Any()
+        packed_detail.Pack(retry_info)
+        error = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="Transaction was aborted.",
+            details=[packed_detail],
+        )
+        trailing_metadata = (("grpc-status-details-bin", error.SerializeToString()),)
+    else:
+        error = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="Transaction was aborted.",
+        )
+        trailing_metadata = (
+            ("grpc-status-details-bin", error.SerializeToString()),
+            ("google.rpc.retryinfo-bin", retry_info.SerializeToString()),
+        )
+    return _Status(
+        code=code_to_grpc_status_code(error.code),
+        details=error.message,
+        trailing_metadata=trailing_metadata,
+    )
 
 
 def _rpc_status(code: code_pb2.Code, message: str) -> _Status:
@@ -54,6 +108,47 @@ class TestDbapiRetryHelper(MockServerTestBase):
     def tearDown(self):
         self.spanner_service.mock_spanner._errors_list = {}
         super().tearDown()
+
+    @contextmanager
+    def _open_connection(self):
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    def _requests_of_type(self, request_type):
+        return [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, request_type)
+        ]
+
+    def _previous_transaction_ids(self):
+        previous_ids = []
+        for request in self.spanner_service.requests:
+            if isinstance(request, BeginTransactionRequest):
+                previous_ids.append(
+                    request.options.read_write.multiplexed_session_previous_transaction_id
+                )
+            elif (
+                isinstance(request, (ExecuteSqlRequest, ExecuteBatchDmlRequest))
+                and "begin" in request.transaction
+            ):
+                previous_ids.append(
+                    request.transaction.begin.read_write.multiplexed_session_previous_transaction_id
+                )
+        return previous_ids
+
+    def _assert_previous_transaction_ids(self, expected_multiplexed_ids):
+        if is_multiplexed_enabled(TransactionType.READ_WRITE):
+            self.assertEqual(self._previous_transaction_ids(), expected_multiplexed_ids)
+        else:
+            self.assertEqual(
+                self._previous_transaction_ids(),
+                [b""] * len(expected_multiplexed_ids),
+            )
 
     def test_previously_succeeding_statement_fails_on_retry_raises_retry_aborted(self):
         """Verifies that if a statement succeeds on the initial attempt, commit
@@ -177,3 +272,798 @@ class TestDbapiRetryHelper(MockServerTestBase):
                     connection.commit()
         finally:
             connection.close()
+
+    def test_commit_repeated_aborts_retry_iteratively_and_honor_retry_info(self):
+        """Verifies repeated Commit Aborted errors retry iteratively, honor each
+        Commit RetryInfo delay before replaying statements, and propagate
+        previous_transaction_id on multiplexed sessions.
+        """
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Updated",)])
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                self.assertEqual(cursor.rowcount, 1)
+                cursor.execute(_SELECT_SQL)
+                self.assertEqual(cursor.fetchall(), [("Updated",)])
+
+            for nanos in (10_000_000, 20_000_000, 30_000_000):
+                add_error(
+                    SpannerServicer.Commit.__name__,
+                    _aborted_status_with_retry_info(nanos=nanos),
+                )
+
+            with mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as sleep_mock:
+                connection.commit()
+
+            self.assertEqual(
+                sleep_mock.call_args_list,
+                [mock.call(0.01), mock.call(0.02), mock.call(0.03)],
+            )
+            commit_requests = self._requests_of_type(CommitRequest)
+            self.assertEqual(len(commit_requests), 4)
+            self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 8)
+
+            self._assert_previous_transaction_ids(
+                [b""] + [request.transaction_id for request in commit_requests[:-1]]
+            )
+
+    def test_commit_buffered_ddl_flushed_only_once_across_commit_aborts(self):
+        """Verifies buffered DDL statements execute once outside the Commit
+        retry loop even when Commit aborts multiple times.
+        """
+        ddl_statement = (
+            "CREATE TABLE singers (id INT64, name STRING(1024)) PRIMARY KEY (id)"
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                # Execute DDL after DML so it stays buffered until commit().
+                cursor.execute(ddl_statement)
+
+            self.assertEqual(len(self.database_admin_service.requests), 0)
+            for _ in range(2):
+                add_error(SpannerServicer.Commit.__name__, aborted_status())
+
+            with mock.patch("google.cloud.spanner_dbapi.transaction_helper.time.sleep"):
+                connection.commit()
+
+            self.assertEqual(len(self.database_admin_service.requests), 1)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 3)
+
+    def test_commit_repeated_aborts_exceeding_max_retries_raises_aborted(self):
+        """Verifies repeated Commit Aborted errors stop at MAX_INTERNAL_RETRIES
+        without sleeping after the final abort, without issuing redundant
+        rollbacks, and leave the connection clean for subsequent transactions.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                self.assertEqual(cursor.rowcount, 1)
+
+            for nanos in (10_000_000, 20_000_000, 30_000_000, 40_000_000):
+                add_error(
+                    SpannerServicer.Commit.__name__,
+                    _aborted_status_with_retry_info(nanos=nanos),
+                )
+
+            with (
+                mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.MAX_INTERNAL_RETRIES",
+                    3,
+                ),
+                mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ) as sleep_mock,
+            ):
+                with self.assertRaisesRegex(Aborted, "Transaction was aborted."):
+                    connection.commit()
+
+            self.assertEqual(
+                sleep_mock.call_args_list,
+                [mock.call(0.01), mock.call(0.02), mock.call(0.03)],
+            )
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 4)
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+            # Connection state was reset cleanly so a new transaction succeeds
+            # without leaking previous_transaction_id from the aborted transaction.
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+            connection.commit()
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 5)
+            self.assertEqual(self._previous_transaction_ids()[-1], b"")
+
+    def test_commit_non_aborted_error_propagates_without_retry_or_rollback(self):
+        """Verifies definitive non-Aborted Commit failures propagate directly
+        without retrying or issuing a redundant Rollback RPC.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+
+            add_error(
+                SpannerServicer.Commit.__name__,
+                _rpc_status(code_pb2.FAILED_PRECONDITION, "commit rejected"),
+            )
+
+            with mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as sleep_mock:
+                with self.assertRaisesRegex(FailedPrecondition, "commit rejected"):
+                    connection.commit()
+
+            sleep_mock.assert_not_called()
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_commit_aborted_caps_oversized_retry_info_at_max_delay(self):
+        """Verifies DB-API caps oversized server-supplied RetryInfo durations
+        at the maximum retry delay.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+
+            add_error(
+                SpannerServicer.Commit.__name__,
+                _aborted_status_with_retry_info(seconds=3600, use_status_details=True),
+            )
+
+            with mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as sleep_mock:
+                connection.commit()
+
+            sleep_mock.assert_called_once_with(_MAX_RETRY_DELAY_SECS)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 2)
+
+    def test_commit_aborted_without_retry_info_uses_exponential_backoff(self):
+        """Verifies Commit Aborted errors without RetryInfo fall back to
+        exponential backoff across successive attempts.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+
+            for _ in range(3):
+                add_error(
+                    SpannerServicer.Commit.__name__,
+                    _rpc_status(code_pb2.ABORTED, "Transaction was aborted."),
+                )
+
+            with (
+                mock.patch(
+                    "google.cloud.spanner_v1._helpers.random.random", return_value=1.0
+                ),
+                mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ) as sleep_mock,
+            ):
+                connection.commit()
+
+            delays = [call.args[0] for call in sleep_mock.call_args_list]
+            self.assertEqual(len(delays), 3)
+            self.assertAlmostEqual(delays[0], 0.02)
+            self.assertAlmostEqual(delays[1], 0.02 * 1.3)
+            self.assertAlmostEqual(delays[2], 0.02 * (1.3**2))
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 4)
+
+    def test_commit_mid_replay_abort_preserves_previous_transaction_id(self):
+        """Verifies a pre-begin Aborted during statement replay honors the
+        replay RetryInfo delay, does not roll back, and preserves the original
+        aborted transaction ID on the next attempt.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+
+            add_error(
+                SpannerServicer.Commit.__name__,
+                _aborted_status_with_retry_info(
+                    nanos=20_000_000, use_status_details=True
+                ),
+            )
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__,
+                _aborted_status_with_retry_info(
+                    nanos=40_000_000, use_status_details=True
+                ),
+            )
+
+            with mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as sleep_mock:
+                connection.commit()
+
+            self.assertEqual(
+                sleep_mock.call_args_list,
+                [mock.call(0.02), mock.call(0.04)],
+            )
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+            commit_requests = self._requests_of_type(CommitRequest)
+            self.assertEqual(len(commit_requests), 2)
+            first_transaction_id = commit_requests[0].transaction_id
+            self.assertTrue(first_transaction_id)
+            self._assert_previous_transaction_ids(
+                [b"", first_transaction_id, first_transaction_id]
+            )
+
+    def _first_existing_transaction_id(self) -> bytes:
+        transaction_id = next(
+            request.transaction.id
+            for request in self.spanner_service.requests
+            if isinstance(request, (ExecuteSqlRequest, ExecuteBatchDmlRequest))
+            and "id" in request.transaction
+        )
+        self.assertTrue(transaction_id)
+        return transaction_id
+
+    def test_execute_aborted_honors_retry_info_and_previous_transaction_id(self):
+        """Verifies Aborted during cursor.execute() honors RetryInfo, replays
+        the transaction with previous_transaction_id, and commits.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                add_error(
+                    SpannerServicer.ExecuteStreamingSql.__name__,
+                    _aborted_status_with_retry_info(
+                        nanos=15_000_000, use_status_details=True
+                    ),
+                )
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ) as sleep_mock:
+                    cursor.execute(_UPDATE_SQL)
+            connection.commit()
+
+            sleep_mock.assert_called_once_with(0.015)
+            self._assert_previous_transaction_ids(
+                [b"", self._first_existing_transaction_id()]
+            )
+
+    def test_fetchall_aborted_honors_retry_info_and_previous_transaction_id(self):
+        """Verifies mid-stream Aborted during cursor.fetchall() honors
+        RetryInfo, replays the transaction with previous_transaction_id, and
+        commits.
+        """
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Row1",), ("Row2",)])
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                add_execute_streaming_sql_error(
+                    _SELECT_SQL,
+                    1,
+                    _aborted_status_with_retry_info(
+                        nanos=25_000_000, use_status_details=True
+                    ),
+                )
+                cursor.execute(_SELECT_SQL)
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ) as sleep_mock:
+                    self.assertEqual(cursor.fetchall(), [("Row1",), ("Row2",)])
+            connection.commit()
+
+            sleep_mock.assert_called_once_with(0.025)
+            self._assert_previous_transaction_ids(
+                [b"", self._first_existing_transaction_id()]
+            )
+
+    def test_batch_dml_grpc_aborted_honors_retry_info_and_previous_transaction_id(self):
+        """Verifies gRPC-level Aborted during cursor.executemany() honors
+        RetryInfo, replays the transaction with previous_transaction_id, and
+        commits.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                add_error(
+                    SpannerServicer.ExecuteBatchDml.__name__,
+                    _aborted_status_with_retry_info(
+                        nanos=35_000_000, use_status_details=True
+                    ),
+                )
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ) as sleep_mock:
+                    cursor.executemany(_BATCH_INSERT_SQL, [()])
+            connection.commit()
+
+            sleep_mock.assert_called_once_with(0.035)
+            self._assert_previous_transaction_ids(
+                [b"", self._first_existing_transaction_id()]
+            )
+
+    def test_batch_dml_aborted_during_replay_retries_and_commits(self):
+        """Verifies an in-payload Batch DML Aborted raised during statement
+        replay propagates back to retry_transaction() and recovers cleanly.
+        """
+        packed_detail = any_pb2.Any()
+        packed_detail.Pack(RetryInfo(retry_delay=Duration(seconds=0, nanos=30_000_000)))
+        aborted_rpc_status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="Batch DML aborted during replay",
+            details=[packed_detail],
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.executemany(_BATCH_INSERT_SQL, [()])
+
+            add_error(
+                SpannerServicer.Commit.__name__,
+                _aborted_status_with_retry_info(
+                    nanos=10_000_000, use_status_details=True
+                ),
+            )
+            self.spanner_service.add_batch_dml_response_status(aborted_rpc_status)
+
+            with mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as sleep_mock:
+                connection.commit()
+
+            self.assertEqual(
+                sleep_mock.call_args_list,
+                [mock.call(0.01), mock.call(0.03)],
+            )
+            self.assertEqual(len(self._requests_of_type(ExecuteBatchDmlRequest)), 3)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 2)
+
+    def test_autocommit_batch_dml_in_payload_aborted_honors_retry_info(self):
+        """Verifies autocommit Batch DML returning an in-payload ABORTED status
+        with packed RetryInfo honors the delay and retries via run_in_transaction.
+        """
+        packed_detail = any_pb2.Any()
+        packed_detail.Pack(RetryInfo(retry_delay=Duration(seconds=0, nanos=55_000_000)))
+        aborted_rpc_status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="Autocommit Batch DML aborted",
+            details=[packed_detail],
+        )
+
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = True
+        try:
+            self.spanner_service.add_batch_dml_response_status(aborted_rpc_status)
+            with mock.patch(
+                "google.cloud.spanner_v1._helpers.time.sleep"
+            ) as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.executemany(_BATCH_INSERT_SQL, [()])
+        finally:
+            connection.close()
+
+        sleep_mock.assert_called_once_with(0.055)
+        self.assertEqual(len(self._requests_of_type(ExecuteBatchDmlRequest)), 2)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+
+    def test_commit_retry_aborted_rolls_back_replayed_transaction(self):
+        """Verifies that if replay starts a new Spanner transaction and then
+        raises RetryAborted, commit() rolls back the newly started transaction
+        so server-side locks are released immediately.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.executemany(_BATCH_INSERT_SQL, [()])
+                cursor.execute(_UPDATE_SQL)
+
+            add_error(SpannerServicer.Commit.__name__, aborted_status())
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__,
+                _rpc_status(code_pb2.INTERNAL, "unexpected replay failure"),
+            )
+
+            with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                connection.commit()
+
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+
+    def test_batch_dml_in_payload_aborted_honors_retry_info_and_previous_transaction_id(
+        self,
+    ):
+        """Verifies ExecuteBatchDml returning gRPC OK with an in-payload
+        ABORTED status carrying packed RetryInfo honors the delay, replays the
+        transaction with previous_transaction_id, and commits successfully.
+        """
+        packed_detail = any_pb2.Any()
+        packed_detail.Pack(RetryInfo(retry_delay=Duration(seconds=0, nanos=45_000_000)))
+        aborted_rpc_status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="Batch DML payload aborted",
+            details=[packed_detail],
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                self.spanner_service.add_batch_dml_response_status(aborted_rpc_status)
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ) as sleep_mock:
+                    cursor.executemany(_BATCH_INSERT_SQL, [()])
+            connection.commit()
+
+            sleep_mock.assert_called_once_with(0.045)
+            batch_dml_requests = self._requests_of_type(ExecuteBatchDmlRequest)
+            self.assertEqual(len(batch_dml_requests), 2)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+
+            first_transaction_id = batch_dml_requests[0].transaction.id
+            self.assertTrue(first_transaction_id)
+            self._assert_previous_transaction_ids([b"", first_transaction_id])
+
+    def test_batch_dml_first_statement_preserves_previous_id_across_pre_begin_abort(
+        self,
+    ):
+        """Verifies a first-statement Batch DML that aborts after beginning a
+        transaction and then aborts pre-begin on the retry preserves the
+        original transaction ID across consecutive retry_transaction() calls.
+        """
+        aborted_rpc_status = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="Batch DML payload aborted",
+        )
+        with self._open_connection() as connection:
+            self.spanner_service.add_batch_dml_response_status(
+                aborted_rpc_status, include_transaction_id=True
+            )
+            self.spanner_service.add_batch_dml_response_status(
+                aborted_rpc_status, include_transaction_id=False
+            )
+            with mock.patch("google.cloud.spanner_dbapi.transaction_helper.time.sleep"):
+                with connection.cursor() as cursor:
+                    cursor.executemany(_BATCH_INSERT_SQL, [()])
+            connection.commit()
+
+            batch_dml_requests = self._requests_of_type(ExecuteBatchDmlRequest)
+            self.assertEqual(len(batch_dml_requests), 3)
+            commit_requests = self._requests_of_type(CommitRequest)
+            self.assertEqual(len(commit_requests), 1)
+
+            previous_ids = self._previous_transaction_ids()
+            self.assertEqual(len(previous_ids), 3)
+            self.assertEqual(previous_ids[0], b"")
+            if is_multiplexed_enabled(TransactionType.READ_WRITE):
+                self.assertTrue(previous_ids[1])
+                self.assertEqual(previous_ids[2], previous_ids[1])
+                self.assertNotEqual(previous_ids[1], commit_requests[0].transaction_id)
+            else:
+                self.assertEqual(previous_ids, [b"", b"", b""])
+
+    def test_stale_cursor_abort_after_commit_does_not_leak_previous_transaction_id(
+        self,
+    ):
+        """Verifies a mid-stream Aborted from a stale cursor after commit does
+        not capture the committed transaction ID, sleep, or start a retry
+        transaction.
+        """
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Row1",), ("Row2",)])
+        add_execute_streaming_sql_error(_SELECT_SQL, 1, aborted_status())
+
+        with self._open_connection() as connection:
+            stale_cursor = connection.cursor()
+            stale_cursor.execute(_SELECT_SQL)
+            connection.commit()
+
+            with mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as sleep_mock:
+                with self.assertRaisesRegex(Aborted, "Transaction was aborted"):
+                    stale_cursor.fetchall()
+            sleep_mock.assert_not_called()
+            self.assertFalse(connection._spanner_transaction_started)
+
+            self.spanner_service.clear_requests()
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+            connection.commit()
+            self.assertEqual(self._previous_transaction_ids(), [b""])
+
+    def test_stale_cursor_abort_leaves_active_transaction_intact(self):
+        """Verifies a mid-stream Aborted from a stale cursor belonging to a
+        prior transaction propagates without sleeping, rolling back, or
+        polluting the current healthy transaction.
+        """
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Row1",), ("Row2",)])
+        add_execute_streaming_sql_error(_SELECT_SQL, 1, aborted_status())
+
+        with self._open_connection() as connection:
+            stale_cursor = connection.cursor()
+            stale_cursor.execute(_SELECT_SQL)
+            connection.commit()
+
+            with connection.cursor() as active_cursor:
+                active_cursor.execute(_UPDATE_SQL)
+
+            self.spanner_service.clear_requests()
+            with mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as sleep_mock:
+                with self.assertRaisesRegex(Aborted, "Transaction was aborted"):
+                    stale_cursor.fetchall()
+            sleep_mock.assert_not_called()
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+            self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 0)
+            self.assertTrue(connection._spanner_transaction_started)
+
+            # Force a commit abort on the active transaction to also prove
+            # stale_cursor's failed fetch was not recorded into its replay log.
+            add_error(SpannerServicer.Commit.__name__, aborted_status())
+            with mock.patch("google.cloud.spanner_dbapi.transaction_helper.time.sleep"):
+                connection.commit()
+            self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 1)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 2)
+
+    def test_transaction_after_rollback_does_not_leak_previous_transaction_id(self):
+        """Verifies a transaction started after rollback does not carry the
+        rolled-back transaction's ID.
+        """
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+            connection.rollback()
+
+            self.spanner_service.clear_requests()
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+            connection.commit()
+            self.assertEqual(self._previous_transaction_ids(), [b""])
+
+    def test_exhausted_execute_retry_requires_rollback_before_new_work(self):
+        """Verifies exhausting MAX_INTERNAL_RETRIES mid-transaction marks the
+        transaction aborted so follow-up statements, batch DML, commit(), and
+        autocommit=True fail with OperationalError until rollback() is called.
+        """
+        aborted_message = (
+            "This transaction has already been aborted. "
+            "Rollback this transaction to start a new one."
+        )
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                add_error(
+                    SpannerServicer.ExecuteStreamingSql.__name__, aborted_status()
+                )
+                add_error(
+                    SpannerServicer.ExecuteStreamingSql.__name__, aborted_status()
+                )
+                with (
+                    mock.patch(
+                        "google.cloud.spanner_dbapi.transaction_helper.MAX_INTERNAL_RETRIES",
+                        1,
+                    ),
+                    mock.patch(
+                        "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                    ),
+                ):
+                    with self.assertRaisesRegex(Aborted, "Transaction was aborted"):
+                        cursor.execute(_UPDATE_SQL)
+            self.assertFalse(connection._spanner_transaction_started)
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+            self.spanner_service.clear_requests()
+            with connection.cursor() as cursor:
+                with self.assertRaisesRegex(OperationalError, aborted_message):
+                    cursor.execute(_UPDATE_SQL)
+                with self.assertRaisesRegex(OperationalError, aborted_message):
+                    cursor.executemany(_BATCH_INSERT_SQL, [()])
+            with self.assertRaisesRegex(OperationalError, aborted_message):
+                connection.commit()
+            with self.assertRaisesRegex(OperationalError, aborted_message):
+                connection.autocommit = True
+            self.assertFalse(connection.autocommit)
+            self.assertEqual(self.spanner_service.requests, [])
+
+            connection.rollback()
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+            connection.commit()
+            self.assertEqual(self._previous_transaction_ids(), [b""])
+
+    def test_replay_retry_aborted_mid_transaction_requires_rollback_before_new_work(
+        self,
+    ):
+        """Verifies a mid-transaction RetryAborted rolls back the replayed
+        backend transaction and blocks follow-up statements and commit() until
+        rollback() is called.
+        """
+        aborted_message = (
+            "This transaction has already been aborted. "
+            "Rollback this transaction to start a new one."
+        )
+        add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Row1",)])
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_SELECT_SQL)
+                self.assertEqual(cursor.fetchall(), [("Row1",)])
+
+                add_single_result(_SELECT_SQL, "name", TypeCode.STRING, [("Row2",)])
+                add_error(
+                    SpannerServicer.ExecuteStreamingSql.__name__, aborted_status()
+                )
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                ):
+                    with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                        cursor.execute(_UPDATE_SQL)
+
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+            self.assertFalse(connection._spanner_transaction_started)
+
+            self.spanner_service.clear_requests()
+            with connection.cursor() as cursor:
+                with self.assertRaisesRegex(OperationalError, aborted_message):
+                    cursor.execute(_UPDATE_SQL)
+            with self.assertRaisesRegex(OperationalError, aborted_message):
+                connection.commit()
+            self.assertEqual(self.spanner_service.requests, [])
+
+            connection.rollback()
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+            connection.commit()
+            self.assertEqual(self._previous_transaction_ids(), [b""])
+
+    def test_commit_ddl_failure_rolls_back_active_rw_transaction(self):
+        """Verifies a failing buffered DDL update during commit() rolls back
+        the active read-write transaction without sending Commit.
+        """
+        ddl_statement = "CREATE TABLE Singers (Id INT64) PRIMARY KEY (Id)"
+        self.database_admin_service.add_error(
+            _rpc_status(code_pb2.FAILED_PRECONDITION, "DDL update failed")
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+                cursor.execute(ddl_statement)
+
+            with self.assertRaisesRegex(FailedPrecondition, "DDL update failed"):
+                connection.commit()
+
+            self.assertEqual(len(self.database_admin_service.requests), 1)
+            self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 0)
+
+            self.spanner_service.clear_requests()
+            with connection.cursor() as cursor:
+                cursor.execute(_UPDATE_SQL)
+            connection.commit()
+            self.assertEqual(self._previous_transaction_ids(), [b""])
+
+    def test_context_manager_propagates_aborted_and_closes_connection_on_exhausted_retry(
+        self,
+    ):
+        """Verifies an Aborted escaping a ``with connection:`` block is not
+        masked by OperationalError in __exit__ and still closes the connection
+        and releases the session.
+        """
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.MAX_INTERNAL_RETRIES",
+                1,
+            ),
+            mock.patch("google.cloud.spanner_dbapi.transaction_helper.time.sleep"),
+        ):
+            with self.assertRaisesRegex(Aborted, "Transaction was aborted"):
+                with connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(_UPDATE_SQL)
+                        add_error(
+                            SpannerServicer.ExecuteStreamingSql.__name__,
+                            aborted_status(),
+                        )
+                        add_error(
+                            SpannerServicer.ExecuteStreamingSql.__name__,
+                            aborted_status(),
+                        )
+                        cursor.execute(_UPDATE_SQL)
+
+        self.assertTrue(connection.is_closed)
+        self.assertIsNone(connection._session)
+        self.assertIsNone(connection._aborted_transaction_error)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 0)
+
+    def test_context_manager_normal_exit_after_caught_abort_raises_and_closes(self):
+        """Verifies exiting ``with connection:`` normally after swallowing an
+        unrecoverable abort raises OperationalError from commit() instead of
+        silently succeeding, while still closing the connection.
+        """
+        aborted_message = (
+            "This transaction has already been aborted. "
+            "Rollback this transaction to start a new one."
+        )
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.MAX_INTERNAL_RETRIES",
+                1,
+            ),
+            mock.patch("google.cloud.spanner_dbapi.transaction_helper.time.sleep"),
+        ):
+            with self.assertRaisesRegex(OperationalError, aborted_message):
+                with connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(_UPDATE_SQL)
+                        add_error(
+                            SpannerServicer.ExecuteStreamingSql.__name__,
+                            aborted_status(),
+                        )
+                        add_error(
+                            SpannerServicer.ExecuteStreamingSql.__name__,
+                            aborted_status(),
+                        )
+                        try:
+                            cursor.execute(_UPDATE_SQL)
+                        except Aborted:
+                            pass
+
+        self.assertTrue(connection.is_closed)
+        self.assertIsNone(connection._aborted_transaction_error)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 0)
+
+    def test_context_manager_rolls_back_and_closes_on_non_abort_exception(self):
+        """Verifies a non-abort exception escaping ``with connection:`` rolls
+        back the active transaction instead of committing partial work, and
+        closes the connection.
+        """
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+
+        with self.assertRaisesRegex(ValueError, "application failure"):
+            with connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(_UPDATE_SQL)
+                raise ValueError("application failure")
+
+        self.assertTrue(connection.is_closed)
+        self.assertIsNone(connection._session)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 0)
+
+    def test_context_manager_preserves_original_exception_when_rollback_fails(self):
+        """Verifies a secondary rollback failure in ``Connection.__exit__`` is
+        logged and does not mask the original exception escaping the block.
+        """
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        add_error(
+            SpannerServicer.Rollback.__name__,
+            _rpc_status(code_pb2.INTERNAL, "rollback failed"),
+        )
+
+        with self.assertLogs(
+            "google.cloud.spanner_dbapi.connection", level="WARNING"
+        ) as captured_logs:
+            with self.assertRaisesRegex(ValueError, "application failure"):
+                with connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(_UPDATE_SQL)
+                    raise ValueError("application failure")
+
+        self.assertTrue(
+            any(
+                "Failed to roll back transaction" in msg for msg in captured_logs.output
+            )
+        )
+        self.assertTrue(connection.is_closed)
+        self.assertIsNone(connection._session)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 0)

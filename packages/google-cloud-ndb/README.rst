@@ -42,20 +42,10 @@ GA
 Supported Python Versions
 -------------------------
 
-Our client libraries are compatible with all current `active`_ and
-`maintenance`_ versions of Python.
+See this package's metadata (`setup.py`_) or `PyPI`_ for supported Python
+versions. If you are using an `end-of-life`_ version of Python, we recommend
+updating to an actively supported version.
 
-Python >= 3.10
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Python <= 3.9
-
-If you are using an `end-of-life`_ version of Python, we recommend that you
-update as soon as possible to an actively supported version.
-
+.. _setup.py: https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-ndb/setup.py
+.. _PyPI: https://pypi.org/project/google-cloud-ndb/
 .. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
