@@ -864,7 +864,7 @@ class Bucket(_PropertyMixin):
         encryption_key: Optional[bytes] = None,
         kms_key_name: Optional[str] = None,
         generation: Optional[int] = None,
-    ) -> "Blob":
+    ) -> Blob:
         """Factory constructor for blob object.
 
         .. note::
@@ -875,11 +875,9 @@ class Bucket(_PropertyMixin):
         :param blob_name: The name of the blob to be instantiated.
 
         :type chunk_size: int
-        :param chunk_size:
-            (Optional) The size of a chunk of data whenever iterating (in bytes).
-            This must be a multiple of 256 KB per the API specification. If not
-            specified, the chunk_size of the blob itself is used. If that is not
-            specified, a default value of 40 MB is used.
+        :param chunk_size: The size of a chunk of data whenever iterating
+                           (in bytes). This must be a multiple of 256 KB per
+                           the API specification.
 
         :type encryption_key: bytes
         :param encryption_key:
