@@ -482,10 +482,16 @@ def test_text_io_wrapper_gc_safety_and_error_recovery(metrics_env):
 
     f_detached = txt_blob.open("rt", chunk_size=16, encoding="utf-8")
     raw_detached = f_detached.detach()
+    assert f_detached.buffer is None
     with pytest.raises(ValueError, match="detached"):
         f_detached.read()
     with pytest.raises(ValueError, match="detached"):
         next(f_detached)
+    with pytest.raises(ValueError, match="detached"):
+        f_detached.__exit__(None, None, None)
+    # Finalizing a detached wrapper must not raise or close the detached stream.
+    f_detached.__del__()
+    assert not raw_detached.closed
     del f_detached
     gc.collect()
     raw_detached.close()

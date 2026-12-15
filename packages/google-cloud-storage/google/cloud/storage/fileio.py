@@ -698,15 +698,19 @@ class SlidingBuffer(object):
 class _MetricsTextIOWrapper(io.TextIOWrapper):
     """TextIOWrapper subclass propagating text-layer errors and context-exit aborts."""
 
+    def _set_stream_error(self, exc):
+        # ``buffer`` is ``None`` once the wrapper has been detached.
+        raw = self.buffer
+        if raw is not None:
+            raw._stream_error = exc
+
     def _capture_text_op(self, fn, *args, **kwargs):
         try:
             result = fn(*args, **kwargs)
         except BaseException as exc:
-            raw = self.buffer
-            if raw is not None:
-                raw._stream_error = exc
+            self._set_stream_error(exc)
             raise
-        self.buffer._stream_error = None
+        self._set_stream_error(None)
         return result
 
     def read(self, *args, **kwargs):
@@ -719,14 +723,12 @@ class _MetricsTextIOWrapper(io.TextIOWrapper):
         try:
             line = super().__next__()
         except StopIteration:
-            self.buffer._stream_error = None
+            self._set_stream_error(None)
             raise
         except BaseException as exc:
-            raw = self.buffer
-            if raw is not None:
-                raw._stream_error = exc
+            self._set_stream_error(exc)
             raise
-        self.buffer._stream_error = None
+        self._set_stream_error(None)
         return line
 
     def write(self, *args, **kwargs):
