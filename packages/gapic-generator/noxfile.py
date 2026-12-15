@@ -801,7 +801,9 @@ def snippetgen(session):
     session.run("py.test", "-vv", "tests/snippetgen")
 
 
-@nox.session(python="3.15")
+# Keep docs on Python 3.10 until the absl::log_internal::SetTimeZone() SIGABRT
+# when importing reference/generator under Python 3.15 is resolved.
+@nox.session(python="3.10")
 def docs(session):
     """Build the docs for this generator."""
 
@@ -820,8 +822,6 @@ def docs(session):
     )
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
-    # Use pure-Python protobuf during autodoc to avoid absl::log_internal::SetTimeZone()
-    # double-initialization SIGABRT on Python 3.15.
     session.run(
         "sphinx-build",
         "-W",  # warnings as errors
@@ -834,7 +834,6 @@ def docs(session):
         # paths to build:
         os.path.join("docs", ""),
         os.path.join("docs", "_build", "html", ""),
-        env={"PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": "python"},
     )
 
 
