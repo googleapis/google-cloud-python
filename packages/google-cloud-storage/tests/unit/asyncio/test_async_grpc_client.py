@@ -731,6 +731,28 @@ class TestAsyncGrpcClient:
                 True,
                 False,
             ),
+            (
+                {
+                    "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+                    "GOOGLE_API_USE_MTLS_ENDPOINT": "auto",
+                },
+                client_options.ClientOptions(client_cert_source=_example_cert_source),
+                False,
+                "storage.googleapis.com",
+                True,
+                False,
+            ),
+            (
+                {
+                    "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+                    "GOOGLE_API_USE_MTLS_ENDPOINT": "auto",
+                },
+                None,
+                True,
+                "storage.googleapis.com",
+                True,
+                False,
+            ),
         ],
     )
     @mock.patch("grpc.ssl_channel_credentials")
