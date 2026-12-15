@@ -24,7 +24,7 @@ dependencies = [
     "db-dtypes >=1.1.1,<2.0.0",
     "numpy >=1.26.4",
     "pandas >=1.5.3",
-    "pyarrow >= 12.0.0",
+    "pyarrow >= 14.0.1",
     # See https://arrow.apache.org/release/22.0.0.html
     "pyarrow >= 22.0.0; python_version >= '3.14'",
     "pydata-google-auth >=1.10.0",
