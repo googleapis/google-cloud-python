@@ -61,6 +61,9 @@ case ${TEST_TYPE} in
         rm -rf docs/_build
         ;;
     mypy)
+        # nox_core.py bumps DEFAULT_PYTHON_VERSION from 3.14 to 3.15, so migrated
+        # packages now define mypy-3.15. Packages not yet migrated or regenerated still
+        # define mypy-3.14, so fall back to mypy-3.14 only when mypy-3.15 is missing (exit 3).
         set +e
         nox -s mypy-3.15
         retval=$?
