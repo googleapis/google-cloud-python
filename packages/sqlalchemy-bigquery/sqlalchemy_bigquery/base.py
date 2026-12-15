@@ -1019,7 +1019,7 @@ class BigQueryDDLCompiler(DDLCompiler):
                 raise NoSuchColumnError(field)
 
         quoted_fields = [
-            self.preparer.quote_column(field) for field in clustering_fields
+            self.preparer.quote_identifier(field) for field in clustering_fields
         ]
         return f"CLUSTER BY {', '.join(quoted_fields)}"
 
@@ -1116,7 +1116,7 @@ class BigQueryDDLCompiler(DDLCompiler):
                 f"{allowed_partitions}, received {partitioning_period}."
             )
 
-        quoted_field = self.preparer.quote_column(field)
+        quoted_field = self.preparer.quote_identifier(field)
         return f"PARTITION BY {trunc_fn}({quoted_field}, {partitioning_period})"
 
     def _process_range_partitioning(
@@ -1170,7 +1170,7 @@ class BigQueryDDLCompiler(DDLCompiler):
 
         default_interval = 1
 
-        quoted_field = self.preparer.quote_column(range_partitioning.field)
+        quoted_field = self.preparer.quote_identifier(range_partitioning.field)
         return (
             f"PARTITION BY RANGE_BUCKET({quoted_field}, "
             f"GENERATE_ARRAY({range_.start}, {range_.end}, "

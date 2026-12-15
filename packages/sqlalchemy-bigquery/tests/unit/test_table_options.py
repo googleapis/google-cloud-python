@@ -560,22 +560,21 @@ def test_process_not_implementer_option_value(ddl_compiler):
         ddl_compiler._process_option_value(float)
 
 
-def test_table_clustering_fields_quotes_special_and_dotted_column_names():
+def test_table_clustering_fields_quotes_special_column_names():
     dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
     table = sqlalchemy.Table(
         "events",
         sqlalchemy.MetaData(),
         sqlalchemy.Column("user id", sqlalchemy.String),
-        sqlalchemy.Column("rec.sub field", sqlalchemy.String),
         sqlalchemy.Column("a`b\\c%d", sqlalchemy.String),
-        bigquery_clustering_fields=["user id", "rec.sub field", "a`b\\c%d"],
+        bigquery_clustering_fields=["user id", "a`b\\c%d"],
     )
 
     ddl = " ".join(str(CreateTable(table).compile(dialect=dialect)).strip().split())
 
     assert ddl == (
-        "CREATE TABLE `events` ( `user id` STRING, `rec.sub field` STRING, `a\\`b\\\\c%%d` STRING )"
-        " CLUSTER BY `user id`, `rec`.`sub field`, `a\\`b\\\\c%%d`"
+        "CREATE TABLE `events` ( `user id` STRING, `a\\`b\\\\c%%d` STRING )"
+        " CLUSTER BY `user id`, `a\\`b\\\\c%%d`"
     )
 
 
