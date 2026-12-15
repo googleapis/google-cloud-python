@@ -76,8 +76,6 @@ RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 ALL_PYTHON = _nox_core.ALL_PYTHON
 
-NEWEST_PYTHON = _nox_core.DEFAULT_PYTHON_VERSION
-
 
 @nox.session(python=ALL_PYTHON)
 def unit(session):
@@ -544,7 +542,7 @@ def showcase_w_rest_async(
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mtls(
     session,
     templates="DEFAULT",
@@ -575,7 +573,7 @@ def showcase_mtls(
 
 # TODO(https://github.com/googleapis/google-cloud-python/issues/17752):
 # Remove showcase_pqc once grpcio >= 1.83.0 is enforced by default.
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_pqc(
     session,
     templates="DEFAULT",
@@ -715,7 +713,7 @@ def showcase_unit_alternative_templates(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_unit_add_iam_methods(session):
     with showcase_library(session, other_opts=("add-iam-methods",)) as lib:
         session.chdir(lib)
@@ -741,7 +739,7 @@ def showcase_unit_alternative_templates_mixins(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy(
     session,
     templates="DEFAULT",
@@ -778,12 +776,12 @@ def showcase_mypy(
         session.run("mypy", "-p", "google", "--check-untyped-defs")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy_alternative_templates(session):
     showcase_mypy(session, templates=ADS_TEMPLATES, other_opts=("old-naming",))
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def snippetgen(session):
     # Clone googleapis/api-common-protos which are referenced by the snippet
     # protos
@@ -909,7 +907,7 @@ def mypy(session):
     session.run("mypy", f"--config-file={MYPY_CONFIG_FILE}", "-p", "gapic")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint(session):
     """Run linters.
 
@@ -956,7 +954,7 @@ def lint(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint_setup_py(session):
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16186):
     # SKIP: This session was not enforced in the standalone (split) repo
@@ -991,7 +989,7 @@ def blacken(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def format(session):
     """
     Run ruff to sort imports and format code.
@@ -1137,7 +1135,7 @@ def system(session):
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -1153,7 +1151,7 @@ def prerelease_deps(session, protobuf_implementation):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
