@@ -657,3 +657,57 @@ def test_fetch_id_token(call_kwargs, expected_bind_id_token):
     )
     mock_cred.refresh.assert_called_once_with(mock_req)
     assert token == "token"
+
+
+def test_fetch_id_token_credentials_from_external_account_json_file(
+    monkeypatch, tmp_path
+):
+    cred_file = tmp_path / "external_account.json"
+    cred_file.write_text(
+        json.dumps(
+            {
+                "type": "external_account",
+                "audience": "//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+                "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+                "token_url": "https://sts.googleapis.com/v1/token",
+                "credential_source": {"file": str(tmp_path / "subject_token.txt")},
+                "service_account_impersonation_url": (
+                    "https://iamcredentials.googleapis.com/v1/projects/-/"
+                    "serviceAccounts/test@project.iam.gserviceaccount.com:generateAccessToken"
+                ),
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(environment_vars.CREDENTIALS, str(cred_file))
+
+    cred = id_token.fetch_id_token_credentials(ID_TOKEN_AUDIENCE)
+    assert isinstance(cred, impersonated_credentials.IDTokenCredentials)
+    assert cred._target_audience == ID_TOKEN_AUDIENCE
+    assert cred._include_email is True
+
+
+def test_fetch_id_token_credentials_from_external_account_without_impersonation(
+    monkeypatch, tmp_path
+):
+    cred_file = tmp_path / "external_account_no_impersonation.json"
+    cred_file.write_text(
+        json.dumps(
+            {
+                "type": "external_account",
+                "audience": "//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+                "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+                "token_url": "https://sts.googleapis.com/v1/token",
+                "credential_source": {"file": str(tmp_path / "subject_token.txt")},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(environment_vars.CREDENTIALS, str(cred_file))
+
+    with mock.patch("google.auth.compute_engine._metadata.ping", return_value=False):
+        with pytest.raises(exceptions.DefaultCredentialsError) as excinfo:
+            id_token.fetch_id_token_credentials(ID_TOKEN_AUDIENCE)
+        assert excinfo.match(
+            r"Neither metadata server or valid service account credentials are found."
+        )

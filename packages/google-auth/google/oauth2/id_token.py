@@ -360,6 +360,22 @@ def fetch_id_token_credentials(audience, request=None, bind_id_token=None):
                         target_audience=audience,
                         include_email=True,
                     )
+                elif info.get("type") == "external_account" and info.get(
+                    "service_account_impersonation_url"
+                ):
+                    from google.auth import _default, impersonated_credentials
+
+                    target_credentials = (
+                        _default._load_external_account_credentials_from_info(
+                            info, credentials_filename
+                        )
+                    )
+
+                    return impersonated_credentials.IDTokenCredentials(
+                        target_credentials=target_credentials,
+                        target_audience=audience,
+                        include_email=True,
+                    )
         except ValueError as caught_exc:
             new_exc = exceptions.DefaultCredentialsError(
                 "GOOGLE_APPLICATION_CREDENTIALS is not valid service account credentials.",

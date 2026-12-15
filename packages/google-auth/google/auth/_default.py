@@ -421,6 +421,37 @@ def _get_gce_credentials(request=None, quota_project_id=None):
         return None, None
 
 
+def _load_external_account_credentials_from_info(
+    info, filename, scopes=None, default_scopes=None
+):
+    """Instantiates an external account credential subclass from parsed info."""
+    if info.get("subject_token_type") == _AWS_SUBJECT_TOKEN_TYPE:
+        from google.auth import aws
+
+        return aws.Credentials.from_info(
+            info, scopes=scopes, default_scopes=default_scopes
+        )
+    if (
+        info.get("credential_source") is not None
+        and info.get("credential_source").get("executable") is not None
+    ):
+        from google.auth import pluggable
+
+        return pluggable.Credentials.from_info(
+            info, scopes=scopes, default_scopes=default_scopes
+        )
+    try:
+        from google.auth import identity_pool
+
+        return identity_pool.Credentials.from_info(
+            info, scopes=scopes, default_scopes=default_scopes
+        )
+    except ValueError:
+        raise exceptions.DefaultCredentialsError(
+            "Failed to load external account credentials from {}".format(filename)
+        )
+
+
 def _get_external_account_credentials(
     info, filename, scopes=None, default_scopes=None, request=None
 ):
@@ -452,37 +483,9 @@ def _get_external_account_credentials(
         google.auth.exceptions.DefaultCredentialsError: if the info dictionary
             is in the wrong format or is missing required information.
     """
-    # There are currently 3 types of external_account credentials.
-    if info.get("subject_token_type") == _AWS_SUBJECT_TOKEN_TYPE:
-        # Check if configuration corresponds to an AWS credentials.
-        from google.auth import aws
-
-        credentials = aws.Credentials.from_info(
-            info, scopes=scopes, default_scopes=default_scopes
-        )
-    elif (
-        info.get("credential_source") is not None
-        and info.get("credential_source").get("executable") is not None
-    ):
-        from google.auth import pluggable
-
-        credentials = pluggable.Credentials.from_info(
-            info, scopes=scopes, default_scopes=default_scopes
-        )
-    else:
-        try:
-            # Check if configuration corresponds to an Identity Pool credentials.
-            from google.auth import identity_pool
-
-            credentials = identity_pool.Credentials.from_info(
-                info, scopes=scopes, default_scopes=default_scopes
-            )
-        except ValueError:
-            # If the configuration is invalid or does not correspond to any
-            # supported external_account credentials, raise an error.
-            raise exceptions.DefaultCredentialsError(
-                "Failed to load external account credentials from {}".format(filename)
-            )
+    credentials = _load_external_account_credentials_from_info(
+        info, filename, scopes=scopes, default_scopes=default_scopes
+    )
     if request is None:
         import google.auth.transport.requests
 

@@ -2641,3 +2641,40 @@ def test_supplier_context():
 
     assert context.subject_token_type == "TestTokenType"
     assert context.audience == "TestAudience"
+
+
+def test_impersonated_credentials_property_with_impersonation():
+    from google.auth import identity_pool
+
+    impersonation_url = (
+        "https://iamcredentials.googleapis.com/v1/projects/-/"
+        "serviceAccounts/test@project.iam.gserviceaccount.com:generateAccessToken"
+    )
+    creds = identity_pool.Credentials(
+        audience="//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+        subject_token_type="urn:ietf:params:oauth:token-type:jwt",
+        token_url="https://sts.googleapis.com/v1/token",
+        credential_source={"file": "token.txt"},
+        service_account_impersonation_url=impersonation_url,
+        scopes=["https://www.googleapis.com/auth/cloud-platform"],
+    )
+
+    assert creds._impersonated_credentials is None
+    imp_creds = creds.impersonated_credentials
+    assert imp_creds is not None
+    assert imp_creds is creds._impersonated_credentials
+    assert imp_creds.service_account_email == "test@project.iam.gserviceaccount.com"
+    assert creds.impersonated_credentials is imp_creds
+
+
+def test_impersonated_credentials_property_without_impersonation():
+    from google.auth import identity_pool
+
+    creds = identity_pool.Credentials(
+        audience="//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+        subject_token_type="urn:ietf:params:oauth:token-type:jwt",
+        token_url="https://sts.googleapis.com/v1/token",
+        credential_source={"file": "token.txt"},
+    )
+
+    assert creds.impersonated_credentials is None

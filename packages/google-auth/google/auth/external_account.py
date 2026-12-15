@@ -475,18 +475,7 @@ class Credentials(
         if not _regional_access_boundary_utils.is_regional_access_boundary_lookup_enabled():
             return
 
-        if self._should_initialize_impersonated_credentials():
-            with self._impersonation_lock:
-                if self._impersonated_credentials is None:
-                    impersonated = self._initialize_impersonated_credentials()
-                    if getattr(self, "token", None):
-                        impersonated.token = self.token
-                    if getattr(self, "expiry", None):
-                        impersonated.expiry = self.expiry
-                    self._impersonated_credentials = impersonated
-                    self._rab_manager = impersonated._rab_manager
-
-        if getattr(self, "_impersonated_credentials", None):
+        if self._ensure_impersonated_credentials(propagate_cached=True):
             self._impersonated_credentials._maybe_start_regional_access_boundary_refresh(
                 request, url
             )
@@ -503,14 +492,7 @@ class Credentials(
                 request, cert=self._get_mtls_cert_and_key_paths()
             )
 
-        if self._should_initialize_impersonated_credentials():
-            with self._impersonation_lock:
-                if self._impersonated_credentials is None:
-                    self._impersonated_credentials = (
-                        self._initialize_impersonated_credentials()
-                    )
-
-        if self._impersonated_credentials:
+        if self._ensure_impersonated_credentials():
             self._impersonated_credentials.refresh(request)
             self.token = self._impersonated_credentials.token
             self.expiry = self._impersonated_credentials.expiry
@@ -626,6 +608,29 @@ class Credentials(
         cred = self._make_copy()
         cred._universe_domain = universe_domain
         return cred
+
+    @property
+    def impersonated_credentials(self):
+        """Optional[google.auth.impersonated_credentials.Credentials]: The
+        underlying impersonated credentials when service account impersonation
+        is configured, otherwise ``None``.
+        """
+        return self._ensure_impersonated_credentials()
+
+    def _ensure_impersonated_credentials(self, propagate_cached=False):
+        """Initializes underlying impersonated credentials in a thread-safe manner."""
+        if self._should_initialize_impersonated_credentials():
+            with self._impersonation_lock:
+                if self._impersonated_credentials is None:
+                    impersonated = self._initialize_impersonated_credentials()
+                    if propagate_cached:
+                        if getattr(self, "token", None):
+                            impersonated.token = self.token
+                        if getattr(self, "expiry", None):
+                            impersonated.expiry = self.expiry
+                        self._rab_manager = impersonated._rab_manager
+                    self._impersonated_credentials = impersonated
+        return getattr(self, "_impersonated_credentials", None)
 
     def _should_initialize_impersonated_credentials(self):
         """Determines if the underlying Service Account credential should be initialized."""
