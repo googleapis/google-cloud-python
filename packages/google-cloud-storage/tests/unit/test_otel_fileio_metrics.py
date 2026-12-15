@@ -26,13 +26,17 @@ import pytest
 import requests
 from google.auth import credentials as auth_credentials
 from google.cloud.exceptions import NotFound
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from google.cloud.storage import _helpers, _opentelemetry_metrics, fileio
 from google.cloud.storage._media.requests import _request_helpers
 from google.cloud.storage.client import Client
 from google.cloud.storage.exceptions import InvalidResponse
+
+# The lower-bound opentelemetry-sdk predates the metrics SDK.
+MeterProvider = pytest.importorskip("opentelemetry.sdk.metrics").MeterProvider
+InMemoryMetricReader = pytest.importorskip(
+    "opentelemetry.sdk.metrics.export"
+).InMemoryMetricReader
 
 
 def _make_credentials():
