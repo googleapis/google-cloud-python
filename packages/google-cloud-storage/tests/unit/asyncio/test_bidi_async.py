@@ -13,7 +13,6 @@
 # limitations under the License.
 
 import asyncio
-import sys
 from unittest import mock
 
 try:
@@ -30,14 +29,6 @@ except ImportError:  # pragma: NO COVER
     pytest.skip("No GRPC", allow_module_level=True)
 
 from google.api_core import bidi_async, exceptions
-
-if sys.version_info < (3, 10):  # type: ignore[operator]
-
-    def aiter(obj):
-        return obj.__aiter__()
-
-    async def anext(obj):
-        return await obj.__anext__()
 
 
 @pytest.mark.asyncio
@@ -185,10 +176,6 @@ class TestAsyncBidiRpc:
         callback.assert_called_once_with(mock.sentinel.future)
 
     @pytest.mark.asyncio
-    @pytest.mark.skipif(
-        sys.version_info < (3, 8),  # type: ignore[operator]
-        reason="Python 3.8 below doesnt provide support for assert_awaited_once",
-    )
     async def test_metadata(self):
         rpc, call = make_async_rpc()
         bidi_rpc = bidi_async.AsyncBidiRpc(rpc, metadata=mock.sentinel.A)
