@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import (
     Any,
+    Callable,
     Deque,
     Dict,
     Iterator,
@@ -1436,6 +1437,22 @@ class _MetricsRecorder:
                     "Failed to force_flush custom MeterProvider during client shutdown: %s",
                     exc,
                 )
+
+
+def record_safely(record: Callable[..., None], *args: Any, **kwargs: Any) -> None:
+    """Calls a recorder method and logs, instead of raising, if it fails.
+
+    Use this for recording that runs after the user's operation has already
+    succeeded, where a metrics failure must not turn it into an error.
+    """
+    try:
+        record(*args, **kwargs)
+    except Exception as metrics_exc:
+        logger.debug(
+            "Failed to record metrics via %s: %s",
+            getattr(record, "__name__", "recorder"),
+            metrics_exc,
+        )
 
 
 def safe_classify_error_type(
