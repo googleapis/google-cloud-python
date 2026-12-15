@@ -39,4 +39,5 @@ ALL_PYTHON: tuple[str, ...] = (
 
 LOWEST_PYTHON: str = ALL_PYTHON[0]
 
-SYSTEM_TEST_PYTHON_VERSIONS: tuple[str, ...] = ALL_PYTHON
+# System tests run on GA versions only (exclude active preview/RC runtimes).
+SYSTEM_TEST_PYTHON_VERSIONS: tuple[str, ...] = BASE_PYTHON

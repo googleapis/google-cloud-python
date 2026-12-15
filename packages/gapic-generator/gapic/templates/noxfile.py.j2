@@ -43,7 +43,7 @@ _nox_core = importlib.util.module_from_spec(_nox_core_spec)
 _nox_core_spec.loader.exec_module(_nox_core)
 
 # gapic-generator dropped Python 3.10 in #19489; simplify to _nox_core.ALL_PYTHON / _nox_core.LOWEST_PYTHON once 3.10 is removed from nox_core.py.
-ALL_PYTHON = tuple(v for v in _nox_core.ALL_PYTHON if v != "3.10")
+ALL_PYTHON: Sequence[str] = tuple(v for v in _nox_core.ALL_PYTHON if v != "3.10")
 
 LOWEST_PYTHON = ALL_PYTHON[0]
 
