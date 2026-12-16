@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
 
@@ -25,6 +26,7 @@ __protobuf__ = proto.module(
     manifest={
         "ThreadReadState",
         "GetThreadReadStateRequest",
+        "UpdateThreadReadStateRequest",
     },
 )
 
@@ -84,6 +86,57 @@ class GetThreadReadStateRequest(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
+    )
+
+
+class UpdateThreadReadStateRequest(proto.Message):
+    r"""Request message for UpdateThreadReadState API.
+
+    Attributes:
+        thread_read_state (google.apps.chat_v1.types.ThreadReadState):
+            Required. The thread read state and fields to update.
+
+            Only supports updating read state for the calling user.
+
+            To refer to the calling user, set one of the following:
+
+            - The ``me`` alias. For example,
+              ``users/me/spaces/{space}/threads/{thread}/threadReadState``.
+
+            - Their Workspace email address. For example,
+              ``users/user@example.com/spaces/{space}/threads/{thread}/threadReadState``.
+
+            - Their user id. For example,
+              ``users/123456789/spaces/{space}/threads/{thread}/threadReadState``.
+
+            Format:
+            ``users/{user}/spaces/{space}/threads/{thread}/threadReadState``
+        update_mask (google.protobuf.field_mask_pb2.FieldMask):
+            Required. The field paths to update. Currently supported
+            field paths:
+
+            - ``last_read_time``
+
+            When ``last_read_time`` is before the latest message create
+            time, the thread appears as unread in the UI.
+
+            To mark the thread as read, set ``last_read_time`` to a
+            timestamp equal to or later than the latest message create
+            time. Future timestamps are coerced to the current request
+            time. Setting a negative timestamp (before
+            ``1970-01-01T00:00:00Z``) returns an ``INVALID_ARGUMENT``
+            error.
+    """
+
+    thread_read_state: "ThreadReadState" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message="ThreadReadState",
+    )
+    update_mask: field_mask_pb2.FieldMask = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=field_mask_pb2.FieldMask,
     )
 
 

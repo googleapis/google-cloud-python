@@ -40,13 +40,9 @@ __protobuf__ = proto.module(
         "BatchPauseLineItemsResponse",
         "BatchResumeLineItemsRequest",
         "BatchResumeLineItemsResponse",
-        "BatchResumeAndOverbookLineItemsRequest",
-        "BatchResumeAndOverbookLineItemsResponse",
         "BatchDeleteLineItemsRequest",
         "BatchReserveLineItemsRequest",
         "BatchReserveLineItemsResponse",
-        "BatchReserveAndOverbookLineItemsRequest",
-        "BatchReserveAndOverbookLineItemsResponse",
         "BatchReleaseLineItemsRequest",
         "BatchReleaseLineItemsResponse",
         "BatchArchiveLineItemsRequest",
@@ -97,13 +93,22 @@ class ListLineItemsRequest(proto.Message):
             details at
             https://developers.google.com/ad-manager/api/beta/filters
 
+            Syntax summary: double-quoted ``"..."`` (never ``'...'``)
+            strings and RFC 3339 timestamps, full resource names on
+            reference fields (for example,
+            ``order = "networks/123/orders/456"``, not ``*Id`` or bare
+            IDs), prefix or suffix ``*`` wildcards with ``=``
+            (``displayName = "foo*"``), ``:`` for substring or
+            repeated-field matching, unquoted enums and booleans,
+            uppercase ``AND``/``OR``/``NOT``, and standalone
+            ``IN(field, SET(v1, v2))`` (not ``field IN (...)``).
+
             **Filterable fields:**
 
             - ``archived``
             - ``contractedUnitsBought``
             - ``costType``
             - ``createTime``
-            - ``creativePlaceholders.size.canonicalName``
             - ``dealInfo.externalDealId``
             - ``deliveryRateType``
             - ``displayName``
@@ -111,7 +116,6 @@ class ListLineItemsRequest(proto.Message):
             - ``environmentType``
             - ``externalLineItemId``
             - ``goal.units``
-            - ``grpSettings.growbirdNielsenEnabled``
             - ``grpSettings.inTargetRatioEstimateMilliPercent``
             - ``lineItemType``
             - ``missingCreatives``
@@ -122,7 +126,6 @@ class ListLineItemsRequest(proto.Message):
             - ``priority``
             - ``roadblockingType``
             - ``startTime``
-            - ``stats.clickThroughRate``
             - ``stats.clicksDelivered``
             - ``stats.impressionsDelivered``
             - ``stats.viewableImpressionsDelivered``
@@ -401,6 +404,9 @@ class BatchResumeLineItemsRequest(proto.Message):
         names (MutableSequence[str]):
             Required. The names of the ``LineItem`` objects to resume.
             Format: ``networks/{network_code}/lineItems/{line_item}``
+        allow_overbook (bool):
+            Optional. Whether to allow overbooking when
+            resuming line items.
     """
 
     parent: str = proto.Field(
@@ -410,38 +416,15 @@ class BatchResumeLineItemsRequest(proto.Message):
     names: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=2,
+    )
+    allow_overbook: bool = proto.Field(
+        proto.BOOL,
+        number=3,
     )
 
 
 class BatchResumeLineItemsResponse(proto.Message):
     r"""Response object for ``BatchResumeLineItems`` method."""
-
-
-class BatchResumeAndOverbookLineItemsRequest(proto.Message):
-    r"""Request object for ``BatchResumeAndOverbookLineItems`` method.
-
-    Attributes:
-        parent (str):
-            Required. The parent resource where ``LineItems`` will be
-            updated. Format: ``networks/{network_code}``
-        names (MutableSequence[str]):
-            Required. The names of the ``LineItem`` objects to resume
-            and overbook. Format:
-            ``networks/{network_code}/lineItems/{line_item}``
-    """
-
-    parent: str = proto.Field(
-        proto.STRING,
-        number=1,
-    )
-    names: MutableSequence[str] = proto.RepeatedField(
-        proto.STRING,
-        number=2,
-    )
-
-
-class BatchResumeAndOverbookLineItemsResponse(proto.Message):
-    r"""Response object for ``BatchResumeAndOverbookLineItems`` method."""
 
 
 class BatchDeleteLineItemsRequest(proto.Message):
@@ -476,6 +459,9 @@ class BatchReserveLineItemsRequest(proto.Message):
         names (MutableSequence[str]):
             Required. The names of the ``LineItem`` objects to reserve.
             Format: ``networks/{network_code}/lineItems/{line_item}``
+        allow_overbook (bool):
+            Optional. Whether to allow overbooking when
+            reserving inventory.
     """
 
     parent: str = proto.Field(
@@ -485,38 +471,15 @@ class BatchReserveLineItemsRequest(proto.Message):
     names: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=2,
+    )
+    allow_overbook: bool = proto.Field(
+        proto.BOOL,
+        number=3,
     )
 
 
 class BatchReserveLineItemsResponse(proto.Message):
     r"""Response object for ``BatchReserveLineItems`` method."""
-
-
-class BatchReserveAndOverbookLineItemsRequest(proto.Message):
-    r"""Request object for ``BatchReserveAndOverbookLineItems`` method.
-
-    Attributes:
-        parent (str):
-            Required. The parent resource where ``LineItems`` will be
-            updated. Format: ``networks/{network_code}``
-        names (MutableSequence[str]):
-            Required. The names of the ``LineItem`` objects to reserve
-            and overbook. Format:
-            ``networks/{network_code}/lineItems/{line_item}``
-    """
-
-    parent: str = proto.Field(
-        proto.STRING,
-        number=1,
-    )
-    names: MutableSequence[str] = proto.RepeatedField(
-        proto.STRING,
-        number=2,
-    )
-
-
-class BatchReserveAndOverbookLineItemsResponse(proto.Message):
-    r"""Response object for ``BatchReserveAndOverbookLineItems`` method."""
 
 
 class BatchReleaseLineItemsRequest(proto.Message):

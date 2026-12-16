@@ -152,7 +152,7 @@ class OperationsRestTransport(OperationsTransport):
             always_use_jwt_access=always_use_jwt_access,
         )
         self._session = AuthorizedSession(
-            self._credentials, default_host=self.DEFAULT_HOST
+            self._credentials, default_host=self._canonical_host
         )
         if client_cert_source_for_mtls:
             self._session.configure_mtls_channel(client_cert_source_for_mtls)

@@ -35,6 +35,7 @@ __protobuf__ = proto.module(
         "Topic",
         "Rotation",
         "SecretPayload",
+        "CloudSqlSingleUserCredentials",
     },
 )
 
@@ -180,7 +181,27 @@ class Secret(proto.Message):
             the secret. This will be used to check if the
             caller has the permission to perform certain
             operations on the typed secret.
+        state (google.cloud.secretmanager_v1.types.Secret.State):
+            Output only. The current state of the Secret.
     """
+
+    class State(proto.Enum):
+        r"""Represents the current state of the Secret.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                Not specified.
+            STATE_ACTIVE (1):
+                Secret is in active state, usage is allowed.
+            STATE_RESTORING (2):
+                Secret is being restored from a backup.
+                Operations on the secret and its versions are
+                restricted.
+        """
+
+        STATE_UNSPECIFIED = 0
+        STATE_ACTIVE = 1
+        STATE_RESTORING = 2
 
     class SecretType(proto.Enum):
         r"""This defines the various values of the type of secret can be.
@@ -293,6 +314,11 @@ class Secret(proto.Message):
         proto.MESSAGE,
         number=18,
         message=resource_policy_member_pb2.ResourcePolicyMember,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=19,
+        enum=State,
     )
 
 
@@ -882,6 +908,36 @@ class SecretPayload(proto.Message):
         proto.INT64,
         number=2,
         optional=True,
+    )
+
+
+class CloudSqlSingleUserCredentials(proto.Message):
+    r"""These are the credentials required for Cloud SQL DB for
+    Single user Managed Rotation.
+
+    Attributes:
+        instance_id (str):
+            Required. Instance ID of the Cloud SQL
+            instance.
+        username (str):
+            Required. Username of the Cloud SQL instance.
+        password (str):
+            Optional. Password of the Cloud SQL instance.
+            If this is not provided, a random password will
+            be generated.
+    """
+
+    instance_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    username: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    password: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 

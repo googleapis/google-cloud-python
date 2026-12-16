@@ -23,17 +23,20 @@ import math
 import operator
 import os
 import queue
+import random
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from collections.abc import Sequence
+from typing import Any, List, Optional, Tuple
 
 import proto
 from google.api_core import datetime_helpers
-from google.api_core.exceptions import Aborted
+from google.api_core.exceptions import Aborted, InternalServerError
+from google.protobuf import any_pb2
 from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import DecodeError, Message
-from google.protobuf.struct_pb2 import ListValue, Value
+from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
 from google.rpc.error_details_pb2 import RetryInfo
 
 from google.cloud.spanner_v1.data_types import Interval, JsonObject
@@ -72,8 +75,6 @@ try:
     gcp_resource_detector._TIMEOUT_SEC = 0.2
 except ImportError:
     GoogleCloudResourceDetector = None
-import random
-from typing import List, Tuple
 
 ENABLE_AFE_SERVER_TIMING = (
     os.environ.get("SPANNER_DISABLE_AFE_SERVER_TIMING", "").lower() != "true"
@@ -146,23 +147,25 @@ def _get_cloud_region() -> str:
     return _cloud_region
 
 
+def _validate_and_decode_bytes(bytestring):
+    try:
+        return bytestring.decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError(
+            "Received a bytes that is not base64 encoded. "
+            "Ensure that you either send a Unicode string or a "
+            "base64-encoded bytes."
+        )
+
+
 def _try_to_coerce_bytes(bytestring):
     """Try to coerce a byte string into the right thing based on Python
     version and whether or not it is base64 encoded.
 
     Return a text string or raise ValueError.
     """
-    # Attempt to coerce using google.protobuf.Value, which will expect
-    # something that is utf-8 (and base64 consistently is).
-    try:
-        Value(string_value=bytestring)
-        return bytestring
-    except ValueError:
-        raise ValueError(
-            "Received a bytes that is not base64 encoded. "
-            "Ensure that you either send a Unicode string or a "
-            "base64-encoded bytes."
-        )
+    _validate_and_decode_bytes(bytestring)
+    return bytestring
 
 
 _VALID_QUERY_OPTIONS_KEYS = frozenset(
@@ -409,8 +412,39 @@ def _validate_client_context(client_context):
     return client_context
 
 
+# The protobuf class underlying the proto-plus ``RequestOptions`` wrapper.
+_REQUEST_OPTIONS_PB = RequestOptions.pb()
+
+
+def _clone_request_options(request_options):
+    """Return an independent RequestOptions copy without mutating caller input.
+
+    Uses protobuf ``CopyFrom`` and ``RequestOptions.wrap`` directly for
+    proto-plus ``RequestOptions`` inputs to avoid Python ``copy.deepcopy``
+    overhead in ``RequestOptions(mapping)``, while delegating dicts, raw
+    protobufs, and invalid types to ``RequestOptions(...)``.
+
+    :type request_options: :class:`~google.cloud.spanner_v1.types.RequestOptions`
+        or :class:`dict`
+    :param request_options: Non-``None`` request options to clone.
+
+    :rtype: :class:`~google.cloud.spanner_v1.types.RequestOptions`
+    :returns: A fresh ``RequestOptions`` backed by an independent protobuf.
+    """
+    if isinstance(request_options, RequestOptions):
+        copied_pb = _REQUEST_OPTIONS_PB()
+        copied_pb.CopyFrom(RequestOptions.pb(request_options))
+        return RequestOptions.wrap(copied_pb)
+    return RequestOptions(request_options)
+
+
 def _merge_request_options(request_options, client_context):
-    """Merge RequestOptions and ClientContext.
+    """Merge RequestOptions and ClientContext without mutating caller input.
+
+    Always returns a fresh :class:`~google.cloud.spanner_v1.types.RequestOptions`
+    copy whenever ``request_options`` is provided so callers may safely merge
+    ``client_context`` or update ``transaction_tag``/``request_tag`` without
+    polluting a caller-shared options instance across requests or threads.
 
     :type request_options: :class:`~google.cloud.spanner_v1.types.RequestOptions`
         or :class:`dict` or None
@@ -424,15 +458,18 @@ def _merge_request_options(request_options, client_context):
     :rtype: :class:`~google.cloud.spanner_v1.types.RequestOptions`
         or None
     :returns:
-        RequestOptions object formed by merging the given ClientContext.
+        A new RequestOptions instance formed by cloning ``request_options`` and
+        merging ``client_context``, or ``None`` when both inputs are ``None``.
     """
     if request_options is None and client_context is None:
         return None
 
     if request_options is None:
         request_options = RequestOptions()
-    elif isinstance(request_options, dict):
-        request_options = RequestOptions(request_options)
+    else:
+        # Always clone non-None input (RequestOptions, raw protobuf, or dict)
+        # so merging client_context or adjusting tags never mutates caller state.
+        request_options = _clone_request_options(request_options)
 
     if client_context:
         request_options.client_context = _merge_client_context(
@@ -455,8 +492,9 @@ def _assert_numeric_precision_and_scale(value):
 
     :raises NotSupportedError: If value is not within supported precision or scale of Spanner.
     """
-    scale = value.as_tuple().exponent
-    precision = len(value.as_tuple().digits)
+    decimal_tuple = value.as_tuple()
+    scale = decimal_tuple.exponent
+    precision = len(decimal_tuple.digits)
 
     if scale < -9:
         raise ValueError(NUMERIC_MAX_SCALE_ERR_MSG.format(abs(scale)))
@@ -502,6 +540,63 @@ def _datetime_to_rfc3339_nanoseconds(value):
     return "{}.{}Z".format(value.isoformat(sep="T", timespec="seconds"), nanos)
 
 
+def _make_list_value_pb(values):
+    """Construct of ListValue protobufs.
+
+    :type values: list of scalar
+    :param values: Row data
+
+    :rtype: :class:`~google.protobuf.struct_pb2.ListValue`
+    :returns: protobuf
+    """
+    return ListValue(values=[_make_value_pb(value) for value in values])
+
+
+def _encode_float(value):
+    if math.isfinite(value):
+        return Value(number_value=value)
+    if math.isnan(value):
+        return Value(string_value="NaN")
+    return Value(string_value="Infinity" if value > 0 else "-Infinity")
+
+
+def _encode_decimal(value):
+    _assert_numeric_precision_and_scale(value)
+    return Value(string_value=str(value))
+
+
+def _encode_bytes(value):
+    return Value(string_value=_validate_and_decode_bytes(value))
+
+
+def _encode_json_object(value):
+    serialized = value.serialize()
+    if serialized is None:
+        return Value(null_value=NULL_VALUE)
+    return Value(string_value=serialized)
+
+
+_TYPE_ENCODERS = {
+    str: lambda value: Value(string_value=value),
+    int: lambda value: Value(string_value=str(value)),
+    bool: lambda value: Value(bool_value=value),
+    float: _encode_float,
+    bytes: _encode_bytes,
+    datetime.date: lambda value: Value(string_value=value.isoformat()),
+    datetime.datetime: lambda value: Value(string_value=_datetime_to_rfc3339(value)),
+    datetime_helpers.DatetimeWithNanoseconds: lambda value: Value(
+        string_value=_datetime_to_rfc3339_nanoseconds(value)
+    ),
+    decimal.Decimal: _encode_decimal,
+    uuid.UUID: lambda value: Value(string_value=str(value)),
+    Interval: lambda value: Value(string_value=str(value)),
+    list: lambda value: Value(list_value=_make_list_value_pb(value)),
+    tuple: lambda value: Value(list_value=_make_list_value_pb(value)),
+    ListValue: lambda value: Value(list_value=value),
+    JsonObject: _encode_json_object,
+}
+
+
 def _make_value_pb(value):
     """Helper for :func:`_make_list_value_pbs`.
 
@@ -513,7 +608,18 @@ def _make_value_pb(value):
     :raises ValueError: if value is not of a known scalar type.
     """
     if value is None:
-        return Value(null_value="NULL_VALUE")
+        return Value(null_value=NULL_VALUE)
+
+    try:
+        encoder = _TYPE_ENCODERS[type(value)]
+    except KeyError:
+        pass
+    else:
+        return encoder(value)
+
+    # Note: The fallback isinstance chain is retained to support subclasses,
+    # custom mock/proxy objects, and dynamic AST inspection in
+    # tests/unit/spanner_dbapi/test_partition_helper.py.
     if isinstance(value, (list, tuple)):
         return Value(list_value=_make_list_value_pb(value))
     if isinstance(value, bool):
@@ -521,14 +627,7 @@ def _make_value_pb(value):
     if isinstance(value, int):
         return Value(string_value=str(value))
     if isinstance(value, float):
-        if math.isnan(value):
-            return Value(string_value="NaN")
-        if math.isinf(value):
-            if value > 0:
-                return Value(string_value="Infinity")
-            else:
-                return Value(string_value="-Infinity")
-        return Value(number_value=value)
+        return _encode_float(value)
     if isinstance(value, datetime_helpers.DatetimeWithNanoseconds):
         return Value(string_value=_datetime_to_rfc3339_nanoseconds(value))
     if isinstance(value, datetime.datetime):
@@ -536,45 +635,27 @@ def _make_value_pb(value):
     if isinstance(value, datetime.date):
         return Value(string_value=value.isoformat())
     if isinstance(value, bytes):
-        value = _try_to_coerce_bytes(value)
-        return Value(string_value=value)
+        return _encode_bytes(value)
     if isinstance(value, str):
         return Value(string_value=value)
     if isinstance(value, ListValue):
         return Value(list_value=value)
     if isinstance(value, decimal.Decimal):
-        _assert_numeric_precision_and_scale(value)
-        return Value(string_value=str(value))
+        return _encode_decimal(value)
     if isinstance(value, JsonObject):
-        value = value.serialize()
-        if value is None:
-            return Value(null_value="NULL_VALUE")
-        else:
-            return Value(string_value=value)
+        return _encode_json_object(value)
     if isinstance(value, Message):
-        value = value.SerializeToString()
-        if value is None:
-            return Value(null_value="NULL_VALUE")
+        serialized = value.SerializeToString()
+        if serialized is None:
+            return Value(null_value=NULL_VALUE)
         else:
-            return Value(string_value=base64.b64encode(value))
+            return Value(string_value=base64.b64encode(serialized).decode("utf-8"))
     if isinstance(value, Interval):
         return Value(string_value=str(value))
     if isinstance(value, uuid.UUID):
         return Value(string_value=str(value))
 
     raise ValueError("Unknown type: %s" % (value,))
-
-
-def _make_list_value_pb(values):
-    """Construct of ListValue protobufs.
-
-    :type values: list of scalar
-    :param values: Row data
-
-    :rtype: :class:`~google.protobuf.struct_pb2.ListValue`
-    :returns: protobuf
-    """
-    return ListValue(values=[_make_value_pb(value) for value in values])
 
 
 def _make_list_value_pbs(values):
@@ -911,6 +992,7 @@ def _retry_on_aborted_exception(
     """
     Handles retry logic for Aborted exceptions, considering the deadline.
     """
+    default_retry_delay = _validate_default_retry_delay(default_retry_delay)
     attempts = 0
     while True:
         try:
@@ -940,8 +1022,10 @@ def _retry(
         func: The function to be retried.
         retry_count: The maximum number of times to retry the function.
         delay: The delay in seconds between retries.
-        allowed_exceptions: A tuple of exceptions that are allowed to occur without triggering a retry.
-                            Passing allowed_exceptions as None will lead to retrying for all exceptions.
+        allowed_exceptions: A mapping from exception classes to retry on to
+                            optional predicate callables (or None to retry all
+                            instances). Passing allowed_exceptions as None will
+                            lead to retrying for all exceptions.
 
     Returns:
         The result of the function if it is successful, or raises the last exception if all retries fail.
@@ -959,11 +1043,10 @@ def _retry(
             )
 
             if is_allowed and retries < retry_count:
-                if (
-                    allowed_exceptions is not None
-                    and allowed_exceptions[exc.__class__] is not None
-                ):
-                    allowed_exceptions[exc.__class__](exc)
+                if allowed_exceptions is not None:
+                    check_exception = allowed_exceptions[exc.__class__]
+                    if callable(check_exception) and not check_exception(exc):
+                        raise exc
                 time.sleep(delay)
                 delay = delay * 2
                 retries = retries + 1
@@ -971,17 +1054,32 @@ def _retry(
                 raise exc
 
 
-def _check_rst_stream_error(exc):
-    resumable_error = any(
-        resumable_message in exc.message
-        for resumable_message in (
-            "RST_STREAM",
-            "Received unexpected EOS on DATA frame from server",
-        )
+# Keep "RST_STREAM" as a substring to cover all RST_STREAM error messages
+# (e.g., "stream terminated by RST_STREAM" and "Received RST_STREAM with error code ..."),
+# and omit the trailing period on the auth backend error so variants with or without
+# trailing punctuation match.
+_RETRYABLE_INTERNAL_ERROR_MESSAGES = (
+    "RST_STREAM",
+    "Received unexpected EOS on DATA frame from server",
+    "HTTP/2 error code: INTERNAL_ERROR",
+    "Connection closed with unknown cause",
+    "Authentication backend internal server error. Please retry",
+)
+
+
+def _is_retryable_internal_error(exception: Exception) -> bool:
+    """Return whether the exception is a retryable InternalServerError."""
+    if not isinstance(exception, InternalServerError):
+        return False
+
+    message = getattr(exception, "message", None)
+    if not isinstance(message, str):
+        message = str(exception)
+
+    return any(
+        resumable_message in message
+        for resumable_message in _RETRYABLE_INTERNAL_ERROR_MESSAGES
     )
-    if not resumable_error:
-        raise
-    return True
 
 
 def _metadata_with_leader_aware_routing(value, **kw):
@@ -1011,7 +1109,105 @@ def _metadata_with_span_context(metadata: List[Tuple[str, str]], **kw) -> None:
         inject(setter=OpenTelemetryContextSetter(), carrier=metadata)
 
 
-def _delay_until_retry(exc, deadline, attempts, default_retry_delay=None):
+# Fallback exponential backoff parameters used only when the server does not
+# return a valid RetryInfo duration and no default_retry_delay is provided.
+_DEFAULT_INITIAL_RETRY_DELAY_SECS = 0.02
+_DEFAULT_RETRY_DELAY_MULTIPLIER = 1.3
+# Maximum sleep duration used for fallback exponential backoff and as the
+# upper bound on retry sleeps (after checking any caller deadline).
+_MAX_RETRY_DELAY_SECS = 32.0
+# Exponent at which 0.02 * (1.3 ** n) already exceeds _MAX_RETRY_DELAY_SECS.
+_MAX_BACKOFF_EXPONENT = 30
+
+_RETRY_INFO_METADATA_KEY = "google.rpc.retryinfo-bin"
+# Maximum valid seconds value defined by google.protobuf.Duration.
+_MAX_PROTO_DURATION_SECONDS = 315_576_000_000
+_NANOS_PER_SECOND = 1_000_000_000
+
+
+def _validate_default_retry_delay(
+    default_retry_delay: Optional[float],
+) -> Optional[float]:
+    """Validate ``default_retry_delay`` as ``None`` or a non-negative finite float."""
+    if default_retry_delay is None:
+        return None
+    if (
+        isinstance(default_retry_delay, bool)
+        or not isinstance(default_retry_delay, (int, float))
+        or not math.isfinite(default_retry_delay)
+        or default_retry_delay < 0
+    ):
+        raise ValueError("default_retry_delay must be a non-negative finite number")
+    return float(default_retry_delay)
+
+
+def _extract_validated_retry_info_delay(retry_info: RetryInfo) -> Optional[float]:
+    """Return a non-negative delay in seconds from ``RetryInfo``, or ``None``."""
+    if not retry_info.HasField("retry_delay"):
+        return None
+    seconds = retry_info.retry_delay.seconds
+    nanos = retry_info.retry_delay.nanos
+    if (
+        seconds < 0
+        or nanos < 0
+        or seconds > _MAX_PROTO_DURATION_SECONDS
+        or nanos >= _NANOS_PER_SECOND
+    ):
+        return None
+    return seconds + nanos / _NANOS_PER_SECOND
+
+
+def _extract_server_retry_delay(exception: Any) -> Optional[float]:
+    """Extract a valid server-supplied retry delay in seconds, if present.
+
+    Checks structured ``exception.details`` (populated from
+    ``grpc-status-details-bin`` by ``google-api-core``) first, then falls
+    back to legacy ``google.rpc.retryinfo-bin`` trailing metadata.
+    """
+    details = getattr(exception, "details", None)
+    if isinstance(details, Sequence) and not isinstance(details, (str, bytes)):
+        for detail in details:
+            if isinstance(detail, RetryInfo):
+                delay = _extract_validated_retry_info_delay(detail)
+                if delay is not None:
+                    return delay
+            elif isinstance(detail, any_pb2.Any):
+                retry_info = RetryInfo()
+                try:
+                    unpacked = detail.Unpack(retry_info)
+                except DecodeError:
+                    continue
+                if unpacked:
+                    delay = _extract_validated_retry_info_delay(retry_info)
+                    if delay is not None:
+                        return delay
+
+    errors = getattr(exception, "errors", None)
+    cause = errors[0] if isinstance(errors, (list, tuple)) and errors else exception
+    trailing_metadata_getter = getattr(cause, "trailing_metadata", None)
+    if not callable(trailing_metadata_getter):
+        return None
+    metadata = trailing_metadata_getter() or ()
+    for key, value in metadata:
+        if key == _RETRY_INFO_METADATA_KEY and isinstance(value, bytes):
+            retry_info = RetryInfo()
+            try:
+                retry_info.ParseFromString(value)
+            except DecodeError:
+                continue
+            delay = _extract_validated_retry_info_delay(retry_info)
+            if delay is not None:
+                return delay
+    return None
+
+
+def _delay_until_retry(
+    exc: Any,
+    deadline: float,
+    attempts: int,
+    default_retry_delay: Optional[float] = None,
+    delay: Optional[float] = None,
+) -> None:
     """Helper for :meth:`Session.run_in_transaction`.
 
     Detect retryable abort, and impose server-supplied delay.
@@ -1024,51 +1220,81 @@ def _delay_until_retry(exc, deadline, attempts, default_retry_delay=None):
 
     :type attempts: int
     :param attempts: number of call retries
-    """
 
-    errors = getattr(exc, "errors", None)
-    cause = errors[0] if errors else exc
+    :type default_retry_delay: Optional[float]
+    :param default_retry_delay: Optional fallback delay in seconds when the
+        server does not supply a valid ``RetryInfo`` duration.
+
+    :type delay: Optional[float]
+    :param delay: Optional precomputed retry delay in seconds. When omitted,
+        the delay is computed via :func:`_get_retry_delay`.
+    """
     now = time.time()
     if now >= deadline:
-        raise
+        raise exc
 
-    delay = _get_retry_delay(cause, attempts, default_retry_delay=default_retry_delay)
+    if delay is None:
+        delay = _get_retry_delay(exc, attempts, default_retry_delay=default_retry_delay)
     if delay is not None:
         if now + delay > deadline:
-            raise
+            raise exc
 
-        time.sleep(delay)
+        sleep_delay = min(delay, _MAX_RETRY_DELAY_SECS)
+        if sleep_delay > 0:
+            time.sleep(sleep_delay)
 
 
-def _get_retry_delay(cause, attempts, default_retry_delay=None):
-    """Helper for :func:`_delay_until_retry`.
+def _get_retry_delay(
+    cause: Any,
+    attempts: int,
+    default_retry_delay: Optional[float] = None,
+) -> float:
+    """Compute a retry delay in seconds for an aborted transaction.
 
-    :type exc: :class:`grpc.Call`
-    :param exc: exception for aborted transaction
+    Uses any valid non-negative server-supplied ``RetryInfo`` duration as
+    returned by the server so deadline-bounded callers can fail fast when the
+    requested delay exceeds their remaining budget. When absent or malformed,
+    falls back to ``default_retry_delay`` if provided (validated as a
+    non-negative finite number), or to exponential backoff with half-band
+    jitter capped at ``_MAX_RETRY_DELAY_SECS``.
+
+    :type cause: Any
+    :param cause: ``Aborted`` exception or underlying gRPC call error.
+
+    :type attempts: int
+    :param attempts: 1-based number of retry attempts.
+
+    :type default_retry_delay: Optional[float]
+    :param default_retry_delay: Optional fallback delay in seconds when the
+        server does not supply a valid ``RetryInfo`` duration.
 
     :rtype: float
     :returns: seconds to wait before retrying the transaction.
 
-    :type attempts: int
-    :param attempts: number of call retries
+    :raises ValueError: If ``default_retry_delay`` is negative, non-finite, or
+        not a numeric type.
     """
-    if hasattr(cause, "trailing_metadata"):
-        metadata = dict(cause.trailing_metadata())
-    else:
-        metadata = {}
-    retry_info_pb = metadata.get("google.rpc.retryinfo-bin")
-    if retry_info_pb is not None:
-        retry_info = RetryInfo()
-        retry_info.ParseFromString(retry_info_pb)
-        nanos = retry_info.retry_delay.nanos
-        return retry_info.retry_delay.seconds + nanos / 1.0e9
-    if default_retry_delay is not None:
-        return default_retry_delay
+    validated_default_delay = _validate_default_retry_delay(default_retry_delay)
 
-    return 2**attempts + random.random()
+    server_delay = _extract_server_retry_delay(cause)
+    if server_delay is not None:
+        return server_delay
+
+    if validated_default_delay is not None:
+        return validated_default_delay
+
+    exponent = min(max(0, attempts - 1), _MAX_BACKOFF_EXPONENT)
+    unclamped_delay = _DEFAULT_INITIAL_RETRY_DELAY_SECS * (
+        _DEFAULT_RETRY_DELAY_MULTIPLIER**exponent
+    )
+    capped_delay = min(_MAX_RETRY_DELAY_SECS, unclamped_delay)
+    jitter_factor = 0.5 + (0.5 * random.random())
+    return capped_delay * jitter_factor
 
 
 class AtomicCounter:
+    __slots__ = ("__lock", "__value")
+
     def __init__(self, start_value=0):
         self.__lock = threading.Lock()
         self.__value = start_value
@@ -1110,35 +1336,51 @@ class AtomicCounter:
             self.__value = 0
 
 
-def _metadata_with_request_id(*args, **kwargs):
+def _metadata_with_request_id(
+    client_id, channel_id, nth_request, attempt, other_metadata=None, span=None
+):
     """Return metadata with request ID header.
 
     This function returns only the metadata list (not a tuple),
     maintaining backward compatibility with existing code.
 
     Args:
-        *args: Arguments to pass to with_request_id
-        **kwargs: Keyword arguments to pass to with_request_id
+        client_id: The client identifier.
+        channel_id: The channel identifier.
+        nth_request: The request sequence number.
+        attempt: The attempt sequence number.
+        other_metadata: Prior metadata list.
+        span: Optional trace span.
 
     Returns:
         list: gRPC metadata with request ID header
     """
-    return with_request_id_metadata_only(*args, **kwargs)
+    return with_request_id_metadata_only(
+        client_id, channel_id, nth_request, attempt, other_metadata, span
+    )
 
 
-def _metadata_with_request_id_and_req_id(*args, **kwargs):
+def _metadata_with_request_id_and_req_id(
+    client_id, channel_id, nth_request, attempt, other_metadata=None, span=None
+):
     """Return both metadata and request ID string.
 
     This is used when we need to augment errors with the request ID.
 
     Args:
-        *args: Arguments to pass to with_request_id
-        **kwargs: Keyword arguments to pass to with_request_id
+        client_id: The client identifier.
+        channel_id: The channel identifier.
+        nth_request: The request sequence number.
+        attempt: The attempt sequence number.
+        other_metadata: Prior metadata list.
+        span: Optional trace span.
 
     Returns:
         tuple: (metadata, request_id)
     """
-    return with_request_id(*args, **kwargs)
+    return with_request_id(
+        client_id, channel_id, nth_request, attempt, other_metadata, span
+    )
 
 
 def _augment_error_with_request_id(error, request_id=None):
@@ -1154,22 +1396,21 @@ def _augment_error_with_request_id(error, request_id=None):
     return wrap_with_request_id(error, request_id)
 
 
-@contextmanager
-def _augment_errors_with_request_id(request_id):
-    """Context manager to augment exceptions with request ID.
+class _augment_errors_with_request_id:
+    """Context manager to augment exceptions with request ID."""
 
-    Args:
-        request_id (str): The request ID to include in exceptions
+    __slots__ = ("_request_id",)
 
-    Yields:
-        None
-    """
-    try:
-        yield
-    except Exception as exc:
-        augmented = _augment_error_with_request_id(exc, request_id)
-        # Use exception chaining to preserve the original exception
-        raise augmented from exc
+    def __init__(self, request_id):
+        self._request_id = request_id
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_val is not None:
+            _augment_error_with_request_id(exc_val, self._request_id)
+        return False
 
 
 def _merge_Transaction_Options(

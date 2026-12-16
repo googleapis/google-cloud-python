@@ -42,6 +42,8 @@ from google.apps.chat_v1.types import (
     space_notification_setting,
     space_read_state,
     space_setup,
+    stream_message,
+    thread,
     thread_read_state,
 )
 from google.apps.chat_v1.types import availability as gc_availability
@@ -55,6 +57,9 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import stream_message as gc_stream_message
+from google.apps.chat_v1.types import thread as gc_thread
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO, ChatServiceTransport
 
@@ -812,6 +817,180 @@ class ChatServiceGrpcTransport(ChatServiceTransport):
         return self._stubs["search_messages"]
 
     @property
+    def create_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.CreateStreamMessageRequest], gc_stream_message.StreamMessage
+    ]:
+        r"""Return a callable for the create stream message method over gRPC.
+
+        Initiates a new stream message in a Google Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.CreateStreamMessageRequest],
+                    ~.StreamMessage]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_stream_message" not in self._stubs:
+            self._stubs["create_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/CreateStreamMessage",
+                request_serializer=gc_stream_message.CreateStreamMessageRequest.serialize,
+                response_deserializer=gc_stream_message.StreamMessage.deserialize,
+            )
+        return self._stubs["create_stream_message"]
+
+    @property
+    def append_stream_message_content(
+        self,
+    ) -> Callable[
+        [stream_message.AppendStreamMessageContentRequest], stream_message.StreamMessage
+    ]:
+        r"""Return a callable for the append stream message content method over gRPC.
+
+        Appends content chunks to an existing stream message in a Google
+        Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.AppendStreamMessageContentRequest],
+                    ~.StreamMessage]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "append_stream_message_content" not in self._stubs:
+            self._stubs["append_stream_message_content"] = (
+                self._logged_channel.unary_unary(
+                    "/google.chat.v1.ChatService/AppendStreamMessageContent",
+                    request_serializer=stream_message.AppendStreamMessageContentRequest.serialize,
+                    response_deserializer=stream_message.StreamMessage.deserialize,
+                )
+            )
+        return self._stubs["append_stream_message_content"]
+
+    @property
+    def update_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.UpdateStreamMessageRequest], gc_stream_message.StreamMessage
+    ]:
+        r"""Return a callable for the update stream message method over gRPC.
+
+        Updates fields in an active stream message in a Google Chat
+        space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.UpdateStreamMessageRequest],
+                    ~.StreamMessage]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_stream_message" not in self._stubs:
+            self._stubs["update_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateStreamMessage",
+                request_serializer=gc_stream_message.UpdateStreamMessageRequest.serialize,
+                response_deserializer=gc_stream_message.StreamMessage.deserialize,
+            )
+        return self._stubs["update_stream_message"]
+
+    @property
+    def commit_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.CommitStreamMessageRequest],
+        stream_message.CommitStreamMessageResponse,
+    ]:
+        r"""Return a callable for the commit stream message method over gRPC.
+
+        Commits an active stream message into a finalized message in a
+        Google Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.CommitStreamMessageRequest],
+                    ~.CommitStreamMessageResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "commit_stream_message" not in self._stubs:
+            self._stubs["commit_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/CommitStreamMessage",
+                request_serializer=stream_message.CommitStreamMessageRequest.serialize,
+                response_deserializer=stream_message.CommitStreamMessageResponse.deserialize,
+            )
+        return self._stubs["commit_stream_message"]
+
+    @property
+    def delete_stream_message(
+        self,
+    ) -> Callable[[stream_message.DeleteStreamMessageRequest], empty_pb2.Empty]:
+        r"""Return a callable for the delete stream message method over gRPC.
+
+        Deletes an active stream message in a Google Chat space.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the authorization scope:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.DeleteStreamMessageRequest],
+                    ~.Empty]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_stream_message" not in self._stubs:
+            self._stubs["delete_stream_message"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/DeleteStreamMessage",
+                request_serializer=stream_message.DeleteStreamMessageRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_stream_message"]
+
+    @property
     def get_attachment(
         self,
     ) -> Callable[[attachment.GetAttachmentRequest], attachment.Attachment]:
@@ -860,15 +1039,30 @@ class ChatServiceGrpcTransport(ChatServiceTransport):
         file
         attachment <https://developers.google.com/workspace/chat/upload-media-attachments>`__.
 
-        Requires user
-        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
-        with one of the following `authorization
-        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
 
-        - ``https://www.googleapis.com/auth/chat.messages.create``
-        - ``https://www.googleapis.com/auth/chat.messages``
-        - ``https://www.googleapis.com/auth/chat.import`` (import mode
-          spaces only)
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        - `User
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+          with one of the following authorization scopes:
+
+          - ``https://www.googleapis.com/auth/chat.messages.create``
+          - ``https://www.googleapis.com/auth/chat.messages``
+          - ``https://www.googleapis.com/auth/chat.import`` (import mode
+            spaces only)
+
+        App authentication is only supported for private apps, which are
+        Chat apps that aren't published publicly to the Google Workspace
+        Marketplace and are only available to a single Google Workspace
+        organization. Private apps can only upload attachments to spaces
+        and direct messages that belong to that organization and don't
+        allow external users.
 
         You can upload attachments up to 200 MB. Certain file types
         aren't supported. For details, see `File types blocked by Google
@@ -2137,6 +2331,45 @@ class ChatServiceGrpcTransport(ChatServiceTransport):
         return self._stubs["update_space_read_state"]
 
     @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        gc_thread_read_state.ThreadReadState,
+    ]:
+        r"""Return a callable for the update thread read state method over gRPC.
+
+        Updates a user's read state within a thread, used to identify
+        read and unread messages. For an example, see `Update a user's
+        thread read
+        state <https://developers.google.com/workspace/chat/update-thread-read-state>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.readstate``
+
+        Returns:
+            Callable[[~.UpdateThreadReadStateRequest],
+                    ~.ThreadReadState]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_thread_read_state" not in self._stubs:
+            self._stubs["update_thread_read_state"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateThreadReadState",
+                request_serializer=gc_thread_read_state.UpdateThreadReadStateRequest.serialize,
+                response_deserializer=gc_thread_read_state.ThreadReadState.deserialize,
+            )
+        return self._stubs["update_thread_read_state"]
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -2174,6 +2407,118 @@ class ChatServiceGrpcTransport(ChatServiceTransport):
                 response_deserializer=thread_read_state.ThreadReadState.deserialize,
             )
         return self._stubs["get_thread_read_state"]
+
+    @property
+    def get_thread(self) -> Callable[[thread.GetThreadRequest], message.Thread]:
+        r"""Return a callable for the get thread method over gRPC.
+
+        Gets details about a thread in a 1:1 App DM space.
+
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        Only supported in 1:1 App DM spaces. Calls in other space types
+        or using user authentication will return an error.
+
+        Returns:
+            Callable[[~.GetThreadRequest],
+                    ~.Thread]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_thread" not in self._stubs:
+            self._stubs["get_thread"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/GetThread",
+                request_serializer=thread.GetThreadRequest.serialize,
+                response_deserializer=message.Thread.deserialize,
+            )
+        return self._stubs["get_thread"]
+
+    @property
+    def update_thread(
+        self,
+    ) -> Callable[[gc_thread.UpdateThreadRequest], message.Thread]:
+        r"""Return a callable for the update thread method over gRPC.
+
+        Updates a thread in a 1:1 App DM space.
+
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        Only supported in 1:1 App DM spaces. Calls in other space types
+        or using user authentication will return an error.
+
+        Returns:
+            Callable[[~.UpdateThreadRequest],
+                    ~.Thread]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_thread" not in self._stubs:
+            self._stubs["update_thread"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateThread",
+                request_serializer=gc_thread.UpdateThreadRequest.serialize,
+                response_deserializer=message.Thread.deserialize,
+            )
+        return self._stubs["update_thread"]
+
+    @property
+    def list_threads(
+        self,
+    ) -> Callable[[thread.ListThreadsRequest], thread.ListThreadsResponse]:
+        r"""Return a callable for the list threads method over gRPC.
+
+        Lists threads in a 1:1 App DM space.
+
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `App
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+          with the authorization scope:
+
+          - ``https://www.googleapis.com/auth/chat.bot``
+
+        Only supported in 1:1 App DM spaces. Calls in other space types
+        or using user authentication will return an error.
+
+        Returns:
+            Callable[[~.ListThreadsRequest],
+                    ~.ListThreadsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_threads" not in self._stubs:
+            self._stubs["list_threads"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/ListThreads",
+                request_serializer=thread.ListThreadsRequest.serialize,
+                response_deserializer=thread.ListThreadsResponse.deserialize,
+            )
+        return self._stubs["list_threads"]
 
     @property
     def get_availability(
@@ -2855,6 +3200,49 @@ class ChatServiceGrpcTransport(ChatServiceTransport):
                 response_deserializer=section.MoveSectionItemResponse.deserialize,
             )
         return self._stubs["move_section_item"]
+
+    @property
+    def replace_message_cards(
+        self,
+    ) -> Callable[
+        [message.ReplaceMessageCardsRequest], message.ReplaceMessageCardsResponse
+    ]:
+        r"""Return a callable for the replace message cards method over gRPC.
+
+        Replaces the cards included in a message.
+
+        A Chat app can only replace cards on a human-created message if
+        the message already contains cards, and the cards were created
+        by the app.
+
+        If the app replaces the cards with an empty list, the cards are
+        removed. After removing the cards, the app cannot add cards back
+        to the message.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.ReplaceMessageCardsRequest],
+                    ~.ReplaceMessageCardsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "replace_message_cards" not in self._stubs:
+            self._stubs["replace_message_cards"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/ReplaceMessageCards",
+                request_serializer=message.ReplaceMessageCardsRequest.serialize,
+                response_deserializer=message.ReplaceMessageCardsResponse.deserialize,
+            )
+        return self._stubs["replace_message_cards"]
 
     def close(self):
         self._logged_channel.close()

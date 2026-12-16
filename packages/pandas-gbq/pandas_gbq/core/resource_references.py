@@ -20,8 +20,10 @@ _TABLE_REFEREENCE_PATTERN = re.compile(
     # table group.
     r"(?P<inner_parts>.*)"
     # Table names can't contain ".", as that's used as the separator.
-    r"\.(?P<table>[^.]+)$"
+    r"\.(?P<table>[^.]+)\Z"
 )
+
+_INVALID_TABLE_ID_CHARS_PATTERN = re.compile(r"[`\\/?#\s\x00-\x1f\x7f]")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -54,11 +56,11 @@ def parse_table_id(table_id: str) -> Union[BigLakeTableId, BigQueryTableId]:
         raise ValueError(f"Invalid table ID: {table_id}")
 
     # The parsed parts are interpolated into backtick-quoted table references in
-    # generated SQL (see core/biglake.py and core/sample.py). A backtick can't
-    # appear in a real project/dataset/table name, and one here would close the
-    # identifier quoting and let the rest of the string run as SQL, so reject it
-    # while we're validating the table ID rather than downstream.
-    if "`" in table_id:
+    # generated SQL (see core/biglake.py and core/sample.py) and REST URL paths
+    # (google-cloud-bigquery TableReference.path). Reject backticks, backslashes,
+    # URL delimiters (/, ?, #), whitespace, and ASCII control characters here as
+    # defense-in-depth.
+    if _INVALID_TABLE_ID_CHARS_PATTERN.search(table_id):
         raise ValueError(f"Invalid table ID: {table_id}")
 
     if len(inner_parts) == 1:

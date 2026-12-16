@@ -178,6 +178,83 @@ def test_to_gbq_with_if_exists_replace_cross_project(
     assert load_kwargs["project"] == "billing-project"
 
 
+@pytest.mark.parametrize(
+    ["if_exists", "table_columns"],
+    [
+        ("fail", ["ssn"]),
+        ("replace", ["ssn"]),
+        ("append", []),
+    ],
+)
+def test_to_gbq_sends_policy_tags_from_table_schema(
+    mock_bigquery_client, expected_load_method, if_exists, table_columns
+):
+    mock_bigquery_client.get_table.return_value = google.cloud.bigquery.Table(
+        "myproj.my_dataset.my_table",
+        schema=[
+            google.cloud.bigquery.SchemaField.from_api_repr(
+                {
+                    "name": name,
+                    "type": "STRING",
+                    "mode": "NULLABLE",
+                    "policyTags": {"names": ["table_tag"]},
+                }
+            )
+            for name in table_columns
+        ],
+    )
+    gbq.to_gbq(
+        DataFrame({"ssn": ["123"]}),
+        "my_dataset.my_table",
+        project_id="myproj",
+        if_exists=if_exists,
+        table_schema=[
+            {"name": "ssn", "type": "STRING", "policyTags": {"names": ["caller_tag"]}}
+        ],
+    )
+
+    expected_load_method.assert_called_once()
+    _, load_kwargs = expected_load_method.call_args
+    sent_field = load_kwargs["job_config"].schema[0].to_api_repr()
+    assert sent_field["policyTags"] == {"names": ["caller_tag"]}
+
+
+def test_to_gbq_with_if_exists_append_omits_policy_tags_of_table(
+    mock_bigquery_client, expected_load_method
+):
+    mock_bigquery_client.get_table.return_value = google.cloud.bigquery.Table(
+        "myproj.my_dataset.my_table",
+        schema=[
+            google.cloud.bigquery.SchemaField.from_api_repr(
+                {
+                    "name": "person",
+                    "type": "RECORD",
+                    "mode": "NULLABLE",
+                    "fields": [
+                        {
+                            "name": "ssn",
+                            "type": "STRING",
+                            "mode": "NULLABLE",
+                            "policyTags": {"names": ["table_tag"]},
+                        }
+                    ],
+                }
+            )
+        ],
+    )
+    gbq.to_gbq(
+        DataFrame({"person": [{"ssn": "123"}]}),
+        "my_dataset.my_table",
+        project_id="myproj",
+        if_exists="append",
+    )
+
+    expected_load_method.assert_called_once()
+    _, load_kwargs = expected_load_method.call_args
+    sent_field = load_kwargs["job_config"].schema[0].to_api_repr()
+    assert "policyTags" not in sent_field["fields"][0]
+
+
 def test_to_gbq_with_if_exists_unknown():
     with pytest.raises(ValueError):
         gbq.to_gbq(
@@ -258,21 +335,51 @@ def test_create_user_agent_jupyter():
 def test_create_user_agent_jupyter_extension():
     from pandas_gbq.gbq_connector import create_user_agent
 
-    def custom_import_module_side_effect(name, package=None):
-        if name == "bigquery_jupyter_plugin":
-            return mock.MagicMock()
-        else:
-            import importlib
-
-            return importlib.import_module(name, package)
+    def custom_distribution_side_effect(name):
+        assert name == "bigquery_jupyter_plugin"
+        return mock.MagicMock()
 
     with mock.patch(
-        "importlib.import_module", side_effect=custom_import_module_side_effect
+        "importlib.metadata.distribution", side_effect=custom_distribution_side_effect
     ):
         assert (
             create_user_agent()
             == f"pandas-{pd.__version__} jupyter bigquery_jupyter_plugin"
         )
+
+
+@mock.patch.dict(os.environ, {"JPY_PARENT_PID": "1234"}, clear=True)
+def test_create_user_agent_jupyter_extension_missing():
+    import importlib.metadata
+
+    from pandas_gbq.gbq_connector import create_user_agent
+
+    with mock.patch(
+        "importlib.metadata.distribution",
+        side_effect=importlib.metadata.PackageNotFoundError("bigquery_jupyter_plugin"),
+    ):
+        assert create_user_agent() == f"pandas-{pd.__version__} jupyter"
+
+
+@mock.patch.dict(os.environ, {"JPY_PARENT_PID": "1234"}, clear=True)
+def test_create_user_agent_jupyter_extension_error():
+    from pandas_gbq.gbq_connector import create_user_agent
+
+    with mock.patch(
+        "importlib.metadata.distribution",
+        side_effect=PermissionError("cannot read metadata"),
+    ):
+        assert create_user_agent() == f"pandas-{pd.__version__} jupyter"
+
+
+def test_is_package_installed_does_not_import_from_sys_path(tmp_path, monkeypatch):
+    from pandas_gbq import environment
+
+    malicious_module = tmp_path / "bigquery_jupyter_plugin.py"
+    malicious_module.write_text("raise AssertionError('should not execute')\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    assert environment._is_package_installed("bigquery_jupyter_plugin") is False
 
 
 def test_to_gbq_with_clustering(mock_bigquery_client):

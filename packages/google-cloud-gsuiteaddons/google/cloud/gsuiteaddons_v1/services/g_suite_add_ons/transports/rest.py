@@ -93,6 +93,14 @@ class GSuiteAddOnsRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_chat_app_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_chat_app_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_deployment(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -132,6 +140,14 @@ class GSuiteAddOnsRestInterceptor:
             def pre_uninstall_deployment(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
+
+            def pre_update_chat_app_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_chat_app_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
 
         transport = GSuiteAddOnsRestTransport(interceptor=MyCustomGSuiteAddOnsInterceptor())
         client = GSuiteAddOnsClient(transport=transport)
@@ -246,6 +262,54 @@ class GSuiteAddOnsRestInterceptor:
         `post_get_authorization` interceptor. The (possibly modified) response returned by
         `post_get_authorization` will be passed to
         `post_get_authorization_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_chat_app_config(
+        self,
+        request: gsuiteaddons.GetChatAppConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gsuiteaddons.GetChatAppConfigRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_chat_app_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the GSuiteAddOns server.
+        """
+        return request, metadata
+
+    def post_get_chat_app_config(
+        self, response: gsuiteaddons.ChatAppConfig
+    ) -> gsuiteaddons.ChatAppConfig:
+        """Post-rpc interceptor for get_chat_app_config
+
+        DEPRECATED. Please use the `post_get_chat_app_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the GSuiteAddOns server but before
+        it is returned to user code. This `post_get_chat_app_config` interceptor runs
+        before the `post_get_chat_app_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_chat_app_config_with_metadata(
+        self,
+        response: gsuiteaddons.ChatAppConfig,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[gsuiteaddons.ChatAppConfig, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_chat_app_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the GSuiteAddOns server but before it is returned to user code.
+
+        We recommend only using this `post_get_chat_app_config_with_metadata`
+        interceptor in new development instead of the `post_get_chat_app_config` interceptor.
+        When both interceptors are used, this `post_get_chat_app_config_with_metadata` interceptor runs after the
+        `post_get_chat_app_config` interceptor. The (possibly modified) response returned by
+        `post_get_chat_app_config` will be passed to
+        `post_get_chat_app_config_with_metadata`.
         """
         return response, metadata
 
@@ -471,6 +535,54 @@ class GSuiteAddOnsRestInterceptor:
         """
         return request, metadata
 
+    def pre_update_chat_app_config(
+        self,
+        request: gsuiteaddons.UpdateChatAppConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gsuiteaddons.UpdateChatAppConfigRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for update_chat_app_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the GSuiteAddOns server.
+        """
+        return request, metadata
+
+    def post_update_chat_app_config(
+        self, response: gsuiteaddons.ChatAppConfig
+    ) -> gsuiteaddons.ChatAppConfig:
+        """Post-rpc interceptor for update_chat_app_config
+
+        DEPRECATED. Please use the `post_update_chat_app_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the GSuiteAddOns server but before
+        it is returned to user code. This `post_update_chat_app_config` interceptor runs
+        before the `post_update_chat_app_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_chat_app_config_with_metadata(
+        self,
+        response: gsuiteaddons.ChatAppConfig,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[gsuiteaddons.ChatAppConfig, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_chat_app_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the GSuiteAddOns server but before it is returned to user code.
+
+        We recommend only using this `post_update_chat_app_config_with_metadata`
+        interceptor in new development instead of the `post_update_chat_app_config` interceptor.
+        When both interceptors are used, this `post_update_chat_app_config_with_metadata` interceptor runs after the
+        `post_update_chat_app_config` interceptor. The (possibly modified) response returned by
+        `post_update_chat_app_config` will be passed to
+        `post_update_chat_app_config_with_metadata`.
+        """
+        return response, metadata
+
 
 @dataclasses.dataclass
 class GSuiteAddOnsRestStub:
@@ -482,41 +594,7 @@ class GSuiteAddOnsRestStub:
 class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     """REST backend synchronous transport for GSuiteAddOns.
 
-    A service for managing Google Workspace add-ons deployments.
-
-    A Google Workspace add-on is a third-party embedded component
-    that can be installed in Google Workspace Applications like
-    Gmail, Calendar, Drive, and the Google Docs, Sheets, and Slides
-    editors. Google Workspace add-ons can display UI cards, receive
-    contextual information from the host application, and perform
-    actions in the host application (See:
-
-    https://developers.google.com/gsuite/add-ons/overview for more
-    information).
-
-    A Google Workspace add-on deployment resource specifies metadata
-    about the add-on, including a specification of the entry points
-    in the host application that trigger add-on executions (see:
-
-    https://developers.google.com/gsuite/add-ons/concepts/gsuite-manifests).
-    Add-on deployments defined via the Google Workspace add-ons API
-    define their entrypoints using HTTPS URLs (See:
-
-    https://developers.google.com/gsuite/add-ons/guides/alternate-runtimes),
-
-    A Google Workspace add-on deployment can be installed in
-    developer mode, which allows an add-on developer to test the
-    experience an end-user would see when installing and running the
-    add-on in their G Suite applications.  When running in developer
-    mode, more detailed error messages are exposed in the add-on UI
-    to aid in debugging.
-
-    A Google Workspace add-on deployment can be published to Google
-    Workspace Marketplace, which allows other Google Workspace users
-    to discover and install the add-on.  See:
-
-    https://developers.google.com/gsuite/add-ons/how-tos/publish-add-on-overview
-    for details.
+    A service for managing Google Workspace add-ons.
 
     This class defines the same methods as the primary client, so the
     primary client can load the underlying transport implementation
@@ -1004,6 +1082,157 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                     extra={
                         "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
                         "rpcName": "GetAuthorization",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetChatAppConfig(
+        _BaseGSuiteAddOnsRestTransport._BaseGetChatAppConfig, GSuiteAddOnsRestStub
+    ):
+        def __hash__(self):
+            return hash("GSuiteAddOnsRestTransport.GetChatAppConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: gsuiteaddons.GetChatAppConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gsuiteaddons.ChatAppConfig:
+            r"""Call the get chat app config method over HTTP.
+
+            Args:
+                request (~.gsuiteaddons.GetChatAppConfigRequest):
+                    The request object. Request message to get the Chat app
+                configuration.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gsuiteaddons.ChatAppConfig:
+                    Represents the configuration of a
+                Google Chat app built as a Google
+                Workspace add-on.
+
+            """
+
+            http_options = (
+                _BaseGSuiteAddOnsRestTransport._BaseGetChatAppConfig._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_chat_app_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseGSuiteAddOnsRestTransport._BaseGetChatAppConfig,
+                    "_BaseGetChatAppConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.GetChatAppConfig",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "GetChatAppConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = GSuiteAddOnsRestTransport._GetChatAppConfig._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gsuiteaddons.ChatAppConfig()
+            pb_resp = gsuiteaddons.ChatAppConfig.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_chat_app_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_chat_app_config_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gsuiteaddons.ChatAppConfig.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.get_chat_app_config",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "GetChatAppConfig",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -1823,6 +2052,157 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             if response.status_code >= 400:
                 raise core_exceptions.from_http_response(response)
 
+    class _UpdateChatAppConfig(
+        _BaseGSuiteAddOnsRestTransport._BaseUpdateChatAppConfig, GSuiteAddOnsRestStub
+    ):
+        def __hash__(self):
+            return hash("GSuiteAddOnsRestTransport.UpdateChatAppConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: gsuiteaddons.UpdateChatAppConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gsuiteaddons.ChatAppConfig:
+            r"""Call the update chat app config method over HTTP.
+
+            Args:
+                request (~.gsuiteaddons.UpdateChatAppConfigRequest):
+                    The request object. Request message for
+                UpdateChatAppConfig.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gsuiteaddons.ChatAppConfig:
+                    Represents the configuration of a
+                Google Chat app built as a Google
+                Workspace add-on.
+
+            """
+
+            http_options = _BaseGSuiteAddOnsRestTransport._BaseUpdateChatAppConfig._get_http_options()
+            request, metadata = self._interceptor.pre_update_chat_app_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseGSuiteAddOnsRestTransport._BaseUpdateChatAppConfig,
+                    "_BaseUpdateChatAppConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.UpdateChatAppConfig",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "UpdateChatAppConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = GSuiteAddOnsRestTransport._UpdateChatAppConfig._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gsuiteaddons.ChatAppConfig()
+            pb_resp = gsuiteaddons.ChatAppConfig.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_chat_app_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_chat_app_config_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gsuiteaddons.ChatAppConfig.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.update_chat_app_config",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "UpdateChatAppConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     @property
     def create_deployment(
         self,
@@ -1846,6 +2226,14 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetAuthorization(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def get_chat_app_config(
+        self,
+    ) -> Callable[[gsuiteaddons.GetChatAppConfigRequest], gsuiteaddons.ChatAppConfig]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetChatAppConfig(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def get_deployment(
@@ -1896,6 +2284,16 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UninstallDeployment(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_chat_app_config(
+        self,
+    ) -> Callable[
+        [gsuiteaddons.UpdateChatAppConfigRequest], gsuiteaddons.ChatAppConfig
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateChatAppConfig(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def kind(self) -> str:

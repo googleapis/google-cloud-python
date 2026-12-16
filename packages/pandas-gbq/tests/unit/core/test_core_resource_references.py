@@ -62,16 +62,29 @@ def test_parse_table_id_valid(table_id, expected):
 @pytest.mark.parametrize(
     "table_id",
     [
-        "my-project",
-        "my-project.my_dataset",
-        ".my_dataset.my_table",
-        "my-project.my_dataset.",
-        "my-project..my_table",
+        pytest.param("my-project", id="project_only"),
+        pytest.param("my-project.my_dataset", id="project_and_dataset_only"),
+        pytest.param(".my_dataset.my_table", id="leading_dot"),
+        pytest.param("my-project.my_dataset.", id="trailing_dot"),
+        pytest.param("my-project..my_table", id="empty_inner_part"),
         # A backtick would close the identifier quoting in the generated SQL and
         # let the rest of the string run as SQL, so it must be rejected here.
-        "my-project.my_dataset.my_table` ORDER BY (SELECT 1) -- ",
-        "my-project.my_catalog.my_namespace.evil` UNION ALL SELECT 1 -- ",
-        "my-project.my_dataset.`",
+        pytest.param(
+            "my-project.my_dataset.my_table` ORDER BY (SELECT 1) -- ",
+            id="backtick_order_by_injection",
+        ),
+        pytest.param(
+            "my-project.my_catalog.my_namespace.evil` UNION ALL SELECT 1 -- ",
+            id="backtick_union_injection",
+        ),
+        pytest.param("my-project.my_dataset.`", id="backtick_only_table"),
+        pytest.param("my-project.my_dataset.my_table\\", id="trailing_backslash"),
+        pytest.param("my-project.my_dataset.my_table\n", id="trailing_newline"),
+        pytest.param("my-project.my_dataset.my table", id="embedded_space"),
+        pytest.param("my-project.my_dataset.my_table/extra", id="forward_slash"),
+        pytest.param("my-project.my_dataset.my_table?foo=bar", id="question_mark"),
+        pytest.param("my-project.my_dataset.my_table#frag", id="hash_fragment"),
+        pytest.param("my-project.my_dataset.my_table\x00", id="null_byte"),
     ],
 )
 def test_parse_table_id_invalid(table_id):

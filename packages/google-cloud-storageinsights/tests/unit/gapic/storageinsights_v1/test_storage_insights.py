@@ -4533,6 +4533,7 @@ def test_get_dataset_config(request_type, transport: str = "grpc"):
             include_newly_created_buckets=True,
             skip_verification_and_ingest=True,
             retention_period_days=2250,
+            activity_data_retention_period_days=3727,
             dataset_config_state=storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE,
             description="description_value",
             organization_scope=True,
@@ -4553,6 +4554,7 @@ def test_get_dataset_config(request_type, transport: str = "grpc"):
     assert response.include_newly_created_buckets is True
     assert response.skip_verification_and_ingest is True
     assert response.retention_period_days == 2250
+    assert response.activity_data_retention_period_days == 3727
     assert (
         response.dataset_config_state
         == storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE
@@ -4703,6 +4705,7 @@ async def test_get_dataset_config_async(request_type, transport: str = "grpc_asy
                 include_newly_created_buckets=True,
                 skip_verification_and_ingest=True,
                 retention_period_days=2250,
+                activity_data_retention_period_days=3727,
                 dataset_config_state=storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE,
                 description="description_value",
             )
@@ -4723,6 +4726,7 @@ async def test_get_dataset_config_async(request_type, transport: str = "grpc_asy
     assert response.include_newly_created_buckets is True
     assert response.skip_verification_and_ingest is True
     assert response.retention_period_days == 2250
+    assert response.activity_data_retention_period_days == 3727
     assert (
         response.dataset_config_state
         == storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE
@@ -10008,6 +10012,7 @@ async def test_get_dataset_config_empty_call_grpc_asyncio():
                 include_newly_created_buckets=True,
                 skip_verification_and_ingest=True,
                 retention_period_days=2250,
+                activity_data_retention_period_days=3727,
                 dataset_config_state=storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE,
                 description="description_value",
             )
@@ -11474,6 +11479,7 @@ def test_get_dataset_config_rest_call_success(request_type):
             include_newly_created_buckets=True,
             skip_verification_and_ingest=True,
             retention_period_days=2250,
+            activity_data_retention_period_days=3727,
             dataset_config_state=storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE,
             description="description_value",
             organization_scope=True,
@@ -11499,6 +11505,7 @@ def test_get_dataset_config_rest_call_success(request_type):
     assert response.include_newly_created_buckets is True
     assert response.skip_verification_and_ingest is True
     assert response.retention_period_days == 2250
+    assert response.activity_data_retention_period_days == 3727
     assert (
         response.dataset_config_state
         == storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE
@@ -11640,6 +11647,7 @@ def test_create_dataset_config_rest_call_success(request_type):
         "include_newly_created_buckets": True,
         "skip_verification_and_ingest": True,
         "retention_period_days": 2250,
+        "activity_data_retention_period_days": 3727,
         "link": {"dataset": "dataset_value", "linked": True},
         "identity": {"name": "name_value", "type_": 1},
         "status": {
@@ -11885,6 +11893,7 @@ def test_update_dataset_config_rest_call_success(request_type):
         "include_newly_created_buckets": True,
         "skip_verification_and_ingest": True,
         "retention_period_days": 2250,
+        "activity_data_retention_period_days": 3727,
         "link": {"dataset": "dataset_value", "linked": True},
         "identity": {"name": "name_value", "type_": 1},
         "status": {

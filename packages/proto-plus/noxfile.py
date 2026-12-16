@@ -23,6 +23,7 @@ import nox
 BLACK_VERSION = "black[jupyter]==23.7.0"
 ISORT_VERSION = "isort==5.11.0"
 RUFF_VERSION = "ruff==0.14.14"
+PYTEST_VERSION = "pytest"
 
 LINT_PATHS = ["docs", "proto", "tests", "noxfile.py", "setup.py"]
 
@@ -64,7 +65,7 @@ def unit(session, implementation):
     )
 
     session.env["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = implementation
-    session.install("coverage", "pytest", "pytest-cov", "pytz")
+    session.install("coverage", PYTEST_VERSION, "pytest-cov", "pytz")
     session.install("-e", ".[testing]", "-c", constraints_path)
 
     # TODO(https://github.com/googleapis/proto-plus-python/issues/403): re-enable `-W=error`
@@ -100,7 +101,7 @@ def prerelease_deps(session, implementation):
     session.env["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = implementation
 
     # Install test environment dependencies
-    session.install("coverage", "pytest", "pytest-cov", "pytz")
+    session.install("coverage", PYTEST_VERSION, "pytest-cov", "pytz")
 
     # Install the package without dependencies
     session.install("-e", ".", "--no-deps")
@@ -157,7 +158,7 @@ def core_deps_from_source(session, implementation):
     session.env["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = implementation
 
     # Install test environment dependencies
-    session.install("coverage", "pytest", "pytest-cov", "pytz")
+    session.install("coverage", PYTEST_VERSION, "pytest-cov", "pytz")
 
     # Install the package without dependencies
     session.install("-e", ".", "--no-deps")

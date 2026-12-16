@@ -29,6 +29,7 @@ import unittest
 import nox
 
 RUFF_VERSION = "ruff==0.14.14"
+PYTEST_VERSION = "pytest"
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
 ALL_PYTHON = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
@@ -220,7 +221,7 @@ def default(
         unittest.skip("The pre-release session cannot be run without grpc")
 
     session.install(
-        "pytest",
+        PYTEST_VERSION,
         "pytest-cov",
         "pytest-mock",
         "pytest-xdist",

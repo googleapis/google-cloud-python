@@ -3,7 +3,7 @@
 # license that can be found in the LICENSE file.
 
 
-import importlib
+import importlib.metadata
 import json
 import os
 import pathlib
@@ -77,7 +77,7 @@ def _is_package_installed(package_name: str) -> bool:
         True if the package is installed, False otherwise.
     """
     try:
-        importlib.import_module(package_name)
+        importlib.metadata.distribution(package_name)
         return True
     except Exception:
         return False

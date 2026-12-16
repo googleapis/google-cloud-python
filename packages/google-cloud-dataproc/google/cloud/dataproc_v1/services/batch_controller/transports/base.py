@@ -170,6 +170,116 @@ class BatchControllerTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.search_spark_applications: gapic_v1.method.wrap_method(
+                self.search_spark_applications,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application: gapic_v1.method.wrap_method(
+                self.access_spark_application,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_jobs: gapic_v1.method.wrap_method(
+                self.search_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_job: gapic_v1.method.wrap_method(
+                self.access_spark_application_job,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_stages: gapic_v1.method.wrap_method(
+                self.search_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_stage_attempts: gapic_v1.method.wrap_method(
+                self.search_spark_application_stage_attempts,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_stage_attempt: gapic_v1.method.wrap_method(
+                self.access_spark_application_stage_attempt,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_stage_attempt_tasks: gapic_v1.method.wrap_method(
+                self.search_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_executors: gapic_v1.method.wrap_method(
+                self.search_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_executor_stage_summary: gapic_v1.method.wrap_method(
+                self.search_spark_application_executor_stage_summary,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_sql_queries: gapic_v1.method.wrap_method(
+                self.search_spark_application_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_sql_query: gapic_v1.method.wrap_method(
+                self.access_spark_application_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_sql_spark_plan_graph: gapic_v1.method.wrap_method(
+                self.access_spark_application_sql_spark_plan_graph,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_stage_rdd_operation_graph: gapic_v1.method.wrap_method(
+                self.access_spark_application_stage_rdd_operation_graph,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_environment_info: gapic_v1.method.wrap_method(
+                self.access_spark_application_environment_info,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_spark_application_jobs: gapic_v1.method.wrap_method(
+                self.summarize_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_spark_application_stages: gapic_v1.method.wrap_method(
+                self.summarize_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_spark_application_stage_attempt_tasks: gapic_v1.method.wrap_method(
+                self.summarize_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_spark_application_executors: gapic_v1.method.wrap_method(
+                self.summarize_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_spark_application_native_sql_queries: gapic_v1.method.wrap_method(
+                self.search_spark_application_native_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_native_sql_query: gapic_v1.method.wrap_method(
+                self.access_spark_application_native_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_spark_application_native_build_info: gapic_v1.method.wrap_method(
+                self.access_spark_application_native_build_info,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.get_iam_policy: gapic_v1.method.wrap_method(
                 self.get_iam_policy,
                 default_timeout=None,
@@ -252,6 +362,270 @@ class BatchControllerTransport(abc.ABC):
         self,
     ) -> Callable[
         [batches.DeleteBatchRequest], Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]]
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_applications(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationsRequest],
+        Union[
+            batches.SearchSparkApplicationsResponse,
+            Awaitable[batches.SearchSparkApplicationsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationRequest],
+        Union[
+            batches.AccessSparkApplicationResponse,
+            Awaitable[batches.AccessSparkApplicationResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationJobsRequest],
+        Union[
+            batches.SearchSparkApplicationJobsResponse,
+            Awaitable[batches.SearchSparkApplicationJobsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_job(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationJobRequest],
+        Union[
+            batches.AccessSparkApplicationJobResponse,
+            Awaitable[batches.AccessSparkApplicationJobResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_stages(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStagesRequest],
+        Union[
+            batches.SearchSparkApplicationStagesResponse,
+            Awaitable[batches.SearchSparkApplicationStagesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_stage_attempts(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStageAttemptsRequest],
+        Union[
+            batches.SearchSparkApplicationStageAttemptsResponse,
+            Awaitable[batches.SearchSparkApplicationStageAttemptsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_stage_attempt(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationStageAttemptRequest],
+        Union[
+            batches.AccessSparkApplicationStageAttemptResponse,
+            Awaitable[batches.AccessSparkApplicationStageAttemptResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStageAttemptTasksRequest],
+        Union[
+            batches.SearchSparkApplicationStageAttemptTasksResponse,
+            Awaitable[batches.SearchSparkApplicationStageAttemptTasksResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_executors(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationExecutorsRequest],
+        Union[
+            batches.SearchSparkApplicationExecutorsResponse,
+            Awaitable[batches.SearchSparkApplicationExecutorsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_executor_stage_summary(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationExecutorStageSummaryRequest],
+        Union[
+            batches.SearchSparkApplicationExecutorStageSummaryResponse,
+            Awaitable[batches.SearchSparkApplicationExecutorStageSummaryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_sql_queries(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationSqlQueriesRequest],
+        Union[
+            batches.SearchSparkApplicationSqlQueriesResponse,
+            Awaitable[batches.SearchSparkApplicationSqlQueriesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_sql_query(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationSqlQueryRequest],
+        Union[
+            batches.AccessSparkApplicationSqlQueryResponse,
+            Awaitable[batches.AccessSparkApplicationSqlQueryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_sql_spark_plan_graph(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationSqlSparkPlanGraphRequest],
+        Union[
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse,
+            Awaitable[batches.AccessSparkApplicationSqlSparkPlanGraphResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_stage_rdd_operation_graph(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationStageRddOperationGraphRequest],
+        Union[
+            batches.AccessSparkApplicationStageRddOperationGraphResponse,
+            Awaitable[batches.AccessSparkApplicationStageRddOperationGraphResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_environment_info(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationEnvironmentInfoRequest],
+        Union[
+            batches.AccessSparkApplicationEnvironmentInfoResponse,
+            Awaitable[batches.AccessSparkApplicationEnvironmentInfoResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationJobsRequest],
+        Union[
+            batches.SummarizeSparkApplicationJobsResponse,
+            Awaitable[batches.SummarizeSparkApplicationJobsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_stages(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationStagesRequest],
+        Union[
+            batches.SummarizeSparkApplicationStagesResponse,
+            Awaitable[batches.SummarizeSparkApplicationStagesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationStageAttemptTasksRequest],
+        Union[
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse,
+            Awaitable[batches.SummarizeSparkApplicationStageAttemptTasksResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_executors(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationExecutorsRequest],
+        Union[
+            batches.SummarizeSparkApplicationExecutorsResponse,
+            Awaitable[batches.SummarizeSparkApplicationExecutorsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_native_sql_queries(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationNativeSqlQueriesRequest],
+        Union[
+            batches.SearchSparkApplicationNativeSqlQueriesResponse,
+            Awaitable[batches.SearchSparkApplicationNativeSqlQueriesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_native_sql_query(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationNativeSqlQueryRequest],
+        Union[
+            batches.AccessSparkApplicationNativeSqlQueryResponse,
+            Awaitable[batches.AccessSparkApplicationNativeSqlQueryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_native_build_info(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationNativeBuildInfoRequest],
+        Union[
+            batches.AccessSparkApplicationNativeBuildInfoResponse,
+            Awaitable[batches.AccessSparkApplicationNativeBuildInfoResponse],
+        ],
     ]:
         raise NotImplementedError()
 

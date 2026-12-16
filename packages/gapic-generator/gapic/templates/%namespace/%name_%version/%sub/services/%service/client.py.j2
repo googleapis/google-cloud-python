@@ -78,6 +78,9 @@ from google.longrunning import operations_pb2 # type: ignore
 {% endif %}
 {% endfilter %}
 from .transports.base import {{ service.name }}Transport, DEFAULT_CLIENT_INFO
+{% if service.any_extended_operations_methods %}
+from .transports.base import _inherit_universe_in_client_options
+{% endif %}
 {% if 'grpc' in opts.transport %}
 from .transports.grpc import {{ service.grpc_transport_name }}
 from .transports.grpc_asyncio import {{ service.grpc_asyncio_transport_name }}
@@ -476,6 +479,42 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                 )
             self._transport = cast({{ service.name }}Transport, transport)
             self._api_endpoint = self._transport.host
+            {% if service.any_extended_operations_methods %}
+            if (
+                client_options is not None
+                or self._universe_domain != {{ service.client_name }}._DEFAULT_UNIVERSE
+            ):
+                configure_ext_ops = getattr(
+                    self._transport,
+                    "_configure_extended_operations_client_options",
+                    None,
+                )
+                if callable(configure_ext_ops):
+                    existing_ext_ops_options = getattr(
+                        self._transport,
+                        "_extended_operations_client_options",
+                        None,
+                    )
+                    if not isinstance(
+                        existing_ext_ops_options, client_options_lib.ClientOptions
+                    ):
+                        existing_ext_ops_options = None
+                    effective_options = (
+                        existing_ext_ops_options
+                        if client_options is None
+                        else client_options
+                    )
+                    fallback_endpoint = (
+                        existing_ext_ops_options.api_endpoint
+                        if existing_ext_ops_options is not None
+                        else None
+                    )
+                    configure_ext_ops(
+                        self._universe_domain,
+                        effective_options,
+                        fallback_endpoint=fallback_endpoint,
+                    )
+            {% endif %}
 
         self._api_endpoint = (self._api_endpoint or
             get_api_endpoint(
@@ -523,6 +562,15 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                     client_info=client_info,
                     **({"client_options": client_options} if client_options is not None else {}),
                 )
+                {% if service.any_extended_operations_methods %}
+                self._transport._extended_operations_client_options = (  # pragma: NO COVER
+                    _inherit_universe_in_client_options(
+                        self._universe_domain,
+                        self._client_options,
+                        clear_credentials=True,
+                    )
+                )
+                {% endif %}
                 return
 
             {% endif %}
@@ -565,6 +613,15 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                 **({"client_options": client_options} if client_options is not None else {}),
             }
             self._transport = transport_init(**transport_kwargs)
+            {% if service.any_extended_operations_methods %}
+            self._transport._extended_operations_client_options = (
+                _inherit_universe_in_client_options(
+                    self._universe_domain,
+                    self._client_options,
+                    clear_credentials=True,
+                )
+            )
+            {% endif %}
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG):  # pragma: NO COVER
@@ -721,6 +778,7 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
             gapic_v1.routing_header.to_grpc_metadata(
                 (("resource", request_pb.resource),)),
         )
+{{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -849,6 +907,7 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
             gapic_v1.routing_header.to_grpc_metadata(
                 (("resource", request_pb.resource),)),
         )
+{{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -915,6 +974,7 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
             gapic_v1.routing_header.to_grpc_metadata(
                 (("resource", request_pb.resource),)),
         )
+{{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
         self._validate_universe_domain()

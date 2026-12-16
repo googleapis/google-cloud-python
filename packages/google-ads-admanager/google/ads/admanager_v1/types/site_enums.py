@@ -24,6 +24,8 @@ __protobuf__ = proto.module(
     manifest={
         "SiteDisapprovalReasonEnum",
         "SiteApprovalStatusEnum",
+        "SiteDeactivationReasonEnum",
+        "SiteDeactivationStatusEnum",
     },
 )
 
@@ -92,6 +94,52 @@ class SiteApprovalStatusEnum(proto.Message):
         DRAFT = 3
         REQUIRES_REVIEW = 4
         UNCHECKED = 5
+
+
+class SiteDeactivationReasonEnum(proto.Message):
+    r"""Wrapper message for
+    [SiteDeactivationReasonEnum.SiteDeactivationReason][google.ads.admanager.v1.SiteDeactivationReasonEnum.SiteDeactivationReason]
+
+    """
+
+    class SiteDeactivationReason(proto.Enum):
+        r"""The list of reasons a Site may be deactivated.
+
+        Values:
+            SITE_DEACTIVATION_REASON_UNSPECIFIED (0):
+                Default value. This value is unused.
+            DORMANCY (1):
+                The site has ceased serving ads for an
+                extended period.
+        """
+
+        SITE_DEACTIVATION_REASON_UNSPECIFIED = 0
+        DORMANCY = 1
+
+
+class SiteDeactivationStatusEnum(proto.Message):
+    r"""Wrapper message for
+    [SiteDeactivationStatusEnum.SiteDeactivationStatus][google.ads.admanager.v1.SiteDeactivationStatusEnum.SiteDeactivationStatus]
+
+    """
+
+    class SiteDeactivationStatus(proto.Enum):
+        r"""Represents the deactivation status of a site.
+
+        Values:
+            SITE_DEACTIVATION_STATUS_UNSPECIFIED (0):
+                Default value. This value is unused.
+            WARNED (1):
+                The site is scheduled for deactivation, but
+                is still approved to serve ads.
+            DEACTIVATED (2):
+                The site has been deactivated and must be
+                resubmitted for approval.
+        """
+
+        SITE_DEACTIVATION_STATUS_UNSPECIFIED = 0
+        WARNED = 1
+        DEACTIVATED = 2
 
 
 __all__ = tuple(sorted(__protobuf__.manifest))

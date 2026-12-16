@@ -48,6 +48,7 @@ MYPY_CONFIG_FILE = next(
     str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
 )
 
+PYPANDOC_BINARY_VERSION = "pypandoc-binary==1.16.2"
 RUFF_VERSION = "ruff==0.14.14"
 LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # Ruff uses globs for excludes (different from Black's regex)
@@ -190,6 +191,7 @@ def fragment(session, use_ads_templates=False):
         "pytest-xdist",
         "pytest-asyncio",
         "grpcio-tools",
+        PYPANDOC_BINARY_VERSION,
     )
     session.install("-e", ".")
 
@@ -243,6 +245,7 @@ def showcase_library(
     retry_config=True,
     rest_async_io_enabled=False,
     install_async_rest_extra=False,
+    transport="grpc+rest",
 ):
     """Install the generated library into the session for showcase tests.
 
@@ -275,8 +278,8 @@ def showcase_library(
     # Install gapic-generator-python
     session.install("-e", ".")
 
-    # Install grpcio-tools for protoc
-    session.install("grpcio-tools")
+    # Install grpcio-tools for protoc and pypandoc-binary for bundled pandoc
+    session.install("grpcio-tools", PYPANDOC_BINARY_VERSION)
 
     # TODO(https://github.com/googleapis/gapic-generator-python/issues/2473):
     # Warnings emitted from google-api-core starting in 2.28
@@ -348,7 +351,7 @@ def showcase_library(
                 other_opts
                 + (
                     f"{template_opt}",
-                    "transport=grpc+rest",
+                    f"transport={transport}",
                     f"service-yaml={tmp_dir}/showcase_v1beta1.yaml",
                     f"retry-config={tmp_dir}/showcase_grpc_service_config.json",
                 )
@@ -645,12 +648,21 @@ def run_showcase_unit_tests(
 
 
 @nox.session(python=ALL_PYTHON)
-@nox.parametrize("install_async_rest_extra", [False, True])
+@nox.parametrize(
+    "install_async_rest_extra,transport",
+    [
+        (False, "grpc+rest"),
+        (False, "rest"),
+        (True, "grpc+rest"),
+    ],
+    ids=["grpc_rest_no_async", "rest_only", "grpc_rest_async"],
+)
 def showcase_unit(
     session,
     install_async_rest_extra=False,
     templates="DEFAULT",
     other_opts: typing.Iterable[str] = (),
+    transport: str = "grpc+rest",
 ):
     """Run the generated unit tests against the Showcase library."""
     with showcase_library(
@@ -658,6 +670,7 @@ def showcase_unit(
         templates=templates,
         other_opts=other_opts,
         install_async_rest_extra=install_async_rest_extra,
+        transport=transport,
     ) as lib:
         session.chdir(lib)
         run_showcase_unit_tests(
@@ -778,7 +791,12 @@ def snippetgen(session):
     # Install gapic-generator-python
     session.install("-e", ".")
 
-    session.install("grpcio-tools", "pytest", "pytest-asyncio")
+    session.install(
+        "grpcio-tools",
+        "pytest",
+        "pytest-asyncio",
+        PYPANDOC_BINARY_VERSION,
+    )
 
     session.run("py.test", "-vv", "tests/snippetgen")
 
@@ -996,7 +1014,7 @@ def format(session):
 def google_ads_library(session):
     """Generate and install the Google Ads GAPIC library for live system tests."""
     session.install("-e", ".")
-    session.install("grpcio-tools", "pyYAML", "pypandoc-binary==1.16.2")
+    session.install("grpcio-tools", "pyYAML", PYPANDOC_BINARY_VERSION)
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         googleapis_dir = path.join(tmp_dir, "googleapis")
