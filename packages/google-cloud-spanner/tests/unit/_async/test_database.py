@@ -4744,6 +4744,8 @@ class _Client(object):
         self._client_options.quota_project_id = None
         self._client_options.api_audience = None
         self._client_options.api_endpoint = "spanner.googleapis.com"
+        self._client_options.tracer_provider = None
+        self._client_options.observability_options = None
         self._experimental_host = None
         self._client_context = ""
         self._query_options = ExecuteSqlRequest.QueryOptions(optimizer_version="1")
