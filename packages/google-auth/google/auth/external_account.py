@@ -619,18 +619,24 @@ class Credentials(
 
     def _ensure_impersonated_credentials(self, propagate_cached=False):
         """Initializes underlying impersonated credentials in a thread-safe manner."""
-        if self._should_initialize_impersonated_credentials():
+        impersonated = getattr(self, "_impersonated_credentials", None)
+        if impersonated is None and self._should_initialize_impersonated_credentials():
             with self._impersonation_lock:
-                if self._impersonated_credentials is None:
+                impersonated = self._impersonated_credentials
+                if impersonated is None:
                     impersonated = self._initialize_impersonated_credentials()
-                    if propagate_cached:
-                        if getattr(self, "token", None):
-                            impersonated.token = self.token
-                        if getattr(self, "expiry", None):
-                            impersonated.expiry = self.expiry
-                        self._rab_manager = impersonated._rab_manager
                     self._impersonated_credentials = impersonated
-        return getattr(self, "_impersonated_credentials", None)
+
+        if impersonated is not None and propagate_cached:
+            if getattr(self, "token", None) and not getattr(
+                impersonated, "token", None
+            ):
+                impersonated.token = self.token
+                if getattr(self, "expiry", None):
+                    impersonated.expiry = self.expiry
+            self._rab_manager = impersonated._rab_manager
+
+        return impersonated
 
     def _should_initialize_impersonated_credentials(self):
         """Determines if the underlying Service Account credential should be initialized."""
