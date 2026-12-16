@@ -6953,12 +6953,19 @@ class Test__raise_from_invalid_response(unittest.TestCase):
 
         return _raise_from_invalid_response(error)
 
-    def _helper(self, message, code=http.client.BAD_REQUEST, reason=None, args=()):
+    def _helper(
+        self,
+        message,
+        code=http.client.BAD_REQUEST,
+        reason=None,
+        args=(),
+        url="http://example.com",
+    ):
         import requests
         from google.api_core import exceptions
 
         response = requests.Response()
-        response.request = requests.Request("GET", "http://example.com").prepare()
+        response.request = requests.Request("GET", url).prepare()
         response._content = reason
         response.status_code = code
         error = InvalidResponse(response, message, *args)
@@ -6987,6 +6994,29 @@ class Test__raise_from_invalid_response(unittest.TestCase):
         )
         self.assertEqual(exc_info.exception.message, expected)
         self.assertEqual(exc_info.exception.errors, [])
+
+    def test_formats_request_url(self):
+        cases = [
+            (
+                "https://example.com/storage/v1/b/bucket/o"
+                "?param=example-value&other=123#section",
+                "https://example.com/storage/v1/b/bucket/o",
+            ),
+            (
+                "https://user:p@ss@example.com:8443/b/bucket/o",
+                "https://example.com:8443/b/bucket/o",
+            ),
+            (
+                "http://user:pass@[::1]:8080/b/bucket/o?param=example-value",
+                "http://[::1]:8080/b/bucket/o",
+            ),
+        ]
+        for url, expected_url in cases:
+            with self.subTest(url=url):
+                exc_info = self._helper("Failure", url=url)
+                self.assertEqual(
+                    exc_info.exception.message, f"GET {expected_url}: Failure"
+                )
 
 
 class Test__add_query_parameters(unittest.TestCase):

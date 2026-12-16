@@ -5250,6 +5250,20 @@ def _maybe_rewind(stream, rewind=False):
         stream.seek(0, os.SEEK_SET)
 
 
+def _format_request_url(url):
+    """Format a request URL with only its scheme, host/port, and path.
+
+    :type url: str
+    :param url: The request URL to format.
+
+    :rtype: str
+    :returns: The URL without userinfo, query, or fragment components.
+    """
+    scheme, netloc, path, _, _ = urlsplit(url)
+    netloc = netloc.rpartition("@")[2]
+    return urlunsplit((scheme, netloc, path, "", ""))
+
+
 def _raise_from_invalid_response(error):
     """Re-wrap and raise an ``InvalidResponse`` exception.
 
@@ -5269,7 +5283,9 @@ def _raise_from_invalid_response(error):
     else:
         error_message = str(error)
 
-    message = f"{response.request.method} {response.request.url}: {error_message}"
+    request = response.request
+    url = _format_request_url(request.url)
+    message = f"{request.method} {url}: {error_message}"
 
     raise exceptions.from_http_status(response.status_code, message, response=response)
 
