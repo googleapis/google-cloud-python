@@ -49,7 +49,7 @@ def readme():
 
 extras = {
     "geography": ["GeoAlchemy2", "shapely"],
-    "alembic": ["alembic >= 1.7.7"],
+    "alembic": ["alembic >= 1.7.7", "mako >= 1.4.2"],
     "tests": ["packaging", "pytz"],
     # Keep the no-op bqstorage extra for backward compatibility.
     # See: https://github.com/googleapis/python-bigquery/issues/757
@@ -110,11 +110,18 @@ setup(
     ],
     platforms="Posix; MacOS X; Windows",
     install_requires=[
+        "certifi >= 2026.10.18",
+        "cryptography >= 50.0.2",
         "google-api-core >= 2.25.0, <3.0.0",
-        "google-auth>=2.14.1,<3.0.0",
+        "google-auth>=2.55.2,<3.0.0",
         "google-cloud-bigquery>=3.20.1,<4.0.0",
+        "idna >= 3.15",
         "packaging",
+        "protobuf >= 6.33.5",
+        "pyasn1 >= 0.6.5",
+        "requests >= 2.33.0",
         "sqlalchemy>=1.4.41,<3.0.0",
+        "urllib3 >= 2.8.0",
     ],
     extras_require=extras,
     python_requires=">=3.11",

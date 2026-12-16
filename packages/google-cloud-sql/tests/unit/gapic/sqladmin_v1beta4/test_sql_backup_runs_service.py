@@ -3322,6 +3322,7 @@ def test_insert_rest_call_success(request_type):
             "kind": "kind_value",
             "confidential_mode": True,
             "cmek_source_log_encryption_enforced": True,
+            "auto_reencrypt_config": {"resources": [1]},
         },
         "disk_encryption_status": {
             "kms_key_version_name": "kms_key_version_name_value",

@@ -3420,6 +3420,7 @@ def test_insert_rest_call_success(request_type):
         "sqlserver_user_details": {
             "disabled": True,
             "server_roles": ["server_roles_value1", "server_roles_value2"],
+            "password_policy": {"check_policy": True, "check_expiry": True},
         },
         "iam_email": "iam_email_value",
         "password_policy": {
@@ -3796,6 +3797,7 @@ def test_update_rest_call_success(request_type):
         "sqlserver_user_details": {
             "disabled": True,
             "server_roles": ["server_roles_value1", "server_roles_value2"],
+            "password_policy": {"check_policy": True, "check_expiry": True},
         },
         "iam_email": "iam_email_value",
         "password_policy": {

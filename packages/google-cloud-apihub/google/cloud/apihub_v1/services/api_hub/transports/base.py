@@ -21,7 +21,7 @@ import google.auth  # type: ignore
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from google.api_core import exceptions as core_exceptions
-from google.api_core import gapic_v1
+from google.api_core import gapic_v1, operations_v1
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
@@ -40,7 +40,11 @@ DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 class ApiHubTransport(abc.ABC):
     """Abstract transport class for ApiHub."""
 
-    AUTH_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+    AUTH_SCOPES = (
+        "https://www.googleapis.com/auth/apihub.readonly",
+        "https://www.googleapis.com/auth/apihub.readwrite",
+        "https://www.googleapis.com/auth/cloud-platform",
+    )
 
     DEFAULT_HOST: str = "apihub.googleapis.com"
 
@@ -250,6 +254,20 @@ class ApiHubTransport(abc.ABC):
             ),
             self.get_spec_contents: gapic_v1.method.wrap_method(
                 self.get_spec_contents,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.fetch_additional_spec_content: gapic_v1.method.wrap_method(
+                self.fetch_additional_spec_content,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -486,6 +504,25 @@ class ApiHubTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.retrieve_api_views: gapic_v1.method.wrap_method(
+                self.retrieve_api_views,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.configure_and_deploy_server: gapic_v1.method.wrap_method(
+                self.configure_and_deploy_server,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
             self.get_location: gapic_v1.method.wrap_method(
                 self.get_location,
                 default_timeout=None,
@@ -525,6 +562,11 @@ class ApiHubTransport(abc.ABC):
              Only call this method if the transport is NOT shared
              with other clients - this may cause errors in other clients!
         """
+        raise NotImplementedError()
+
+    @property
+    def operations_client(self):
+        """Return the client designed to process long-running operations."""
         raise NotImplementedError()
 
     @property
@@ -646,6 +688,18 @@ class ApiHubTransport(abc.ABC):
     ) -> Callable[
         [apihub_service.GetSpecContentsRequest],
         Union[common_fields.SpecContents, Awaitable[common_fields.SpecContents]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def fetch_additional_spec_content(
+        self,
+    ) -> Callable[
+        [apihub_service.FetchAdditionalSpecContentRequest],
+        Union[
+            apihub_service.FetchAdditionalSpecContentResponse,
+            Awaitable[apihub_service.FetchAdditionalSpecContentResponse],
+        ],
     ]:
         raise NotImplementedError()
 
@@ -889,6 +943,27 @@ class ApiHubTransport(abc.ABC):
             apihub_service.ListExternalApisResponse,
             Awaitable[apihub_service.ListExternalApisResponse],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def retrieve_api_views(
+        self,
+    ) -> Callable[
+        [apihub_service.RetrieveApiViewsRequest],
+        Union[
+            apihub_service.RetrieveApiViewsResponse,
+            Awaitable[apihub_service.RetrieveApiViewsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def configure_and_deploy_server(
+        self,
+    ) -> Callable[
+        [apihub_service.ConfigureAndDeployServerRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
 

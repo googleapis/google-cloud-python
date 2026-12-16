@@ -16,6 +16,7 @@ import typing
 from typing import Any
 
 import google.auth
+from google.oauth2 import service_account
 
 import authenticate_service_account  # type: ignore
 
@@ -24,9 +25,13 @@ if typing.TYPE_CHECKING:
 
 
 def mock_credentials(*args: Any, **kwargs: Any) -> google.auth.credentials.Credentials:
-    credentials, _ = google.auth.default(
+    credentials, project_id = google.auth.default(
         ["https://www.googleapis.com/auth/cloud-platform"]
     )
+    # Non-service-account ADC (e.g., Compute Engine or user credentials) lacks
+    # .project_id, which authenticate_service_account.py reads directly.
+    if not isinstance(credentials, service_account.Credentials):
+        credentials.project_id = project_id  # type: ignore[attr-defined]
     return credentials
 
 

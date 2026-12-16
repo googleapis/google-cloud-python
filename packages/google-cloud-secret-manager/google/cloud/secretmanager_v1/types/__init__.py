@@ -13,6 +13,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+from .operations_service import (
+    Backup,
+    CreateBackupRequest,
+    DeleteBackupRequest,
+    GetBackupRequest,
+    ListBackupsRequest,
+    ListBackupsResponse,
+    OperationMetadata,
+    RestoreBackupRequest,
+    UpdateBackupRequest,
+)
 from .resources import (
     CloudSqlSingleUserCredentials,
     CustomerManagedEncryption,
@@ -46,6 +57,15 @@ from .service import (
 )
 
 __all__ = (
+    "Backup",
+    "CreateBackupRequest",
+    "DeleteBackupRequest",
+    "GetBackupRequest",
+    "ListBackupsRequest",
+    "ListBackupsResponse",
+    "OperationMetadata",
+    "RestoreBackupRequest",
+    "UpdateBackupRequest",
     "CloudSqlSingleUserCredentials",
     "CustomerManagedEncryption",
     "CustomerManagedEncryptionStatus",

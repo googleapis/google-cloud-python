@@ -39,10 +39,6 @@ class Order(proto.Message):
         name (str):
             Identifier. The resource name of the ``Order``. Format:
             ``networks/{network_code}/orders/{order_id}``
-        order_id (int):
-            Output only. Deprecated: Order ID.
-
-            This field is a member of `oneof`_ ``_order_id``.
         display_name (str):
             Required. The display name of the Order.
             This value has a maximum length of 255
@@ -114,11 +110,6 @@ class Order(proto.Message):
             ``LineItem.end_time``.
 
             This field is a member of `oneof`_ ``_end_time``.
-        unlimited_end_time (bool):
-            Output only. Deprecated: Indicates whether or
-            not this Order has an end time.
-
-            This field is a member of `oneof`_ ``_unlimited_end_time``.
         end_time_unlimited (bool):
             Output only. Indicates whether or not this
             Order has an end time.
@@ -211,11 +202,6 @@ class Order(proto.Message):
         proto.STRING,
         number=1,
     )
-    order_id: int = proto.Field(
-        proto.INT64,
-        number=4,
-        optional=True,
-    )
     display_name: str = proto.Field(
         proto.STRING,
         number=2,
@@ -278,11 +264,6 @@ class Order(proto.Message):
         number=12,
         optional=True,
         message=timestamp_pb2.Timestamp,
-    )
-    unlimited_end_time: bool = proto.Field(
-        proto.BOOL,
-        number=45,
-        optional=True,
     )
     end_time_unlimited: bool = proto.Field(
         proto.BOOL,

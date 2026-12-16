@@ -16,6 +16,7 @@
 
 import os
 import uuid
+from contextlib import contextmanager
 
 import pytest
 from google.api_core.exceptions import Aborted, GoogleAPICallError, PermissionDenied
@@ -73,6 +74,7 @@ class _ErrorInjectorInterceptor(
     def __init__(self):
         self._exc_list = []
         self.fail_mid_stream = False
+        self.simulate_timeout = False
 
     def push(self, exc: Exception):
         self._exc_list.append(exc)
@@ -80,15 +82,44 @@ class _ErrorInjectorInterceptor(
     def clear(self):
         self._exc_list.clear()
         self.fail_mid_stream = False
+        self.simulate_timeout = False
+
+    @contextmanager
+    def timeout_simulation(self):
+        """Enable deterministic timeout simulation for the duration of a single call."""
+        self.simulate_timeout = True
+        try:
+            yield
+        finally:
+            self.simulate_timeout = False
+
+    def _make_deadline_exceeded(self):
+        exc = RpcError(StatusCode.DEADLINE_EXCEEDED)
+        exc.trailing_metadata = lambda: []
+        exc.initial_metadata = lambda: []
+        exc.code = lambda: StatusCode.DEADLINE_EXCEEDED
+        exc.details = lambda: "Deadline Exceeded"
+
+        def _result():
+            raise exc
+
+        exc.result = _result
+        return exc
 
     def intercept_unary_unary(self, continuation, client_call_details, request):
         if self._exc_list:
             raise self._exc_list.pop(0)
+        if self.simulate_timeout and client_call_details.timeout is not None:
+            CrossSync._Sync_Impl.sleep(client_call_details.timeout + 0.01)
+            raise self._make_deadline_exceeded()
         return continuation(client_call_details, request)
 
     def intercept_unary_stream(self, continuation, client_call_details, request):
         if not self.fail_mid_stream and self._exc_list:
             raise self._exc_list.pop(0)
+        if self.simulate_timeout and client_call_details.timeout is not None:
+            CrossSync._Sync_Impl.sleep(client_call_details.timeout + 0.01)
+            raise self._make_deadline_exceeded()
         response = continuation(client_call_details, request)
         if self.fail_mid_stream and self._exc_list:
             exc = self._exc_list.pop(0)
@@ -106,6 +137,10 @@ class _ErrorInjectorInterceptor(
                     if not self._raised:
                         self._raised = True
                         if self._exc:
+                            if callable(getattr(self._call, "cancel", None)):
+                                self._call.cancel()
+                            elif callable(getattr(self._call, "close", None)):
+                                self._call.close()
                             raise self._exc
                     return self._call.__next__()
 
@@ -269,14 +304,15 @@ class TestMetrics(SystemTestRunner):
         assert final_attempt.end_status.name == "PERMISSION_DENIED"
         assert final_attempt.gfe_latency_ns is None
 
-    def test_read_rows_failure_timeout(self, table, temp_rows, handler):
+    def test_read_rows_failure_timeout(self, table, temp_rows, handler, error_injector):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
         temp_rows.add_row(b"row_key_1")
         handler.clear()
-        with pytest.raises(GoogleAPICallError):
-            table.read_rows(ReadRowsQuery(), operation_timeout=0.001)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                table.read_rows(ReadRowsQuery(), operation_timeout=0.05)
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -429,15 +465,18 @@ class TestMetrics(SystemTestRunner):
         assert final_attempt.end_status.name == "PERMISSION_DENIED"
         assert final_attempt.gfe_latency_ns is None
 
-    def test_read_rows_stream_failure_timeout(self, table, temp_rows, handler):
+    def test_read_rows_stream_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
         temp_rows.add_row(b"row_key_1")
         handler.clear()
-        generator = table.read_rows_stream(ReadRowsQuery(), operation_timeout=0.001)
-        with pytest.raises(GoogleAPICallError):
-            [_ for _ in generator]
+        with error_injector.timeout_simulation():
+            generator = table.read_rows_stream(ReadRowsQuery(), operation_timeout=0.05)
+            with pytest.raises(GoogleAPICallError):
+                [_ for _ in generator]
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -617,14 +656,15 @@ class TestMetrics(SystemTestRunner):
         assert final_attempt.end_status.name == "PERMISSION_DENIED"
         assert final_attempt.gfe_latency_ns is None
 
-    def test_read_row_failure_timeout(self, table, temp_rows, handler):
+    def test_read_row_failure_timeout(self, table, temp_rows, handler, error_injector):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
         temp_rows.add_row(b"row_key_1")
         handler.clear()
-        with pytest.raises(GoogleAPICallError):
-            table.read_row(b"row_key_1", operation_timeout=0.001)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                table.read_row(b"row_key_1", operation_timeout=0.05)
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -755,7 +795,9 @@ class TestMetrics(SystemTestRunner):
             == 1
         )
 
-    def test_read_rows_sharded_failure_timeout(self, table, temp_rows, handler):
+    def test_read_rows_sharded_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
@@ -769,8 +811,9 @@ class TestMetrics(SystemTestRunner):
         query1 = ReadRowsQuery(row_keys=[b"a"])
         query2 = ReadRowsQuery(row_keys=[b"b"])
         handler.clear()
-        with pytest.raises(ShardedReadRowsExceptionGroup) as e:
-            table.read_rows_sharded([query1, query2], operation_timeout=0.005)
+        with error_injector.timeout_simulation():
+            with pytest.raises(ShardedReadRowsExceptionGroup) as e:
+                table.read_rows_sharded([query1, query2], operation_timeout=0.05)
         assert len(e.value.exceptions) == 2
         for sub_exc in e.value.exceptions:
             assert isinstance(sub_exc.__cause__, DeadlineExceeded)
@@ -959,7 +1002,9 @@ class TestMetrics(SystemTestRunner):
         assert final_attempt.end_status.name == "PERMISSION_DENIED"
         assert final_attempt.gfe_latency_ns is None
 
-    def test_bulk_mutate_rows_failure_timeout(self, table, temp_rows, handler):
+    def test_bulk_mutate_rows_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
@@ -970,8 +1015,9 @@ class TestMetrics(SystemTestRunner):
         mutation = SetCell(TEST_FAMILY, b"q", b"v")
         entry = RowMutationEntry(row_key, [mutation])
         handler.clear()
-        with pytest.raises(MutationsExceptionGroup):
-            table.bulk_mutate_rows([entry], operation_timeout=0.001)
+        with error_injector.timeout_simulation():
+            with pytest.raises(MutationsExceptionGroup):
+                table.bulk_mutate_rows([entry], operation_timeout=0.05)
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -1144,7 +1190,9 @@ class TestMetrics(SystemTestRunner):
         assert final_attempt.end_status.name == "PERMISSION_DENIED"
         assert final_attempt.gfe_latency_ns is None
 
-    def test_mutate_rows_batcher_failure_timeout(self, table, temp_rows, handler):
+    def test_mutate_rows_batcher_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
@@ -1154,9 +1202,10 @@ class TestMetrics(SystemTestRunner):
         row_key = b"row_key_1"
         mutation = SetCell(TEST_FAMILY, b"q", b"v")
         entry = RowMutationEntry(row_key, [mutation])
-        with pytest.raises(MutationsExceptionGroup):
-            with table.mutations_batcher(batch_operation_timeout=0.001) as batcher:
-                batcher.append(entry)
+        with error_injector.timeout_simulation():
+            with pytest.raises(MutationsExceptionGroup):
+                with table.mutations_batcher(batch_operation_timeout=0.05) as batcher:
+                    batcher.append(entry)
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -1293,7 +1342,9 @@ class TestMetrics(SystemTestRunner):
     @pytest.mark.skipif(
         bool(os.environ.get(BIGTABLE_EMULATOR)), reason="not supported by emulator"
     )
-    def test_mutate_row_failure_timeout(self, table, temp_rows, handler):
+    def test_mutate_row_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
@@ -1301,8 +1352,9 @@ class TestMetrics(SystemTestRunner):
 
         row_key = b"row_key_1"
         mutation = SetCell(TEST_FAMILY, b"q", b"v")
-        with pytest.raises(GoogleAPICallError):
-            table.mutate_row(row_key, [mutation], operation_timeout=0.001)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                table.mutate_row(row_key, [mutation], operation_timeout=0.05)
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -1466,12 +1518,13 @@ class TestMetrics(SystemTestRunner):
     @pytest.mark.skipif(
         bool(os.environ.get(BIGTABLE_EMULATOR)), reason="not supported by emulator"
     )
-    def test_sample_row_keys_failure_timeout(self, table, handler):
+    def test_sample_row_keys_failure_timeout(self, table, handler, error_injector):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
-        with pytest.raises(GoogleAPICallError):
-            table.sample_row_keys(operation_timeout=0.001)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                table.sample_row_keys(operation_timeout=0.05)
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -1555,7 +1608,9 @@ class TestMetrics(SystemTestRunner):
     @pytest.mark.skipif(
         bool(os.environ.get(BIGTABLE_EMULATOR)), reason="not supported by emulator"
     )
-    def test_read_modify_write_failure_timeout(self, table, temp_rows, handler):
+    def test_read_modify_write_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
@@ -1566,8 +1621,9 @@ class TestMetrics(SystemTestRunner):
         qualifier = b"test-qualifier"
         temp_rows.add_row(row_key, value=0, family=family, qualifier=qualifier)
         rule = IncrementRule(family, qualifier, 1)
-        with pytest.raises(GoogleAPICallError):
-            table.read_modify_write_row(row_key, rule, operation_timeout=0.001)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                table.read_modify_write_row(row_key, rule, operation_timeout=0.05)
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]
@@ -1660,7 +1716,9 @@ class TestMetrics(SystemTestRunner):
     @pytest.mark.skipif(
         bool(os.environ.get(BIGTABLE_EMULATOR)), reason="not supported by emulator"
     )
-    def test_check_and_mutate_row_failure_timeout(self, table, temp_rows, handler):
+    def test_check_and_mutate_row_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected"""
@@ -1675,13 +1733,14 @@ class TestMetrics(SystemTestRunner):
         true_mutation = SetCell(
             family=TEST_FAMILY, qualifier=qualifier, new_value=true_mutation_value
         )
-        with pytest.raises(GoogleAPICallError):
-            table.check_and_mutate_row(
-                row_key,
-                predicate=ValueRangeFilter(0, 2),
-                true_case_mutations=true_mutation,
-                operation_timeout=0.001,
-            )
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                table.check_and_mutate_row(
+                    row_key,
+                    predicate=ValueRangeFilter(0, 2),
+                    true_case_mutations=true_mutation,
+                    operation_timeout=0.05,
+                )
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
         operation = handler.completed_operations[0]

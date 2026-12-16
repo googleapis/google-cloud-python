@@ -772,6 +772,26 @@ class ProposalServiceClient(metaclass=ProposalServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def programmatic_buyer_path(
+        network_code: str,
+        programmatic_buyer: str,
+    ) -> str:
+        """Returns a fully-qualified programmatic_buyer string."""
+        return "networks/{network_code}/programmaticBuyers/{programmatic_buyer}".format(
+            network_code=network_code,
+            programmatic_buyer=programmatic_buyer,
+        )
+
+    @staticmethod
+    def parse_programmatic_buyer_path(path: str) -> Dict[str, str]:
+        """Parses a programmatic_buyer path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/programmaticBuyers/(?P<programmatic_buyer>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def proposal_path(
         network_code: str,
         proposal: str,

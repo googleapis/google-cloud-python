@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-compute/#history
 
+## [1.59.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-compute-v1.58.0...google-cloud-compute-v1.59.0) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [1.58.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-compute-v1.57.0...google-cloud-compute-v1.58.0) (2026-11-12)
 
 

@@ -7,14 +7,17 @@
 import json
 import os
 import re
+import string
 from base64 import b64decode
+from collections.abc import Iterable
 from datetime import datetime, time
+from typing import Any, Optional
 from uuid import UUID
 
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
 from django.db.models.fields.json import JSONField
-from django.db.utils import DatabaseError
+from django.db.utils import DatabaseError, OperationalError
 from django.utils import timezone
 from django.utils.duration import duration_microseconds
 from google.cloud.spanner_dbapi.parse_utils import (
@@ -75,6 +78,11 @@ TYPES_MAP[_JsonString] = param_types.JSON
 
 class DatabaseOperations(BaseDatabaseOperations):
     """A Spanner-specific version of Django database operations."""
+
+    # EXTRACT and TRUNC date parts cannot be passed as query parameters in SQL.
+    # Validate lookup types using ASCII letters and '_' to prevent SQL injection
+    # while allowing custom user-registered lookups.
+    _ALLOWED_LOOKUP_CHARS = frozenset(string.ascii_letters + "_")
 
     # Cloud Spanner only supports INT64, so all integer fields can hold
     # 64-bit values.
@@ -515,6 +523,30 @@ class DatabaseOperations(BaseDatabaseOperations):
                 return value
         return value
 
+    def _validate_lookup_type(
+        self, lookup_type: str, error_class: type[Exception] = ValueError
+    ) -> None:
+        """Validate that lookup_type is a safe identifier string.
+
+        Django's test_trunc_lookup_name_sql_injection catches only
+        (DataError, OperationalError), unlike test_extract_lookup_name_sql_injection
+        which also catches ValueError. Callers for trunc operations pass
+        error_class=OperationalError to satisfy Django's contract.
+        """
+        if not isinstance(lookup_type, str):
+            raise TypeError(
+                f"Expected lookup_type to be a str, got {type(lookup_type).__name__}"
+            )
+        if not lookup_type or not self._ALLOWED_LOOKUP_CHARS.issuperset(lookup_type):
+            raise error_class(f"Invalid lookup type: {lookup_type!r}")
+
+    def _append_timezone_param(
+        self, params: Optional[Iterable[Any]], tzname: Optional[str]
+    ) -> tuple[Any, ...]:
+        """Append the resolved timezone name to query parameters."""
+        tzname = tzname if settings.USE_TZ and tzname else "UTC"
+        return (tzname,) if params is None else (*params, tzname)
+
     def date_extract_sql(self, lookup_type, field_name, params=None):
         """Extract date from the lookup.
 
@@ -530,8 +562,9 @@ class DatabaseOperations(BaseDatabaseOperations):
         :rtype: str
         :returns: A SQL statement for extracting.
         """
+        self._validate_lookup_type(lookup_type)
         lookup_type = self.extract_names.get(lookup_type, lookup_type)
-        sql = "EXTRACT(%s FROM %s)" % (lookup_type, field_name)
+        sql = f"EXTRACT({lookup_type} FROM {field_name})"
         return sql, params
 
     def datetime_extract_sql(self, lookup_type, field_name, params, tzname):
@@ -543,23 +576,21 @@ class DatabaseOperations(BaseDatabaseOperations):
         :type field_name: str
         :param field_name: The name of the field.
 
+        :type params: Iterable or None
+        :param params: Existing query parameters, or ``None``.
+
         :type tzname: str
         :param tzname: The time zone name. If using of time zone is not
                        allowed in settings default will be UTC.
 
-        :rtype: str
-        :returns: A SQL statement for extracting.
+        :rtype: tuple
+        :returns: A tuple of SQL statement for extracting and query params.
         """
-        tzname = tzname if settings.USE_TZ and tzname else "UTC"
+        self._validate_lookup_type(lookup_type)
         lookup_type = self.extract_names.get(lookup_type, lookup_type)
         return (
-            'EXTRACT(%s FROM %s AT TIME ZONE "%s")'
-            % (
-                lookup_type,
-                field_name,
-                tzname,
-            ),
-            params,
+            f"EXTRACT({lookup_type} FROM {field_name} AT TIME ZONE %s)",
+            self._append_timezone_param(params, tzname),
         )
 
     def time_extract_sql(self, lookup_type, field_name, params=None):
@@ -577,11 +608,10 @@ class DatabaseOperations(BaseDatabaseOperations):
         :rtype: str
         :returns: A SQL statement for extracting.
         """
+        self._validate_lookup_type(lookup_type)
+        lookup_type = self.extract_names.get(lookup_type, lookup_type)
         # Time is stored as TIMESTAMP with UTC time zone.
-        sql = 'EXTRACT(%s FROM %s AT TIME ZONE "UTC")' % (
-            lookup_type,
-            field_name,
-        )
+        sql = f"EXTRACT({lookup_type} FROM {field_name} AT TIME ZONE 'UTC')"
         return sql, params
 
     def date_trunc_sql(self, lookup_type, field_name, params, tzname=None):
@@ -603,19 +633,17 @@ class DatabaseOperations(BaseDatabaseOperations):
         :rtype: str
         :returns: A SQL statement for truncating.
         """
+        self._validate_lookup_type(lookup_type, error_class=OperationalError)
         # https://cloud.google.com/spanner/docs/functions-and-operators#date_trunc
         if lookup_type == "week":
             # Spanner truncates to Sunday but Django expects Monday. First,
             # subtract a day so that a Sunday will be truncated to the previous
             # week...
-            field_name = "DATE_SUB(CAST(" + field_name + " AS DATE), INTERVAL 1 DAY)"
-        sql = "DATE_TRUNC(CAST(%s AS DATE), %s)" % (
-            field_name,
-            lookup_type,
-        )
+            field_name = f"DATE_SUB(CAST({field_name} AS DATE), INTERVAL 1 DAY)"
+        sql = f"DATE_TRUNC(CAST({field_name} AS DATE), {lookup_type})"
         if lookup_type == "week":
             # ...then add a day to get from Sunday to Monday.
-            sql = "DATE_ADD(CAST(" + sql + " AS DATE), INTERVAL 1 DAY)"
+            sql = f"DATE_ADD(CAST({sql} AS DATE), INTERVAL 1 DAY)"
         return sql, params
 
     def datetime_trunc_sql(self, lookup_type, field_name, params, tzname="UTC"):
@@ -637,21 +665,17 @@ class DatabaseOperations(BaseDatabaseOperations):
         :returns: A SQL statement for truncating.
         """
         # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
-        tzname = tzname if settings.USE_TZ and tzname else "UTC"
+        self._validate_lookup_type(lookup_type, error_class=OperationalError)
         if lookup_type == "week":
             # Spanner truncates to Sunday but Django expects Monday. First,
             # subtract a day so that a Sunday will be truncated to the previous
             # week...
-            field_name = "TIMESTAMP_SUB(" + field_name + ", INTERVAL 1 DAY)"
-        sql = 'TIMESTAMP_TRUNC(%s, %s, "%s")' % (
-            field_name,
-            lookup_type,
-            tzname,
-        )
+            field_name = f"TIMESTAMP_SUB({field_name}, INTERVAL 1 DAY)"
+        sql = f"TIMESTAMP_TRUNC({field_name}, {lookup_type}, %s)"
         if lookup_type == "week":
             # ...then add a day to get from Sunday to Monday.
-            sql = "TIMESTAMP_ADD(" + sql + ", INTERVAL 1 DAY)"
-        return sql, params
+            sql = f"TIMESTAMP_ADD({sql}, INTERVAL 1 DAY)"
+        return sql, self._append_timezone_param(params, tzname)
 
     def time_trunc_sql(self, lookup_type, field_name, params, tzname="UTC"):
         """Truncate time in the lookup.
@@ -672,15 +696,10 @@ class DatabaseOperations(BaseDatabaseOperations):
         :returns: A SQL statement for truncating.
         """
         # https://cloud.google.com/spanner/docs/functions-and-operators#timestamp_trunc
-        tzname = tzname if settings.USE_TZ and tzname else "UTC"
+        self._validate_lookup_type(lookup_type, error_class=OperationalError)
         return (
-            'TIMESTAMP_TRUNC(%s, %s, "%s")'
-            % (
-                field_name,
-                lookup_type,
-                tzname,
-            ),
-            params,
+            f"TIMESTAMP_TRUNC({field_name}, {lookup_type}, %s)",
+            self._append_timezone_param(params, tzname),
         )
 
     def datetime_cast_date_sql(self, field_name, params, tzname):
@@ -700,8 +719,7 @@ class DatabaseOperations(BaseDatabaseOperations):
         :returns: A SQL statement for casting.
         """
         # https://cloud.google.com/spanner/docs/functions-and-operators#date
-        tzname = tzname if settings.USE_TZ and tzname else "UTC"
-        return 'DATE(%s, "%s")' % (field_name, tzname), params
+        return f"DATE({field_name}, %s)", self._append_timezone_param(params, tzname)
 
     def datetime_cast_time_sql(self, field_name, params, tzname):
         """Cast time in the lookup.
@@ -719,13 +737,12 @@ class DatabaseOperations(BaseDatabaseOperations):
         :rtype: str
         :returns: A SQL statement for casting.
         """
-        tzname = tzname if settings.USE_TZ and tzname else "UTC"
         # Cloud Spanner doesn't have a function for converting
         # TIMESTAMP to another time zone.
         return (
-            "TIMESTAMP(FORMAT_TIMESTAMP("
-            "'%%Y-%%m-%%d %%R:%%E9S %%Z', %s, '%s'))" % (field_name, tzname)
-        ), params
+            f"TIMESTAMP(FORMAT_TIMESTAMP('%%Y-%%m-%%d %%R:%%E9S %%Z', {field_name}, %s))",
+            self._append_timezone_param(params, tzname),
+        )
 
     def date_interval_sql(self, timedelta):
         """Get a date interval in microseconds.
@@ -806,7 +823,8 @@ class DatabaseOperations(BaseDatabaseOperations):
 
     def lookup_cast(self, lookup_type, internal_type=None):
         """
-        Cast text lookups to string to allow things like  filter(x__contains=4).
+        Cast text lookups to string (and wrap case-insensitive non-regex
+        lookups in UPPER) to allow things like filter(x__contains=4).
 
         :type lookup_type: str
         :param lookup_type: A type of the lookup.
@@ -821,28 +839,42 @@ class DatabaseOperations(BaseDatabaseOperations):
         # filter(x__contains=4)
         if lookup_type in (
             "contains",
-            "icontains",
             "startswith",
-            "istartswith",
             "endswith",
-            "iendswith",
             "regex",
             "iregex",
-            "iexact",
         ):
             return "CAST(%s AS STRING)"
+        # Wrap case-insensitive non-regex lookups in UPPER() here so BuiltinLookup
+        # and django_spanner.lookups emit:
+        #   - iexact:      UPPER(CAST(lhs AS STRING)) = UPPER(CAST(rhs AS STRING))
+        #   - icontains:   STRPOS(UPPER(CAST(lhs AS STRING)), UPPER(CAST(rhs AS STRING))) > 0
+        #   - istartswith: STARTS_WITH(UPPER(CAST(lhs AS STRING)), UPPER(CAST(rhs AS STRING)))
+        #   - iendswith:   ENDS_WITH(UPPER(CAST(lhs AS STRING)), UPPER(CAST(rhs AS STRING)))
+        if lookup_type in (
+            "iexact",
+            "icontains",
+            "istartswith",
+            "iendswith",
+        ):
+            return "UPPER(CAST(%s AS STRING))"
         return "%s"
 
     def prep_for_like_query(self, x):
-        """Lookups that use this method use REGEXP_CONTAINS instead of LIKE.
+        """Return the lookup value unchanged.
 
-        :type x: str
-        :param x: A query to prepare.
+        Django's PatternLookup and IExact pass direct parameter values through
+        this hook to escape LIKE wildcards. Because Spanner implements these
+        lookups using equality, STRPOS, STARTS_WITH, and ENDS_WITH (all of
+        which match strings literally), the value must be returned unmodified.
 
-        :rtype: str
-        :returns: A prepared query.
+        :type x: Any
+        :param x: A lookup value to prepare.
+
+        :rtype: Any
+        :returns: The unmodified lookup value.
         """
-        return re.escape(str(x))
+        return x
 
     prep_for_iexact_query = prep_for_like_query
 

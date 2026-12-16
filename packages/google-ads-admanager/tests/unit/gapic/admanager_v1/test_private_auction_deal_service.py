@@ -1887,13 +1887,13 @@ def test_get_private_auction_deal_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = private_auction_deal_messages.PrivateAuctionDeal(
             name="name_value",
-            private_auction_deal_id=2414,
             private_auction_id=1913,
+            private_auction="private_auction_value",
             private_auction_display_name="private_auction_display_name_value",
             buyer_account_id=1695,
+            programmatic_buyer="programmatic_buyer_value",
             external_deal_id=1668,
             status=private_marketplace_enums.PrivateMarketplaceDealStatusEnum.PrivateMarketplaceDealStatus.PENDING,
-            auction_priority_enabled=True,
             block_override_enabled=True,
             publisher_floor_exempt=True,
             buyer_permission_type=deal_buyer_permission_type_enum.DealBuyerPermissionTypeEnum.DealBuyerPermissionType.NEGOTIATOR_ONLY,
@@ -1915,16 +1915,16 @@ def test_get_private_auction_deal_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, private_auction_deal_messages.PrivateAuctionDeal)
     assert response.name == "name_value"
-    assert response.private_auction_deal_id == 2414
     assert response.private_auction_id == 1913
+    assert response.private_auction == "private_auction_value"
     assert response.private_auction_display_name == "private_auction_display_name_value"
     assert response.buyer_account_id == 1695
+    assert response.programmatic_buyer == "programmatic_buyer_value"
     assert response.external_deal_id == 1668
     assert (
         response.status
         == private_marketplace_enums.PrivateMarketplaceDealStatusEnum.PrivateMarketplaceDealStatus.PENDING
     )
-    assert response.auction_priority_enabled is True
     assert response.block_override_enabled is True
     assert response.publisher_floor_exempt is True
     assert (
@@ -2194,10 +2194,11 @@ def test_create_private_auction_deal_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["private_auction_deal"] = {
         "name": "name_value",
-        "private_auction_deal_id": 2414,
         "private_auction_id": 1913,
+        "private_auction": "private_auction_value",
         "private_auction_display_name": "private_auction_display_name_value",
         "buyer_account_id": 1695,
+        "programmatic_buyer": "programmatic_buyer_value",
         "external_deal_id": 1668,
         "targeting": {
             "inventory_url_targeting": {
@@ -2490,7 +2491,6 @@ def test_create_private_auction_deal_rest_call_success(request_type):
         },
         "creative_sizes": {},
         "status": 1,
-        "auction_priority_enabled": True,
         "block_override_enabled": True,
         "publisher_floor_exempt": True,
         "buyer_permission_type": 1,
@@ -2580,13 +2580,13 @@ def test_create_private_auction_deal_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = private_auction_deal_messages.PrivateAuctionDeal(
             name="name_value",
-            private_auction_deal_id=2414,
             private_auction_id=1913,
+            private_auction="private_auction_value",
             private_auction_display_name="private_auction_display_name_value",
             buyer_account_id=1695,
+            programmatic_buyer="programmatic_buyer_value",
             external_deal_id=1668,
             status=private_marketplace_enums.PrivateMarketplaceDealStatusEnum.PrivateMarketplaceDealStatus.PENDING,
-            auction_priority_enabled=True,
             block_override_enabled=True,
             publisher_floor_exempt=True,
             buyer_permission_type=deal_buyer_permission_type_enum.DealBuyerPermissionTypeEnum.DealBuyerPermissionType.NEGOTIATOR_ONLY,
@@ -2608,16 +2608,16 @@ def test_create_private_auction_deal_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, private_auction_deal_messages.PrivateAuctionDeal)
     assert response.name == "name_value"
-    assert response.private_auction_deal_id == 2414
     assert response.private_auction_id == 1913
+    assert response.private_auction == "private_auction_value"
     assert response.private_auction_display_name == "private_auction_display_name_value"
     assert response.buyer_account_id == 1695
+    assert response.programmatic_buyer == "programmatic_buyer_value"
     assert response.external_deal_id == 1668
     assert (
         response.status
         == private_marketplace_enums.PrivateMarketplaceDealStatusEnum.PrivateMarketplaceDealStatus.PENDING
     )
-    assert response.auction_priority_enabled is True
     assert response.block_override_enabled is True
     assert response.publisher_floor_exempt is True
     assert (
@@ -2745,10 +2745,11 @@ def test_update_private_auction_deal_rest_call_success(request_type):
     }
     request_init["private_auction_deal"] = {
         "name": "networks/sample1/privateAuctionDeals/sample2",
-        "private_auction_deal_id": 2414,
         "private_auction_id": 1913,
+        "private_auction": "private_auction_value",
         "private_auction_display_name": "private_auction_display_name_value",
         "buyer_account_id": 1695,
+        "programmatic_buyer": "programmatic_buyer_value",
         "external_deal_id": 1668,
         "targeting": {
             "inventory_url_targeting": {
@@ -3041,7 +3042,6 @@ def test_update_private_auction_deal_rest_call_success(request_type):
         },
         "creative_sizes": {},
         "status": 1,
-        "auction_priority_enabled": True,
         "block_override_enabled": True,
         "publisher_floor_exempt": True,
         "buyer_permission_type": 1,
@@ -3131,13 +3131,13 @@ def test_update_private_auction_deal_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = private_auction_deal_messages.PrivateAuctionDeal(
             name="name_value",
-            private_auction_deal_id=2414,
             private_auction_id=1913,
+            private_auction="private_auction_value",
             private_auction_display_name="private_auction_display_name_value",
             buyer_account_id=1695,
+            programmatic_buyer="programmatic_buyer_value",
             external_deal_id=1668,
             status=private_marketplace_enums.PrivateMarketplaceDealStatusEnum.PrivateMarketplaceDealStatus.PENDING,
-            auction_priority_enabled=True,
             block_override_enabled=True,
             publisher_floor_exempt=True,
             buyer_permission_type=deal_buyer_permission_type_enum.DealBuyerPermissionTypeEnum.DealBuyerPermissionType.NEGOTIATOR_ONLY,
@@ -3159,16 +3159,16 @@ def test_update_private_auction_deal_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, private_auction_deal_messages.PrivateAuctionDeal)
     assert response.name == "name_value"
-    assert response.private_auction_deal_id == 2414
     assert response.private_auction_id == 1913
+    assert response.private_auction == "private_auction_value"
     assert response.private_auction_display_name == "private_auction_display_name_value"
     assert response.buyer_account_id == 1695
+    assert response.programmatic_buyer == "programmatic_buyer_value"
     assert response.external_deal_id == 1668
     assert (
         response.status
         == private_marketplace_enums.PrivateMarketplaceDealStatusEnum.PrivateMarketplaceDealStatus.PENDING
     )
-    assert response.auction_priority_enabled is True
     assert response.block_override_enabled is True
     assert response.publisher_floor_exempt is True
     assert (
@@ -4291,9 +4291,34 @@ def test_parse_placement_path():
     assert expected == actual
 
 
-def test_private_auction_deal_path():
+def test_private_auction_path():
     network_code = "cuttlefish"
-    private_auction_deal = "mussel"
+    private_auction = "mussel"
+    expected = "networks/{network_code}/privateAuctions/{private_auction}".format(
+        network_code=network_code,
+        private_auction=private_auction,
+    )
+    actual = PrivateAuctionDealServiceClient.private_auction_path(
+        network_code, private_auction
+    )
+    assert expected == actual
+
+
+def test_parse_private_auction_path():
+    expected = {
+        "network_code": "winkle",
+        "private_auction": "nautilus",
+    }
+    path = PrivateAuctionDealServiceClient.private_auction_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = PrivateAuctionDealServiceClient.parse_private_auction_path(path)
+    assert expected == actual
+
+
+def test_private_auction_deal_path():
+    network_code = "scallop"
+    private_auction_deal = "abalone"
     expected = (
         "networks/{network_code}/privateAuctionDeals/{private_auction_deal}".format(
             network_code=network_code,
@@ -4308,8 +4333,8 @@ def test_private_auction_deal_path():
 
 def test_parse_private_auction_deal_path():
     expected = {
-        "network_code": "winkle",
-        "private_auction_deal": "nautilus",
+        "network_code": "squid",
+        "private_auction_deal": "clam",
     }
     path = PrivateAuctionDealServiceClient.private_auction_deal_path(**expected)
 
@@ -4318,9 +4343,34 @@ def test_parse_private_auction_deal_path():
     assert expected == actual
 
 
+def test_programmatic_buyer_path():
+    network_code = "whelk"
+    programmatic_buyer = "octopus"
+    expected = "networks/{network_code}/programmaticBuyers/{programmatic_buyer}".format(
+        network_code=network_code,
+        programmatic_buyer=programmatic_buyer,
+    )
+    actual = PrivateAuctionDealServiceClient.programmatic_buyer_path(
+        network_code, programmatic_buyer
+    )
+    assert expected == actual
+
+
+def test_parse_programmatic_buyer_path():
+    expected = {
+        "network_code": "oyster",
+        "programmatic_buyer": "nudibranch",
+    }
+    path = PrivateAuctionDealServiceClient.programmatic_buyer_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = PrivateAuctionDealServiceClient.parse_programmatic_buyer_path(path)
+    assert expected == actual
+
+
 def test_taxonomy_category_path():
-    network_code = "scallop"
-    taxonomy_category = "abalone"
+    network_code = "cuttlefish"
+    taxonomy_category = "mussel"
     expected = "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
         network_code=network_code,
         taxonomy_category=taxonomy_category,
@@ -4333,8 +4383,8 @@ def test_taxonomy_category_path():
 
 def test_parse_taxonomy_category_path():
     expected = {
-        "network_code": "squid",
-        "taxonomy_category": "clam",
+        "network_code": "winkle",
+        "taxonomy_category": "nautilus",
     }
     path = PrivateAuctionDealServiceClient.taxonomy_category_path(**expected)
 
@@ -4344,7 +4394,7 @@ def test_parse_taxonomy_category_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "whelk"
+    billing_account = "scallop"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -4356,7 +4406,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "octopus",
+        "billing_account": "abalone",
     }
     path = PrivateAuctionDealServiceClient.common_billing_account_path(**expected)
 
@@ -4366,7 +4416,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "oyster"
+    folder = "squid"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -4376,7 +4426,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nudibranch",
+        "folder": "clam",
     }
     path = PrivateAuctionDealServiceClient.common_folder_path(**expected)
 
@@ -4386,7 +4436,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "cuttlefish"
+    organization = "whelk"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -4396,7 +4446,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "mussel",
+        "organization": "octopus",
     }
     path = PrivateAuctionDealServiceClient.common_organization_path(**expected)
 
@@ -4406,7 +4456,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "winkle"
+    project = "oyster"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -4416,7 +4466,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nautilus",
+        "project": "nudibranch",
     }
     path = PrivateAuctionDealServiceClient.common_project_path(**expected)
 
@@ -4426,8 +4476,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "scallop"
-    location = "abalone"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -4438,8 +4488,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = PrivateAuctionDealServiceClient.common_location_path(**expected)
 

@@ -169,18 +169,8 @@ class OrderServiceTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
-            self.batch_approve_and_overbook_orders: gapic_v1.method.wrap_method(
-                self.batch_approve_and_overbook_orders,
-                default_timeout=None,
-                client_info=client_info,
-            ),
             self.batch_submit_orders_for_approval: gapic_v1.method.wrap_method(
                 self.batch_submit_orders_for_approval,
-                default_timeout=None,
-                client_info=client_info,
-            ),
-            self.batch_submit_orders_for_approval_and_overbook: gapic_v1.method.wrap_method(
-                self.batch_submit_orders_for_approval_and_overbook,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -196,11 +186,6 @@ class OrderServiceTransport(abc.ABC):
             ),
             self.batch_resume_orders: gapic_v1.method.wrap_method(
                 self.batch_resume_orders,
-                default_timeout=None,
-                client_info=client_info,
-            ),
-            self.batch_resume_and_overbook_orders: gapic_v1.method.wrap_method(
-                self.batch_resume_and_overbook_orders,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -323,18 +308,6 @@ class OrderServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
-    def batch_approve_and_overbook_orders(
-        self,
-    ) -> Callable[
-        [order_service.BatchApproveAndOverbookOrdersRequest],
-        Union[
-            order_service.BatchApproveAndOverbookOrdersResponse,
-            Awaitable[order_service.BatchApproveAndOverbookOrdersResponse],
-        ],
-    ]:
-        raise NotImplementedError()
-
-    @property
     def batch_submit_orders_for_approval(
         self,
     ) -> Callable[
@@ -342,18 +315,6 @@ class OrderServiceTransport(abc.ABC):
         Union[
             order_service.BatchSubmitOrdersForApprovalResponse,
             Awaitable[order_service.BatchSubmitOrdersForApprovalResponse],
-        ],
-    ]:
-        raise NotImplementedError()
-
-    @property
-    def batch_submit_orders_for_approval_and_overbook(
-        self,
-    ) -> Callable[
-        [order_service.BatchSubmitOrdersForApprovalAndOverbookRequest],
-        Union[
-            order_service.BatchSubmitOrdersForApprovalAndOverbookResponse,
-            Awaitable[order_service.BatchSubmitOrdersForApprovalAndOverbookResponse],
         ],
     ]:
         raise NotImplementedError()
@@ -392,18 +353,6 @@ class OrderServiceTransport(abc.ABC):
         Union[
             order_service.BatchResumeOrdersResponse,
             Awaitable[order_service.BatchResumeOrdersResponse],
-        ],
-    ]:
-        raise NotImplementedError()
-
-    @property
-    def batch_resume_and_overbook_orders(
-        self,
-    ) -> Callable[
-        [order_service.BatchResumeAndOverbookOrdersRequest],
-        Union[
-            order_service.BatchResumeAndOverbookOrdersResponse,
-            Awaitable[order_service.BatchResumeAndOverbookOrdersResponse],
         ],
     ]:
         raise NotImplementedError()

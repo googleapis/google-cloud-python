@@ -3122,6 +3122,7 @@ def test_get_live_stream_rest_call_success(request_type):
             ad_tags=["ad_tags_value"],
             asset_key="asset_key_value",
             slate="slate_value",
+            slate_hevc_transcode_enabled=True,
             enable_dai_authentication_keys=True,
             ad_break_fill_type=live_stream_event_enums.AdBreakFillTypeEnum.AdBreakFillType.MINIMIZE_SLATE,
             underfill_ad_break_fill_type=live_stream_event_enums.AdBreakFillTypeEnum.AdBreakFillType.MINIMIZE_SLATE,
@@ -3173,6 +3174,7 @@ def test_get_live_stream_rest_call_success(request_type):
     assert response.ad_tags == ["ad_tags_value"]
     assert response.asset_key == "asset_key_value"
     assert response.slate == "slate_value"
+    assert response.slate_hevc_transcode_enabled is True
     assert response.enable_dai_authentication_keys is True
     assert (
         response.ad_break_fill_type
@@ -3473,6 +3475,7 @@ def test_create_live_stream_rest_call_success(request_type):
         "ad_tags": ["ad_tags_value1", "ad_tags_value2"],
         "asset_key": "asset_key_value",
         "slate": "slate_value",
+        "slate_hevc_transcode_enabled": True,
         "dvr_window_duration": {"seconds": 751, "nanos": 543},
         "enable_dai_authentication_keys": True,
         "ad_break_fill_type": 1,
@@ -3603,6 +3606,7 @@ def test_create_live_stream_rest_call_success(request_type):
             ad_tags=["ad_tags_value"],
             asset_key="asset_key_value",
             slate="slate_value",
+            slate_hevc_transcode_enabled=True,
             enable_dai_authentication_keys=True,
             ad_break_fill_type=live_stream_event_enums.AdBreakFillTypeEnum.AdBreakFillType.MINIMIZE_SLATE,
             underfill_ad_break_fill_type=live_stream_event_enums.AdBreakFillTypeEnum.AdBreakFillType.MINIMIZE_SLATE,
@@ -3654,6 +3658,7 @@ def test_create_live_stream_rest_call_success(request_type):
     assert response.ad_tags == ["ad_tags_value"]
     assert response.asset_key == "asset_key_value"
     assert response.slate == "slate_value"
+    assert response.slate_hevc_transcode_enabled is True
     assert response.enable_dai_authentication_keys is True
     assert (
         response.ad_break_fill_type
@@ -3952,6 +3957,7 @@ def test_update_live_stream_rest_call_success(request_type):
         "ad_tags": ["ad_tags_value1", "ad_tags_value2"],
         "asset_key": "asset_key_value",
         "slate": "slate_value",
+        "slate_hevc_transcode_enabled": True,
         "dvr_window_duration": {"seconds": 751, "nanos": 543},
         "enable_dai_authentication_keys": True,
         "ad_break_fill_type": 1,
@@ -4082,6 +4088,7 @@ def test_update_live_stream_rest_call_success(request_type):
             ad_tags=["ad_tags_value"],
             asset_key="asset_key_value",
             slate="slate_value",
+            slate_hevc_transcode_enabled=True,
             enable_dai_authentication_keys=True,
             ad_break_fill_type=live_stream_event_enums.AdBreakFillTypeEnum.AdBreakFillType.MINIMIZE_SLATE,
             underfill_ad_break_fill_type=live_stream_event_enums.AdBreakFillTypeEnum.AdBreakFillType.MINIMIZE_SLATE,
@@ -4133,6 +4140,7 @@ def test_update_live_stream_rest_call_success(request_type):
     assert response.ad_tags == ["ad_tags_value"]
     assert response.asset_key == "asset_key_value"
     assert response.slate == "slate_value"
+    assert response.slate_hevc_transcode_enabled is True
     assert response.enable_dai_authentication_keys is True
     assert (
         response.ad_break_fill_type

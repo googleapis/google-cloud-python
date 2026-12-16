@@ -252,6 +252,26 @@ class CreativeServiceClient(metaclass=CreativeServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def creative_template_path(
+        network_code: str,
+        creative_template: str,
+    ) -> str:
+        """Returns a fully-qualified creative_template string."""
+        return "networks/{network_code}/creativeTemplates/{creative_template}".format(
+            network_code=network_code,
+            creative_template=creative_template,
+        )
+
+    @staticmethod
+    def parse_creative_template_path(path: str) -> Dict[str, str]:
+        """Parses a creative_template path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/creativeTemplates/(?P<creative_template>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def custom_field_path(
         network_code: str,
         custom_field: str,
@@ -303,23 +323,21 @@ class CreativeServiceClient(metaclass=CreativeServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
-    def third_party_company_path(
+    def rich_media_ads_company_path(
         network_code: str,
-        third_party_company: str,
+        rich_media_ads_company: str,
     ) -> str:
-        """Returns a fully-qualified third_party_company string."""
-        return (
-            "networks/{network_code}/thirdPartyCompanies/{third_party_company}".format(
-                network_code=network_code,
-                third_party_company=third_party_company,
-            )
+        """Returns a fully-qualified rich_media_ads_company string."""
+        return "networks/{network_code}/richMediaAdsCompanies/{rich_media_ads_company}".format(
+            network_code=network_code,
+            rich_media_ads_company=rich_media_ads_company,
         )
 
     @staticmethod
-    def parse_third_party_company_path(path: str) -> Dict[str, str]:
-        """Parses a third_party_company path into its component segments."""
+    def parse_rich_media_ads_company_path(path: str) -> Dict[str, str]:
+        """Parses a rich_media_ads_company path into its component segments."""
         m = re.match(
-            r"^networks/(?P<network_code>.+?)/thirdPartyCompanies/(?P<third_party_company>.+?)$",
+            r"^networks/(?P<network_code>.+?)/richMediaAdsCompanies/(?P<rich_media_ads_company>.+?)$",
             path,
         )
         return m.groupdict() if m else {}

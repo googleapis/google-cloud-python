@@ -14,6 +14,7 @@
 
 """Connection-based DB API for Cloud Spanner."""
 
+from google.cloud.spanner_dbapi._client_cache import close_client_cache
 from google.cloud.spanner_dbapi.connection import Connection, connect
 from google.cloud.spanner_dbapi.cursor import Cursor
 from google.cloud.spanner_dbapi.exceptions import (
@@ -58,6 +59,7 @@ threadsafety = 1
 
 __all__ = [
     "Connection",
+    "close_client_cache",
     "connect",
     "Cursor",
     "DatabaseError",

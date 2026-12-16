@@ -38,14 +38,19 @@ try:
 except ImportError:  # pragma: NO COVER
     HAS_GOOGLE_AUTH_AIO = False
 
+import google.api_core.operation_async as operation_async  # type: ignore
 import google.auth
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
+import google.protobuf.struct_pb2 as struct_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.api_core import (
     client_options,
+    future,
     gapic_v1,
     grpc_helpers,
     grpc_helpers_async,
+    operation,
+    operations_v1,
     path_template,
 )
 from google.api_core import exceptions as core_exceptions
@@ -1014,7 +1019,11 @@ def test_api_hub_client_create_channel_credentials_file(
             credentials=file_creds,
             credentials_file=None,
             quota_project_id=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             scopes=None,
             default_host="apihub.googleapis.com",
             ssl_credentials=None,
@@ -4842,6 +4851,7 @@ def test_create_spec(request_type, transport: str = "grpc"):
             display_name="display_name_value",
             source_uri="source_uri_value",
             parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+            deployments=["deployments_value"],
         )
         response = client.create_spec(request)
 
@@ -4857,6 +4867,7 @@ def test_create_spec(request_type, transport: str = "grpc"):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 def test_create_spec_non_empty_request_with_auto_populated_field():
@@ -4994,6 +5005,7 @@ async def test_create_spec_async(request_type, transport: str = "grpc_asyncio"):
                 display_name="display_name_value",
                 source_uri="source_uri_value",
                 parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+                deployments=["deployments_value"],
             )
         )
         response = await client.create_spec(request)
@@ -5010,6 +5022,7 @@ async def test_create_spec_async(request_type, transport: str = "grpc_asyncio"):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 def test_create_spec_field_headers():
@@ -5196,6 +5209,7 @@ def test_get_spec(request_type, transport: str = "grpc"):
             display_name="display_name_value",
             source_uri="source_uri_value",
             parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+            deployments=["deployments_value"],
         )
         response = client.get_spec(request)
 
@@ -5211,6 +5225,7 @@ def test_get_spec(request_type, transport: str = "grpc"):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 def test_get_spec_non_empty_request_with_auto_populated_field():
@@ -5344,6 +5359,7 @@ async def test_get_spec_async(request_type, transport: str = "grpc_asyncio"):
                 display_name="display_name_value",
                 source_uri="source_uri_value",
                 parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+                deployments=["deployments_value"],
             )
         )
         response = await client.get_spec(request)
@@ -5360,6 +5376,7 @@ async def test_get_spec_async(request_type, transport: str = "grpc_asyncio"):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 def test_get_spec_field_headers():
@@ -5842,6 +5859,355 @@ async def test_get_spec_contents_flattened_error_async():
         await client.get_spec_contents(
             apihub_service.GetSpecContentsRequest(),
             name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.FetchAdditionalSpecContentRequest(),
+        {},
+    ],
+)
+def test_fetch_additional_spec_content(request_type, transport: str = "grpc"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = apihub_service.FetchAdditionalSpecContentResponse()
+        response = client.fetch_additional_spec_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = apihub_service.FetchAdditionalSpecContentRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, apihub_service.FetchAdditionalSpecContentResponse)
+
+
+def test_fetch_additional_spec_content_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = apihub_service.FetchAdditionalSpecContentRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_additional_spec_content(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.FetchAdditionalSpecContentRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_additional_spec_content_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_additional_spec_content
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_additional_spec_content
+        ] = mock_rpc
+        request = {}
+        client.fetch_additional_spec_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_additional_spec_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_additional_spec_content_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ApiHubAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_additional_spec_content
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_additional_spec_content
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_additional_spec_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_additional_spec_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.FetchAdditionalSpecContentRequest(),
+        {},
+    ],
+)
+async def test_fetch_additional_spec_content_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.FetchAdditionalSpecContentResponse()
+        )
+        response = await client.fetch_additional_spec_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = apihub_service.FetchAdditionalSpecContentRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, apihub_service.FetchAdditionalSpecContentResponse)
+
+
+def test_fetch_additional_spec_content_field_headers():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = apihub_service.FetchAdditionalSpecContentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        call.return_value = apihub_service.FetchAdditionalSpecContentResponse()
+        client.fetch_additional_spec_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_additional_spec_content_field_headers_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = apihub_service.FetchAdditionalSpecContentRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.FetchAdditionalSpecContentResponse()
+        )
+        await client.fetch_additional_spec_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_additional_spec_content_flattened():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = apihub_service.FetchAdditionalSpecContentResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.fetch_additional_spec_content(
+            name="name_value",
+            spec_content_type=common_fields.SpecContentType.BOOSTED_SPEC_CONTENT,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].spec_content_type
+        mock_val = common_fields.SpecContentType.BOOSTED_SPEC_CONTENT
+        assert arg == mock_val
+
+
+def test_fetch_additional_spec_content_flattened_error():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_additional_spec_content(
+            apihub_service.FetchAdditionalSpecContentRequest(),
+            name="name_value",
+            spec_content_type=common_fields.SpecContentType.BOOSTED_SPEC_CONTENT,
+        )
+
+
+@pytest.mark.asyncio
+async def test_fetch_additional_spec_content_flattened_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = apihub_service.FetchAdditionalSpecContentResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.FetchAdditionalSpecContentResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.fetch_additional_spec_content(
+            name="name_value",
+            spec_content_type=common_fields.SpecContentType.BOOSTED_SPEC_CONTENT,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].spec_content_type
+        mock_val = common_fields.SpecContentType.BOOSTED_SPEC_CONTENT
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_fetch_additional_spec_content_flattened_error_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.fetch_additional_spec_content(
+            apihub_service.FetchAdditionalSpecContentRequest(),
+            name="name_value",
+            spec_content_type=common_fields.SpecContentType.BOOSTED_SPEC_CONTENT,
         )
 
 
@@ -6391,6 +6757,7 @@ def test_update_spec(request_type, transport: str = "grpc"):
             display_name="display_name_value",
             source_uri="source_uri_value",
             parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+            deployments=["deployments_value"],
         )
         response = client.update_spec(request)
 
@@ -6406,6 +6773,7 @@ def test_update_spec(request_type, transport: str = "grpc"):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 def test_update_spec_non_empty_request_with_auto_populated_field():
@@ -6537,6 +6905,7 @@ async def test_update_spec_async(request_type, transport: str = "grpc_asyncio"):
                 display_name="display_name_value",
                 source_uri="source_uri_value",
                 parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+                deployments=["deployments_value"],
             )
         )
         response = await client.update_spec(request)
@@ -6553,6 +6922,7 @@ async def test_update_spec_async(request_type, transport: str = "grpc_asyncio"):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 def test_update_spec_field_headers():
@@ -7041,6 +7411,7 @@ def test_create_api_operation(request_type, transport: str = "grpc"):
         call.return_value = common_fields.ApiOperation(
             name="name_value",
             spec="spec_value",
+            deployments=["deployments_value"],
         )
         response = client.create_api_operation(request)
 
@@ -7054,6 +7425,7 @@ def test_create_api_operation(request_type, transport: str = "grpc"):
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 def test_create_api_operation_non_empty_request_with_auto_populated_field():
@@ -7199,6 +7571,7 @@ async def test_create_api_operation_async(
             common_fields.ApiOperation(
                 name="name_value",
                 spec="spec_value",
+                deployments=["deployments_value"],
             )
         )
         response = await client.create_api_operation(request)
@@ -7213,6 +7586,7 @@ async def test_create_api_operation_async(
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 def test_create_api_operation_field_headers():
@@ -7411,6 +7785,7 @@ def test_get_api_operation(request_type, transport: str = "grpc"):
         call.return_value = common_fields.ApiOperation(
             name="name_value",
             spec="spec_value",
+            deployments=["deployments_value"],
         )
         response = client.get_api_operation(request)
 
@@ -7424,6 +7799,7 @@ def test_get_api_operation(request_type, transport: str = "grpc"):
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 def test_get_api_operation_non_empty_request_with_auto_populated_field():
@@ -7563,6 +7939,7 @@ async def test_get_api_operation_async(request_type, transport: str = "grpc_asyn
             common_fields.ApiOperation(
                 name="name_value",
                 spec="spec_value",
+                deployments=["deployments_value"],
             )
         )
         response = await client.get_api_operation(request)
@@ -7577,6 +7954,7 @@ async def test_get_api_operation_async(request_type, transport: str = "grpc_asyn
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 def test_get_api_operation_field_headers():
@@ -8304,6 +8682,7 @@ def test_update_api_operation(request_type, transport: str = "grpc"):
         call.return_value = common_fields.ApiOperation(
             name="name_value",
             spec="spec_value",
+            deployments=["deployments_value"],
         )
         response = client.update_api_operation(request)
 
@@ -8317,6 +8696,7 @@ def test_update_api_operation(request_type, transport: str = "grpc"):
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 def test_update_api_operation_non_empty_request_with_auto_populated_field():
@@ -8456,6 +8836,7 @@ async def test_update_api_operation_async(
             common_fields.ApiOperation(
                 name="name_value",
                 spec="spec_value",
+                deployments=["deployments_value"],
             )
         )
         response = await client.update_api_operation(request)
@@ -8470,6 +8851,7 @@ async def test_update_api_operation_async(
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 def test_update_api_operation_field_headers():
@@ -9328,6 +9710,9 @@ def test_create_deployment(request_type, transport: str = "grpc"):
             api_versions=["api_versions_value"],
             source_project="source_project_value",
             source_environment="source_environment_value",
+            specs=["specs_value"],
+            api_operations=["api_operations_value"],
+            source_revision="source_revision_value",
         )
         response = client.create_deployment(request)
 
@@ -9347,6 +9732,9 @@ def test_create_deployment(request_type, transport: str = "grpc"):
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 def test_create_deployment_non_empty_request_with_auto_populated_field():
@@ -9494,6 +9882,9 @@ async def test_create_deployment_async(request_type, transport: str = "grpc_asyn
                 api_versions=["api_versions_value"],
                 source_project="source_project_value",
                 source_environment="source_environment_value",
+                specs=["specs_value"],
+                api_operations=["api_operations_value"],
+                source_revision="source_revision_value",
             )
         )
         response = await client.create_deployment(request)
@@ -9514,6 +9905,9 @@ async def test_create_deployment_async(request_type, transport: str = "grpc_asyn
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 def test_create_deployment_field_headers():
@@ -9716,6 +10110,9 @@ def test_get_deployment(request_type, transport: str = "grpc"):
             api_versions=["api_versions_value"],
             source_project="source_project_value",
             source_environment="source_environment_value",
+            specs=["specs_value"],
+            api_operations=["api_operations_value"],
+            source_revision="source_revision_value",
         )
         response = client.get_deployment(request)
 
@@ -9735,6 +10132,9 @@ def test_get_deployment(request_type, transport: str = "grpc"):
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 def test_get_deployment_non_empty_request_with_auto_populated_field():
@@ -9874,6 +10274,9 @@ async def test_get_deployment_async(request_type, transport: str = "grpc_asyncio
                 api_versions=["api_versions_value"],
                 source_project="source_project_value",
                 source_environment="source_environment_value",
+                specs=["specs_value"],
+                api_operations=["api_operations_value"],
+                source_revision="source_revision_value",
             )
         )
         response = await client.get_deployment(request)
@@ -9894,6 +10297,9 @@ async def test_get_deployment_async(request_type, transport: str = "grpc_asyncio
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 def test_get_deployment_field_headers():
@@ -10595,6 +11001,9 @@ def test_update_deployment(request_type, transport: str = "grpc"):
             api_versions=["api_versions_value"],
             source_project="source_project_value",
             source_environment="source_environment_value",
+            specs=["specs_value"],
+            api_operations=["api_operations_value"],
+            source_revision="source_revision_value",
         )
         response = client.update_deployment(request)
 
@@ -10614,6 +11023,9 @@ def test_update_deployment(request_type, transport: str = "grpc"):
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 def test_update_deployment_non_empty_request_with_auto_populated_field():
@@ -10755,6 +11167,9 @@ async def test_update_deployment_async(request_type, transport: str = "grpc_asyn
                 api_versions=["api_versions_value"],
                 source_project="source_project_value",
                 source_environment="source_environment_value",
+                specs=["specs_value"],
+                api_operations=["api_operations_value"],
+                source_revision="source_revision_value",
             )
         )
         response = await client.update_deployment(request)
@@ -10775,6 +11190,9 @@ async def test_update_deployment_async(request_type, transport: str = "grpc_asyn
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 def test_update_deployment_field_headers():
@@ -15709,6 +16127,944 @@ async def test_list_external_apis_async_pages():
             assert page_.raw_page.next_page_token == token
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.RetrieveApiViewsRequest(),
+        {},
+    ],
+)
+def test_retrieve_api_views(request_type, transport: str = "grpc"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = apihub_service.RetrieveApiViewsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.retrieve_api_views(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = apihub_service.RetrieveApiViewsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.RetrieveApiViewsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_retrieve_api_views_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = apihub_service.RetrieveApiViewsRequest(
+        parent="parent_value",
+        filter="filter_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.retrieve_api_views(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.RetrieveApiViewsRequest(
+            parent="parent_value",
+            filter="filter_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_retrieve_api_views_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.retrieve_api_views in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.retrieve_api_views] = (
+            mock_rpc
+        )
+        request = {}
+        client.retrieve_api_views(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.retrieve_api_views(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_retrieve_api_views_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ApiHubAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.retrieve_api_views
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.retrieve_api_views
+        ] = mock_rpc
+
+        request = {}
+        await client.retrieve_api_views(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.retrieve_api_views(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.RetrieveApiViewsRequest(),
+        {},
+    ],
+)
+async def test_retrieve_api_views_async(request_type, transport: str = "grpc_asyncio"):
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.RetrieveApiViewsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.retrieve_api_views(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = apihub_service.RetrieveApiViewsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.RetrieveApiViewsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_retrieve_api_views_field_headers():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = apihub_service.RetrieveApiViewsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        call.return_value = apihub_service.RetrieveApiViewsResponse()
+        client.retrieve_api_views(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_retrieve_api_views_field_headers_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = apihub_service.RetrieveApiViewsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.RetrieveApiViewsResponse()
+        )
+        await client.retrieve_api_views(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_retrieve_api_views_flattened():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = apihub_service.RetrieveApiViewsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.retrieve_api_views(
+            parent="parent_value",
+            view=apihub_service.ApiViewType.MCP_SERVER,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].view
+        mock_val = apihub_service.ApiViewType.MCP_SERVER
+        assert arg == mock_val
+
+
+def test_retrieve_api_views_flattened_error():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.retrieve_api_views(
+            apihub_service.RetrieveApiViewsRequest(),
+            parent="parent_value",
+            view=apihub_service.ApiViewType.MCP_SERVER,
+        )
+
+
+@pytest.mark.asyncio
+async def test_retrieve_api_views_flattened_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = apihub_service.RetrieveApiViewsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.RetrieveApiViewsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.retrieve_api_views(
+            parent="parent_value",
+            view=apihub_service.ApiViewType.MCP_SERVER,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].view
+        mock_val = apihub_service.ApiViewType.MCP_SERVER
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_retrieve_api_views_flattened_error_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.retrieve_api_views(
+            apihub_service.RetrieveApiViewsRequest(),
+            parent="parent_value",
+            view=apihub_service.ApiViewType.MCP_SERVER,
+        )
+
+
+def test_retrieve_api_views_pager(transport_name: str = "grpc"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="abc",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[],
+                next_page_token="def",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="ghi",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.retrieve_api_views(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, apihub_service.ApiView) for i in results)
+
+
+def test_retrieve_api_views_pages(transport_name: str = "grpc"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="abc",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[],
+                next_page_token="def",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="ghi",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.retrieve_api_views(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_retrieve_api_views_async_pager():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="abc",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[],
+                next_page_token="def",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="ghi",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.retrieve_api_views(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, apihub_service.ApiView) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_retrieve_api_views_async_pages():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="abc",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[],
+                next_page_token="def",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="ghi",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.retrieve_api_views(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.ConfigureAndDeployServerRequest(),
+        {},
+    ],
+)
+def test_configure_and_deploy_server(request_type, transport: str = "grpc"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.configure_and_deploy_server(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = apihub_service.ConfigureAndDeployServerRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_configure_and_deploy_server_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = apihub_service.ConfigureAndDeployServerRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.configure_and_deploy_server(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.ConfigureAndDeployServerRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_configure_and_deploy_server_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.configure_and_deploy_server
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.configure_and_deploy_server
+        ] = mock_rpc
+        request = {}
+        client.configure_and_deploy_server(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.configure_and_deploy_server(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_configure_and_deploy_server_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ApiHubAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.configure_and_deploy_server
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.configure_and_deploy_server
+        ] = mock_rpc
+
+        request = {}
+        await client.configure_and_deploy_server(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.configure_and_deploy_server(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.ConfigureAndDeployServerRequest(),
+        {},
+    ],
+)
+async def test_configure_and_deploy_server_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.configure_and_deploy_server(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = apihub_service.ConfigureAndDeployServerRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_configure_and_deploy_server_field_headers():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = apihub_service.ConfigureAndDeployServerRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.configure_and_deploy_server(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_configure_and_deploy_server_field_headers_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = apihub_service.ConfigureAndDeployServerRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.configure_and_deploy_server(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_configure_and_deploy_server_flattened():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.configure_and_deploy_server(
+            parent="parent_value",
+            mcp_server_config=apihub_service.McpServerConfig(
+                apigee_x_target_details=apihub_service.ApigeeXTargetDetails(
+                    environment="environment_value"
+                )
+            ),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        assert args[0].mcp_server_config == apihub_service.McpServerConfig(
+            apigee_x_target_details=apihub_service.ApigeeXTargetDetails(
+                environment="environment_value"
+            )
+        )
+
+
+def test_configure_and_deploy_server_flattened_error():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.configure_and_deploy_server(
+            apihub_service.ConfigureAndDeployServerRequest(),
+            parent="parent_value",
+            mcp_server_config=apihub_service.McpServerConfig(
+                apigee_x_target_details=apihub_service.ApigeeXTargetDetails(
+                    environment="environment_value"
+                )
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_configure_and_deploy_server_flattened_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.configure_and_deploy_server(
+            parent="parent_value",
+            mcp_server_config=apihub_service.McpServerConfig(
+                apigee_x_target_details=apihub_service.ApigeeXTargetDetails(
+                    environment="environment_value"
+                )
+            ),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        assert args[0].mcp_server_config == apihub_service.McpServerConfig(
+            apigee_x_target_details=apihub_service.ApigeeXTargetDetails(
+                environment="environment_value"
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_configure_and_deploy_server_flattened_error_async():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.configure_and_deploy_server(
+            apihub_service.ConfigureAndDeployServerRequest(),
+            parent="parent_value",
+            mcp_server_config=apihub_service.McpServerConfig(
+                apigee_x_target_details=apihub_service.ApigeeXTargetDetails(
+                    environment="environment_value"
+                )
+            ),
+        )
+
+
 def test_create_api_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -18074,6 +19430,191 @@ def test_get_spec_contents_rest_flattened_error(transport: str = "rest"):
         client.get_spec_contents(
             apihub_service.GetSpecContentsRequest(),
             name="name_value",
+        )
+
+
+def test_fetch_additional_spec_content_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_additional_spec_content
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_additional_spec_content
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_additional_spec_content(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_additional_spec_content(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_additional_spec_content_rest_required_fields(
+    request_type=apihub_service.FetchAdditionalSpecContentRequest,
+):
+    transport_class = transports.ApiHubRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseFetchAdditionalSpecContent,
+        "_BaseFetchAdditionalSpecContent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("specContentType",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = apihub_service.FetchAdditionalSpecContentResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = apihub_service.FetchAdditionalSpecContentResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_additional_spec_content(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_additional_spec_content_rest_flattened():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = apihub_service.FetchAdditionalSpecContentResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/apis/sample3/versions/sample4/specs/sample5"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            spec_content_type=common_fields.SpecContentType.BOOSTED_SPEC_CONTENT,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = apihub_service.FetchAdditionalSpecContentResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.fetch_additional_spec_content(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/apis/*/versions/*/specs/*}:fetchAdditionalSpecContent"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_fetch_additional_spec_content_rest_flattened_error(transport: str = "rest"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.fetch_additional_spec_content(
+            apihub_service.FetchAdditionalSpecContentRequest(),
+            name="name_value",
+            spec_content_type=common_fields.SpecContentType.BOOSTED_SPEC_CONTENT,
         )
 
 
@@ -22855,6 +24396,436 @@ def test_list_external_apis_rest_pager(transport: str = "rest"):
             assert page_.raw_page.next_page_token == token
 
 
+def test_retrieve_api_views_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.retrieve_api_views in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.retrieve_api_views] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.retrieve_api_views(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.retrieve_api_views(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_retrieve_api_views_rest_required_fields(
+    request_type=apihub_service.RetrieveApiViewsRequest,
+):
+    transport_class = transports.ApiHubRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseRetrieveApiViews,
+        "_BaseRetrieveApiViews__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "filter",
+            "pageSize",
+            "pageToken",
+            "view",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = apihub_service.RetrieveApiViewsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = apihub_service.RetrieveApiViewsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.retrieve_api_views(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_retrieve_api_views_rest_flattened():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = apihub_service.RetrieveApiViewsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            view=apihub_service.ApiViewType.MCP_SERVER,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = apihub_service.RetrieveApiViewsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.retrieve_api_views(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*}:retrieveApiViews"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_retrieve_api_views_rest_flattened_error(transport: str = "rest"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.retrieve_api_views(
+            apihub_service.RetrieveApiViewsRequest(),
+            parent="parent_value",
+            view=apihub_service.ApiViewType.MCP_SERVER,
+        )
+
+
+def test_retrieve_api_views_rest_pager(transport: str = "rest"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="abc",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[],
+                next_page_token="def",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                ],
+                next_page_token="ghi",
+            ),
+            apihub_service.RetrieveApiViewsResponse(
+                api_views=[
+                    apihub_service.ApiView(),
+                    apihub_service.ApiView(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            apihub_service.RetrieveApiViewsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        pager = client.retrieve_api_views(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, apihub_service.ApiView) for i in results)
+
+        pages = list(client.retrieve_api_views(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_configure_and_deploy_server_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.configure_and_deploy_server
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.configure_and_deploy_server
+        ] = mock_rpc
+
+        request = {}
+        client.configure_and_deploy_server(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.configure_and_deploy_server(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_configure_and_deploy_server_rest_required_fields(
+    request_type=apihub_service.ConfigureAndDeployServerRequest,
+):
+    transport_class = transports.ApiHubRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseConfigureAndDeployServer,
+        "_BaseConfigureAndDeployServer__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.configure_and_deploy_server(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_configure_and_deploy_server_rest_flattened():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.configure_and_deploy_server(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*}/servers:configureAndDeployServer"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_configure_and_deploy_server_rest_flattened_error(transport: str = "rest"):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.configure_and_deploy_server(
+            apihub_service.ConfigureAndDeployServerRequest(),
+            parent="parent_value",
+            mcp_server_config=apihub_service.McpServerConfig(
+                apigee_x_target_details=apihub_service.ApigeeXTargetDetails(
+                    environment="environment_value"
+                )
+            ),
+        )
+
+
 def test_credentials_transport_error():
     # It is an error to provide credentials and a transport instance.
     transport = transports.ApiHubGrpcTransport(
@@ -23220,6 +25191,28 @@ def test_get_spec_contents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apihub_service.GetSpecContentsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_additional_spec_content_empty_call_grpc():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        call.return_value = apihub_service.FetchAdditionalSpecContentResponse()
+        client.fetch_additional_spec_content(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.FetchAdditionalSpecContentRequest()
         assert args[0] == request_msg
 
 
@@ -23747,6 +25740,50 @@ def test_list_external_apis_empty_call_grpc():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_retrieve_api_views_empty_call_grpc():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        call.return_value = apihub_service.RetrieveApiViewsResponse()
+        client.retrieve_api_views(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.RetrieveApiViewsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_configure_and_deploy_server_empty_call_grpc():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.configure_and_deploy_server(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.ConfigureAndDeployServerRequest()
+        assert args[0] == request_msg
+
+
 def test_transport_kind_grpc_asyncio():
     transport = ApiHubAsyncClient.get_transport_class("grpc_asyncio")(
         credentials=async_anonymous_credentials()
@@ -24067,6 +26104,7 @@ async def test_create_spec_empty_call_grpc_asyncio():
                 display_name="display_name_value",
                 source_uri="source_uri_value",
                 parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+                deployments=["deployments_value"],
             )
         )
         await client.create_spec(request=None)
@@ -24096,6 +26134,7 @@ async def test_get_spec_empty_call_grpc_asyncio():
                 display_name="display_name_value",
                 source_uri="source_uri_value",
                 parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+                deployments=["deployments_value"],
             )
         )
         await client.get_spec(request=None)
@@ -24133,6 +26172,32 @@ async def test_get_spec_contents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apihub_service.GetSpecContentsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_additional_spec_content_empty_call_grpc_asyncio():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.FetchAdditionalSpecContentResponse()
+        )
+        await client.fetch_additional_spec_content(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.FetchAdditionalSpecContentRequest()
         assert args[0] == request_msg
 
 
@@ -24180,6 +26245,7 @@ async def test_update_spec_empty_call_grpc_asyncio():
                 display_name="display_name_value",
                 source_uri="source_uri_value",
                 parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+                deployments=["deployments_value"],
             )
         )
         await client.update_spec(request=None)
@@ -24231,6 +26297,7 @@ async def test_create_api_operation_empty_call_grpc_asyncio():
             common_fields.ApiOperation(
                 name="name_value",
                 spec="spec_value",
+                deployments=["deployments_value"],
             )
         )
         await client.create_api_operation(request=None)
@@ -24260,6 +26327,7 @@ async def test_get_api_operation_empty_call_grpc_asyncio():
             common_fields.ApiOperation(
                 name="name_value",
                 spec="spec_value",
+                deployments=["deployments_value"],
             )
         )
         await client.get_api_operation(request=None)
@@ -24317,6 +26385,7 @@ async def test_update_api_operation_empty_call_grpc_asyncio():
             common_fields.ApiOperation(
                 name="name_value",
                 spec="spec_value",
+                deployments=["deployments_value"],
             )
         )
         await client.update_api_operation(request=None)
@@ -24404,6 +26473,9 @@ async def test_create_deployment_empty_call_grpc_asyncio():
                 api_versions=["api_versions_value"],
                 source_project="source_project_value",
                 source_environment="source_environment_value",
+                specs=["specs_value"],
+                api_operations=["api_operations_value"],
+                source_revision="source_revision_value",
             )
         )
         await client.create_deployment(request=None)
@@ -24437,6 +26509,9 @@ async def test_get_deployment_empty_call_grpc_asyncio():
                 api_versions=["api_versions_value"],
                 source_project="source_project_value",
                 source_environment="source_environment_value",
+                specs=["specs_value"],
+                api_operations=["api_operations_value"],
+                source_revision="source_revision_value",
             )
         )
         await client.get_deployment(request=None)
@@ -24498,6 +26573,9 @@ async def test_update_deployment_empty_call_grpc_asyncio():
                 api_versions=["api_versions_value"],
                 source_project="source_project_value",
                 source_environment="source_environment_value",
+                specs=["specs_value"],
+                api_operations=["api_operations_value"],
+                source_revision="source_revision_value",
             )
         )
         await client.update_deployment(request=None)
@@ -24852,6 +26930,60 @@ async def test_list_external_apis_empty_call_grpc_asyncio():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_retrieve_api_views_empty_call_grpc_asyncio():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            apihub_service.RetrieveApiViewsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.retrieve_api_views(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.RetrieveApiViewsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_configure_and_deploy_server_empty_call_grpc_asyncio():
+    client = ApiHubAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.configure_and_deploy_server(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.ConfigureAndDeployServerRequest()
+        assert args[0] == request_msg
+
+
 def test_transport_kind_rest():
     transport = ApiHubClient.get_transport_class("rest")(
         credentials=ga_credentials.AnonymousCredentials()
@@ -24944,6 +27076,7 @@ def test_create_api_rest_call_success(request_type):
         ],
         "api_functional_requirements": {},
         "api_technical_requirements": {},
+        "service_type": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -25443,6 +27576,7 @@ def test_update_api_rest_call_success(request_type):
         ],
         "api_functional_requirements": {},
         "api_technical_requirements": {},
+        "service_type": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -26710,6 +28844,16 @@ def test_create_spec_rest_call_success(request_type):
                 "original_resource_update_time": {},
             }
         ],
+        "additional_spec_contents": [
+            {
+                "spec_content_type": 1,
+                "spec_contents": {},
+                "create_time": {},
+                "update_time": {},
+                "labels": {},
+            }
+        ],
+        "deployments": ["deployments_value1", "deployments_value2"],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -26788,6 +28932,7 @@ def test_create_spec_rest_call_success(request_type):
             display_name="display_name_value",
             source_uri="source_uri_value",
             parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+            deployments=["deployments_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -26808,6 +28953,7 @@ def test_create_spec_rest_call_success(request_type):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -26920,6 +29066,7 @@ def test_get_spec_rest_call_success(request_type):
             display_name="display_name_value",
             source_uri="source_uri_value",
             parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+            deployments=["deployments_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -26940,6 +29087,7 @@ def test_get_spec_rest_call_success(request_type):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -27120,6 +29268,143 @@ def test_get_spec_contents_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = common_fields.SpecContents(), metadata
 
         client.get_spec_contents(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_additional_spec_content_rest_bad_request(
+    request_type=apihub_service.FetchAdditionalSpecContentRequest,
+):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/apis/sample3/versions/sample4/specs/sample5"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_additional_spec_content(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.FetchAdditionalSpecContentRequest,
+        dict,
+    ],
+)
+def test_fetch_additional_spec_content_rest_call_success(request_type):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/apis/sample3/versions/sample4/specs/sample5"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = apihub_service.FetchAdditionalSpecContentResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = apihub_service.FetchAdditionalSpecContentResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_additional_spec_content(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, apihub_service.FetchAdditionalSpecContentResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_additional_spec_content_rest_interceptors(null_interceptor):
+    transport = transports.ApiHubRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.ApiHubRestInterceptor(),
+    )
+    client = ApiHubClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor, "post_fetch_additional_spec_content"
+        ) as post,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor,
+            "post_fetch_additional_spec_content_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor, "pre_fetch_additional_spec_content"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = apihub_service.FetchAdditionalSpecContentRequest.pb(
+            apihub_service.FetchAdditionalSpecContentRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = apihub_service.FetchAdditionalSpecContentResponse.to_json(
+            apihub_service.FetchAdditionalSpecContentResponse()
+        )
+        req.return_value.content = return_value
+
+        request = apihub_service.FetchAdditionalSpecContentRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = apihub_service.FetchAdditionalSpecContentResponse()
+        post_with_metadata.return_value = (
+            apihub_service.FetchAdditionalSpecContentResponse(),
+            metadata,
+        )
+
+        client.fetch_additional_spec_content(
             request,
             metadata=[
                 ("key", "val"),
@@ -27368,6 +29653,16 @@ def test_update_spec_rest_call_success(request_type):
                 "original_resource_update_time": {},
             }
         ],
+        "additional_spec_contents": [
+            {
+                "spec_content_type": 1,
+                "spec_contents": {},
+                "create_time": {},
+                "update_time": {},
+                "labels": {},
+            }
+        ],
+        "deployments": ["deployments_value1", "deployments_value2"],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -27446,6 +29741,7 @@ def test_update_spec_rest_call_success(request_type):
             display_name="display_name_value",
             source_uri="source_uri_value",
             parsing_mode=common_fields.Spec.ParsingMode.RELAXED,
+            deployments=["deployments_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -27466,6 +29762,7 @@ def test_update_spec_rest_call_success(request_type):
     assert response.display_name == "display_name_value"
     assert response.source_uri == "source_uri_value"
     assert response.parsing_mode == common_fields.Spec.ParsingMode.RELAXED
+    assert response.deployments == ["deployments_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -27686,6 +29983,21 @@ def test_create_api_operation_rest_call_success(request_type):
                 "path": {"path": "path_value", "description": "description_value"},
                 "method": 1,
             },
+            "mcp_tool": {
+                "name": "name_value",
+                "title": "title_value",
+                "description": "description_value",
+                "annotations": {
+                    "title": "title_value",
+                    "read_only_hint": True,
+                    "destructive_hint": True,
+                    "idempotent_hint": True,
+                    "open_world_hint": True,
+                    "additional_hints": {},
+                },
+                "input_schema": {"json_schema": {"fields": {}}},
+                "output_schema": {},
+            },
             "description": "description_value",
             "documentation": {"external_uri": "external_uri_value"},
             "deprecated": True,
@@ -27705,6 +30017,7 @@ def test_create_api_operation_rest_call_success(request_type):
                 "original_resource_update_time": {},
             }
         ],
+        "deployments": ["deployments_value1", "deployments_value2"],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -27781,6 +30094,7 @@ def test_create_api_operation_rest_call_success(request_type):
         return_value = common_fields.ApiOperation(
             name="name_value",
             spec="spec_value",
+            deployments=["deployments_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -27799,6 +30113,7 @@ def test_create_api_operation_rest_call_success(request_type):
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -27915,6 +30230,7 @@ def test_get_api_operation_rest_call_success(request_type):
         return_value = common_fields.ApiOperation(
             name="name_value",
             spec="spec_value",
+            deployments=["deployments_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -27933,6 +30249,7 @@ def test_get_api_operation_rest_call_success(request_type):
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -28190,6 +30507,21 @@ def test_update_api_operation_rest_call_success(request_type):
                 "path": {"path": "path_value", "description": "description_value"},
                 "method": 1,
             },
+            "mcp_tool": {
+                "name": "name_value",
+                "title": "title_value",
+                "description": "description_value",
+                "annotations": {
+                    "title": "title_value",
+                    "read_only_hint": True,
+                    "destructive_hint": True,
+                    "idempotent_hint": True,
+                    "open_world_hint": True,
+                    "additional_hints": {},
+                },
+                "input_schema": {"json_schema": {"fields": {}}},
+                "output_schema": {},
+            },
             "description": "description_value",
             "documentation": {"external_uri": "external_uri_value"},
             "deprecated": True,
@@ -28209,6 +30541,7 @@ def test_update_api_operation_rest_call_success(request_type):
                 "original_resource_update_time": {},
             }
         ],
+        "deployments": ["deployments_value1", "deployments_value2"],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -28285,6 +30618,7 @@ def test_update_api_operation_rest_call_success(request_type):
         return_value = common_fields.ApiOperation(
             name="name_value",
             spec="spec_value",
+            deployments=["deployments_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -28303,6 +30637,7 @@ def test_update_api_operation_rest_call_success(request_type):
     assert isinstance(response, common_fields.ApiOperation)
     assert response.name == "name_value"
     assert response.spec == "spec_value"
+    assert response.deployments == ["deployments_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -28700,6 +31035,9 @@ def test_create_deployment_rest_call_success(request_type):
         "source_uri": {},
         "source_project": "source_project_value",
         "source_environment": "source_environment_value",
+        "specs": ["specs_value1", "specs_value2"],
+        "api_operations": ["api_operations_value1", "api_operations_value2"],
+        "source_revision": "source_revision_value",
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -28782,6 +31120,9 @@ def test_create_deployment_rest_call_success(request_type):
             api_versions=["api_versions_value"],
             source_project="source_project_value",
             source_environment="source_environment_value",
+            specs=["specs_value"],
+            api_operations=["api_operations_value"],
+            source_revision="source_revision_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -28806,6 +31147,9 @@ def test_create_deployment_rest_call_success(request_type):
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -28924,6 +31268,9 @@ def test_get_deployment_rest_call_success(request_type):
             api_versions=["api_versions_value"],
             source_project="source_project_value",
             source_environment="source_environment_value",
+            specs=["specs_value"],
+            api_operations=["api_operations_value"],
+            source_revision="source_revision_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -28948,6 +31295,9 @@ def test_get_deployment_rest_call_success(request_type):
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -29234,6 +31584,9 @@ def test_update_deployment_rest_call_success(request_type):
         "source_uri": {},
         "source_project": "source_project_value",
         "source_environment": "source_environment_value",
+        "specs": ["specs_value1", "specs_value2"],
+        "api_operations": ["api_operations_value1", "api_operations_value2"],
+        "source_revision": "source_revision_value",
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -29316,6 +31669,9 @@ def test_update_deployment_rest_call_success(request_type):
             api_versions=["api_versions_value"],
             source_project="source_project_value",
             source_environment="source_environment_value",
+            specs=["specs_value"],
+            api_operations=["api_operations_value"],
+            source_revision="source_revision_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -29340,6 +31696,9 @@ def test_update_deployment_rest_call_success(request_type):
     assert response.api_versions == ["api_versions_value"]
     assert response.source_project == "source_project_value"
     assert response.source_environment == "source_environment_value"
+    assert response.specs == ["specs_value"]
+    assert response.api_operations == ["api_operations_value"]
+    assert response.source_revision == "source_revision_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -31310,6 +33669,263 @@ def test_list_external_apis_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_retrieve_api_views_rest_bad_request(
+    request_type=apihub_service.RetrieveApiViewsRequest,
+):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.retrieve_api_views(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.RetrieveApiViewsRequest,
+        dict,
+    ],
+)
+def test_retrieve_api_views_rest_call_success(request_type):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = apihub_service.RetrieveApiViewsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = apihub_service.RetrieveApiViewsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.retrieve_api_views(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.RetrieveApiViewsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_retrieve_api_views_rest_interceptors(null_interceptor):
+    transport = transports.ApiHubRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.ApiHubRestInterceptor(),
+    )
+    client = ApiHubClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor, "post_retrieve_api_views"
+        ) as post,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor, "post_retrieve_api_views_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor, "pre_retrieve_api_views"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = apihub_service.RetrieveApiViewsRequest.pb(
+            apihub_service.RetrieveApiViewsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = apihub_service.RetrieveApiViewsResponse.to_json(
+            apihub_service.RetrieveApiViewsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = apihub_service.RetrieveApiViewsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = apihub_service.RetrieveApiViewsResponse()
+        post_with_metadata.return_value = (
+            apihub_service.RetrieveApiViewsResponse(),
+            metadata,
+        )
+
+        client.retrieve_api_views(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_configure_and_deploy_server_rest_bad_request(
+    request_type=apihub_service.ConfigureAndDeployServerRequest,
+):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.configure_and_deploy_server(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apihub_service.ConfigureAndDeployServerRequest,
+        dict,
+    ],
+)
+def test_configure_and_deploy_server_rest_call_success(request_type):
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.configure_and_deploy_server(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_configure_and_deploy_server_rest_interceptors(null_interceptor):
+    transport = transports.ApiHubRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.ApiHubRestInterceptor(),
+    )
+    client = ApiHubClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.ApiHubRestInterceptor, "post_configure_and_deploy_server"
+        ) as post,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor,
+            "post_configure_and_deploy_server_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ApiHubRestInterceptor, "pre_configure_and_deploy_server"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = apihub_service.ConfigureAndDeployServerRequest.pb(
+            apihub_service.ConfigureAndDeployServerRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = apihub_service.ConfigureAndDeployServerRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.configure_and_deploy_server(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_location_rest_bad_request(request_type=locations_pb2.GetLocationRequest):
     client = ApiHubClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -31942,6 +34558,27 @@ def test_get_spec_contents_empty_call_rest():
 
 # This test is a coverage failsafe to make sure that totally empty calls,
 # i.e. request == None and no flattened fields passed, work.
+def test_fetch_additional_spec_content_empty_call_rest():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_additional_spec_content), "__call__"
+    ) as call:
+        client.fetch_additional_spec_content(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.FetchAdditionalSpecContentRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
 def test_list_specs_empty_call_rest():
     client = ApiHubClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -32439,6 +35076,65 @@ def test_list_external_apis_empty_call_rest():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_retrieve_api_views_empty_call_rest():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_api_views), "__call__"
+    ) as call:
+        client.retrieve_api_views(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.RetrieveApiViewsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_configure_and_deploy_server_empty_call_rest():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.configure_and_deploy_server), "__call__"
+    ) as call:
+        client.configure_and_deploy_server(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = apihub_service.ConfigureAndDeployServerRequest()
+        assert args[0] == request_msg
+
+
+def test_api_hub_rest_lro_client():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    transport = client.transport
+
+    # Ensure that we have an api-core operations client.
+    assert isinstance(
+        transport.operations_client,
+        operations_v1.AbstractOperationsClient,
+    )
+
+    # Ensure that subsequent calls to the property send the exact same object.
+    assert transport.operations_client is transport.operations_client
+
+
 def test_transport_grpc_default():
     # A client should use the gRPC transport by default.
     client = ApiHubClient(
@@ -32485,6 +35181,7 @@ def test_api_hub_base_transport():
         "create_spec",
         "get_spec",
         "get_spec_contents",
+        "fetch_additional_spec_content",
         "list_specs",
         "update_spec",
         "delete_spec",
@@ -32510,6 +35207,8 @@ def test_api_hub_base_transport():
         "update_external_api",
         "delete_external_api",
         "list_external_apis",
+        "retrieve_api_views",
+        "configure_and_deploy_server",
         "get_location",
         "list_locations",
         "get_operation",
@@ -32523,6 +35222,11 @@ def test_api_hub_base_transport():
 
     with pytest.raises(NotImplementedError):
         transport.close()
+
+    # Additionally, the LRO client (a property) should
+    # also raise NotImplementedError
+    with pytest.raises(NotImplementedError):
+        transport.operations_client
 
     # Catch all for all remaining methods and properties
     remainder = [
@@ -32552,7 +35256,11 @@ def test_api_hub_base_transport_with_credentials_file():
         load_creds.assert_called_once_with(
             "credentials.json",
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id="octopus",
         )
 
@@ -32578,7 +35286,11 @@ def test_api_hub_auth_adc():
         ApiHubClient()
         adc.assert_called_once_with(
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id=None,
         )
 
@@ -32598,7 +35310,11 @@ def test_api_hub_transport_auth_adc(transport_class):
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
         adc.assert_called_once_with(
             scopes=["1", "2"],
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id="octopus",
         )
 
@@ -32651,7 +35367,11 @@ def test_api_hub_transport_create_channel(transport_class, grpc_helpers):
             credentials=creds,
             credentials_file=None,
             quota_project_id="octopus",
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             scopes=["1", "2"],
             default_host="apihub.googleapis.com",
             ssl_credentials=None,
@@ -32817,6 +35537,9 @@ def test_api_hub_client_transport_session_collision(transport_name):
     session1 = client1.transport.get_spec_contents._session
     session2 = client2.transport.get_spec_contents._session
     assert session1 != session2
+    session1 = client1.transport.fetch_additional_spec_content._session
+    session2 = client2.transport.fetch_additional_spec_content._session
+    assert session1 != session2
     session1 = client1.transport.list_specs._session
     session2 = client2.transport.list_specs._session
     assert session1 != session2
@@ -32891,6 +35614,12 @@ def test_api_hub_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.list_external_apis._session
     session2 = client2.transport.list_external_apis._session
+    assert session1 != session2
+    session1 = client1.transport.retrieve_api_views._session
+    session2 = client2.transport.retrieve_api_views._session
+    assert session1 != session2
+    session1 = client1.transport.configure_and_deploy_server._session
+    session2 = client2.transport.configure_and_deploy_server._session
     assert session1 != session2
 
 
@@ -33011,6 +35740,40 @@ def test_api_hub_transport_channel_mtls_with_adc(transport_class):
                 ],
             )
             assert transport.grpc_channel == mock_grpc_channel
+
+
+def test_api_hub_grpc_lro_client():
+    client = ApiHubClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+    transport = client.transport
+
+    # Ensure that we have a api-core operations client.
+    assert isinstance(
+        transport.operations_client,
+        operations_v1.OperationsClient,
+    )
+
+    # Ensure that subsequent calls to the property send the exact same object.
+    assert transport.operations_client is transport.operations_client
+
+
+def test_api_hub_grpc_lro_async_client():
+    client = ApiHubAsyncClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc_asyncio",
+    )
+    transport = client.transport
+
+    # Ensure that we have a api-core operations client.
+    assert isinstance(
+        transport.operations_client,
+        operations_v1.OperationsAsyncClient,
+    )
+
+    # Ensure that subsequent calls to the property send the exact same object.
+    assert transport.operations_client is transport.operations_client
 
 
 def test_api_path():

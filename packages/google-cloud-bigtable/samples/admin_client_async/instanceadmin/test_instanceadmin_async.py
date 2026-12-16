@@ -14,10 +14,11 @@
 import os
 import uuid
 
-import backoff
 import pytest
 from google.api_core import exceptions
+from google.api_core.retry import AsyncRetry
 
+from ...utils import FALLBACK_ZONES, is_zone_stockout, run_with_zone_fallback_async
 from .instanceadmin_async import (
     add_cluster,
     delete_cluster,
@@ -34,14 +35,34 @@ NEW_CLUSTER_ID = f"cluster-add-async-{str(uuid.uuid4())[:8]}"
 @pytest.mark.asyncio
 async def test_instance_operations(capsys):
     try:
-        await run_instance_operations(PROJECT, INSTANCE_ID, CLUSTER_ID)
+        primary_zone = await run_with_zone_fallback_async(
+            run_instance_operations,
+            FALLBACK_ZONES,
+            capsys,
+            PROJECT,
+            INSTANCE_ID,
+            CLUSTER_ID,
+        )
         out, _ = capsys.readouterr()
         assert f"Created instance: {INSTANCE_ID}" in out
         assert "Listing instances:" in out
         assert "Listing clusters..." in out
 
-        backoff_503 = backoff.on_exception(backoff.expo, exceptions.ServiceUnavailable)
-        await backoff_503(add_cluster)(PROJECT, INSTANCE_ID, NEW_CLUSTER_ID)
+        backoff_503 = AsyncRetry(
+            predicate=lambda e: (
+                isinstance(e, exceptions.ServiceUnavailable) and not is_zone_stockout(e)
+            ),
+            timeout=60,
+        )
+        secondary_zones = tuple(z for z in FALLBACK_ZONES if z != primary_zone)
+        await run_with_zone_fallback_async(
+            backoff_503(add_cluster),
+            secondary_zones,
+            capsys,
+            PROJECT,
+            INSTANCE_ID,
+            NEW_CLUSTER_ID,
+        )
         out, _ = capsys.readouterr()
         assert f"Cluster created: {NEW_CLUSTER_ID}" in out
 

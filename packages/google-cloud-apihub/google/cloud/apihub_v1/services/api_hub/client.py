@@ -68,6 +68,8 @@ except ImportError:  # pragma: NO COVER
 
 _LOGGER = std_logging.getLogger(__name__)
 
+import google.api_core.operation as operation  # type: ignore
+import google.api_core.operation_async as operation_async  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
@@ -1183,6 +1185,7 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
         - [maturity_level][google.cloud.apihub.v1.Api.maturity_level]
         - [api_style][google.cloud.apihub.v1.Api.api_style]
         - [attributes][google.cloud.apihub.v1.Api.attributes]
+        - [fingerprint][google.cloud.apihub.v1.Api.fingerprint]
 
         The
         [update_mask][google.cloud.apihub.v1.UpdateApiRequest.update_mask]
@@ -2417,6 +2420,131 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
         # Done; return the response.
         return response
 
+    def fetch_additional_spec_content(
+        self,
+        request: Optional[
+            Union[apihub_service.FetchAdditionalSpecContentRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        spec_content_type: Optional[common_fields.SpecContentType] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> apihub_service.FetchAdditionalSpecContentResponse:
+        r"""Fetch additional spec content.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import apihub_v1
+
+            def sample_fetch_additional_spec_content():
+                # Create a client
+                client = apihub_v1.ApiHubClient()
+
+                # Initialize request argument(s)
+                request = apihub_v1.FetchAdditionalSpecContentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.fetch_additional_spec_content(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.apihub_v1.types.FetchAdditionalSpecContentRequest, dict]):
+                The request object. The
+                [FetchAdditionalSpecContent][google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent]
+                method's request.
+            name (str):
+                Required. The name of the spec whose contents need to be
+                retrieved. Format:
+                ``projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            spec_content_type (google.cloud.apihub_v1.types.SpecContentType):
+                Optional. The type of the spec
+                contents to be retrieved.
+
+                This corresponds to the ``spec_content_type`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.apihub_v1.types.FetchAdditionalSpecContentResponse:
+                The
+                   [FetchAdditionalSpecContent][google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent]
+                   method's response.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, spec_content_type]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, apihub_service.FetchAdditionalSpecContentRequest):
+            request = apihub_service.FetchAdditionalSpecContentRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+            if spec_content_type is not None:
+                request.spec_content_type = spec_content_type
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.fetch_additional_spec_content
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def list_specs(
         self,
         request: Optional[Union[apihub_service.ListSpecsRequest, dict]] = None,
@@ -2706,7 +2834,8 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
     ) -> None:
         r"""Delete a spec.
         Deleting a spec will also delete the associated
-        operations from the version.
+        operations from the version and remove any links between
+        the spec and deployments.
 
         .. code-block:: python
 
@@ -2868,7 +2997,7 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
                 This value should be 4-500 characters, overall resource
                 name which will be of format
                 ``projects/{project}/locations/{location}/apis/{api}/versions/{version}/operations/{operation}``,
-                its length is limited to 700 characters, and valid
+                its length is limited to 1000 characters, and valid
                 characters are /[a-z][A-Z][0-9]-\_/.
 
                 This corresponds to the ``api_operation_id`` field
@@ -3221,6 +3350,18 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
         - [details.http_operation.method][ApiOperation.details.http_operation.method]
         - [details.deprecated][ApiOperation.details.deprecated]
         - [attributes][google.cloud.apihub.v1.ApiOperation.attributes]
+        - [details.mcp_tool.title][ApiOperation.details.mcp_tool.title]
+        - [details.mcp_tool.description][ApiOperation.details.mcp_tool.description]
+        - [details.mcp_tool.input_schema][ApiOperation.details.mcp_tool.input_schema]
+        - [details.mcp_tool.output_schema][ApiOperation.details.mcp_tool.output_schema]
+        - [details.input_schema][ApiOperation.details.input_schema]
+        - [details.output_schema][ApiOperation.details.output_schema]
+        - [details.mcp_tool.annotations.title][ApiOperation.details.mcp_tool.annotations.title]
+        - [details.mcp_tool.annotations.read_only_hint][ApiOperation.details.mcp_tool.annotations.read_only_hint]
+        - [details.mcp_tool.annotations.destructive_hint][ApiOperation.details.mcp_tool.annotations.destructive_hint]
+        - [details.mcp_tool.annotations.idempotent_hint][ApiOperation.details.mcp_tool.annotations.idempotent_hint]
+        - [details.mcp_tool.annotations.open_world_hint][ApiOperation.details.mcp_tool.annotations.open_world_hint]
+        - [details.mcp_tool.annotations.additional_hints][ApiOperation.details.mcp_tool.annotations.additional_hints]
 
         The
         [update_mask][google.cloud.apihub.v1.UpdateApiOperationRequest.update_mask]
@@ -3369,7 +3510,9 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
         r"""Delete an operation in an API version and we can
         delete only the operations created via create API. If
         the operation was created by parsing the spec, then it
-        can be deleted by editing or deleting the spec.
+        can be deleted by editing or deleting the spec. Deleting
+        an operation will also remove any links between the
+        operation and deployments.
 
         .. code-block:: python
 
@@ -4134,7 +4277,9 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> None:
-        r"""Delete a deployment resource in the API hub.
+        r"""Deletes a deployment resource in the API hub. A
+        deployment can only be deleted after its links to any
+        versions, specs, and API operations have been removed.
 
         .. code-block:: python
 
@@ -5634,6 +5779,291 @@ class ApiHubClient(metaclass=ApiHubClientMeta):
             retry=retry,
             timeout=timeout,
             metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def retrieve_api_views(
+        self,
+        request: Optional[Union[apihub_service.RetrieveApiViewsRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        view: Optional[apihub_service.ApiViewType] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.RetrieveApiViewsPager:
+        r"""Retrieve API views.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import apihub_v1
+
+            def sample_retrieve_api_views():
+                # Create a client
+                client = apihub_v1.ApiHubClient()
+
+                # Initialize request argument(s)
+                request = apihub_v1.RetrieveApiViewsRequest(
+                    parent="parent_value",
+                    view="MCP_TOOL",
+                )
+
+                # Make the request
+                page_result = client.retrieve_api_views(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.apihub_v1.types.RetrieveApiViewsRequest, dict]):
+                The request object. The
+                [RetrieveApiViews][google.cloud.apihub.v1.ApiHub.RetrieveApiViews]
+                method's request.
+            parent (str):
+                Required. The parent resource name. Format:
+                ``projects/{project}/locations/{location}``.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            view (google.cloud.apihub_v1.types.ApiViewType):
+                Required. The view type to return.
+                This corresponds to the ``view`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.apihub_v1.services.api_hub.pagers.RetrieveApiViewsPager:
+                The
+                   [RetrieveApiViews][google.cloud.apihub.v1.ApiHub.RetrieveApiViews]
+                   method's response.
+
+                Iterating over this object will yield results and
+                resolve additional pages automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, view]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, apihub_service.RetrieveApiViewsRequest):
+            request = apihub_service.RetrieveApiViewsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if view is not None:
+                request.view = view
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.retrieve_api_views]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.RetrieveApiViewsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def configure_and_deploy_server(
+        self,
+        request: Optional[
+            Union[apihub_service.ConfigureAndDeployServerRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        mcp_server_config: Optional[apihub_service.McpServerConfig] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Configures and deploys a given server config for
+        given target. Currently this API supports only deploying
+        MCP server in Apigee X. For mcp server deployment in
+        apigee X, if there is already a mcp proxy deployed, then
+        this method will try to overwrite it by creating new
+        revision i.e. all existing tools will be removed and new
+        set of tools will be deployed.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import apihub_v1
+
+            def sample_configure_and_deploy_server():
+                # Create a client
+                client = apihub_v1.ApiHubClient()
+
+                # Initialize request argument(s)
+                mcp_server_config = apihub_v1.McpServerConfig()
+                mcp_server_config.apigee_x_target_details.environment = "environment_value"
+                mcp_server_config.apigee_x_target_details.proxy = "proxy_value"
+                mcp_server_config.apigee_x_target_details.target_project = "target_project_value"
+                mcp_server_config.tools.tool_id = "tool_id_value"
+                mcp_server_config.tools.description = "description_value"
+                mcp_server_config.tools.operation.operation = "operation_value"
+
+                request = apihub_v1.ConfigureAndDeployServerRequest(
+                    mcp_server_config=mcp_server_config,
+                    parent="parent_value",
+                )
+
+                # Make the request
+                operation = client.configure_and_deploy_server(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.apihub_v1.types.ConfigureAndDeployServerRequest, dict]):
+                The request object. Request message for
+                [ApiHub.ConfigureAndDeployServer][google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer].
+            parent (str):
+                Required. Format:
+                ``projects/{project}/locations/{location}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            mcp_server_config (google.cloud.apihub_v1.types.McpServerConfig):
+                MCP (Model Context Protocol) server
+                configuration.
+
+                This corresponds to the ``mcp_server_config`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.apihub_v1.types.ConfigureAndDeployServerResponse` Response message for
+                   [ApiHub.ConfigureAndDeployServer][google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer].
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, mcp_server_config]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, apihub_service.ConfigureAndDeployServerRequest):
+            request = apihub_service.ConfigureAndDeployServerRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if mcp_server_config is not None:
+                request.mcp_server_config = mcp_server_config
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.configure_and_deploy_server
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            apihub_service.ConfigureAndDeployServerResponse,
+            metadata_type=common_fields.OperationMetadata,
         )
 
         # Done; return the response.

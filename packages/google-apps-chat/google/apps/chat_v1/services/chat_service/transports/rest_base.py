@@ -34,6 +34,8 @@ from google.apps.chat_v1.types import (
     space_notification_setting,
     space_read_state,
     space_setup,
+    stream_message,
+    thread,
     thread_read_state,
 )
 from google.apps.chat_v1.types import availability as gc_availability
@@ -47,6 +49,9 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import stream_message as gc_stream_message
+from google.apps.chat_v1.types import thread as gc_thread
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO, ChatServiceTransport
 
@@ -112,6 +117,40 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
         )
+
+    class _BaseAppendStreamMessageContent:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{name=spaces/*/streamMessages/*}:appendStreamMessageContent",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseCommitStreamMessage:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{name=spaces/*/streamMessages/*}:commit",
+                    "body": "*",
+                },
+            ]
+            return http_options
 
     class _BaseCompleteImportSpace:
         def __hash__(self):  # pragma: NO COVER
@@ -249,6 +288,23 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
             ]
             return http_options
 
+    class _BaseCreateStreamMessage:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=spaces/*}/streamMessages",
+                    "body": "stream_message",
+                },
+            ]
+            return http_options
+
     class _BaseDeleteCustomEmoji:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -357,6 +413,22 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
                 {
                     "method": "delete",
                     "uri": "/v1/{name=spaces/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteStreamMessage:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=spaces/*/streamMessages/*}",
                 },
             ]
             return http_options
@@ -537,6 +609,22 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
             ]
             return http_options
 
+    class _BaseGetThread:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=spaces/*/threads/*}",
+                },
+            ]
+            return http_options
+
     class _BaseGetThreadReadState:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -691,6 +779,22 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
                 {
                     "method": "get",
                     "uri": "/v1/spaces",
+                },
+            ]
+            return http_options
+
+    class _BaseListThreads:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=spaces/*}/threads",
                 },
             ]
             return http_options
@@ -983,6 +1087,63 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
                     "method": "patch",
                     "uri": "/v1/{space_read_state.name=users/*/spaces/*/spaceReadState}",
                     "body": "space_read_state",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateStreamMessage:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{stream_message.name=spaces/*/streamMessages/*}",
+                    "body": "stream_message",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateThread:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{thread.name=spaces/*/threads/*}",
+                    "body": "thread",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateThreadReadState:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{thread_read_state.name=users/*/spaces/*/threads/*/threadReadState}",
+                    "body": "thread_read_state",
                 },
             ]
             return http_options

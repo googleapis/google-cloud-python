@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/gcp-sphinx-docfx-yaml/#history
 
+## [3.5.0](https://github.com/googleapis/google-cloud-python/compare/gcp-sphinx-docfx-yaml-v3.4.1...gcp-sphinx-docfx-yaml-v3.5.0) (2026-12-10)
+
+
+### Features
+
+* **gcp-sphinx-docfx-yaml:** upgrade Sphinx to 7.2.2 and support Python 3.13-3.15 ([#19086](https://github.com/googleapis/google-cloud-python/issues/19086)) ([78aeceb](https://github.com/googleapis/google-cloud-python/commit/78aecebc195cf417e9202f01410544e011979f37))
+
 ## [3.4.1](https://github.com/googleapis/google-cloud-python/compare/gcp-sphinx-docfx-yaml-v3.4.0...gcp-sphinx-docfx-yaml-v3.4.1) (2026-11-05)
 
 

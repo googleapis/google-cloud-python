@@ -262,6 +262,31 @@ class HubServiceTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.create_gateway_advertised_route: gapic_v1.method.wrap_method(
+                self.create_gateway_advertised_route,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_gateway_advertised_route: gapic_v1.method.wrap_method(
+                self.get_gateway_advertised_route,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_gateway_advertised_routes: gapic_v1.method.wrap_method(
+                self.list_gateway_advertised_routes,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_gateway_advertised_route: gapic_v1.method.wrap_method(
+                self.update_gateway_advertised_route,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_gateway_advertised_route: gapic_v1.method.wrap_method(
+                self.delete_gateway_advertised_route,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.get_location: gapic_v1.method.wrap_method(
                 self.get_location,
                 default_timeout=None,
@@ -513,6 +538,54 @@ class HubServiceTransport(abc.ABC):
         self,
     ) -> Callable[
         [hub.UpdateGroupRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.CreateGatewayAdvertisedRouteRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.GetGatewayAdvertisedRouteRequest],
+        Union[hub.GatewayAdvertisedRoute, Awaitable[hub.GatewayAdvertisedRoute]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_gateway_advertised_routes(
+        self,
+    ) -> Callable[
+        [hub.ListGatewayAdvertisedRoutesRequest],
+        Union[
+            hub.ListGatewayAdvertisedRoutesResponse,
+            Awaitable[hub.ListGatewayAdvertisedRoutesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.UpdateGatewayAdvertisedRouteRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_gateway_advertised_route(
+        self,
+    ) -> Callable[
+        [hub.DeleteGatewayAdvertisedRouteRequest],
         Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()

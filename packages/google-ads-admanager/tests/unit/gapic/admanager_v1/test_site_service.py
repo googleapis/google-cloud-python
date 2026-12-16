@@ -2747,6 +2747,12 @@ def test_create_site_rest_call_success(request_type):
         "approval_status": 1,
         "approval_status_update_time": {"seconds": 751, "nanos": 543},
         "disapproval_reasons": [{"type_": 1, "details": "details_value"}],
+        "deactivation_details": {
+            "status": 1,
+            "reason": 1,
+            "detection_time": {},
+            "expected_deactivation_time": {},
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -3090,6 +3096,12 @@ def test_update_site_rest_call_success(request_type):
         "approval_status": 1,
         "approval_status_update_time": {"seconds": 751, "nanos": 543},
         "disapproval_reasons": [{"type_": 1, "details": "details_value"}],
+        "deactivation_details": {
+            "status": 1,
+            "reason": 1,
+            "detection_time": {},
+            "expected_deactivation_time": {},
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency

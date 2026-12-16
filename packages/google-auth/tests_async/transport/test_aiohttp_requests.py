@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
 from unittest import mock
 
 import aiohttp  # type: ignore
@@ -20,7 +21,10 @@ from aioresponses import aioresponses, core  # type: ignore
 
 import google.auth._credentials_async
 import google.auth.transport._mtls_helper
+from google.auth import _helpers, jwt
 from google.auth.transport import _aiohttp_requests as aiohttp_requests
+from google.oauth2 import _service_account_async
+from tests.oauth2 import test_service_account
 from tests_async.transport import async_compliance
 
 
@@ -474,3 +478,51 @@ class TestAuthorizedSession(object):
             assert response.status == 200
 
             await authed_session.close()
+
+    @pytest.mark.asyncio
+    async def test_request_non_default_universe_domain_service_account_401_retries(
+        self,
+    ):
+        """Legacy aiohttp AuthorizedSession refreshes URL-derived JWT on 401."""
+        credentials = _service_account_async.Credentials(
+            test_service_account.SIGNER,
+            "service-account@example.com",
+            _service_account_async.service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=30)]
+        sent_tokens = []
+
+        def first_callback(url, **kwargs):
+            sent_tokens.append(kwargs["headers"]["authorization"].split(" ", 1)[1])
+            current_time[0] = real_now
+            return core.CallbackResult(status=401)
+
+        def second_callback(url, **kwargs):
+            sent_tokens.append(kwargs["headers"]["authorization"].split(" ", 1)[1])
+            return core.CallbackResult(status=200)
+
+        with (
+            mock.patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]),
+            aioresponses() as mocked,
+        ):
+            mocked.get(target_url, callback=first_callback)
+            mocked.get(target_url, callback=second_callback)
+            authed_session = aiohttp_requests.AuthorizedSession(credentials)
+            response = await authed_session.request("GET", target_url)
+            await authed_session.close()
+
+        assert response.status == 200
+        assert len(sent_tokens) == 2
+        assert sent_tokens[0] != sent_tokens[1]
+        first_payload = jwt.decode(
+            sent_tokens[0], test_service_account.PUBLIC_CERT_BYTES
+        )
+        second_payload = jwt.decode(
+            sent_tokens[1], test_service_account.PUBLIC_CERT_BYTES
+        )
+        assert first_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["iat"] > first_payload["iat"]

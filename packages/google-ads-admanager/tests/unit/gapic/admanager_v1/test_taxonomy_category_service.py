@@ -1493,13 +1493,14 @@ def test_get_taxonomy_category_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = taxonomy_category_messages.TaxonomyCategory(
             name="name_value",
-            taxonomy_category_id=2152,
             display_name="display_name_value",
             grouping_only=True,
             parent_taxonomy_category_id=2897,
+            parent_taxonomy_category="parent_taxonomy_category_value",
             taxonomy_type=taxonomy_type_enum.TaxonomyTypeEnum.TaxonomyType.TAXONOMY_IAB_AUDIENCE_1_1,
             ancestor_names=["ancestor_names_value"],
             ancestor_taxonomy_category_ids=[3225],
+            ancestor_taxonomy_categories=["ancestor_taxonomy_categories_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -1517,16 +1518,19 @@ def test_get_taxonomy_category_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, taxonomy_category_messages.TaxonomyCategory)
     assert response.name == "name_value"
-    assert response.taxonomy_category_id == 2152
     assert response.display_name == "display_name_value"
     assert response.grouping_only is True
     assert response.parent_taxonomy_category_id == 2897
+    assert response.parent_taxonomy_category == "parent_taxonomy_category_value"
     assert (
         response.taxonomy_type
         == taxonomy_type_enum.TaxonomyTypeEnum.TaxonomyType.TAXONOMY_IAB_AUDIENCE_1_1
     )
     assert response.ancestor_names == ["ancestor_names_value"]
     assert response.ancestor_taxonomy_category_ids == [3225]
+    assert response.ancestor_taxonomy_categories == [
+        "ancestor_taxonomy_categories_value"
+    ]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])

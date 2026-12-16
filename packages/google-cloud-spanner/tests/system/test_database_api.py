@@ -644,29 +644,42 @@ def test_update_database_success(
 ):
     old_protection = shared_database.enable_drop_protection
     new_protection = True
-    shared_database.enable_drop_protection = new_protection
-    operation = shared_database.update(["enable_drop_protection"])
+    operation = None
+    try:
+        shared_database.enable_drop_protection = new_protection
+        operation = shared_database.update(["enable_drop_protection"])
 
-    # We want to make sure the operation completes.
-    operation.result(database_operation_timeout)  # raises on failure / timeout.
+        # We want to make sure the operation completes.
+        operation.result(database_operation_timeout)  # raises on failure / timeout.
 
-    # Create a new database instance and reload it.
-    database_alt = shared_instance.database(shared_database.name.split("/")[-1])
-    assert database_alt.enable_drop_protection != new_protection
+        # Create a new database instance and reload it.
+        database_alt = shared_instance.database(shared_database.name.split("/")[-1])
+        assert database_alt.enable_drop_protection != new_protection
 
-    database_alt.reload()
-    assert database_alt.enable_drop_protection == new_protection
+        database_alt.reload()
+        assert database_alt.enable_drop_protection == new_protection
 
-    with pytest.raises(exceptions.FailedPrecondition):
-        database_alt.drop()
+        with pytest.raises(exceptions.FailedPrecondition):
+            database_alt.drop()
 
-    with pytest.raises(exceptions.FailedPrecondition):
-        shared_instance.delete()
-
-    # Make sure to put the database back the way it was for the
-    # other test cases.
-    shared_database.enable_drop_protection = old_protection
-    shared_database.update(["enable_drop_protection"])
+        with pytest.raises(exceptions.FailedPrecondition):
+            shared_instance.delete()
+    finally:
+        # Make sure to put the database back the way it was for the
+        # other test cases.
+        shared_database.enable_drop_protection = old_protection
+        if operation is not None:
+            try:
+                reset_operation = shared_database.update(["enable_drop_protection"])
+                reset_operation.result(database_operation_timeout)
+            except exceptions.FailedPrecondition:
+                if not old_protection:
+                    _helpers._disable_databases_drop_protection(
+                        [(shared_database, None)],
+                        timeout=database_operation_timeout,
+                    )
+                else:
+                    raise
 
 
 def test_update_database_invalid(not_emulator, shared_database):

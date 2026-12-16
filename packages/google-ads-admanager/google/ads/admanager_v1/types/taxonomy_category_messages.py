@@ -39,10 +39,6 @@ class TaxonomyCategory(proto.Message):
             Identifier. The resource name of the ``TaxonomyCategory``.
             Format:
             ``networks/{network_code}/taxonomyCategories/{taxonomy_category_id}``
-        taxonomy_category_id (int):
-            Output only. Deprecated: ``TaxonomyCategory`` ID.
-
-            This field is a member of `oneof`_ ``_taxonomy_category_id``.
         display_name (str):
             Output only. Display name of the ``TaxonomyCategory``.
 
@@ -53,10 +49,17 @@ class TaxonomyCategory(proto.Message):
 
             This field is a member of `oneof`_ ``_grouping_only``.
         parent_taxonomy_category_id (int):
-            Output only. The ID of the parent category this
+            Output only. Deprecated: Use ``parent_taxonomy_category``
+            instead. The ID of the parent category this
             ``TaxonomyCategory`` descends from.
 
             This field is a member of `oneof`_ ``_parent_taxonomy_category_id``.
+        parent_taxonomy_category (str):
+            Output only. The resource name of the parent
+            ``TaxonomyCategory`` this category descends from. Format:
+            ``networks/{network_code}/taxonomyCategories/{taxonomy_category_id}``
+
+            This field is a member of `oneof`_ ``_parent_taxonomy_category``.
         taxonomy_type (google.ads.admanager_v1.types.TaxonomyTypeEnum.TaxonomyType):
             Output only. The taxonomy that this ``TaxonomyCategory``
             belongs to.
@@ -66,18 +69,18 @@ class TaxonomyCategory(proto.Message):
             Output only. The list of names of the ancestors of this
             ``TaxonomyCategory``.
         ancestor_taxonomy_category_ids (MutableSequence[int]):
-            Output only. The list of IDs of the ancestors of this
-            ``TaxonomyCategory``.
+            Output only. Deprecated: Use
+            ``ancestor_taxonomy_categories`` instead. The list of IDs of
+            the ancestors of this ``TaxonomyCategory``.
+        ancestor_taxonomy_categories (MutableSequence[str]):
+            Output only. The resource names of the ancestor
+            ``TaxonomyCategory`` resources of this category. Format:
+            ``networks/{network_code}/taxonomyCategories/{taxonomy_category_id}``
     """
 
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    taxonomy_category_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
     )
     display_name: str = proto.Field(
         proto.STRING,
@@ -94,6 +97,11 @@ class TaxonomyCategory(proto.Message):
         number=6,
         optional=True,
     )
+    parent_taxonomy_category: str = proto.Field(
+        proto.STRING,
+        number=10,
+        optional=True,
+    )
     taxonomy_type: taxonomy_type_enum.TaxonomyTypeEnum.TaxonomyType = proto.Field(
         proto.ENUM,
         number=9,
@@ -107,6 +115,10 @@ class TaxonomyCategory(proto.Message):
     ancestor_taxonomy_category_ids: MutableSequence[int] = proto.RepeatedField(
         proto.INT64,
         number=8,
+    )
+    ancestor_taxonomy_categories: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=11,
     )
 
 

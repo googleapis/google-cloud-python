@@ -34,10 +34,14 @@ from google.cloud.agentregistry_v1._compat import transcode_request
 from google.cloud.agentregistry_v1.types import (
     agent,
     agentregistry_service,
+    ai_application,
     binding,
     endpoint,
+    finding,
     mcp_server,
     service,
+    skill,
+    skill_encryption_spec,
 )
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -97,6 +101,22 @@ class AgentRegistryRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_skill(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_skill(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_create_skill_revision(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_skill_revision(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_delete_binding(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -110,6 +130,22 @@ class AgentRegistryRestInterceptor:
                 return request, metadata
 
             def post_delete_service(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_delete_skill(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_skill(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_delete_skill_revision(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_skill_revision(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -129,6 +165,38 @@ class AgentRegistryRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_ai_application(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_ai_application(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_ai_application_agent(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_ai_application_agent(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_ai_application_endpoint(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_ai_application_endpoint(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_ai_application_mcp_server(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_ai_application_mcp_server(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_binding(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -145,11 +213,27 @@ class AgentRegistryRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_finding(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_finding(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_mcp_server(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_get_mcp_server(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_publisher(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_publisher(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -161,11 +245,67 @@ class AgentRegistryRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_skill(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_skill(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_skill_encryption_spec(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_skill_encryption_spec(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_skill_revision(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_skill_revision(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_agents(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_list_agents(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_ai_application_agents(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_ai_application_agents(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_ai_application_endpoints(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_ai_application_endpoints(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_ai_application_mcp_servers(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_ai_application_mcp_servers(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_ai_applications(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_ai_applications(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -185,6 +325,14 @@ class AgentRegistryRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_findings(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_findings(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_mcp_servers(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -193,11 +341,35 @@ class AgentRegistryRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_publishers(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_publishers(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_services(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_list_services(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_skill_revisions(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_skill_revisions(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_skills(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_skills(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -217,6 +389,14 @@ class AgentRegistryRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_search_skills(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_skills(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_update_binding(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -230,6 +410,22 @@ class AgentRegistryRestInterceptor:
                 return request, metadata
 
             def post_update_service(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_skill(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_skill(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_skill_encryption_spec(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_skill_encryption_spec(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -337,6 +533,104 @@ class AgentRegistryRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_skill(
+        self,
+        request: agentregistry_service.CreateSkillRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.CreateSkillRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_skill
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_create_skill(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for create_skill
+
+        DEPRECATED. Please use the `post_create_skill_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_create_skill` interceptor runs
+        before the `post_create_skill_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_skill_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_skill
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_create_skill_with_metadata`
+        interceptor in new development instead of the `post_create_skill` interceptor.
+        When both interceptors are used, this `post_create_skill_with_metadata` interceptor runs after the
+        `post_create_skill` interceptor. The (possibly modified) response returned by
+        `post_create_skill` will be passed to
+        `post_create_skill_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_create_skill_revision(
+        self,
+        request: agentregistry_service.CreateSkillRevisionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.CreateSkillRevisionRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_skill_revision
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_create_skill_revision(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for create_skill_revision
+
+        DEPRECATED. Please use the `post_create_skill_revision_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_create_skill_revision` interceptor runs
+        before the `post_create_skill_revision_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_skill_revision_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_skill_revision
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_create_skill_revision_with_metadata`
+        interceptor in new development instead of the `post_create_skill_revision` interceptor.
+        When both interceptors are used, this `post_create_skill_revision_with_metadata` interceptor runs after the
+        `post_create_skill_revision` interceptor. The (possibly modified) response returned by
+        `post_create_skill_revision` will be passed to
+        `post_create_skill_revision_with_metadata`.
+        """
+        return response, metadata
+
     def pre_delete_binding(
         self,
         request: agentregistry_service.DeleteBindingRequest,
@@ -432,6 +726,104 @@ class AgentRegistryRestInterceptor:
         `post_delete_service` interceptor. The (possibly modified) response returned by
         `post_delete_service` will be passed to
         `post_delete_service_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_delete_skill(
+        self,
+        request: agentregistry_service.DeleteSkillRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.DeleteSkillRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_skill
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_delete_skill(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_skill
+
+        DEPRECATED. Please use the `post_delete_skill_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_delete_skill` interceptor runs
+        before the `post_delete_skill_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_skill_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_skill
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_delete_skill_with_metadata`
+        interceptor in new development instead of the `post_delete_skill` interceptor.
+        When both interceptors are used, this `post_delete_skill_with_metadata` interceptor runs after the
+        `post_delete_skill` interceptor. The (possibly modified) response returned by
+        `post_delete_skill` will be passed to
+        `post_delete_skill_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_delete_skill_revision(
+        self,
+        request: agentregistry_service.DeleteSkillRevisionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.DeleteSkillRevisionRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_skill_revision
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_delete_skill_revision(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_skill_revision
+
+        DEPRECATED. Please use the `post_delete_skill_revision_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_delete_skill_revision` interceptor runs
+        before the `post_delete_skill_revision_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_skill_revision_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_skill_revision
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_delete_skill_revision_with_metadata`
+        interceptor in new development instead of the `post_delete_skill_revision` interceptor.
+        When both interceptors are used, this `post_delete_skill_revision_with_metadata` interceptor runs after the
+        `post_delete_skill_revision` interceptor. The (possibly modified) response returned by
+        `post_delete_skill_revision` will be passed to
+        `post_delete_skill_revision_with_metadata`.
         """
         return response, metadata
 
@@ -531,6 +923,198 @@ class AgentRegistryRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_ai_application(
+        self,
+        request: agentregistry_service.GetAiApplicationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetAiApplicationRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_ai_application
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_ai_application(
+        self, response: ai_application.AiApplication
+    ) -> ai_application.AiApplication:
+        """Post-rpc interceptor for get_ai_application
+
+        DEPRECATED. Please use the `post_get_ai_application_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_ai_application` interceptor runs
+        before the `post_get_ai_application_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_ai_application_with_metadata(
+        self,
+        response: ai_application.AiApplication,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[ai_application.AiApplication, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_ai_application
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_ai_application_with_metadata`
+        interceptor in new development instead of the `post_get_ai_application` interceptor.
+        When both interceptors are used, this `post_get_ai_application_with_metadata` interceptor runs after the
+        `post_get_ai_application` interceptor. The (possibly modified) response returned by
+        `post_get_ai_application` will be passed to
+        `post_get_ai_application_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_ai_application_agent(
+        self,
+        request: agentregistry_service.GetAiApplicationAgentRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetAiApplicationAgentRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_ai_application_agent
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_ai_application_agent(self, response: agent.Agent) -> agent.Agent:
+        """Post-rpc interceptor for get_ai_application_agent
+
+        DEPRECATED. Please use the `post_get_ai_application_agent_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_ai_application_agent` interceptor runs
+        before the `post_get_ai_application_agent_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_ai_application_agent_with_metadata(
+        self, response: agent.Agent, metadata: Sequence[Tuple[str, Union[str, bytes]]]
+    ) -> Tuple[agent.Agent, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_ai_application_agent
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_ai_application_agent_with_metadata`
+        interceptor in new development instead of the `post_get_ai_application_agent` interceptor.
+        When both interceptors are used, this `post_get_ai_application_agent_with_metadata` interceptor runs after the
+        `post_get_ai_application_agent` interceptor. The (possibly modified) response returned by
+        `post_get_ai_application_agent` will be passed to
+        `post_get_ai_application_agent_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_ai_application_endpoint(
+        self,
+        request: agentregistry_service.GetAiApplicationEndpointRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetAiApplicationEndpointRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_ai_application_endpoint
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_ai_application_endpoint(
+        self, response: endpoint.Endpoint
+    ) -> endpoint.Endpoint:
+        """Post-rpc interceptor for get_ai_application_endpoint
+
+        DEPRECATED. Please use the `post_get_ai_application_endpoint_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_ai_application_endpoint` interceptor runs
+        before the `post_get_ai_application_endpoint_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_ai_application_endpoint_with_metadata(
+        self,
+        response: endpoint.Endpoint,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[endpoint.Endpoint, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_ai_application_endpoint
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_ai_application_endpoint_with_metadata`
+        interceptor in new development instead of the `post_get_ai_application_endpoint` interceptor.
+        When both interceptors are used, this `post_get_ai_application_endpoint_with_metadata` interceptor runs after the
+        `post_get_ai_application_endpoint` interceptor. The (possibly modified) response returned by
+        `post_get_ai_application_endpoint` will be passed to
+        `post_get_ai_application_endpoint_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_ai_application_mcp_server(
+        self,
+        request: agentregistry_service.GetAiApplicationMcpServerRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetAiApplicationMcpServerRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_ai_application_mcp_server
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_ai_application_mcp_server(
+        self, response: mcp_server.McpServer
+    ) -> mcp_server.McpServer:
+        """Post-rpc interceptor for get_ai_application_mcp_server
+
+        DEPRECATED. Please use the `post_get_ai_application_mcp_server_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_ai_application_mcp_server` interceptor runs
+        before the `post_get_ai_application_mcp_server_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_ai_application_mcp_server_with_metadata(
+        self,
+        response: mcp_server.McpServer,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[mcp_server.McpServer, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_ai_application_mcp_server
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_ai_application_mcp_server_with_metadata`
+        interceptor in new development instead of the `post_get_ai_application_mcp_server` interceptor.
+        When both interceptors are used, this `post_get_ai_application_mcp_server_with_metadata` interceptor runs after the
+        `post_get_ai_application_mcp_server` interceptor. The (possibly modified) response returned by
+        `post_get_ai_application_mcp_server` will be passed to
+        `post_get_ai_application_mcp_server_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_binding(
         self,
         request: agentregistry_service.GetBindingRequest,
@@ -624,6 +1208,52 @@ class AgentRegistryRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_finding(
+        self,
+        request: agentregistry_service.GetFindingRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetFindingRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_finding
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_finding(self, response: finding.Finding) -> finding.Finding:
+        """Post-rpc interceptor for get_finding
+
+        DEPRECATED. Please use the `post_get_finding_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_finding` interceptor runs
+        before the `post_get_finding_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_finding_with_metadata(
+        self,
+        response: finding.Finding,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[finding.Finding, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_finding
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_finding_with_metadata`
+        interceptor in new development instead of the `post_get_finding` interceptor.
+        When both interceptors are used, this `post_get_finding_with_metadata` interceptor runs after the
+        `post_get_finding` interceptor. The (possibly modified) response returned by
+        `post_get_finding` will be passed to
+        `post_get_finding_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_mcp_server(
         self,
         request: agentregistry_service.GetMcpServerRequest,
@@ -673,6 +1303,53 @@ class AgentRegistryRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_publisher(
+        self,
+        request: agentregistry_service.GetPublisherRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetPublisherRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_publisher
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_publisher(self, response: skill.Publisher) -> skill.Publisher:
+        """Post-rpc interceptor for get_publisher
+
+        DEPRECATED. Please use the `post_get_publisher_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_publisher` interceptor runs
+        before the `post_get_publisher_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_publisher_with_metadata(
+        self,
+        response: skill.Publisher,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[skill.Publisher, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_publisher
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_publisher_with_metadata`
+        interceptor in new development instead of the `post_get_publisher` interceptor.
+        When both interceptors are used, this `post_get_publisher_with_metadata` interceptor runs after the
+        `post_get_publisher` interceptor. The (possibly modified) response returned by
+        `post_get_publisher` will be passed to
+        `post_get_publisher_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_service(
         self,
         request: agentregistry_service.GetServiceRequest,
@@ -716,6 +1393,151 @@ class AgentRegistryRestInterceptor:
         `post_get_service` interceptor. The (possibly modified) response returned by
         `post_get_service` will be passed to
         `post_get_service_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_skill(
+        self,
+        request: agentregistry_service.GetSkillRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetSkillRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_skill
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_skill(self, response: skill.Skill) -> skill.Skill:
+        """Post-rpc interceptor for get_skill
+
+        DEPRECATED. Please use the `post_get_skill_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_skill` interceptor runs
+        before the `post_get_skill_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_skill_with_metadata(
+        self, response: skill.Skill, metadata: Sequence[Tuple[str, Union[str, bytes]]]
+    ) -> Tuple[skill.Skill, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_skill
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_skill_with_metadata`
+        interceptor in new development instead of the `post_get_skill` interceptor.
+        When both interceptors are used, this `post_get_skill_with_metadata` interceptor runs after the
+        `post_get_skill` interceptor. The (possibly modified) response returned by
+        `post_get_skill` will be passed to
+        `post_get_skill_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_skill_encryption_spec(
+        self,
+        request: agentregistry_service.GetSkillEncryptionSpecRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetSkillEncryptionSpecRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_skill_encryption_spec
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_skill_encryption_spec(
+        self, response: skill_encryption_spec.SkillEncryptionSpec
+    ) -> skill_encryption_spec.SkillEncryptionSpec:
+        """Post-rpc interceptor for get_skill_encryption_spec
+
+        DEPRECATED. Please use the `post_get_skill_encryption_spec_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_skill_encryption_spec` interceptor runs
+        before the `post_get_skill_encryption_spec_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_skill_encryption_spec_with_metadata(
+        self,
+        response: skill_encryption_spec.SkillEncryptionSpec,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        skill_encryption_spec.SkillEncryptionSpec,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for get_skill_encryption_spec
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_skill_encryption_spec_with_metadata`
+        interceptor in new development instead of the `post_get_skill_encryption_spec` interceptor.
+        When both interceptors are used, this `post_get_skill_encryption_spec_with_metadata` interceptor runs after the
+        `post_get_skill_encryption_spec` interceptor. The (possibly modified) response returned by
+        `post_get_skill_encryption_spec` will be passed to
+        `post_get_skill_encryption_spec_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_skill_revision(
+        self,
+        request: agentregistry_service.GetSkillRevisionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.GetSkillRevisionRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_skill_revision
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_get_skill_revision(
+        self, response: skill.SkillRevision
+    ) -> skill.SkillRevision:
+        """Post-rpc interceptor for get_skill_revision
+
+        DEPRECATED. Please use the `post_get_skill_revision_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_get_skill_revision` interceptor runs
+        before the `post_get_skill_revision_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_skill_revision_with_metadata(
+        self,
+        response: skill.SkillRevision,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[skill.SkillRevision, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_skill_revision
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_get_skill_revision_with_metadata`
+        interceptor in new development instead of the `post_get_skill_revision` interceptor.
+        When both interceptors are used, this `post_get_skill_revision_with_metadata` interceptor runs after the
+        `post_get_skill_revision` interceptor. The (possibly modified) response returned by
+        `post_get_skill_revision` will be passed to
+        `post_get_skill_revision_with_metadata`.
         """
         return response, metadata
 
@@ -767,6 +1589,214 @@ class AgentRegistryRestInterceptor:
         `post_list_agents` interceptor. The (possibly modified) response returned by
         `post_list_agents` will be passed to
         `post_list_agents_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_ai_application_agents(
+        self,
+        request: agentregistry_service.ListAiApplicationAgentsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationAgentsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_ai_application_agents
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_ai_application_agents(
+        self, response: agentregistry_service.ListAiApplicationAgentsResponse
+    ) -> agentregistry_service.ListAiApplicationAgentsResponse:
+        """Post-rpc interceptor for list_ai_application_agents
+
+        DEPRECATED. Please use the `post_list_ai_application_agents_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_ai_application_agents` interceptor runs
+        before the `post_list_ai_application_agents_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_ai_application_agents_with_metadata(
+        self,
+        response: agentregistry_service.ListAiApplicationAgentsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationAgentsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_ai_application_agents
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_ai_application_agents_with_metadata`
+        interceptor in new development instead of the `post_list_ai_application_agents` interceptor.
+        When both interceptors are used, this `post_list_ai_application_agents_with_metadata` interceptor runs after the
+        `post_list_ai_application_agents` interceptor. The (possibly modified) response returned by
+        `post_list_ai_application_agents` will be passed to
+        `post_list_ai_application_agents_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_ai_application_endpoints(
+        self,
+        request: agentregistry_service.ListAiApplicationEndpointsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationEndpointsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_ai_application_endpoints
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_ai_application_endpoints(
+        self, response: agentregistry_service.ListAiApplicationEndpointsResponse
+    ) -> agentregistry_service.ListAiApplicationEndpointsResponse:
+        """Post-rpc interceptor for list_ai_application_endpoints
+
+        DEPRECATED. Please use the `post_list_ai_application_endpoints_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_ai_application_endpoints` interceptor runs
+        before the `post_list_ai_application_endpoints_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_ai_application_endpoints_with_metadata(
+        self,
+        response: agentregistry_service.ListAiApplicationEndpointsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationEndpointsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_ai_application_endpoints
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_ai_application_endpoints_with_metadata`
+        interceptor in new development instead of the `post_list_ai_application_endpoints` interceptor.
+        When both interceptors are used, this `post_list_ai_application_endpoints_with_metadata` interceptor runs after the
+        `post_list_ai_application_endpoints` interceptor. The (possibly modified) response returned by
+        `post_list_ai_application_endpoints` will be passed to
+        `post_list_ai_application_endpoints_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_ai_application_mcp_servers(
+        self,
+        request: agentregistry_service.ListAiApplicationMcpServersRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationMcpServersRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_ai_application_mcp_servers
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_ai_application_mcp_servers(
+        self, response: agentregistry_service.ListAiApplicationMcpServersResponse
+    ) -> agentregistry_service.ListAiApplicationMcpServersResponse:
+        """Post-rpc interceptor for list_ai_application_mcp_servers
+
+        DEPRECATED. Please use the `post_list_ai_application_mcp_servers_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_ai_application_mcp_servers` interceptor runs
+        before the `post_list_ai_application_mcp_servers_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_ai_application_mcp_servers_with_metadata(
+        self,
+        response: agentregistry_service.ListAiApplicationMcpServersResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationMcpServersResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_ai_application_mcp_servers
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_ai_application_mcp_servers_with_metadata`
+        interceptor in new development instead of the `post_list_ai_application_mcp_servers` interceptor.
+        When both interceptors are used, this `post_list_ai_application_mcp_servers_with_metadata` interceptor runs after the
+        `post_list_ai_application_mcp_servers` interceptor. The (possibly modified) response returned by
+        `post_list_ai_application_mcp_servers` will be passed to
+        `post_list_ai_application_mcp_servers_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_ai_applications(
+        self,
+        request: agentregistry_service.ListAiApplicationsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_ai_applications
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_ai_applications(
+        self, response: agentregistry_service.ListAiApplicationsResponse
+    ) -> agentregistry_service.ListAiApplicationsResponse:
+        """Post-rpc interceptor for list_ai_applications
+
+        DEPRECATED. Please use the `post_list_ai_applications_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_ai_applications` interceptor runs
+        before the `post_list_ai_applications_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_ai_applications_with_metadata(
+        self,
+        response: agentregistry_service.ListAiApplicationsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListAiApplicationsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_ai_applications
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_ai_applications_with_metadata`
+        interceptor in new development instead of the `post_list_ai_applications` interceptor.
+        When both interceptors are used, this `post_list_ai_applications_with_metadata` interceptor runs after the
+        `post_list_ai_applications` interceptor. The (possibly modified) response returned by
+        `post_list_ai_applications` will be passed to
+        `post_list_ai_applications_with_metadata`.
         """
         return response, metadata
 
@@ -874,6 +1904,58 @@ class AgentRegistryRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_findings(
+        self,
+        request: agentregistry_service.ListFindingsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListFindingsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_findings
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_findings(
+        self, response: agentregistry_service.ListFindingsResponse
+    ) -> agentregistry_service.ListFindingsResponse:
+        """Post-rpc interceptor for list_findings
+
+        DEPRECATED. Please use the `post_list_findings_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_findings` interceptor runs
+        before the `post_list_findings_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_findings_with_metadata(
+        self,
+        response: agentregistry_service.ListFindingsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListFindingsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_findings
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_findings_with_metadata`
+        interceptor in new development instead of the `post_list_findings` interceptor.
+        When both interceptors are used, this `post_list_findings_with_metadata` interceptor runs after the
+        `post_list_findings` interceptor. The (possibly modified) response returned by
+        `post_list_findings` will be passed to
+        `post_list_findings_with_metadata`.
+        """
+        return response, metadata
+
     def pre_list_mcp_servers(
         self,
         request: agentregistry_service.ListMcpServersRequest,
@@ -926,6 +2008,58 @@ class AgentRegistryRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_publishers(
+        self,
+        request: agentregistry_service.ListPublishersRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListPublishersRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_publishers
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_publishers(
+        self, response: agentregistry_service.ListPublishersResponse
+    ) -> agentregistry_service.ListPublishersResponse:
+        """Post-rpc interceptor for list_publishers
+
+        DEPRECATED. Please use the `post_list_publishers_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_publishers` interceptor runs
+        before the `post_list_publishers_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_publishers_with_metadata(
+        self,
+        response: agentregistry_service.ListPublishersResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListPublishersResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_publishers
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_publishers_with_metadata`
+        interceptor in new development instead of the `post_list_publishers` interceptor.
+        When both interceptors are used, this `post_list_publishers_with_metadata` interceptor runs after the
+        `post_list_publishers` interceptor. The (possibly modified) response returned by
+        `post_list_publishers` will be passed to
+        `post_list_publishers_with_metadata`.
+        """
+        return response, metadata
+
     def pre_list_services(
         self,
         request: agentregistry_service.ListServicesRequest,
@@ -975,6 +2109,109 @@ class AgentRegistryRestInterceptor:
         `post_list_services` interceptor. The (possibly modified) response returned by
         `post_list_services` will be passed to
         `post_list_services_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_skill_revisions(
+        self,
+        request: agentregistry_service.ListSkillRevisionsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListSkillRevisionsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_skill_revisions
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_skill_revisions(
+        self, response: agentregistry_service.ListSkillRevisionsResponse
+    ) -> agentregistry_service.ListSkillRevisionsResponse:
+        """Post-rpc interceptor for list_skill_revisions
+
+        DEPRECATED. Please use the `post_list_skill_revisions_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_skill_revisions` interceptor runs
+        before the `post_list_skill_revisions_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_skill_revisions_with_metadata(
+        self,
+        response: agentregistry_service.ListSkillRevisionsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListSkillRevisionsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_skill_revisions
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_skill_revisions_with_metadata`
+        interceptor in new development instead of the `post_list_skill_revisions` interceptor.
+        When both interceptors are used, this `post_list_skill_revisions_with_metadata` interceptor runs after the
+        `post_list_skill_revisions` interceptor. The (possibly modified) response returned by
+        `post_list_skill_revisions` will be passed to
+        `post_list_skill_revisions_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_skills(
+        self,
+        request: agentregistry_service.ListSkillsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListSkillsRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for list_skills
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_list_skills(
+        self, response: agentregistry_service.ListSkillsResponse
+    ) -> agentregistry_service.ListSkillsResponse:
+        """Post-rpc interceptor for list_skills
+
+        DEPRECATED. Please use the `post_list_skills_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_list_skills` interceptor runs
+        before the `post_list_skills_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_skills_with_metadata(
+        self,
+        response: agentregistry_service.ListSkillsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.ListSkillsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_skills
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_list_skills_with_metadata`
+        interceptor in new development instead of the `post_list_skills` interceptor.
+        When both interceptors are used, this `post_list_skills_with_metadata` interceptor runs after the
+        `post_list_skills` interceptor. The (possibly modified) response returned by
+        `post_list_skills` will be passed to
+        `post_list_skills_with_metadata`.
         """
         return response, metadata
 
@@ -1082,6 +2319,58 @@ class AgentRegistryRestInterceptor:
         """
         return response, metadata
 
+    def pre_search_skills(
+        self,
+        request: agentregistry_service.SearchSkillsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.SearchSkillsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_skills
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_search_skills(
+        self, response: agentregistry_service.SearchSkillsResponse
+    ) -> agentregistry_service.SearchSkillsResponse:
+        """Post-rpc interceptor for search_skills
+
+        DEPRECATED. Please use the `post_search_skills_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_search_skills` interceptor runs
+        before the `post_search_skills_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_skills_with_metadata(
+        self,
+        response: agentregistry_service.SearchSkillsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.SearchSkillsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_skills
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_search_skills_with_metadata`
+        interceptor in new development instead of the `post_search_skills` interceptor.
+        When both interceptors are used, this `post_search_skills_with_metadata` interceptor runs after the
+        `post_search_skills` interceptor. The (possibly modified) response returned by
+        `post_search_skills` will be passed to
+        `post_search_skills_with_metadata`.
+        """
+        return response, metadata
+
     def pre_update_binding(
         self,
         request: agentregistry_service.UpdateBindingRequest,
@@ -1177,6 +2466,104 @@ class AgentRegistryRestInterceptor:
         `post_update_service` interceptor. The (possibly modified) response returned by
         `post_update_service` will be passed to
         `post_update_service_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_skill(
+        self,
+        request: agentregistry_service.UpdateSkillRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.UpdateSkillRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_skill
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_update_skill(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for update_skill
+
+        DEPRECATED. Please use the `post_update_skill_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_update_skill` interceptor runs
+        before the `post_update_skill_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_skill_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_skill
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_update_skill_with_metadata`
+        interceptor in new development instead of the `post_update_skill` interceptor.
+        When both interceptors are used, this `post_update_skill_with_metadata` interceptor runs after the
+        `post_update_skill` interceptor. The (possibly modified) response returned by
+        `post_update_skill` will be passed to
+        `post_update_skill_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_skill_encryption_spec(
+        self,
+        request: agentregistry_service.UpdateSkillEncryptionSpecRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agentregistry_service.UpdateSkillEncryptionSpecRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_skill_encryption_spec
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentRegistry server.
+        """
+        return request, metadata
+
+    def post_update_skill_encryption_spec(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for update_skill_encryption_spec
+
+        DEPRECATED. Please use the `post_update_skill_encryption_spec_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentRegistry server but before
+        it is returned to user code. This `post_update_skill_encryption_spec` interceptor runs
+        before the `post_update_skill_encryption_spec_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_skill_encryption_spec_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_skill_encryption_spec
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentRegistry server but before it is returned to user code.
+
+        We recommend only using this `post_update_skill_encryption_spec_with_metadata`
+        interceptor in new development instead of the `post_update_skill_encryption_spec` interceptor.
+        When both interceptors are used, this `post_update_skill_encryption_spec_with_metadata` interceptor runs after the
+        `post_update_skill_encryption_spec` interceptor. The (possibly modified) response returned by
+        `post_update_skill_encryption_spec` will be passed to
+        `post_update_skill_encryption_spec_with_metadata`.
         """
         return response, metadata
 
@@ -1337,8 +2724,7 @@ class AgentRegistryRestStub:
 class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
     """REST backend synchronous transport for AgentRegistry.
 
-    Service for managing Agents, Endpoints, McpServers, Services,
-    and Bindings.
+    Service for managing Agent Registry resources.
 
     This class defines the same methods as the primary client, so the
     primary client can load the underlying transport implementation
@@ -1771,6 +3157,307 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _CreateSkill(
+        _BaseAgentRegistryRestTransport._BaseCreateSkill, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.CreateSkill")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.CreateSkillRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the create skill method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.CreateSkillRequest):
+                    The request object. =========================================================================
+                # Skills Messages
+
+                Message requesting creation of a logical
+                Skill container.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseCreateSkill._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_create_skill(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseCreateSkill,
+                    "_BaseCreateSkill__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.CreateSkill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "CreateSkill",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._CreateSkill._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_create_skill(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_skill_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.create_skill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "CreateSkill",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _CreateSkillRevision(
+        _BaseAgentRegistryRestTransport._BaseCreateSkillRevision, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.CreateSkillRevision")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.CreateSkillRevisionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the create skill revision method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.CreateSkillRevisionRequest):
+                    The request object. Requesting creation of a new
+                SkillRevision snapshot.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseCreateSkillRevision._get_http_options()
+            request, metadata = self._interceptor.pre_create_skill_revision(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseCreateSkillRevision,
+                    "_BaseCreateSkillRevision__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.CreateSkillRevision",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "CreateSkillRevision",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._CreateSkillRevision._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_create_skill_revision(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_skill_revision_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.create_skill_revision",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "CreateSkillRevision",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteBinding(
         _BaseAgentRegistryRestTransport._BaseDeleteBinding, AgentRegistryRestStub
     ):
@@ -2057,6 +3744,300 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                     extra={
                         "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
                         "rpcName": "DeleteService",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _DeleteSkill(
+        _BaseAgentRegistryRestTransport._BaseDeleteSkill, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.DeleteSkill")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.DeleteSkillRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete skill method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.DeleteSkillRequest):
+                    The request object. Message requesting deletion of a
+                Skill.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseDeleteSkill._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_delete_skill(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseDeleteSkill,
+                    "_BaseDeleteSkill__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.DeleteSkill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "DeleteSkill",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._DeleteSkill._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_delete_skill(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_skill_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.delete_skill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "DeleteSkill",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _DeleteSkillRevision(
+        _BaseAgentRegistryRestTransport._BaseDeleteSkillRevision, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.DeleteSkillRevision")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.DeleteSkillRevisionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete skill revision method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.DeleteSkillRevisionRequest):
+                    The request object. Requesting deletion of a specific
+                Revision.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseDeleteSkillRevision._get_http_options()
+            request, metadata = self._interceptor.pre_delete_skill_revision(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseDeleteSkillRevision,
+                    "_BaseDeleteSkillRevision__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.DeleteSkillRevision",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "DeleteSkillRevision",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._DeleteSkillRevision._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_delete_skill_revision(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_skill_revision_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.delete_skill_revision",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "DeleteSkillRevision",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -2364,6 +4345,606 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _GetAiApplication(
+        _BaseAgentRegistryRestTransport._BaseGetAiApplication, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetAiApplication")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetAiApplicationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> ai_application.AiApplication:
+            r"""Call the get ai application method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.GetAiApplicationRequest):
+                    The request object. Message for getting an AI
+                Application.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.ai_application.AiApplication:
+                    Represents an AI Application.
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseGetAiApplication._get_http_options()
+            request, metadata = self._interceptor.pre_get_ai_application(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetAiApplication,
+                    "_BaseGetAiApplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetAiApplication",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplication",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._GetAiApplication._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = ai_application.AiApplication()
+            pb_resp = ai_application.AiApplication.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_ai_application(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_ai_application_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = ai_application.AiApplication.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_ai_application",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplication",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAiApplicationAgent(
+        _BaseAgentRegistryRestTransport._BaseGetAiApplicationAgent,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetAiApplicationAgent")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetAiApplicationAgentRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent.Agent:
+            r"""Call the get ai application agent method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.GetAiApplicationAgentRequest):
+                    The request object. Message for getting an Agent under an
+                AI Application.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent.Agent:
+                    Represents an Agent.
+                "A2A" below refers to the Agent-to-Agent
+                protocol.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseGetAiApplicationAgent._get_http_options()
+            request, metadata = self._interceptor.pre_get_ai_application_agent(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetAiApplicationAgent,
+                    "_BaseGetAiApplicationAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetAiApplicationAgent",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplicationAgent",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._GetAiApplicationAgent._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent.Agent()
+            pb_resp = agent.Agent.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_ai_application_agent(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_ai_application_agent_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agent.Agent.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_ai_application_agent",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplicationAgent",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAiApplicationEndpoint(
+        _BaseAgentRegistryRestTransport._BaseGetAiApplicationEndpoint,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetAiApplicationEndpoint")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetAiApplicationEndpointRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> endpoint.Endpoint:
+            r"""Call the get ai application
+            endpoint method over HTTP.
+
+                Args:
+                    request (~.agentregistry_service.GetAiApplicationEndpointRequest):
+                        The request object. Message for getting an Endpoint under
+                    an AI Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.endpoint.Endpoint:
+                        Represents an Endpoint.
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseGetAiApplicationEndpoint._get_http_options()
+            request, metadata = self._interceptor.pre_get_ai_application_endpoint(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetAiApplicationEndpoint,
+                    "_BaseGetAiApplicationEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetAiApplicationEndpoint",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplicationEndpoint",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentRegistryRestTransport._GetAiApplicationEndpoint._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = endpoint.Endpoint()
+            pb_resp = endpoint.Endpoint.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_ai_application_endpoint(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_ai_application_endpoint_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = endpoint.Endpoint.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_ai_application_endpoint",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplicationEndpoint",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAiApplicationMcpServer(
+        _BaseAgentRegistryRestTransport._BaseGetAiApplicationMcpServer,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetAiApplicationMcpServer")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetAiApplicationMcpServerRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> mcp_server.McpServer:
+            r"""Call the get ai application mcp
+            server method over HTTP.
+
+                Args:
+                    request (~.agentregistry_service.GetAiApplicationMcpServerRequest):
+                        The request object. Message for getting an McpServer
+                    under an AI Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.mcp_server.McpServer:
+                        Represents an MCP (Model Context
+                    Protocol) Server.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseGetAiApplicationMcpServer._get_http_options()
+            request, metadata = self._interceptor.pre_get_ai_application_mcp_server(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetAiApplicationMcpServer,
+                    "_BaseGetAiApplicationMcpServer__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetAiApplicationMcpServer",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplicationMcpServer",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentRegistryRestTransport._GetAiApplicationMcpServer._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = mcp_server.McpServer()
+            pb_resp = mcp_server.McpServer.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_ai_application_mcp_server(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_get_ai_application_mcp_server_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = mcp_server.McpServer.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_ai_application_mcp_server",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetAiApplicationMcpServer",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetBinding(
         _BaseAgentRegistryRestTransport._BaseGetBinding, AgentRegistryRestStub
     ):
@@ -2654,6 +5235,151 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _GetFinding(
+        _BaseAgentRegistryRestTransport._BaseGetFinding, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetFinding")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetFindingRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> finding.Finding:
+            r"""Call the get finding method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.GetFindingRequest):
+                    The request object. Message for getting a Finding.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.finding.Finding:
+                    Represents a security Finding.
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseGetFinding._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_finding(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetFinding,
+                    "_BaseGetFinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetFinding",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetFinding",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._GetFinding._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = finding.Finding()
+            pb_resp = finding.Finding.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_finding(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_finding_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = finding.Finding.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_finding",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetFinding",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetMcpServer(
         _BaseAgentRegistryRestTransport._BaseGetMcpServer, AgentRegistryRestStub
     ):
@@ -2795,6 +5521,155 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                     extra={
                         "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
                         "rpcName": "GetMcpServer",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetPublisher(
+        _BaseAgentRegistryRestTransport._BaseGetPublisher, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetPublisher")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetPublisherRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> skill.Publisher:
+            r"""Call the get publisher method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.GetPublisherRequest):
+                    The request object. Requesting details of a specific
+                Publisher.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.skill.Publisher:
+                    Represents a verified Publisher of Skills. Prepopulated
+                publishers include ``publishers/cloud.google.com`` and
+                ``publishers/workspace.google.com``.
+
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseGetPublisher._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_publisher(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetPublisher,
+                    "_BaseGetPublisher__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetPublisher",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetPublisher",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._GetPublisher._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = skill.Publisher()
+            pb_resp = skill.Publisher.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_publisher(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_publisher_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = skill.Publisher.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_publisher",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetPublisher",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -2946,6 +5821,462 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _GetSkill(
+        _BaseAgentRegistryRestTransport._BaseGetSkill, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetSkill")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetSkillRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> skill.Skill:
+            r"""Call the get skill method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.GetSkillRequest):
+                    The request object. Message requesting details of a
+                Skill.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.skill.Skill:
+                    Represents an Executable Agent Skill
+                or a Composite Tool Suite (Bundle).
+                Sibling resource with Agent and
+                McpServer under
+                agentregistry.googleapis.com.
+
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseGetSkill._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_skill(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetSkill,
+                    "_BaseGetSkill__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetSkill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetSkill",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._GetSkill._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = skill.Skill()
+            pb_resp = skill.Skill.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_skill(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_skill_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = skill.Skill.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_skill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetSkill",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetSkillEncryptionSpec(
+        _BaseAgentRegistryRestTransport._BaseGetSkillEncryptionSpec,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetSkillEncryptionSpec")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetSkillEncryptionSpecRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> skill_encryption_spec.SkillEncryptionSpec:
+            r"""Call the get skill encryption spec method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.GetSkillEncryptionSpecRequest):
+                    The request object. Message for requesting a
+                SkillEncryptionSpec.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.skill_encryption_spec.SkillEncryptionSpec:
+                    Once the SkillEncryptionSpec is
+                configured, new Skill payloads are
+                protected using the provided
+                customer-managed encryption key instead
+                of a Google-managed encryption key.
+
+                SkillEncryptionSpec cannot be set if any
+                Skills have already been created in the
+                project and location.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseGetSkillEncryptionSpec._get_http_options()
+            request, metadata = self._interceptor.pre_get_skill_encryption_spec(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetSkillEncryptionSpec,
+                    "_BaseGetSkillEncryptionSpec__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetSkillEncryptionSpec",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetSkillEncryptionSpec",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._GetSkillEncryptionSpec._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = skill_encryption_spec.SkillEncryptionSpec()
+            pb_resp = skill_encryption_spec.SkillEncryptionSpec.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_skill_encryption_spec(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_skill_encryption_spec_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        skill_encryption_spec.SkillEncryptionSpec.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_skill_encryption_spec",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetSkillEncryptionSpec",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetSkillRevision(
+        _BaseAgentRegistryRestTransport._BaseGetSkillRevision, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.GetSkillRevision")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.GetSkillRevisionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> skill.SkillRevision:
+            r"""Call the get skill revision method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.GetSkillRevisionRequest):
+                    The request object. Requesting details of a Revision.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.skill.SkillRevision:
+                    Represents an immutable, versioned
+                snapshot of a Skill package.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseGetSkillRevision._get_http_options()
+            request, metadata = self._interceptor.pre_get_skill_revision(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseGetSkillRevision,
+                    "_BaseGetSkillRevision__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.GetSkillRevision",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetSkillRevision",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._GetSkillRevision._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = skill.SkillRevision()
+            pb_resp = skill.SkillRevision.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_skill_revision(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_skill_revision_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = skill.SkillRevision.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.get_skill_revision",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "GetSkillRevision",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListAgents(
         _BaseAgentRegistryRestTransport._BaseListAgents, AgentRegistryRestStub
     ):
@@ -3089,6 +6420,626 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                     extra={
                         "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
                         "rpcName": "ListAgents",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAiApplicationAgents(
+        _BaseAgentRegistryRestTransport._BaseListAiApplicationAgents,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListAiApplicationAgents")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListAiApplicationAgentsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListAiApplicationAgentsResponse:
+            r"""Call the list ai application
+            agents method over HTTP.
+
+                Args:
+                    request (~.agentregistry_service.ListAiApplicationAgentsRequest):
+                        The request object. Message for requesting list of Agents
+                    under an AI Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.agentregistry_service.ListAiApplicationAgentsResponse:
+                        Message for response to listing
+                    Agents under an AI Application.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseListAiApplicationAgents._get_http_options()
+            request, metadata = self._interceptor.pre_list_ai_application_agents(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListAiApplicationAgents,
+                    "_BaseListAiApplicationAgents__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListAiApplicationAgents",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplicationAgents",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentRegistryRestTransport._ListAiApplicationAgents._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListAiApplicationAgentsResponse()
+            pb_resp = agentregistry_service.ListAiApplicationAgentsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_ai_application_agents(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_ai_application_agents_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        agentregistry_service.ListAiApplicationAgentsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_ai_application_agents",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplicationAgents",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAiApplicationEndpoints(
+        _BaseAgentRegistryRestTransport._BaseListAiApplicationEndpoints,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListAiApplicationEndpoints")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListAiApplicationEndpointsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListAiApplicationEndpointsResponse:
+            r"""Call the list ai application
+            endpoints method over HTTP.
+
+                Args:
+                    request (~.agentregistry_service.ListAiApplicationEndpointsRequest):
+                        The request object. Message for requesting list of
+                    Endpoints under an AI Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.agentregistry_service.ListAiApplicationEndpointsResponse:
+                        Message for response to listing
+                    Endpoints under an AI Application.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseListAiApplicationEndpoints._get_http_options()
+            request, metadata = self._interceptor.pre_list_ai_application_endpoints(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListAiApplicationEndpoints,
+                    "_BaseListAiApplicationEndpoints__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListAiApplicationEndpoints",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplicationEndpoints",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentRegistryRestTransport._ListAiApplicationEndpoints._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListAiApplicationEndpointsResponse()
+            pb_resp = agentregistry_service.ListAiApplicationEndpointsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_ai_application_endpoints(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_list_ai_application_endpoints_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agentregistry_service.ListAiApplicationEndpointsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_ai_application_endpoints",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplicationEndpoints",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAiApplicationMcpServers(
+        _BaseAgentRegistryRestTransport._BaseListAiApplicationMcpServers,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListAiApplicationMcpServers")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListAiApplicationMcpServersRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListAiApplicationMcpServersResponse:
+            r"""Call the list ai application mcp
+            servers method over HTTP.
+
+                Args:
+                    request (~.agentregistry_service.ListAiApplicationMcpServersRequest):
+                        The request object. Message for requesting list of
+                    McpServers under an AI Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.agentregistry_service.ListAiApplicationMcpServersResponse:
+                        Message for response to listing
+                    McpServers under an AI Application.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseListAiApplicationMcpServers._get_http_options()
+            request, metadata = self._interceptor.pre_list_ai_application_mcp_servers(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListAiApplicationMcpServers,
+                    "_BaseListAiApplicationMcpServers__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListAiApplicationMcpServers",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplicationMcpServers",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentRegistryRestTransport._ListAiApplicationMcpServers._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListAiApplicationMcpServersResponse()
+            pb_resp = agentregistry_service.ListAiApplicationMcpServersResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_ai_application_mcp_servers(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_list_ai_application_mcp_servers_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agentregistry_service.ListAiApplicationMcpServersResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_ai_application_mcp_servers",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplicationMcpServers",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAiApplications(
+        _BaseAgentRegistryRestTransport._BaseListAiApplications, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListAiApplications")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListAiApplicationsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListAiApplicationsResponse:
+            r"""Call the list ai applications method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.ListAiApplicationsRequest):
+                    The request object. Message for requesting a list of
+                AiApplications.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agentregistry_service.ListAiApplicationsResponse:
+                    Message for response to listing
+                AiApplications.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseListAiApplications._get_http_options()
+            request, metadata = self._interceptor.pre_list_ai_applications(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListAiApplications,
+                    "_BaseListAiApplications__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListAiApplications",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplications",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._ListAiApplications._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListAiApplicationsResponse()
+            pb_resp = agentregistry_service.ListAiApplicationsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_ai_applications(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_ai_applications_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        agentregistry_service.ListAiApplicationsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_ai_applications",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListAiApplications",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -3395,6 +7346,156 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _ListFindings(
+        _BaseAgentRegistryRestTransport._BaseListFindings, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListFindings")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListFindingsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListFindingsResponse:
+            r"""Call the list findings method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.ListFindingsRequest):
+                    The request object. Message for requesting list of
+                Findings.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agentregistry_service.ListFindingsResponse:
+                    Message for response to listing
+                Findings.
+
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseListFindings._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_findings(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListFindings,
+                    "_BaseListFindings__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListFindings",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListFindings",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._ListFindings._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListFindingsResponse()
+            pb_resp = agentregistry_service.ListFindingsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_findings(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_findings_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        agentregistry_service.ListFindingsResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_findings",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListFindings",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListMcpServers(
         _BaseAgentRegistryRestTransport._BaseListMcpServers, AgentRegistryRestStub
     ):
@@ -3547,6 +7648,153 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _ListPublishers(
+        _BaseAgentRegistryRestTransport._BaseListPublishers, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListPublishers")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListPublishersRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListPublishersResponse:
+            r"""Call the list publishers method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.ListPublishersRequest):
+                    The request object. Requesting a list of Publishers.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agentregistry_service.ListPublishersResponse:
+                    Response listing Publishers.
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseListPublishers._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_publishers(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListPublishers,
+                    "_BaseListPublishers__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListPublishers",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListPublishers",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._ListPublishers._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListPublishersResponse()
+            pb_resp = agentregistry_service.ListPublishersResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_publishers(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_publishers_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        agentregistry_service.ListPublishersResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_publishers",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListPublishers",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListServices(
         _BaseAgentRegistryRestTransport._BaseListServices, AgentRegistryRestStub
     ):
@@ -3691,6 +7939,306 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                     extra={
                         "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
                         "rpcName": "ListServices",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListSkillRevisions(
+        _BaseAgentRegistryRestTransport._BaseListSkillRevisions, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListSkillRevisions")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListSkillRevisionsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListSkillRevisionsResponse:
+            r"""Call the list skill revisions method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.ListSkillRevisionsRequest):
+                    The request object. Requesting a list of Revisions under
+                a Skill.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agentregistry_service.ListSkillRevisionsResponse:
+                    Response listing Revisions.
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseListSkillRevisions._get_http_options()
+            request, metadata = self._interceptor.pre_list_skill_revisions(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListSkillRevisions,
+                    "_BaseListSkillRevisions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListSkillRevisions",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListSkillRevisions",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._ListSkillRevisions._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListSkillRevisionsResponse()
+            pb_resp = agentregistry_service.ListSkillRevisionsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_skill_revisions(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_skill_revisions_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        agentregistry_service.ListSkillRevisionsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_skill_revisions",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListSkillRevisions",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListSkills(
+        _BaseAgentRegistryRestTransport._BaseListSkills, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.ListSkills")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.ListSkillsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.ListSkillsResponse:
+            r"""Call the list skills method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.ListSkillsRequest):
+                    The request object. Requesting a list of Skills inside a
+                location.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agentregistry_service.ListSkillsResponse:
+                    Response structure listing logical
+                Skills.
+
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseListSkills._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_skills(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseListSkills,
+                    "_BaseListSkills__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.ListSkills",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListSkills",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._ListSkills._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.ListSkillsResponse()
+            pb_resp = agentregistry_service.ListSkillsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_skills(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_skills_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agentregistry_service.ListSkillsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.list_skills",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "ListSkills",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -3999,6 +8547,155 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _SearchSkills(
+        _BaseAgentRegistryRestTransport._BaseSearchSkills, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.SearchSkills")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.SearchSkillsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agentregistry_service.SearchSkillsResponse:
+            r"""Call the search skills method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.SearchSkillsRequest):
+                    The request object. Requesting a deep search of Skills.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agentregistry_service.SearchSkillsResponse:
+                    Response listing searched Skills.
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseSearchSkills._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_search_skills(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseSearchSkills,
+                    "_BaseSearchSkills__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.SearchSkills",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "SearchSkills",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._SearchSkills._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agentregistry_service.SearchSkillsResponse()
+            pb_resp = agentregistry_service.SearchSkillsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_skills(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_search_skills_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        agentregistry_service.SearchSkillsResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.search_skills",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "SearchSkills",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateBinding(
         _BaseAgentRegistryRestTransport._BaseUpdateBinding, AgentRegistryRestStub
     ):
@@ -4295,6 +8992,308 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
                 )
             return resp
 
+    class _UpdateSkill(
+        _BaseAgentRegistryRestTransport._BaseUpdateSkill, AgentRegistryRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.UpdateSkill")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.UpdateSkillRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the update skill method over HTTP.
+
+            Args:
+                request (~.agentregistry_service.UpdateSkillRequest):
+                    The request object. Message requesting a metadata update
+                of a Skill.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseAgentRegistryRestTransport._BaseUpdateSkill._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_update_skill(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseUpdateSkill,
+                    "_BaseUpdateSkill__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.UpdateSkill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "UpdateSkill",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentRegistryRestTransport._UpdateSkill._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_skill(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_skill_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.update_skill",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "UpdateSkill",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _UpdateSkillEncryptionSpec(
+        _BaseAgentRegistryRestTransport._BaseUpdateSkillEncryptionSpec,
+        AgentRegistryRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentRegistryRestTransport.UpdateSkillEncryptionSpec")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agentregistry_service.UpdateSkillEncryptionSpecRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the update skill encryption
+            spec method over HTTP.
+
+                Args:
+                    request (~.agentregistry_service.UpdateSkillEncryptionSpecRequest):
+                        The request object. Message for updating a
+                    SkillEncryptionSpec.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseAgentRegistryRestTransport._BaseUpdateSkillEncryptionSpec._get_http_options()
+            request, metadata = self._interceptor.pre_update_skill_encryption_spec(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentRegistryRestTransport._BaseUpdateSkillEncryptionSpec,
+                    "_BaseUpdateSkillEncryptionSpec__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.agentregistry_v1.AgentRegistryClient.UpdateSkillEncryptionSpec",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "UpdateSkillEncryptionSpec",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentRegistryRestTransport._UpdateSkillEncryptionSpec._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_skill_encryption_spec(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_skill_encryption_spec_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.agentregistry_v1.AgentRegistryClient.update_skill_encryption_spec",
+                    extra={
+                        "serviceName": "google.cloud.agentregistry.v1.AgentRegistry",
+                        "rpcName": "UpdateSkillEncryptionSpec",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     @property
     def create_binding(
         self,
@@ -4316,6 +9315,24 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         return self._CreateService(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def create_skill(
+        self,
+    ) -> Callable[[agentregistry_service.CreateSkillRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateSkill(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def create_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.CreateSkillRevisionRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateSkillRevision(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def delete_binding(
         self,
     ) -> Callable[
@@ -4334,6 +9351,24 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteService(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def delete_skill(
+        self,
+    ) -> Callable[[agentregistry_service.DeleteSkillRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteSkill(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def delete_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.DeleteSkillRevisionRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteSkillRevision(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def fetch_available_bindings(
@@ -4357,6 +9392,48 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         return self._GetAgent(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def get_ai_application(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationRequest], ai_application.AiApplication
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAiApplication(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def get_ai_application_agent(
+        self,
+    ) -> Callable[[agentregistry_service.GetAiApplicationAgentRequest], agent.Agent]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAiApplicationAgent(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def get_ai_application_endpoint(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationEndpointRequest], endpoint.Endpoint
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAiApplicationEndpoint(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def get_ai_application_mcp_server(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationMcpServerRequest], mcp_server.McpServer
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAiApplicationMcpServer(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def get_binding(
         self,
     ) -> Callable[[agentregistry_service.GetBindingRequest], binding.Binding]:
@@ -4373,6 +9450,14 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         return self._GetEndpoint(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def get_finding(
+        self,
+    ) -> Callable[[agentregistry_service.GetFindingRequest], finding.Finding]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetFinding(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def get_mcp_server(
         self,
     ) -> Callable[[agentregistry_service.GetMcpServerRequest], mcp_server.McpServer]:
@@ -4381,12 +9466,49 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         return self._GetMcpServer(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def get_publisher(
+        self,
+    ) -> Callable[[agentregistry_service.GetPublisherRequest], skill.Publisher]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetPublisher(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def get_service(
         self,
     ) -> Callable[[agentregistry_service.GetServiceRequest], service.Service]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetService(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def get_skill(
+        self,
+    ) -> Callable[[agentregistry_service.GetSkillRequest], skill.Skill]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetSkill(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def get_skill_encryption_spec(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetSkillEncryptionSpecRequest],
+        skill_encryption_spec.SkillEncryptionSpec,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetSkillEncryptionSpec(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def get_skill_revision(
+        self,
+    ) -> Callable[[agentregistry_service.GetSkillRevisionRequest], skill.SkillRevision]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetSkillRevision(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def list_agents(
@@ -4398,6 +9520,56 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListAgents(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def list_ai_application_agents(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationAgentsRequest],
+        agentregistry_service.ListAiApplicationAgentsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAiApplicationAgents(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def list_ai_application_endpoints(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationEndpointsRequest],
+        agentregistry_service.ListAiApplicationEndpointsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAiApplicationEndpoints(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def list_ai_application_mcp_servers(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationMcpServersRequest],
+        agentregistry_service.ListAiApplicationMcpServersResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAiApplicationMcpServers(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def list_ai_applications(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationsRequest],
+        agentregistry_service.ListAiApplicationsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAiApplications(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def list_bindings(
@@ -4422,6 +9594,17 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         return self._ListEndpoints(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def list_findings(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListFindingsRequest],
+        agentregistry_service.ListFindingsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListFindings(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def list_mcp_servers(
         self,
     ) -> Callable[
@@ -4433,6 +9616,17 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         return self._ListMcpServers(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def list_publishers(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListPublishersRequest],
+        agentregistry_service.ListPublishersResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListPublishers(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def list_services(
         self,
     ) -> Callable[
@@ -4442,6 +9636,28 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListServices(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def list_skill_revisions(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListSkillRevisionsRequest],
+        agentregistry_service.ListSkillRevisionsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListSkillRevisions(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def list_skills(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListSkillsRequest],
+        agentregistry_service.ListSkillsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListSkills(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def search_agents(
@@ -4466,6 +9682,17 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         return self._SearchMcpServers(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def search_skills(
+        self,
+    ) -> Callable[
+        [agentregistry_service.SearchSkillsRequest],
+        agentregistry_service.SearchSkillsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSkills(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def update_binding(
         self,
     ) -> Callable[
@@ -4484,6 +9711,27 @@ class AgentRegistryRestTransport(_BaseAgentRegistryRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateService(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_skill(
+        self,
+    ) -> Callable[[agentregistry_service.UpdateSkillRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateSkill(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_skill_encryption_spec(
+        self,
+    ) -> Callable[
+        [agentregistry_service.UpdateSkillEncryptionSpecRequest],
+        operations_pb2.Operation,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateSkillEncryptionSpec(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def get_location(self):

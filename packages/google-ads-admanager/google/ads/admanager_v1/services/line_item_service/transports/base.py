@@ -190,11 +190,6 @@ class LineItemServiceTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
-            self.batch_resume_and_overbook_line_items: gapic_v1.method.wrap_method(
-                self.batch_resume_and_overbook_line_items,
-                default_timeout=None,
-                client_info=client_info,
-            ),
             self.batch_delete_line_items: gapic_v1.method.wrap_method(
                 self.batch_delete_line_items,
                 default_timeout=None,
@@ -202,11 +197,6 @@ class LineItemServiceTransport(abc.ABC):
             ),
             self.batch_reserve_line_items: gapic_v1.method.wrap_method(
                 self.batch_reserve_line_items,
-                default_timeout=None,
-                client_info=client_info,
-            ),
-            self.batch_reserve_and_overbook_line_items: gapic_v1.method.wrap_method(
-                self.batch_reserve_and_overbook_line_items,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -346,18 +336,6 @@ class LineItemServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
-    def batch_resume_and_overbook_line_items(
-        self,
-    ) -> Callable[
-        [line_item_service.BatchResumeAndOverbookLineItemsRequest],
-        Union[
-            line_item_service.BatchResumeAndOverbookLineItemsResponse,
-            Awaitable[line_item_service.BatchResumeAndOverbookLineItemsResponse],
-        ],
-    ]:
-        raise NotImplementedError()
-
-    @property
     def batch_delete_line_items(
         self,
     ) -> Callable[
@@ -374,18 +352,6 @@ class LineItemServiceTransport(abc.ABC):
         Union[
             line_item_service.BatchReserveLineItemsResponse,
             Awaitable[line_item_service.BatchReserveLineItemsResponse],
-        ],
-    ]:
-        raise NotImplementedError()
-
-    @property
-    def batch_reserve_and_overbook_line_items(
-        self,
-    ) -> Callable[
-        [line_item_service.BatchReserveAndOverbookLineItemsRequest],
-        Union[
-            line_item_service.BatchReserveAndOverbookLineItemsResponse,
-            Awaitable[line_item_service.BatchReserveAndOverbookLineItemsResponse],
         ],
     ]:
         raise NotImplementedError()

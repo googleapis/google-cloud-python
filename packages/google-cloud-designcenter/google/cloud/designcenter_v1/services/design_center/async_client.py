@@ -6419,6 +6419,130 @@ class DesignCenterAsyncClient:
         # Done; return the response.
         return response
 
+    async def fetch_shared_template_revision_assessment_report(
+        self,
+        request: Optional[
+            Union[
+                sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse:
+        r"""Fetches the assessment report of a shared template
+        revision if present.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import designcenter_v1
+
+            async def sample_fetch_shared_template_revision_assessment_report():
+                # Create a client
+                client = designcenter_v1.DesignCenterAsyncClient()
+
+                # Initialize request argument(s)
+                request = designcenter_v1.FetchSharedTemplateRevisionAssessmentReportRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = await client.fetch_shared_template_revision_assessment_report(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.designcenter_v1.types.FetchSharedTemplateRevisionAssessmentReportRequest, dict]]):
+                The request object. Request message for
+                FetchSharedTemplateRevisionAssessmentReport.
+            name (:class:`str`):
+                Required. The shared template revision name in the
+                following format:
+                ``projects/{project}/locations/{location}/spaces/{space}/sharedTemplates/{shared_template}/revisions/{revision}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.designcenter_v1.types.FetchSharedTemplateRevisionAssessmentReportResponse:
+                Response message for
+                FetchSharedTemplateRevisionAssessmentReport.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest
+        ):
+            request = (
+                sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest(
+                    request
+                )
+            )
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.fetch_shared_template_revision_assessment_report
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     async def create_catalog_template_revision(
         self,
         request: Optional[
@@ -6834,6 +6958,131 @@ class DesignCenterAsyncClient:
         # Done; return the response.
         return response
 
+    async def fetch_catalog_template_revision_assessment_report(
+        self,
+        request: Optional[
+            Union[
+                catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> (
+        catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse
+    ):
+        r"""Fetches the assessment report of a catalog template
+        revision if present.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import designcenter_v1
+
+            async def sample_fetch_catalog_template_revision_assessment_report():
+                # Create a client
+                client = designcenter_v1.DesignCenterAsyncClient()
+
+                # Initialize request argument(s)
+                request = designcenter_v1.FetchCatalogTemplateRevisionAssessmentReportRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = await client.fetch_catalog_template_revision_assessment_report(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.designcenter_v1.types.FetchCatalogTemplateRevisionAssessmentReportRequest, dict]]):
+                The request object. Request message for
+                FetchCatalogTemplateRevisionAssessmentReport.
+            name (:class:`str`):
+                Required. The catalog template revision name in the
+                following format:
+                ``projects/{project}/locations/{location}/spaces/{space}/catalogs/{catalog}/templates/{template}/revisions/{revision}``
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.designcenter_v1.types.FetchCatalogTemplateRevisionAssessmentReportResponse:
+                Response message for
+                FetchCatalogTemplateRevisionAssessmentReport.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest,
+        ):
+            request = catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest(
+                request
+            )
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.fetch_catalog_template_revision_assessment_report
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     async def delete_catalog_template_revision(
         self,
         request: Optional[
@@ -7006,7 +7255,7 @@ class DesignCenterAsyncClient:
                 # Initialize request argument(s)
                 application = designcenter_v1.Application()
                 application.source.application_template_revision = "application_template_revision_value"
-                application.scope.type_ = "GLOBAL"
+                application.scope.type_ = "MULTI_REGIONAL"
 
                 request = designcenter_v1.CreateApplicationRequest(
                     parent="parent_value",
@@ -7378,7 +7627,7 @@ class DesignCenterAsyncClient:
                 # Initialize request argument(s)
                 application = designcenter_v1.Application()
                 application.source.application_template_revision = "application_template_revision_value"
-                application.scope.type_ = "GLOBAL"
+                application.scope.type_ = "MULTI_REGIONAL"
 
                 request = designcenter_v1.UpdateApplicationRequest(
                     application=application,

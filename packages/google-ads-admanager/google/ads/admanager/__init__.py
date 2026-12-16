@@ -18,8 +18,11 @@ from google.ads.admanager import gapic_version as package_version
 __version__ = package_version.__version__
 
 
-from google.ads.admanager_v1.services.ad_break_service.client import (
-    AdBreakServiceClient,
+from google.ads.admanager_v1.services.ad_category_service.client import (
+    AdCategoryServiceClient,
+)
+from google.ads.admanager_v1.services.ad_product_service.client import (
+    AdProductServiceClient,
 )
 from google.ads.admanager_v1.services.ad_review_center_ad_service.client import (
     AdReviewCenterAdServiceClient,
@@ -39,6 +42,7 @@ from google.ads.admanager_v1.services.audience_segment_service.client import (
 from google.ads.admanager_v1.services.bandwidth_group_service.client import (
     BandwidthGroupServiceClient,
 )
+from google.ads.admanager_v1.services.bidder_service.client import BidderServiceClient
 from google.ads.admanager_v1.services.break_template_service.client import (
     BreakTemplateServiceClient,
 )
@@ -112,6 +116,12 @@ from google.ads.admanager_v1.services.device_manufacturer_service.client import 
 from google.ads.admanager_v1.services.entity_signals_mapping_service.client import (
     EntitySignalsMappingServiceClient,
 )
+from google.ads.admanager_v1.services.exchange_advertiser_service.client import (
+    ExchangeAdvertiserServiceClient,
+)
+from google.ads.admanager_v1.services.exchange_brand_service.client import (
+    ExchangeBrandServiceClient,
+)
 from google.ads.admanager_v1.services.forecast_adjustment_service.client import (
     ForecastAdjustmentServiceClient,
 )
@@ -164,6 +174,9 @@ from google.ads.admanager_v1.services.partner_service.client import PartnerServi
 from google.ads.admanager_v1.services.placement_service.client import (
     PlacementServiceClient,
 )
+from google.ads.admanager_v1.services.pricing_rule_service.client import (
+    PricingRuleServiceClient,
+)
 from google.ads.admanager_v1.services.private_auction_deal_service.client import (
     PrivateAuctionDealServiceClient,
 )
@@ -172,6 +185,9 @@ from google.ads.admanager_v1.services.private_auction_service.client import (
 )
 from google.ads.admanager_v1.services.programmatic_buyer_service.client import (
     ProgrammaticBuyerServiceClient,
+)
+from google.ads.admanager_v1.services.proposal_line_item_service.client import (
+    ProposalLineItemServiceClient,
 )
 from google.ads.admanager_v1.services.proposal_service.client import (
     ProposalServiceClient,
@@ -209,19 +225,36 @@ from google.ads.admanager_v1.services.yield_group_service.client import (
 from google.ads.admanager_v1.services.yield_partner_service.client import (
     YieldPartnerServiceClient,
 )
-from google.ads.admanager_v1.types.ad_break_messages import AdBreak
 from google.ads.admanager_v1.types.ad_break_optimization_type_enum import (
     AdBreakOptimizationTypeEnum,
 )
-from google.ads.admanager_v1.types.ad_break_service import (
-    CreateAdBreakRequest,
-    DeleteAdBreakRequest,
-    GetAdBreakRequest,
-    ListAdBreaksRequest,
-    ListAdBreaksResponse,
-    UpdateAdBreakRequest,
-)
+from google.ads.admanager_v1.types.ad_category_enums import AdCategoryTypeEnum
 from google.ads.admanager_v1.types.ad_category_messages import AdCategory
+from google.ads.admanager_v1.types.ad_category_service import (
+    GetAdCategoryRequest,
+    ListAdCategoriesRequest,
+    ListAdCategoriesResponse,
+)
+from google.ads.admanager_v1.types.ad_product_enums import (
+    AdProductInventoryTypeEnum,
+    AdProductStatusEnum,
+)
+from google.ads.admanager_v1.types.ad_product_messages import AdProduct
+from google.ads.admanager_v1.types.ad_product_service import (
+    BatchArchiveAdProductsRequest,
+    BatchArchiveAdProductsResponse,
+    BatchCreateAdProductsRequest,
+    BatchCreateAdProductsResponse,
+    BatchUnarchiveAdProductsRequest,
+    BatchUnarchiveAdProductsResponse,
+    BatchUpdateAdProductsRequest,
+    BatchUpdateAdProductsResponse,
+    CreateAdProductRequest,
+    GetAdProductRequest,
+    ListAdProductsRequest,
+    ListAdProductsResponse,
+    UpdateAdProductRequest,
+)
 from google.ads.admanager_v1.types.ad_review_center_ad_enums import (
     AdReviewCenterAdStatusEnum,
     ArcCreativeFormatEnum,
@@ -319,7 +352,9 @@ from google.ads.admanager_v1.types.ad_unit_service import (
     ListAdUnitsResponse,
     UpdateAdUnitRequest,
 )
-from google.ads.admanager_v1.types.admanager_error import AdManagerError
+from google.ads.admanager_v1.types.advertiser_brand_selector import (
+    AdvertiserBrandSelector,
+)
 from google.ads.admanager_v1.types.allocation_delivery_profile_messages import (
     AllocationDeliveryProfile,
 )
@@ -390,6 +425,12 @@ from google.ads.admanager_v1.types.bandwidth_group_service import (
     ListBandwidthGroupsRequest,
     ListBandwidthGroupsResponse,
 )
+from google.ads.admanager_v1.types.bidder_messages import Bidder
+from google.ads.admanager_v1.types.bidder_service import (
+    GetBidderRequest,
+    ListBiddersRequest,
+    ListBiddersResponse,
+)
 from google.ads.admanager_v1.types.brand_lift_partner_enum import BrandLiftPartnerEnum
 from google.ads.admanager_v1.types.break_template_messages import (
     BreakTemplate,
@@ -418,6 +459,7 @@ from google.ads.admanager_v1.types.browser_service import (
     ListBrowsersRequest,
     ListBrowsersResponse,
 )
+from google.ads.admanager_v1.types.buyer_type_enum import BuyerTypeEnum
 from google.ads.admanager_v1.types.cdn_config_messages import (
     AdMediaDeliveryConfig,
     CdnConfig,
@@ -465,8 +507,6 @@ from google.ads.admanager_v1.types.child_publisher_messages import ChildPublishe
 from google.ads.admanager_v1.types.child_publisher_service import (
     BatchCreateChildPublishersRequest,
     BatchCreateChildPublishersResponse,
-    BatchRejectChildPublishersRequest,
-    BatchRejectChildPublishersResponse,
     BatchRenegotiateChildPublisherAgreementsRequest,
     BatchRenegotiateChildPublisherAgreementsResponse,
     BatchResendChildPublisherInvitationEmailsRequest,
@@ -588,6 +628,7 @@ from google.ads.admanager_v1.types.creative_messages import (
     BuyerPlacementConfig,
     ClickTrackingCreativeDetails,
     Creative,
+    CreativeTemplateVariableValue,
     CustomCreativeDetails,
     Html5CreativeDetails,
     ImageCreativeDetails,
@@ -857,9 +898,6 @@ from google.ads.admanager_v1.types.device_manufacturer_service import (
     ListDeviceManufacturersResponse,
 )
 from google.ads.admanager_v1.types.discount_type_enum import DiscountTypeEnum
-from google.ads.admanager_v1.types.early_ad_break_notification_enums import (
-    AdBreakStateEnum,
-)
 from google.ads.admanager_v1.types.entity_signals_mapping_messages import (
     EntitySignalsMapping,
 )
@@ -875,6 +913,24 @@ from google.ads.admanager_v1.types.entity_signals_mapping_service import (
     UpdateEntitySignalsMappingRequest,
 )
 from google.ads.admanager_v1.types.environment_type_enum import EnvironmentTypeEnum
+from google.ads.admanager_v1.types.exchange_advertiser_enums import (
+    ExchangeAdvertiserStatusEnum,
+)
+from google.ads.admanager_v1.types.exchange_advertiser_messages import (
+    ExchangeAdvertiser,
+)
+from google.ads.admanager_v1.types.exchange_advertiser_service import (
+    GetExchangeAdvertiserRequest,
+    ListExchangeAdvertisersRequest,
+    ListExchangeAdvertisersResponse,
+)
+from google.ads.admanager_v1.types.exchange_brand_enums import ExchangeBrandStatusEnum
+from google.ads.admanager_v1.types.exchange_brand_messages import ExchangeBrand
+from google.ads.admanager_v1.types.exchange_brand_service import (
+    GetExchangeBrandRequest,
+    ListExchangeBrandsRequest,
+    ListExchangeBrandsResponse,
+)
 from google.ads.admanager_v1.types.exchange_syndication_product_enum import (
     ExchangeSyndicationProductEnum,
 )
@@ -1022,12 +1078,8 @@ from google.ads.admanager_v1.types.line_item_service import (
     BatchPauseLineItemsResponse,
     BatchReleaseLineItemsRequest,
     BatchReleaseLineItemsResponse,
-    BatchReserveAndOverbookLineItemsRequest,
-    BatchReserveAndOverbookLineItemsResponse,
     BatchReserveLineItemsRequest,
     BatchReserveLineItemsResponse,
-    BatchResumeAndOverbookLineItemsRequest,
-    BatchResumeAndOverbookLineItemsResponse,
     BatchResumeLineItemsRequest,
     BatchResumeLineItemsResponse,
     BatchUnarchiveLineItemsRequest,
@@ -1064,7 +1116,6 @@ from google.ads.admanager_v1.types.live_stream_event_enums import (
     LiveStreamEventStreamingFormatEnum,
     SlateStatusEnum,
 )
-from google.ads.admanager_v1.types.live_stream_event_messages import LiveStreamEvent
 from google.ads.admanager_v1.types.live_stream_messages import (
     AuxiliaryAdSettings,
     DashBridge,
@@ -1187,8 +1238,6 @@ from google.ads.admanager_v1.types.operating_system_version_service import (
 from google.ads.admanager_v1.types.order_enums import OrderStatusEnum
 from google.ads.admanager_v1.types.order_messages import Order
 from google.ads.admanager_v1.types.order_service import (
-    BatchApproveAndOverbookOrdersRequest,
-    BatchApproveAndOverbookOrdersResponse,
     BatchApproveOrdersRequest,
     BatchApproveOrdersResponse,
     BatchApproveOrdersWithoutReservationRequest,
@@ -1205,16 +1254,12 @@ from google.ads.admanager_v1.types.order_service import (
     BatchDisapproveOrdersWithoutReservationChangesResponse,
     BatchPauseOrdersRequest,
     BatchPauseOrdersResponse,
-    BatchResumeAndOverbookOrdersRequest,
-    BatchResumeAndOverbookOrdersResponse,
     BatchResumeOrdersRequest,
     BatchResumeOrdersResponse,
     BatchRetractOrdersRequest,
     BatchRetractOrdersResponse,
     BatchRetractOrdersWithoutReservationChangesRequest,
     BatchRetractOrdersWithoutReservationChangesResponse,
-    BatchSubmitOrdersForApprovalAndOverbookRequest,
-    BatchSubmitOrdersForApprovalAndOverbookResponse,
     BatchSubmitOrdersForApprovalRequest,
     BatchSubmitOrdersForApprovalResponse,
     BatchSubmitOrdersForApprovalWithoutReservationChangesRequest,
@@ -1260,6 +1305,39 @@ from google.ads.admanager_v1.types.placement_service import (
     ListPlacementsResponse,
     UpdatePlacementRequest,
 )
+from google.ads.admanager_v1.types.pricing_rule_cpm_threshold_type_enum import (
+    PricingRuleCpmThresholdTypeEnum,
+)
+from google.ads.admanager_v1.types.pricing_rule_enums import (
+    PricingRuleCreativeFormatEnum,
+    PricingRuleGoogleDemandTypeEnum,
+    PricingRuleSkipSelectTypeEnum,
+)
+from google.ads.admanager_v1.types.pricing_rule_messages import (
+    PricingRule,
+    PricingRuleCandidateSelector,
+    PricingRuleCategorySelector,
+    PricingRuleCreativeFormatSelector,
+    PricingRuleDemandChannelBidderSet,
+    PricingRuleDemandSelector,
+    PricingRuleDurationSelector,
+    PricingRuleSizeSelector,
+    PricingRuleSkippabilitySelector,
+    PricingSubrule,
+)
+from google.ads.admanager_v1.types.pricing_rule_service import (
+    BatchActivatePricingRulesRequest,
+    BatchActivatePricingRulesResponse,
+    BatchDeactivatePricingRulesRequest,
+    BatchDeactivatePricingRulesResponse,
+    BatchEnableTargetCpmPricingRulesRequest,
+    BatchEnableTargetCpmPricingRulesResponse,
+    CreatePricingRuleRequest,
+    GetPricingRuleRequest,
+    ListPricingRulesRequest,
+    ListPricingRulesResponse,
+    UpdatePricingRuleRequest,
+)
 from google.ads.admanager_v1.types.private_auction_deal_messages import (
     PrivateAuctionDeal,
 )
@@ -1287,6 +1365,9 @@ from google.ads.admanager_v1.types.programmatic_buyer_service import (
     ListProgrammaticBuyersRequest,
     ListProgrammaticBuyersResponse,
 )
+from google.ads.admanager_v1.types.programmatic_creative_source_enum import (
+    ProgrammaticCreativeSourceEnum,
+)
 from google.ads.admanager_v1.types.proposal_enums import (
     BuyerRfpTypeEnum,
     ProposalCompanyAssociationTypeEnum,
@@ -1294,12 +1375,46 @@ from google.ads.admanager_v1.types.proposal_enums import (
 from google.ads.admanager_v1.types.proposal_environment_type_enum import (
     ProposalEnvironmentTypeEnum,
 )
+from google.ads.admanager_v1.types.proposal_line_item_enums import (
+    ProposalLineItemReservationStatusEnum,
+)
+from google.ads.admanager_v1.types.proposal_line_item_messages import (
+    ProposalLineItem,
+    ProposalLineItemMakegoodInfo,
+    ProposalLineItemStats,
+)
+from google.ads.admanager_v1.types.proposal_line_item_service import (
+    BatchArchiveProposalLineItemsRequest,
+    BatchArchiveProposalLineItemsResponse,
+    BatchCreateProposalLineItemsRequest,
+    BatchCreateProposalLineItemsResponse,
+    BatchPauseProposalLineItemsRequest,
+    BatchPauseProposalLineItemsResponse,
+    BatchReleaseProposalLineItemsRequest,
+    BatchReleaseProposalLineItemsResponse,
+    BatchReserveProposalLineItemsRequest,
+    BatchReserveProposalLineItemsResponse,
+    BatchResumeProposalLineItemsRequest,
+    BatchResumeProposalLineItemsResponse,
+    BatchUnarchiveProposalLineItemsRequest,
+    BatchUnarchiveProposalLineItemsResponse,
+    BatchUpdateProposalLineItemsRequest,
+    BatchUpdateProposalLineItemsResponse,
+    CreateProposalLineItemRequest,
+    GetProposalLineItemRequest,
+    ListProposalLineItemsRequest,
+    ListProposalLineItemsResponse,
+    UpdateProposalLineItemRequest,
+)
 from google.ads.admanager_v1.types.proposal_messages import (
     BuyerRfp,
     MarketplaceComment,
     Proposal,
     ProposalCompanyAssociation,
     ProposalMarketplaceInfo,
+)
+from google.ads.admanager_v1.types.proposal_negotiation_role_enum import (
+    ProposalNegotiationRoleEnum,
 )
 from google.ads.admanager_v1.types.proposal_negotiation_status_enum import (
     ProposalNegotiationStatusEnum,
@@ -1388,8 +1503,11 @@ from google.ads.admanager_v1.types.role_service import (
     ListRolesRequest,
     ListRolesResponse,
 )
+from google.ads.admanager_v1.types.rule_status_enum import RuleStatusEnum
 from google.ads.admanager_v1.types.site_enums import (
     SiteApprovalStatusEnum,
+    SiteDeactivationReasonEnum,
+    SiteDeactivationStatusEnum,
     SiteDisapprovalReasonEnum,
 )
 from google.ads.admanager_v1.types.site_messages import DisapprovalReason, Site
@@ -1632,7 +1750,8 @@ from google.ads.admanager_v1.types.yield_partner_service import (
 )
 
 __all__ = (
-    "AdBreakServiceClient",
+    "AdCategoryServiceClient",
+    "AdProductServiceClient",
     "AdReviewCenterAdServiceClient",
     "AdRuleServiceClient",
     "AdSpotServiceClient",
@@ -1641,6 +1760,7 @@ __all__ = (
     "AudienceSegmentCategoryServiceClient",
     "AudienceSegmentServiceClient",
     "BandwidthGroupServiceClient",
+    "BidderServiceClient",
     "BreakTemplateServiceClient",
     "BrowserLanguageServiceClient",
     "BrowserServiceClient",
@@ -1668,6 +1788,8 @@ __all__ = (
     "DeviceCategoryServiceClient",
     "DeviceManufacturerServiceClient",
     "EntitySignalsMappingServiceClient",
+    "ExchangeAdvertiserServiceClient",
+    "ExchangeBrandServiceClient",
     "ForecastAdjustmentServiceClient",
     "ForecastServiceClient",
     "GeoTargetServiceClient",
@@ -1688,9 +1810,11 @@ __all__ = (
     "OrderServiceClient",
     "PartnerServiceClient",
     "PlacementServiceClient",
+    "PricingRuleServiceClient",
     "PrivateAuctionDealServiceClient",
     "PrivateAuctionServiceClient",
     "ProgrammaticBuyerServiceClient",
+    "ProposalLineItemServiceClient",
     "ProposalServiceClient",
     "ReportServiceClient",
     "RichMediaAdsCompanyServiceClient",
@@ -1707,15 +1831,28 @@ __all__ = (
     "ViewabilityProviderServiceClient",
     "YieldGroupServiceClient",
     "YieldPartnerServiceClient",
-    "AdBreak",
     "AdBreakOptimizationTypeEnum",
-    "CreateAdBreakRequest",
-    "DeleteAdBreakRequest",
-    "GetAdBreakRequest",
-    "ListAdBreaksRequest",
-    "ListAdBreaksResponse",
-    "UpdateAdBreakRequest",
+    "AdCategoryTypeEnum",
     "AdCategory",
+    "GetAdCategoryRequest",
+    "ListAdCategoriesRequest",
+    "ListAdCategoriesResponse",
+    "AdProductInventoryTypeEnum",
+    "AdProductStatusEnum",
+    "AdProduct",
+    "BatchArchiveAdProductsRequest",
+    "BatchArchiveAdProductsResponse",
+    "BatchCreateAdProductsRequest",
+    "BatchCreateAdProductsResponse",
+    "BatchUnarchiveAdProductsRequest",
+    "BatchUnarchiveAdProductsResponse",
+    "BatchUpdateAdProductsRequest",
+    "BatchUpdateAdProductsResponse",
+    "CreateAdProductRequest",
+    "GetAdProductRequest",
+    "ListAdProductsRequest",
+    "ListAdProductsResponse",
+    "UpdateAdProductRequest",
     "AdReviewCenterAdStatusEnum",
     "ArcCreativeFormatEnum",
     "ManualAdReviewCenterAdStatusEnum",
@@ -1790,7 +1927,7 @@ __all__ = (
     "ListAdUnitsRequest",
     "ListAdUnitsResponse",
     "UpdateAdUnitRequest",
-    "AdManagerError",
+    "AdvertiserBrandSelector",
     "AllocationDeliveryProfile",
     "ApplicationApprovalStatusEnum",
     "ApplicationPlatformEnum",
@@ -1845,6 +1982,10 @@ __all__ = (
     "GetBandwidthGroupRequest",
     "ListBandwidthGroupsRequest",
     "ListBandwidthGroupsResponse",
+    "Bidder",
+    "GetBidderRequest",
+    "ListBiddersRequest",
+    "ListBiddersResponse",
     "BrandLiftPartnerEnum",
     "BreakTemplate",
     "BreakTemplateMember",
@@ -1865,6 +2006,7 @@ __all__ = (
     "GetBrowserRequest",
     "ListBrowsersRequest",
     "ListBrowsersResponse",
+    "BuyerTypeEnum",
     "AdMediaDeliveryConfig",
     "CdnConfig",
     "CdnSecurityPolicy",
@@ -1897,8 +2039,6 @@ __all__ = (
     "ChildPublisher",
     "BatchCreateChildPublishersRequest",
     "BatchCreateChildPublishersResponse",
-    "BatchRejectChildPublishersRequest",
-    "BatchRejectChildPublishersResponse",
     "BatchRenegotiateChildPublisherAgreementsRequest",
     "BatchRenegotiateChildPublisherAgreementsResponse",
     "BatchResendChildPublisherInvitationEmailsRequest",
@@ -1993,6 +2133,7 @@ __all__ = (
     "BuyerPlacementConfig",
     "ClickTrackingCreativeDetails",
     "Creative",
+    "CreativeTemplateVariableValue",
     "CustomCreativeDetails",
     "Html5CreativeDetails",
     "ImageCreativeDetails",
@@ -2191,7 +2332,6 @@ __all__ = (
     "ListDeviceManufacturersRequest",
     "ListDeviceManufacturersResponse",
     "DiscountTypeEnum",
-    "AdBreakStateEnum",
     "EntitySignalsMapping",
     "BatchCreateEntitySignalsMappingsRequest",
     "BatchCreateEntitySignalsMappingsResponse",
@@ -2203,6 +2343,16 @@ __all__ = (
     "ListEntitySignalsMappingsResponse",
     "UpdateEntitySignalsMappingRequest",
     "EnvironmentTypeEnum",
+    "ExchangeAdvertiserStatusEnum",
+    "ExchangeAdvertiser",
+    "GetExchangeAdvertiserRequest",
+    "ListExchangeAdvertisersRequest",
+    "ListExchangeAdvertisersResponse",
+    "ExchangeBrandStatusEnum",
+    "ExchangeBrand",
+    "GetExchangeBrandRequest",
+    "ListExchangeBrandsRequest",
+    "ListExchangeBrandsResponse",
     "ExchangeSyndicationProductEnum",
     "ExclusionScopeEnum",
     "ForecastAdjustmentStatusEnum",
@@ -2320,12 +2470,8 @@ __all__ = (
     "BatchPauseLineItemsResponse",
     "BatchReleaseLineItemsRequest",
     "BatchReleaseLineItemsResponse",
-    "BatchReserveAndOverbookLineItemsRequest",
-    "BatchReserveAndOverbookLineItemsResponse",
     "BatchReserveLineItemsRequest",
     "BatchReserveLineItemsResponse",
-    "BatchResumeAndOverbookLineItemsRequest",
-    "BatchResumeAndOverbookLineItemsResponse",
     "BatchResumeLineItemsRequest",
     "BatchResumeLineItemsResponse",
     "BatchUnarchiveLineItemsRequest",
@@ -2355,7 +2501,6 @@ __all__ = (
     "LiveStreamEventStatusEnum",
     "LiveStreamEventStreamingFormatEnum",
     "SlateStatusEnum",
-    "LiveStreamEvent",
     "AuxiliaryAdSettings",
     "DashBridge",
     "HlsSettings",
@@ -2445,8 +2590,6 @@ __all__ = (
     "ListOperatingSystemVersionsResponse",
     "OrderStatusEnum",
     "Order",
-    "BatchApproveAndOverbookOrdersRequest",
-    "BatchApproveAndOverbookOrdersResponse",
     "BatchApproveOrdersRequest",
     "BatchApproveOrdersResponse",
     "BatchApproveOrdersWithoutReservationRequest",
@@ -2463,16 +2606,12 @@ __all__ = (
     "BatchDisapproveOrdersWithoutReservationChangesResponse",
     "BatchPauseOrdersRequest",
     "BatchPauseOrdersResponse",
-    "BatchResumeAndOverbookOrdersRequest",
-    "BatchResumeAndOverbookOrdersResponse",
     "BatchResumeOrdersRequest",
     "BatchResumeOrdersResponse",
     "BatchRetractOrdersRequest",
     "BatchRetractOrdersResponse",
     "BatchRetractOrdersWithoutReservationChangesRequest",
     "BatchRetractOrdersWithoutReservationChangesResponse",
-    "BatchSubmitOrdersForApprovalAndOverbookRequest",
-    "BatchSubmitOrdersForApprovalAndOverbookResponse",
     "BatchSubmitOrdersForApprovalRequest",
     "BatchSubmitOrdersForApprovalResponse",
     "BatchSubmitOrdersForApprovalWithoutReservationChangesRequest",
@@ -2511,6 +2650,31 @@ __all__ = (
     "ListPlacementsRequest",
     "ListPlacementsResponse",
     "UpdatePlacementRequest",
+    "PricingRuleCpmThresholdTypeEnum",
+    "PricingRuleCreativeFormatEnum",
+    "PricingRuleGoogleDemandTypeEnum",
+    "PricingRuleSkipSelectTypeEnum",
+    "PricingRule",
+    "PricingRuleCandidateSelector",
+    "PricingRuleCategorySelector",
+    "PricingRuleCreativeFormatSelector",
+    "PricingRuleDemandChannelBidderSet",
+    "PricingRuleDemandSelector",
+    "PricingRuleDurationSelector",
+    "PricingRuleSizeSelector",
+    "PricingRuleSkippabilitySelector",
+    "PricingSubrule",
+    "BatchActivatePricingRulesRequest",
+    "BatchActivatePricingRulesResponse",
+    "BatchDeactivatePricingRulesRequest",
+    "BatchDeactivatePricingRulesResponse",
+    "BatchEnableTargetCpmPricingRulesRequest",
+    "BatchEnableTargetCpmPricingRulesResponse",
+    "CreatePricingRuleRequest",
+    "GetPricingRuleRequest",
+    "ListPricingRulesRequest",
+    "ListPricingRulesResponse",
+    "UpdatePricingRuleRequest",
     "PrivateAuctionDeal",
     "CreatePrivateAuctionDealRequest",
     "GetPrivateAuctionDealRequest",
@@ -2528,14 +2692,41 @@ __all__ = (
     "GetProgrammaticBuyerRequest",
     "ListProgrammaticBuyersRequest",
     "ListProgrammaticBuyersResponse",
+    "ProgrammaticCreativeSourceEnum",
     "BuyerRfpTypeEnum",
     "ProposalCompanyAssociationTypeEnum",
     "ProposalEnvironmentTypeEnum",
+    "ProposalLineItemReservationStatusEnum",
+    "ProposalLineItem",
+    "ProposalLineItemMakegoodInfo",
+    "ProposalLineItemStats",
+    "BatchArchiveProposalLineItemsRequest",
+    "BatchArchiveProposalLineItemsResponse",
+    "BatchCreateProposalLineItemsRequest",
+    "BatchCreateProposalLineItemsResponse",
+    "BatchPauseProposalLineItemsRequest",
+    "BatchPauseProposalLineItemsResponse",
+    "BatchReleaseProposalLineItemsRequest",
+    "BatchReleaseProposalLineItemsResponse",
+    "BatchReserveProposalLineItemsRequest",
+    "BatchReserveProposalLineItemsResponse",
+    "BatchResumeProposalLineItemsRequest",
+    "BatchResumeProposalLineItemsResponse",
+    "BatchUnarchiveProposalLineItemsRequest",
+    "BatchUnarchiveProposalLineItemsResponse",
+    "BatchUpdateProposalLineItemsRequest",
+    "BatchUpdateProposalLineItemsResponse",
+    "CreateProposalLineItemRequest",
+    "GetProposalLineItemRequest",
+    "ListProposalLineItemsRequest",
+    "ListProposalLineItemsResponse",
+    "UpdateProposalLineItemRequest",
     "BuyerRfp",
     "MarketplaceComment",
     "Proposal",
     "ProposalCompanyAssociation",
     "ProposalMarketplaceInfo",
+    "ProposalNegotiationRoleEnum",
     "ProposalNegotiationStatusEnum",
     "BatchArchiveProposalsRequest",
     "BatchArchiveProposalsResponse",
@@ -2602,7 +2793,10 @@ __all__ = (
     "GetRoleRequest",
     "ListRolesRequest",
     "ListRolesResponse",
+    "RuleStatusEnum",
     "SiteApprovalStatusEnum",
+    "SiteDeactivationReasonEnum",
+    "SiteDeactivationStatusEnum",
     "SiteDisapprovalReasonEnum",
     "DisapprovalReason",
     "Site",

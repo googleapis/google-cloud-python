@@ -2940,9 +2940,9 @@ def test_create_creative_wrapper_rest_call_success(request_type):
         "video_tracking_urls": [{"conversion_event": 1, "url": "url_value"}],
         "third_party_data_declaration": {
             "declaration_type": 1,
-            "third_party_companies": [
-                "third_party_companies_value1",
-                "third_party_companies_value2",
+            "rich_media_ads_companies": [
+                "rich_media_ads_companies_value1",
+                "rich_media_ads_companies_value2",
             ],
         },
         "ordering": 1,
@@ -3344,9 +3344,9 @@ def test_update_creative_wrapper_rest_call_success(request_type):
         "video_tracking_urls": [{"conversion_event": 1, "url": "url_value"}],
         "third_party_data_declaration": {
             "declaration_type": 1,
-            "third_party_companies": [
-                "third_party_companies_value1",
-                "third_party_companies_value2",
+            "rich_media_ads_companies": [
+                "rich_media_ads_companies_value1",
+                "rich_media_ads_companies_value2",
             ],
         },
         "ordering": 1,
@@ -4576,30 +4576,30 @@ def test_parse_network_path():
     assert expected == actual
 
 
-def test_third_party_company_path():
+def test_rich_media_ads_company_path():
     network_code = "whelk"
-    third_party_company = "octopus"
+    rich_media_ads_company = "octopus"
     expected = (
-        "networks/{network_code}/thirdPartyCompanies/{third_party_company}".format(
+        "networks/{network_code}/richMediaAdsCompanies/{rich_media_ads_company}".format(
             network_code=network_code,
-            third_party_company=third_party_company,
+            rich_media_ads_company=rich_media_ads_company,
         )
     )
-    actual = CreativeWrapperServiceClient.third_party_company_path(
-        network_code, third_party_company
+    actual = CreativeWrapperServiceClient.rich_media_ads_company_path(
+        network_code, rich_media_ads_company
     )
     assert expected == actual
 
 
-def test_parse_third_party_company_path():
+def test_parse_rich_media_ads_company_path():
     expected = {
         "network_code": "oyster",
-        "third_party_company": "nudibranch",
+        "rich_media_ads_company": "nudibranch",
     }
-    path = CreativeWrapperServiceClient.third_party_company_path(**expected)
+    path = CreativeWrapperServiceClient.rich_media_ads_company_path(**expected)
 
     # Check that the path construction is reversible.
-    actual = CreativeWrapperServiceClient.parse_third_party_company_path(path)
+    actual = CreativeWrapperServiceClient.parse_rich_media_ads_company_path(path)
     assert expected == actual
 
 

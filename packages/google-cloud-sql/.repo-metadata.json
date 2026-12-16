@@ -1,5 +1,5 @@
 {
-    "api_description": "Cloud SQL Admin API",
+    "api_description": "Cloud SQL Admin API.",
     "api_id": "sqladmin.googleapis.com",
     "api_shortname": "sqladmin",
     "client_documentation": "https://cloud.google.com/python/docs/reference/google-cloud-sql/latest",

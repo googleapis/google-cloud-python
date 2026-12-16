@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
 import http.client as http_client
+import json
 import os
 import threading
 from unittest import mock
@@ -23,7 +25,7 @@ import urllib3  # type: ignore
 import google.auth.credentials
 import google.auth.transport._mtls_helper
 import google.auth.transport.urllib3
-from google.auth import environment_vars, exceptions
+from google.auth import _helpers, crypt, environment_vars, exceptions, jwt
 from google.oauth2 import service_account
 from tests.transport import compliance
 
@@ -190,6 +192,91 @@ class TestAuthorizedHttp(object):
         authed_http.credentials._create_self_signed_jwt.assert_called_once_with(
             "https://{}/".format(default_host)
         )
+
+    def test_authorized_http_non_default_universe_domain_without_default_host(self):
+        """AuthorizedHttp derives JWT audience from URL if default_host is unset."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        response = ResponseStub()
+        http = HttpStub([response])
+        http.request = mock.Mock(
+            return_value=ResponseStub(
+                data=json.dumps({"access_token": "token", "expires_in": 3600}).encode(
+                    "utf-8"
+                )
+            )
+        )
+
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(
+            credentials, http=http
+        )
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        result = authed_http.urlopen("GET", target_url)
+
+        assert result == response
+        http.request.assert_not_called()
+        assert len(http.requests) == 1
+        auth_header = http.requests[0][3]["authorization"]
+        assert auth_header.startswith("Bearer ")
+        payload = jwt.decode(auth_header.split(" ", 1)[1], pytest.public_cert_bytes)
+        assert payload["aud"] == "https://storage.universe.foo/"
+
+    def test_authorized_http_non_default_universe_domain_401_retries_with_fresh_jwt(
+        self,
+    ):
+        """AuthorizedHttp refreshes URL-derived JWT on 401 without raising RefreshError."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        unauthorized = ResponseStub(status=http_client.UNAUTHORIZED)
+        ok_response = ResponseStub(status=http_client.OK)
+        http = HttpStub([unauthorized, ok_response])
+        http.request = mock.Mock(
+            return_value=ResponseStub(
+                data=json.dumps({"access_token": "token", "expires_in": 3600}).encode(
+                    "utf-8"
+                )
+            )
+        )
+
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=30)]
+        original_urlopen = http.urlopen
+
+        def urlopen_and_tick(*args, **kwargs):
+            resp = original_urlopen(*args, **kwargs)
+            current_time[0] = real_now
+            return resp
+
+        http.urlopen = urlopen_and_tick
+
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(
+            credentials, http=http
+        )
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        with mock.patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]):
+            result = authed_http.urlopen("GET", target_url)
+
+        assert result == ok_response
+        http.request.assert_not_called()
+        assert len(http.requests) == 2
+        first_token = http.requests[0][3]["authorization"].split(" ", 1)[1]
+        second_token = http.requests[1][3]["authorization"].split(" ", 1)[1]
+        assert first_token != second_token
+        first_payload = jwt.decode(first_token, pytest.public_cert_bytes)
+        second_payload = jwt.decode(second_token, pytest.public_cert_bytes)
+        assert first_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["iat"] > first_payload["iat"]
 
     def test_proxies(self):
         http = mock.create_autospec(urllib3.PoolManager)

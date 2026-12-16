@@ -21,8 +21,8 @@ In order to add a feature:
 - The feature must be documented in both the API and narrative
   documentation.
 
-- The feature must work fully on the following CPython versions:
-  3.10, 3.11, 3.12, 3.13 and 3.14 on both UNIX and Windows.
+- The feature must work fully on all supported CPython versions on both
+  UNIX and Windows (see ``setup.py``).
 
 - The feature must not add unnecessary dependencies (where
   "unnecessary" is of course subjective, but new dependencies should
@@ -195,24 +195,10 @@ may cause problems creating links or rendering the description.
 Supported Python Versions
 *************************
 
-We support:
+See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/db-dtypes/setup.py>`_) or `PyPI <https://pypi.org/project/db-dtypes/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
--  `Python 3.10`_
--  `Python 3.11`_
--  `Python 3.12`_
--  `Python 3.13`_
--  `Python 3.14`_
-
-.. _Python 3.10: https://docs.python.org/3.10/
-.. _Python 3.11: https://docs.python.org/3.11/
-.. _Python 3.12: https://docs.python.org/3.12/
-.. _Python 3.13: https://docs.python.org/3.13/
-.. _Python 3.14: https://docs.python.org/3.14/
-
-
-Supported versions can be found in our ``noxfile.py`` `config`_.
-
-.. _config: https://github.com/googleapis/google-cloud-python/blob/main/packages/db-dtypes/noxfile.py
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 
 

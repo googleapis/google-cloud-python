@@ -1331,7 +1331,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Args:
                 request (~.storageinsights.CreateReportConfigRequest):
-                    The request object. Message for creating a ReportConfig
+                    The request object. Request message for
+                [``CreateReportConfig``][google.cloud.storageinsights.v1.StorageInsights.CreateReportConfig]
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1342,12 +1343,11 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Returns:
                 ~.storageinsights.ReportConfig:
-                    Message describing ReportConfig
-                object. ReportConfig is the
-                configuration to generate reports. See
-                https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-config-rest
-                for more details on how to set various
-                fields. Next ID: 12
+                    Message describing the ``ReportConfig`` object.
+                ``ReportConfig`` is the configuration used to generate
+                inventory reports. For information about how to set
+                various fields, see `Create an inventory report
+                configuration <https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-report-config>`__.
 
             """
 
@@ -1632,7 +1632,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Args:
                 request (~.storageinsights.DeleteReportConfigRequest):
-                    The request object. Message for deleting a ReportConfig
+                    The request object. Request message for
+                [``DeleteReportConfig``][google.cloud.storageinsights.v1.StorageInsights.DeleteReportConfig]
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1888,7 +1889,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Args:
                 request (~.storageinsights.GetReportConfigRequest):
-                    The request object. Message for getting a ReportConfig
+                    The request object. Request message for
+                [``GetReportConfig``][google.cloud.storageinsights.v1.StorageInsights.GetReportConfig]
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -1899,12 +1901,11 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Returns:
                 ~.storageinsights.ReportConfig:
-                    Message describing ReportConfig
-                object. ReportConfig is the
-                configuration to generate reports. See
-                https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-config-rest
-                for more details on how to set various
-                fields. Next ID: 12
+                    Message describing the ``ReportConfig`` object.
+                ``ReportConfig`` is the configuration used to generate
+                inventory reports. For information about how to set
+                various fields, see `Create an inventory report
+                configuration <https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-report-config>`__.
 
             """
 
@@ -2039,7 +2040,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Args:
                 request (~.storageinsights.GetReportDetailRequest):
-                    The request object. Message for getting a ReportDetail
+                    The request object. Request message for
+                [``GetReportDetail``][google.cloud.storageinsights.v1.StorageInsights.GetReportDetail].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2050,10 +2052,9 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Returns:
                 ~.storageinsights.ReportDetail:
-                    Message describing ReportDetail
-                object. ReportDetail represents metadata
-                of generated reports for a ReportConfig.
-                Next ID: 10
+                    Message describing the ``ReportDetail`` object.
+                ``ReportDetail`` represents the metadata of the
+                generated inventory report for a report configuration.
 
             """
 
@@ -2501,8 +2502,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Returns:
                 ~.storageinsights.ListReportConfigsResponse:
-                    Message for response to listing
-                ReportConfigs
+                    Response message for
+                [``ListReportConfigs``][google.cloud.storageinsights.v1.StorageInsights.ListReportConfigs]
 
             """
 
@@ -2640,8 +2641,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Args:
                 request (~.storageinsights.ListReportDetailsRequest):
-                    The request object. Message for requesting list of
-                ReportDetails
+                    The request object. Request message for
+                [``ListReportDetails``][google.cloud.storageinsights.v1.StorageInsights.ListReportDetails].
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -2652,8 +2653,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Returns:
                 ~.storageinsights.ListReportDetailsResponse:
-                    Message for response to listing
-                ReportDetails
+                    Response message for
+                [``ListReportDetails``][google.cloud.storageinsights.v1.StorageInsights.ListReportDetails].
 
             """
 
@@ -3091,7 +3092,8 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Args:
                 request (~.storageinsights.UpdateReportConfigRequest):
-                    The request object. Message for updating a ReportConfig
+                    The request object. Request message for
+                [``UpdateReportConfig``][google.cloud.storageinsights.v1.StorageInsights.UpdateReportConfig]
                 retry (google.api_core.retry.Retry): Designation of what errors, if any,
                     should be retried.
                 timeout (float): The timeout for this request.
@@ -3102,12 +3104,11 @@ class StorageInsightsRestTransport(_BaseStorageInsightsRestTransport):
 
             Returns:
                 ~.storageinsights.ReportConfig:
-                    Message describing ReportConfig
-                object. ReportConfig is the
-                configuration to generate reports. See
-                https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-config-rest
-                for more details on how to set various
-                fields. Next ID: 12
+                    Message describing the ``ReportConfig`` object.
+                ``ReportConfig`` is the configuration used to generate
+                inventory reports. For information about how to set
+                various fields, see `Create an inventory report
+                configuration <https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-report-config>`__.
 
             """
 

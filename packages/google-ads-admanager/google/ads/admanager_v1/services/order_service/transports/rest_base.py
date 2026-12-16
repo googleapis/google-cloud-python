@@ -88,23 +88,6 @@ class _BaseOrderServiceRestTransport(OrderServiceTransport):
             api_audience=api_audience,
         )
 
-    class _BaseBatchApproveAndOverbookOrders:
-        def __hash__(self):  # pragma: NO COVER
-            return NotImplementedError("__hash__ must be implemented.")
-
-        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
-
-        @staticmethod
-        def _get_http_options():
-            http_options: List[Dict[str, str]] = [
-                {
-                    "method": "post",
-                    "uri": "/v1/{parent=networks/*}/orders:batchApproveAndOverbook",
-                    "body": "*",
-                },
-            ]
-            return http_options
-
     class _BaseBatchApproveOrders:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -241,23 +224,6 @@ class _BaseOrderServiceRestTransport(OrderServiceTransport):
             ]
             return http_options
 
-    class _BaseBatchResumeAndOverbookOrders:
-        def __hash__(self):  # pragma: NO COVER
-            return NotImplementedError("__hash__ must be implemented.")
-
-        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
-
-        @staticmethod
-        def _get_http_options():
-            http_options: List[Dict[str, str]] = [
-                {
-                    "method": "post",
-                    "uri": "/v1/{parent=networks/*}/orders:batchResumeAndOverbook",
-                    "body": "*",
-                },
-            ]
-            return http_options
-
     class _BaseBatchResumeOrders:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -321,23 +287,6 @@ class _BaseOrderServiceRestTransport(OrderServiceTransport):
                 {
                     "method": "post",
                     "uri": "/v1/{parent=networks/*}/orders:batchSubmitForApproval",
-                    "body": "*",
-                },
-            ]
-            return http_options
-
-    class _BaseBatchSubmitOrdersForApprovalAndOverbook:
-        def __hash__(self):  # pragma: NO COVER
-            return NotImplementedError("__hash__ must be implemented.")
-
-        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
-
-        @staticmethod
-        def _get_http_options():
-            http_options: List[Dict[str, str]] = [
-                {
-                    "method": "post",
-                    "uri": "/v1/{parent=networks/*}/orders:batchSubmitForApprovalAndOverbook",
                     "body": "*",
                 },
             ]

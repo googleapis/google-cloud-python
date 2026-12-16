@@ -59,7 +59,7 @@ from google.ads.admanager_v1.services.user_service import (
     pagers,
     transports,
 )
-from google.ads.admanager_v1.types import user_messages, user_service
+from google.ads.admanager_v1.types import team_enums, user_messages, user_service
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
@@ -2479,7 +2479,6 @@ def test_get_user_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = user_messages.User(
             name="name_value",
-            user_id=747,
             display_name="display_name_value",
             email="email_value",
             role="role_value",
@@ -2504,7 +2503,6 @@ def test_get_user_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, user_messages.User)
     assert response.name == "name_value"
-    assert response.user_id == 747
     assert response.display_name == "display_name_value"
     assert response.email == "email_value"
     assert response.role == "role_value"
@@ -2744,7 +2742,6 @@ def test_create_user_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["user"] = {
         "name": "name_value",
-        "user_id": 747,
         "display_name": "display_name_value",
         "email": "email_value",
         "role": "role_value",
@@ -2752,6 +2749,7 @@ def test_create_user_rest_call_success(request_type):
         "external_id": "external_id_value",
         "service_account": True,
         "orders_ui_local_time_zone": "orders_ui_local_time_zone_value",
+        "team_associations": [{"team": "team_value", "overridden_team_access_type": 1}],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -2827,7 +2825,6 @@ def test_create_user_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = user_messages.User(
             name="name_value",
-            user_id=747,
             display_name="display_name_value",
             email="email_value",
             role="role_value",
@@ -2852,7 +2849,6 @@ def test_create_user_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, user_messages.User)
     assert response.name == "name_value"
-    assert response.user_id == 747
     assert response.display_name == "display_name_value"
     assert response.email == "email_value"
     assert response.role == "role_value"
@@ -3363,7 +3359,6 @@ def test_update_user_rest_call_success(request_type):
     request_init = {"user": {"name": "networks/sample1/users/sample2"}}
     request_init["user"] = {
         "name": "networks/sample1/users/sample2",
-        "user_id": 747,
         "display_name": "display_name_value",
         "email": "email_value",
         "role": "role_value",
@@ -3371,6 +3366,7 @@ def test_update_user_rest_call_success(request_type):
         "external_id": "external_id_value",
         "service_account": True,
         "orders_ui_local_time_zone": "orders_ui_local_time_zone_value",
+        "team_associations": [{"team": "team_value", "overridden_team_access_type": 1}],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -3446,7 +3442,6 @@ def test_update_user_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = user_messages.User(
             name="name_value",
-            user_id=747,
             display_name="display_name_value",
             email="email_value",
             role="role_value",
@@ -3471,7 +3466,6 @@ def test_update_user_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, user_messages.User)
     assert response.name == "name_value"
-    assert response.user_id == 747
     assert response.display_name == "display_name_value"
     assert response.email == "email_value"
     assert response.role == "role_value"
@@ -4213,9 +4207,32 @@ def test_parse_role_path():
     assert expected == actual
 
 
-def test_user_path():
+def test_team_path():
     network_code = "cuttlefish"
-    user = "mussel"
+    team = "mussel"
+    expected = "networks/{network_code}/teams/{team}".format(
+        network_code=network_code,
+        team=team,
+    )
+    actual = UserServiceClient.team_path(network_code, team)
+    assert expected == actual
+
+
+def test_parse_team_path():
+    expected = {
+        "network_code": "winkle",
+        "team": "nautilus",
+    }
+    path = UserServiceClient.team_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = UserServiceClient.parse_team_path(path)
+    assert expected == actual
+
+
+def test_user_path():
+    network_code = "scallop"
+    user = "abalone"
     expected = "networks/{network_code}/users/{user}".format(
         network_code=network_code,
         user=user,
@@ -4226,8 +4243,8 @@ def test_user_path():
 
 def test_parse_user_path():
     expected = {
-        "network_code": "winkle",
-        "user": "nautilus",
+        "network_code": "squid",
+        "user": "clam",
     }
     path = UserServiceClient.user_path(**expected)
 
@@ -4237,7 +4254,7 @@ def test_parse_user_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "scallop"
+    billing_account = "whelk"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -4247,7 +4264,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "abalone",
+        "billing_account": "octopus",
     }
     path = UserServiceClient.common_billing_account_path(**expected)
 
@@ -4257,7 +4274,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "squid"
+    folder = "oyster"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -4267,7 +4284,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "clam",
+        "folder": "nudibranch",
     }
     path = UserServiceClient.common_folder_path(**expected)
 
@@ -4277,7 +4294,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "whelk"
+    organization = "cuttlefish"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -4287,7 +4304,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "octopus",
+        "organization": "mussel",
     }
     path = UserServiceClient.common_organization_path(**expected)
 
@@ -4297,7 +4314,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "oyster"
+    project = "winkle"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -4307,7 +4324,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nudibranch",
+        "project": "nautilus",
     }
     path = UserServiceClient.common_project_path(**expected)
 
@@ -4317,8 +4334,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "cuttlefish"
-    location = "mussel"
+    project = "scallop"
+    location = "abalone"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -4329,8 +4346,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "winkle",
-        "location": "nautilus",
+        "project": "squid",
+        "location": "clam",
     }
     path = UserServiceClient.common_location_path(**expected)
 

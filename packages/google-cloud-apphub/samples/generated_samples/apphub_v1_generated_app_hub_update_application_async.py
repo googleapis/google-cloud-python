@@ -40,7 +40,7 @@ async def sample_update_application():
 
     # Initialize request argument(s)
     application = apphub_v1.Application()
-    application.scope.type_ = "GLOBAL"
+    application.scope.type_ = "MULTI_REGIONAL"
 
     request = apphub_v1.UpdateApplicationRequest(
         application=application,

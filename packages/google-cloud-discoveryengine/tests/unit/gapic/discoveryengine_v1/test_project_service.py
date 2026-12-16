@@ -63,7 +63,7 @@ from google.cloud.discoveryengine_v1.services.project_service import (
     ProjectServiceClient,
     transports,
 )
-from google.cloud.discoveryengine_v1.types import project, project_service
+from google.cloud.discoveryengine_v1.types import common, project, project_service
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",

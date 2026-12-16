@@ -193,6 +193,25 @@ class AdUnitServiceClient(metaclass=AdUnitServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def application_path(
+        network_code: str,
+        application: str,
+    ) -> str:
+        """Returns a fully-qualified application string."""
+        return "networks/{network_code}/applications/{application}".format(
+            network_code=network_code,
+            application=application,
+        )
+
+    @staticmethod
+    def parse_application_path(path: str) -> Dict[str, str]:
+        """Parses a application path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/applications/(?P<application>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def label_path(
         network_code: str,
         label: str,

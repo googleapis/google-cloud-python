@@ -75,6 +75,7 @@ from google.ads.admanager_v1.types import (
     custom_pacing_goal_unit_enum,
     date_range,
     dayparting_time_zone_enum,
+    deal_buyer_permission_type_enum,
     delivery_enums,
     delivery_indicator,
     discount_type_enum,
@@ -97,6 +98,10 @@ from google.ads.admanager_v1.types import (
     line_item_stats,
     nielsen_ctv_pacing_enum,
     pacing_device_categorization_enum,
+    programmatic_creative_source_enum,
+    proposal_line_item_enums,
+    proposal_line_item_messages,
+    proposal_negotiation_role_enum,
     reach_partner_enum,
     request_platform_enum,
     size,
@@ -3095,9 +3100,57 @@ def test_parse_placement_path():
     assert expected == actual
 
 
-def test_taxonomy_category_path():
+def test_proposal_path():
     network_code = "cuttlefish"
-    taxonomy_category = "mussel"
+    proposal = "mussel"
+    expected = "networks/{network_code}/proposals/{proposal}".format(
+        network_code=network_code,
+        proposal=proposal,
+    )
+    actual = ForecastServiceClient.proposal_path(network_code, proposal)
+    assert expected == actual
+
+
+def test_parse_proposal_path():
+    expected = {
+        "network_code": "winkle",
+        "proposal": "nautilus",
+    }
+    path = ForecastServiceClient.proposal_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ForecastServiceClient.parse_proposal_path(path)
+    assert expected == actual
+
+
+def test_proposal_line_item_path():
+    network_code = "scallop"
+    proposal_line_item = "abalone"
+    expected = "networks/{network_code}/proposalLineItems/{proposal_line_item}".format(
+        network_code=network_code,
+        proposal_line_item=proposal_line_item,
+    )
+    actual = ForecastServiceClient.proposal_line_item_path(
+        network_code, proposal_line_item
+    )
+    assert expected == actual
+
+
+def test_parse_proposal_line_item_path():
+    expected = {
+        "network_code": "squid",
+        "proposal_line_item": "clam",
+    }
+    path = ForecastServiceClient.proposal_line_item_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ForecastServiceClient.parse_proposal_line_item_path(path)
+    assert expected == actual
+
+
+def test_taxonomy_category_path():
+    network_code = "whelk"
+    taxonomy_category = "octopus"
     expected = "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
         network_code=network_code,
         taxonomy_category=taxonomy_category,
@@ -3110,8 +3163,8 @@ def test_taxonomy_category_path():
 
 def test_parse_taxonomy_category_path():
     expected = {
-        "network_code": "winkle",
-        "taxonomy_category": "nautilus",
+        "network_code": "oyster",
+        "taxonomy_category": "nudibranch",
     }
     path = ForecastServiceClient.taxonomy_category_path(**expected)
 
@@ -3121,7 +3174,7 @@ def test_parse_taxonomy_category_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "scallop"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -3131,7 +3184,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "abalone",
+        "billing_account": "mussel",
     }
     path = ForecastServiceClient.common_billing_account_path(**expected)
 
@@ -3141,7 +3194,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "squid"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -3151,7 +3204,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "clam",
+        "folder": "nautilus",
     }
     path = ForecastServiceClient.common_folder_path(**expected)
 
@@ -3161,7 +3214,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "whelk"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -3171,7 +3224,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "octopus",
+        "organization": "abalone",
     }
     path = ForecastServiceClient.common_organization_path(**expected)
 
@@ -3181,7 +3234,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "oyster"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -3191,7 +3244,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nudibranch",
+        "project": "clam",
     }
     path = ForecastServiceClient.common_project_path(**expected)
 
@@ -3201,8 +3254,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "cuttlefish"
-    location = "mussel"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -3213,8 +3266,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "winkle",
-        "location": "nautilus",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = ForecastServiceClient.common_location_path(**expected)
 

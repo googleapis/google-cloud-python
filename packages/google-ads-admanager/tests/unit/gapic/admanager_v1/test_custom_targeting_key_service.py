@@ -2656,7 +2656,6 @@ def test_get_custom_targeting_key_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = custom_targeting_key_messages.CustomTargetingKey(
             name="name_value",
-            custom_targeting_key_id=2451,
             ad_tag_name="ad_tag_name_value",
             display_name="display_name_value",
             type_=custom_targeting_key_enums.CustomTargetingKeyTypeEnum.CustomTargetingKeyType.PREDEFINED,
@@ -2679,7 +2678,6 @@ def test_get_custom_targeting_key_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, custom_targeting_key_messages.CustomTargetingKey)
     assert response.name == "name_value"
-    assert response.custom_targeting_key_id == 2451
     assert response.ad_tag_name == "ad_tag_name_value"
     assert response.display_name == "display_name_value"
     assert (
@@ -2956,7 +2954,6 @@ def test_create_custom_targeting_key_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["custom_targeting_key"] = {
         "name": "name_value",
-        "custom_targeting_key_id": 2451,
         "ad_tag_name": "ad_tag_name_value",
         "display_name": "display_name_value",
         "type_": 1,
@@ -3043,7 +3040,6 @@ def test_create_custom_targeting_key_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = custom_targeting_key_messages.CustomTargetingKey(
             name="name_value",
-            custom_targeting_key_id=2451,
             ad_tag_name="ad_tag_name_value",
             display_name="display_name_value",
             type_=custom_targeting_key_enums.CustomTargetingKeyTypeEnum.CustomTargetingKeyType.PREDEFINED,
@@ -3066,7 +3062,6 @@ def test_create_custom_targeting_key_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, custom_targeting_key_messages.CustomTargetingKey)
     assert response.name == "name_value"
-    assert response.custom_targeting_key_id == 2451
     assert response.ad_tag_name == "ad_tag_name_value"
     assert response.display_name == "display_name_value"
     assert (
@@ -3350,7 +3345,6 @@ def test_update_custom_targeting_key_rest_call_success(request_type):
     }
     request_init["custom_targeting_key"] = {
         "name": "networks/sample1/customTargetingKeys/sample2",
-        "custom_targeting_key_id": 2451,
         "ad_tag_name": "ad_tag_name_value",
         "display_name": "display_name_value",
         "type_": 1,
@@ -3437,7 +3431,6 @@ def test_update_custom_targeting_key_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = custom_targeting_key_messages.CustomTargetingKey(
             name="name_value",
-            custom_targeting_key_id=2451,
             ad_tag_name="ad_tag_name_value",
             display_name="display_name_value",
             type_=custom_targeting_key_enums.CustomTargetingKeyTypeEnum.CustomTargetingKeyType.PREDEFINED,
@@ -3460,7 +3453,6 @@ def test_update_custom_targeting_key_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, custom_targeting_key_messages.CustomTargetingKey)
     assert response.name == "name_value"
-    assert response.custom_targeting_key_id == 2451
     assert response.ad_tag_name == "ad_tag_name_value"
     assert response.display_name == "display_name_value"
     assert (

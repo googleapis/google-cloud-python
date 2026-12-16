@@ -657,7 +657,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> pagers.ListReportConfigsPager:
-        r"""Lists ReportConfigs in a given project and location.
+        r"""Lists the inventory report configurations in a given
+        project for a given location.
 
         .. code-block:: python
 
@@ -691,9 +692,7 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
                 The request object. Request message for
                 [``ListReportConfigs``][google.cloud.storageinsights.v1.StorageInsights.ListReportConfigs]
             parent (str):
-                Required. Parent value for
-                ListReportConfigsRequest
-
+                Required. Parent value for ``ListReportConfigsRequest``
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
@@ -707,11 +706,11 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Returns:
             google.cloud.storageinsights_v1.services.storage_insights.pagers.ListReportConfigsPager:
-                Message for response to listing
-                ReportConfigs
-                Iterating over this object will yield
-                results and resolve additional pages
-                automatically.
+                Response message for
+                   [ListReportConfigs][google.cloud.storageinsights.v1.StorageInsights.ListReportConfigs]
+
+                Iterating over this object will yield results and
+                resolve additional pages automatically.
 
         """
         # Create or coerce a protobuf request object.
@@ -780,7 +779,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> storageinsights.ReportConfig:
-        r"""Gets details of a single ReportConfig.
+        r"""Gets the inventory report configuration in a given
+        project for a given location.
 
         .. code-block:: python
 
@@ -810,7 +810,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Args:
             request (Union[google.cloud.storageinsights_v1.types.GetReportConfigRequest, dict]):
-                The request object. Message for getting a ReportConfig
+                The request object. Request message for
+                [``GetReportConfig``][google.cloud.storageinsights.v1.StorageInsights.GetReportConfig]
             name (str):
                 Required. Name of the resource
                 This corresponds to the ``name`` field
@@ -826,12 +827,11 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Returns:
             google.cloud.storageinsights_v1.types.ReportConfig:
-                Message describing ReportConfig
-                object. ReportConfig is the
-                configuration to generate reports. See
-                https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-config-rest
-                for more details on how to set various
-                fields. Next ID: 12
+                Message describing the ReportConfig object. ReportConfig is the
+                   configuration used to generate inventory reports. For
+                   information about how to set various fields, see
+                   [Create an inventory report
+                   configuration](https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-report-config).
 
         """
         # Create or coerce a protobuf request object.
@@ -892,8 +892,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> storageinsights.ReportConfig:
-        r"""Creates a new ReportConfig in a given project and
-        location.
+        r"""Creates a new inventory report configuration in a
+        given project for a given location.
 
         .. code-block:: python
 
@@ -923,7 +923,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Args:
             request (Union[google.cloud.storageinsights_v1.types.CreateReportConfigRequest, dict]):
-                The request object. Message for creating a ReportConfig
+                The request object. Request message for
+                [``CreateReportConfig``][google.cloud.storageinsights.v1.StorageInsights.CreateReportConfig]
             parent (str):
                 Required. Value for parent.
                 This corresponds to the ``parent`` field
@@ -944,12 +945,11 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Returns:
             google.cloud.storageinsights_v1.types.ReportConfig:
-                Message describing ReportConfig
-                object. ReportConfig is the
-                configuration to generate reports. See
-                https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-config-rest
-                for more details on how to set various
-                fields. Next ID: 12
+                Message describing the ReportConfig object. ReportConfig is the
+                   configuration used to generate inventory reports. For
+                   information about how to set various fields, see
+                   [Create an inventory report
+                   configuration](https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-report-config).
 
         """
         # Create or coerce a protobuf request object.
@@ -1012,7 +1012,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> storageinsights.ReportConfig:
-        r"""Updates the parameters of a single ReportConfig.
+        r"""Updates an existing inventory report configuration in
+        a given project for a given location.
 
         .. code-block:: python
 
@@ -1041,19 +1042,21 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Args:
             request (Union[google.cloud.storageinsights_v1.types.UpdateReportConfigRequest, dict]):
-                The request object. Message for updating a ReportConfig
+                The request object. Request message for
+                [``UpdateReportConfig``][google.cloud.storageinsights.v1.StorageInsights.UpdateReportConfig]
             report_config (google.cloud.storageinsights_v1.types.ReportConfig):
                 Required. The resource being updated
                 This corresponds to the ``report_config`` field
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
             update_mask (google.protobuf.field_mask_pb2.FieldMask):
-                Required. Field mask is used to specify the fields to be
-                overwritten in the ReportConfig resource by the update.
-                The fields specified in the update_mask are relative to
-                the resource, not the full request. A field will be
-                overwritten if it is in the mask. If the user does not
-                provide a mask then all fields will be overwritten.
+                Required. A mask specifying a list of fields to be
+                updated in the
+                [``ReportConfig``][StorageInsights.UpdateReportConfigRequest.ReportConfig]
+                resource. The fields specified in the ``update_mask``
+                are relative to the resource, not the full request. A
+                field is overwritten if it is in the mask. The
+                ``update_mask`` is required.
 
                 This corresponds to the ``update_mask`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1068,12 +1071,11 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Returns:
             google.cloud.storageinsights_v1.types.ReportConfig:
-                Message describing ReportConfig
-                object. ReportConfig is the
-                configuration to generate reports. See
-                https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-config-rest
-                for more details on how to set various
-                fields. Next ID: 12
+                Message describing the ReportConfig object. ReportConfig is the
+                   configuration used to generate inventory reports. For
+                   information about how to set various fields, see
+                   [Create an inventory report
+                   configuration](https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-report-config).
 
         """
         # Create or coerce a protobuf request object.
@@ -1137,7 +1139,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> None:
-        r"""Deletes a single ReportConfig.
+        r"""Deletes an existing inventory report configuration in
+        a given project for a given location.
 
         .. code-block:: python
 
@@ -1164,7 +1167,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Args:
             request (Union[google.cloud.storageinsights_v1.types.DeleteReportConfigRequest, dict]):
-                The request object. Message for deleting a ReportConfig
+                The request object. Request message for
+                [``DeleteReportConfig``][google.cloud.storageinsights.v1.StorageInsights.DeleteReportConfig]
             name (str):
                 Required. Name of the resource
                 This corresponds to the ``name`` field
@@ -1230,7 +1234,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> pagers.ListReportDetailsPager:
-        r"""Lists ReportDetails in a given project and location.
+        r"""Lists the inventory reports in a given project for a
+        given location.
 
         .. code-block:: python
 
@@ -1261,12 +1266,10 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Args:
             request (Union[google.cloud.storageinsights_v1.types.ListReportDetailsRequest, dict]):
-                The request object. Message for requesting list of
-                ReportDetails
+                The request object. Request message for
+                [``ListReportDetails``][google.cloud.storageinsights.v1.StorageInsights.ListReportDetails].
             parent (str):
-                Required. Parent value for
-                ListReportDetailsRequest
-
+                Required. Parent value for ``ListReportDetailsRequest``
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
@@ -1280,11 +1283,11 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Returns:
             google.cloud.storageinsights_v1.services.storage_insights.pagers.ListReportDetailsPager:
-                Message for response to listing
-                ReportDetails
-                Iterating over this object will yield
-                results and resolve additional pages
-                automatically.
+                Response message for
+                   [ListReportDetails][google.cloud.storageinsights.v1.StorageInsights.ListReportDetails].
+
+                Iterating over this object will yield results and
+                resolve additional pages automatically.
 
         """
         # Create or coerce a protobuf request object.
@@ -1353,7 +1356,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> storageinsights.ReportDetail:
-        r"""Gets details of a single ReportDetail.
+        r"""Gets an existing inventory report in a given project
+        for a given location.
 
         .. code-block:: python
 
@@ -1383,7 +1387,8 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Args:
             request (Union[google.cloud.storageinsights_v1.types.GetReportDetailRequest, dict]):
-                The request object. Message for getting a ReportDetail
+                The request object. Request message for
+                [``GetReportDetail``][google.cloud.storageinsights.v1.StorageInsights.GetReportDetail].
             name (str):
                 Required. Name of the resource
                 This corresponds to the ``name`` field
@@ -1399,10 +1404,9 @@ class StorageInsightsClient(metaclass=StorageInsightsClientMeta):
 
         Returns:
             google.cloud.storageinsights_v1.types.ReportDetail:
-                Message describing ReportDetail
-                object. ReportDetail represents metadata
-                of generated reports for a ReportConfig.
-                Next ID: 10
+                Message describing the ReportDetail object. ReportDetail represents the
+                   metadata of the generated inventory report for a
+                   report configuration.
 
         """
         # Create or coerce a protobuf request object.

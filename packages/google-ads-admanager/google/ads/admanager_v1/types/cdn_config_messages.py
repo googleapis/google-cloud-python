@@ -189,15 +189,19 @@ class CdnSecurityPolicy(proto.Message):
 
             This field is a member of `oneof`_ ``_media_playlist_origin_path_prefix``.
         keyset (str):
-            Optional. The name of the EdgeCacheKeyset on
-            the Media CDN config that will be used to
-            validate signed requests from DAI to ingest
-            content.
+            Optional. Deprecated: Cloud Media CDN is no
+            longer supported.
+            The name of the EdgeCacheKeyset on the Media CDN
+            config that will be used to validate signed
+            requests from DAI to ingest content.
 
             This field is a member of `oneof`_ ``_keyset``.
         signed_request_expiration_ttl (google.protobuf.duration_pb2.Duration):
-            Optional. The duration for which a request signed with a
-            short token will be valid. Only required if
+            Optional. Deprecated: Cloud Media CDN is no longer
+            supported.
+
+            The duration for which a request signed with a short token
+            will be valid. Only required if
             ``signedRequestMaximumExpirationTtl`` has been set in the
             Media CDN config.
 

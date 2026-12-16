@@ -268,6 +268,16 @@ class SpecMetadata(proto.Message):
         original_update_time (google.protobuf.timestamp_pb2.Timestamp):
             Required. Timestamp indicating when the spec
             was last updated at the source.
+        deployment_resource_uris (MutableSequence[str]):
+            Optional. The gateway-side URIs of
+            deployments that serve this spec. If provided,
+            the API Hub service creates links between this
+            spec and the deployments identified by these
+            URIs. URIs that don't match any known deployment
+            are ignored; a subsequent ingestion cycle that
+            includes the missing deployment will
+            re-establish the link. The maximum number of
+            URIs allowed is 100.
     """
 
     spec: common_fields.Spec = proto.Field(
@@ -288,6 +298,10 @@ class SpecMetadata(proto.Message):
         proto.MESSAGE,
         number=4,
         message=timestamp_pb2.Timestamp,
+    )
+    deployment_resource_uris: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=5,
     )
 
 

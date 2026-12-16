@@ -210,6 +210,26 @@ class AudienceSegmentServiceClient(metaclass=AudienceSegmentServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def audience_segment_category_path(
+        network_code: str,
+        audience_segment_category: str,
+    ) -> str:
+        """Returns a fully-qualified audience_segment_category string."""
+        return "networks/{network_code}/audienceSegmentCategories/{audience_segment_category}".format(
+            network_code=network_code,
+            audience_segment_category=audience_segment_category,
+        )
+
+    @staticmethod
+    def parse_audience_segment_category_path(path: str) -> Dict[str, str]:
+        """Parses a audience_segment_category path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/audienceSegmentCategories/(?P<audience_segment_category>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def cms_metadata_value_path(
         network_code: str,
         cms_metadata_value: str,

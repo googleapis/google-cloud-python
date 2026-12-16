@@ -18,6 +18,8 @@ from unittest import mock
 import uuid
 
 import google.auth
+from google.auth import compute_engine, exceptions, impersonated_credentials
+import google.auth.transport.requests
 import pytest
 
 from google.cloud import bigquery
@@ -25,12 +27,31 @@ from google.cloud import bigquery
 
 @pytest.fixture(scope="session", autouse=True)
 def client() -> bigquery.Client:
-    credentials, project = google.auth.default(
-        scopes=[
-            "https://www.googleapis.com/auth/drive",
-            "https://www.googleapis.com/auth/bigquery",
-        ]
-    )
+    scopes = [
+        "https://www.googleapis.com/auth/drive",
+        "https://www.googleapis.com/auth/bigquery",
+    ]
+    credentials, project = google.auth.default(scopes=scopes)
+    # GCE / Cloud Build metadata server ignores requested OAuth scopes and
+    # only mints cloud-platform tokens. Self-impersonate via IAM Credentials
+    # API so external Google Sheets samples receive the required Drive scope
+    # without using static service-account JSON keys.
+    if isinstance(credentials, compute_engine.Credentials):
+        request = google.auth.transport.requests.Request()
+        credentials.refresh(request)
+        impersonated = impersonated_credentials.Credentials(
+            source_credentials=credentials,
+            target_principal=credentials.service_account_email,
+            target_scopes=scopes,
+        )
+        try:
+            impersonated.refresh(request)
+        except exceptions.RefreshError:
+            # Fall back to default ADC if the attached SA lacks self-impersonation
+            # (roles/iam.serviceAccountTokenCreator); non-Sheets samples still run.
+            pass
+        else:
+            credentials = impersonated
     real_client = bigquery.Client(credentials=credentials, project=project)
     mock_client = mock.create_autospec(bigquery.Client)
     mock_client.return_value = real_client

@@ -17,8 +17,9 @@
 
 import os
 import time
+from collections.abc import Mapping
 from concurrent import futures
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from google.api_core.client_options import ClientOptions
 
@@ -37,6 +38,7 @@ def _get_base_ocr(
     mime_type: str,
     field_mask: Optional[str] = None,
     processor_version_id: Optional[str] = None,
+    client_options: Optional[Union[ClientOptions, Mapping[str, Any]]] = None,
 ) -> documentai.Document:
     r"""Returns `documentai.Document` from OCR processor.
 
@@ -55,6 +57,9 @@ def _get_base_ocr(
             Optional.  Specifies which fields to include in the `Document` output.
         processor_version_id (Optional[str]):
             Optional. Specifies the processor version to use.
+        client_options (Optional[Union[ClientOptions, Mapping[str, Any]]]):
+            Optional. Custom client options (such as ``universe_domain`` or
+            ``api_endpoint``) for ``DocumentProcessorServiceClient``.
 
     Returns:
         documentai.Document:
@@ -62,8 +67,8 @@ def _get_base_ocr(
 
     """
     client = documentai.DocumentProcessorServiceClient(
-        client_options=ClientOptions(
-            api_endpoint=f"{location}-documentai.googleapis.com"
+        client_options=gcs_utilities._get_documentai_client_options(
+            location=location, client_options=client_options
         ),
         client_info=gcs_utilities._get_client_info(),
     )

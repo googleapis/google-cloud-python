@@ -1104,7 +1104,11 @@ def test_data_object_search_service_client_create_channel_credentials_file(
             credentials=file_creds,
             credentials_file=None,
             quota_project_id=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/vectorsearch",
+                "https://www.googleapis.com/auth/vectorsearch.readonly",
+            ),
             scopes=None,
             default_host="vectorsearch.googleapis.com",
             ssl_credentials=None,
@@ -1139,6 +1143,7 @@ def test_search_data_objects(request_type, transport: str = "grpc"):
         # Designate an appropriate return value for the call.
         call.return_value = data_object_search_service.SearchDataObjectsResponse(
             next_page_token="next_page_token_value",
+            total_count=1196,
         )
         response = client.search_data_objects(request)
 
@@ -1151,6 +1156,7 @@ def test_search_data_objects(request_type, transport: str = "grpc"):
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchDataObjectsPager)
     assert response.next_page_token == "next_page_token_value"
+    assert response.total_count == 1196
 
 
 def test_search_data_objects_non_empty_request_with_auto_populated_field():
@@ -1293,6 +1299,7 @@ async def test_search_data_objects_async(request_type, transport: str = "grpc_as
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
             data_object_search_service.SearchDataObjectsResponse(
                 next_page_token="next_page_token_value",
+                total_count=1196,
             )
         )
         response = await client.search_data_objects(request)
@@ -1306,6 +1313,7 @@ async def test_search_data_objects_async(request_type, transport: str = "grpc_as
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchDataObjectsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
+    assert response.total_count == 1196
 
 
 def test_search_data_objects_field_headers():
@@ -3390,6 +3398,7 @@ async def test_search_data_objects_empty_call_grpc_asyncio():
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
             data_object_search_service.SearchDataObjectsResponse(
                 next_page_token="next_page_token_value",
+                total_count=1196,
             )
         )
         await client.search_data_objects(request=None)
@@ -3535,6 +3544,7 @@ def test_search_data_objects_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = data_object_search_service.SearchDataObjectsResponse(
             next_page_token="next_page_token_value",
+            total_count=1196,
         )
 
         # Wrap the value into a proper Response obj
@@ -3554,6 +3564,7 @@ def test_search_data_objects_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchDataObjectsPager)
     assert response.next_page_token == "next_page_token_value"
+    assert response.total_count == 1196
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -4587,7 +4598,11 @@ def test_data_object_search_service_base_transport_with_credentials_file():
         load_creds.assert_called_once_with(
             "credentials.json",
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/vectorsearch",
+                "https://www.googleapis.com/auth/vectorsearch.readonly",
+            ),
             quota_project_id="octopus",
         )
 
@@ -4613,7 +4628,11 @@ def test_data_object_search_service_auth_adc():
         DataObjectSearchServiceClient()
         adc.assert_called_once_with(
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/vectorsearch",
+                "https://www.googleapis.com/auth/vectorsearch.readonly",
+            ),
             quota_project_id=None,
         )
 
@@ -4633,7 +4652,11 @@ def test_data_object_search_service_transport_auth_adc(transport_class):
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
         adc.assert_called_once_with(
             scopes=["1", "2"],
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/vectorsearch",
+                "https://www.googleapis.com/auth/vectorsearch.readonly",
+            ),
             quota_project_id="octopus",
         )
 
@@ -4688,7 +4711,11 @@ def test_data_object_search_service_transport_create_channel(
             credentials=creds,
             credentials_file=None,
             quota_project_id="octopus",
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/vectorsearch",
+                "https://www.googleapis.com/auth/vectorsearch.readonly",
+            ),
             scopes=["1", "2"],
             default_host="vectorsearch.googleapis.com",
             ssl_credentials=None,

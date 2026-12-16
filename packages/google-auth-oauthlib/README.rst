@@ -29,13 +29,11 @@ The latest documentation is available at `google-auth-oauthlib.googleapis.dev`_.
 
 Supported Python Versions
 -------------------------
-Python >= 3.10
+See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-auth-oauthlib/setup.py>`_) or `PyPI <https://pypi.org/project/google-auth-oauthlib/>`_ for supported Python versions.
+If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
+.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
-Unsupported Python Versions
----------------------------
-
-Python == 2.7, Python <= 3.9.
 
 
 License

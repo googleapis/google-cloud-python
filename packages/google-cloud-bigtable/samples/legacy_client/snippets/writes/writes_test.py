@@ -15,9 +15,9 @@
 import os
 import uuid
 
-import backoff
 import pytest
 from google.api_core.exceptions import DeadlineExceeded
+from google.api_core.retry import Retry, if_exception_type
 
 from ....utils import create_table_cm
 from .write_batch import write_batch
@@ -39,7 +39,7 @@ def table_id():
 def test_writes(capsys, table_id):
     # `row.commit()` sometimes ends up with DeadlineExceeded, so now
     # we put retries with a hard deadline.
-    @backoff.on_exception(backoff.expo, DeadlineExceeded, max_time=60)
+    @Retry(predicate=if_exception_type(DeadlineExceeded), timeout=60)
     def _write_simple():
         write_simple(PROJECT, BIGTABLE_INSTANCE, table_id)
 
@@ -47,7 +47,7 @@ def test_writes(capsys, table_id):
     out, _ = capsys.readouterr()
     assert "Successfully wrote row" in out
 
-    @backoff.on_exception(backoff.expo, DeadlineExceeded, max_time=60)
+    @Retry(predicate=if_exception_type(DeadlineExceeded), timeout=60)
     def _write_increment():
         write_increment(PROJECT, BIGTABLE_INSTANCE, table_id)
 
@@ -55,7 +55,7 @@ def test_writes(capsys, table_id):
     out, _ = capsys.readouterr()
     assert "Successfully updated row" in out
 
-    @backoff.on_exception(backoff.expo, DeadlineExceeded, max_time=60)
+    @Retry(predicate=if_exception_type(DeadlineExceeded), timeout=60)
     def _write_conditional():
         write_conditional(PROJECT, BIGTABLE_INSTANCE, table_id)
 
@@ -63,7 +63,7 @@ def test_writes(capsys, table_id):
     out, _ = capsys.readouterr()
     assert "Successfully updated row's os_name" in out
 
-    @backoff.on_exception(backoff.expo, DeadlineExceeded, max_time=60)
+    @Retry(predicate=if_exception_type(DeadlineExceeded), timeout=60)
     def _write_batch():
         write_batch(PROJECT, BIGTABLE_INSTANCE, table_id)
 

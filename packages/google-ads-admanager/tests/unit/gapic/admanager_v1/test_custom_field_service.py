@@ -2567,7 +2567,6 @@ def test_get_custom_field_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = custom_field_messages.CustomField(
             name="name_value",
-            custom_field_id=1578,
             display_name="display_name_value",
             description="description_value",
             status=custom_field_enums.CustomFieldStatusEnum.CustomFieldStatus.ACTIVE,
@@ -2591,7 +2590,6 @@ def test_get_custom_field_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, custom_field_messages.CustomField)
     assert response.name == "name_value"
-    assert response.custom_field_id == 1578
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert (
@@ -2859,7 +2857,6 @@ def test_create_custom_field_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["custom_field"] = {
         "name": "name_value",
-        "custom_field_id": 1578,
         "display_name": "display_name_value",
         "description": "description_value",
         "status": 1,
@@ -2946,7 +2943,6 @@ def test_create_custom_field_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = custom_field_messages.CustomField(
             name="name_value",
-            custom_field_id=1578,
             display_name="display_name_value",
             description="description_value",
             status=custom_field_enums.CustomFieldStatusEnum.CustomFieldStatus.ACTIVE,
@@ -2970,7 +2966,6 @@ def test_create_custom_field_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, custom_field_messages.CustomField)
     assert response.name == "name_value"
-    assert response.custom_field_id == 1578
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert (
@@ -3237,7 +3232,6 @@ def test_update_custom_field_rest_call_success(request_type):
     request_init = {"custom_field": {"name": "networks/sample1/customFields/sample2"}}
     request_init["custom_field"] = {
         "name": "networks/sample1/customFields/sample2",
-        "custom_field_id": 1578,
         "display_name": "display_name_value",
         "description": "description_value",
         "status": 1,
@@ -3324,7 +3318,6 @@ def test_update_custom_field_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = custom_field_messages.CustomField(
             name="name_value",
-            custom_field_id=1578,
             display_name="display_name_value",
             description="description_value",
             status=custom_field_enums.CustomFieldStatusEnum.CustomFieldStatus.ACTIVE,
@@ -3348,7 +3341,6 @@ def test_update_custom_field_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, custom_field_messages.CustomField)
     assert response.name == "name_value"
-    assert response.custom_field_id == 1578
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert (

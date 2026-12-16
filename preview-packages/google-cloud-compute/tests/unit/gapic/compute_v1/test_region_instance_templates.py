@@ -2738,8 +2738,13 @@ def test_insert_rest_call_success(request_type):
             "can_ip_forward": True,
             "confidential_instance_config": {
                 "confidential_instance_type": "confidential_instance_type_value",
+                "confidential_paravisor_config": {
+                    "confidential_tpm_type": "confidential_tpm_type_value",
+                    "sev_snp_irq_mode": "sev_snp_irq_mode_value",
+                },
                 "enable_confidential_compute": True,
             },
+            "deletion_protection": True,
             "description": "description_value",
             "disks": [
                 {

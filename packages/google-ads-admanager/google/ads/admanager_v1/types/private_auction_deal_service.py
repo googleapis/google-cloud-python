@@ -89,7 +89,6 @@ class ListPrivateAuctionDealsRequest(proto.Message):
             **Filterable fields:**
 
             - ``archived``
-            - ``auctionPriorityEnabled``
             - ``blockOverrideEnabled``
             - ``buyerAccountId``
             - ``buyerPermissionType``
@@ -97,9 +96,10 @@ class ListPrivateAuctionDealsRequest(proto.Message):
             - ``externalDealId``
             - ``floorPrice``
             - ``name``
-            - ``privateAuctionDealId``
+            - ``privateAuction``
             - ``privateAuctionDisplayName``
             - ``privateAuctionId``
+            - ``programmaticBuyer``
             - ``publisherFloorExempt``
             - ``status``
             - ``updateTime``

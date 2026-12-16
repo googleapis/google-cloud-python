@@ -19,7 +19,7 @@ import mock
 from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.spanner_v1 import DefaultTransactionOptions, DirectedReadOptions
-from tests._builders import build_scoped_credentials
+from tests._builders import build_scoped_credentials, hermetic_endpoint_env
 
 
 @mock.patch.dict(os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"})
@@ -870,6 +870,71 @@ class TestClient(unittest.TestCase):
         copied_anonymous = anonymous_client.copy()
         self.assertEqual(copied_anonymous._emulator_host, "localhost:9010")
         self.assertEqual(copied_anonymous._host, "localhost:9010")
+
+    def _assert_gapic_universe(self, api, expected_universe):
+        self.assertEqual(api.api_endpoint, f"spanner.{expected_universe}")
+        self.assertEqual(api.universe_domain, expected_universe)
+
+    def test_copy_preserves_universe_domain_for_gapic_endpoints(self):
+        from google.api_core.client_options import ClientOptions
+
+        cases = [
+            (
+                "dict_universe_domain",
+                {"universe_domain": "custom.example"},
+                {},
+                "custom.example",
+            ),
+            (
+                "client_options_object",
+                ClientOptions(universe_domain="custom.example"),
+                {},
+                "custom.example",
+            ),
+            (
+                "default_unset",
+                None,
+                {},
+                "googleapis.com",
+            ),
+            (
+                "env_only",
+                None,
+                {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "custom.example"},
+                "custom.example",
+            ),
+            (
+                "explicit_overrides_env",
+                {"universe_domain": "custom-explicit.example"},
+                {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "env-universe.example"},
+                "custom-explicit.example",
+            ),
+        ]
+
+        for case_name, client_options, row_env, expected_universe in cases:
+            with self.subTest(case=case_name):
+                transports = []
+                with hermetic_endpoint_env(row_env):
+                    try:
+                        client = self._make_one(
+                            project=self.PROJECT,
+                            credentials=self._make_credentials(),
+                            client_options=client_options,
+                        )
+                        copied = client.copy()
+                        apis = [
+                            copied.instance_admin_api,
+                            copied.database_admin_api,
+                            copied.instance(self.INSTANCE_ID)
+                            .database("db-id")
+                            .spanner_api,
+                        ]
+                        transports.extend(api.transport for api in apis)
+                        for api in apis:
+                            self._assert_gapic_universe(api, expected_universe)
+                    finally:
+                        for transport in transports:
+                            transport.close()
 
     def test_credentials_property(self):
         credentials = build_scoped_credentials()

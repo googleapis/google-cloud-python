@@ -14,6 +14,7 @@
 # limitations under the License.
 #
 
+import inspect
 import json
 import warnings
 from typing import Any, Callable, Coroutine, Dict, Optional, Sequence, Tuple
@@ -53,6 +54,11 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=BASE_DEFAULT_CLIENT_INFO.gapic_version,
     grpc_version=None,
     rest_version=f"google-auth@{auth_version}",
+)
+
+# Older google-auth releases do not accept ``default_host`` in AsyncAuthorizedSession.
+_ASYNC_SESSION_SUPPORTS_DEFAULT_HOST = (
+    "default_host" in inspect.signature(AsyncAuthorizedSession.__init__).parameters
 )
 
 
@@ -170,11 +176,10 @@ class AsyncOperationsRestTransport(OperationsTransport):
             # TODO(https://github.com/googleapis/python-api-core/issues/725): Set always_use_jwt_access token when supported.
             always_use_jwt_access=False,
         )
-        # TODO(https://github.com/googleapis/python-api-core/issues/708): add support for
-        # `default_host` in AsyncAuthorizedSession for feature parity with the synchronous
-        # code.
-        # TODO(https://github.com/googleapis/python-api-core/issues/709): Remove `type: ignore` when the linked issue is resolved.
-        self._session = AsyncAuthorizedSession(self._credentials)  # type: ignore
+        session_kwargs: Dict[str, Any] = {}
+        if _ASYNC_SESSION_SUPPORTS_DEFAULT_HOST:
+            session_kwargs["default_host"] = self._canonical_host
+        self._session = AsyncAuthorizedSession(self._credentials, **session_kwargs)
         # TODO(https://github.com/googleapis/python-api-core/issues/720): Add wrap logic directly to the property methods for callables.
         self._prep_wrapped_messages(client_info)
         self._http_options = http_options or {}

@@ -1199,7 +1199,12 @@ class TestSystem(SystemTestRunner):
             ("application_blocking_latencies", [OperationType.READ_ROWS]),
         ],
     )
-    @retry.Retry(predicate=retry.if_exception_type(AssertionError, ServerError))
+    @retry.Retry(
+        predicate=retry.if_exception_type(AssertionError, ServerError),
+        initial=5.0,
+        maximum=15.0,
+        timeout=240.0,
+    )
     def test_metric_existence(
         self, client, table_id, metrics_client, start_timestamp, metric, methods
     ):

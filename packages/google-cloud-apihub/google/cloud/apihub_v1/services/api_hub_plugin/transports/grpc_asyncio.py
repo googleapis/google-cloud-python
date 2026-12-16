@@ -781,6 +781,38 @@ class ApiHubPluginGrpcAsyncIOTransport(ApiHubPluginTransport):
             )
         return self._stubs["delete_plugin_instance"]
 
+    @property
+    def manage_plugin_instance_source_data(
+        self,
+    ) -> Callable[
+        [plugin_service.ManagePluginInstanceSourceDataRequest],
+        Awaitable[plugin_service.ManagePluginInstanceSourceDataResponse],
+    ]:
+        r"""Return a callable for the manage plugin instance source
+        data method over gRPC.
+
+        Manages data for a given plugin instance.
+
+        Returns:
+            Callable[[~.ManagePluginInstanceSourceDataRequest],
+                    Awaitable[~.ManagePluginInstanceSourceDataResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "manage_plugin_instance_source_data" not in self._stubs:
+            self._stubs["manage_plugin_instance_source_data"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.apihub.v1.ApiHubPlugin/ManagePluginInstanceSourceData",
+                    request_serializer=plugin_service.ManagePluginInstanceSourceDataRequest.serialize,
+                    response_deserializer=plugin_service.ManagePluginInstanceSourceDataResponse.deserialize,
+                )
+            )
+        return self._stubs["manage_plugin_instance_source_data"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
@@ -861,6 +893,11 @@ class ApiHubPluginGrpcAsyncIOTransport(ApiHubPluginTransport):
             self.delete_plugin_instance: self._wrap_method(
                 self.delete_plugin_instance,
                 default_timeout=None,
+                client_info=client_info,
+            ),
+            self.manage_plugin_instance_source_data: self._wrap_method(
+                self.manage_plugin_instance_source_data,
+                default_timeout=60.0,
                 client_info=client_info,
             ),
             self.get_location: self._wrap_method(

@@ -1427,7 +1427,6 @@ def test_get_role_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = role_messages.Role(
             name="name_value",
-            role_id=734,
             display_name="display_name_value",
             description="description_value",
             built_in=True,
@@ -1449,7 +1448,6 @@ def test_get_role_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, role_messages.Role)
     assert response.name == "name_value"
-    assert response.role_id == 734
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.built_in is True

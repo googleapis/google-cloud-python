@@ -90,6 +90,23 @@ class _BaseApiHubRestTransport(ApiHubTransport):
             api_audience=api_audience,
         )
 
+    class _BaseConfigureAndDeployServer:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=projects/*/locations/*}/servers:configureAndDeployServer",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
     class _BaseCreateApi:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -317,6 +334,22 @@ class _BaseApiHubRestTransport(ApiHubTransport):
                 {
                     "method": "delete",
                     "uri": "/v1/{name=projects/*/locations/*/apis/*/versions/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseFetchAdditionalSpecContent:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/apis/*/versions/*/specs/*}:fetchAdditionalSpecContent",
                 },
             ]
             return http_options
@@ -573,6 +606,24 @@ class _BaseApiHubRestTransport(ApiHubTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{parent=projects/*/locations/*/apis/*}/versions",
+                },
+            ]
+            return http_options
+
+    class _BaseRetrieveApiViews:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "view": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}:retrieveApiViews",
                 },
             ]
             return http_options

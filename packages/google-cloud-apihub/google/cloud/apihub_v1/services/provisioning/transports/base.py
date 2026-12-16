@@ -39,7 +39,11 @@ DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 class ProvisioningTransport(abc.ABC):
     """Abstract transport class for Provisioning."""
 
-    AUTH_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+    AUTH_SCOPES = (
+        "https://www.googleapis.com/auth/apihub.readonly",
+        "https://www.googleapis.com/auth/apihub.readwrite",
+        "https://www.googleapis.com/auth/cloud-platform",
+    )
 
     DEFAULT_HOST: str = "apihub.googleapis.com"
 
@@ -166,6 +170,11 @@ class ProvisioningTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.update_api_hub_instance: gapic_v1.method.wrap_method(
+                self.update_api_hub_instance,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
             self.lookup_api_hub_instance: gapic_v1.method.wrap_method(
                 self.lookup_api_hub_instance,
                 default_retry=retries.Retry(
@@ -250,6 +259,15 @@ class ProvisioningTransport(abc.ABC):
     ) -> Callable[
         [provisioning_service.GetApiHubInstanceRequest],
         Union[common_fields.ApiHubInstance, Awaitable[common_fields.ApiHubInstance]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_api_hub_instance(
+        self,
+    ) -> Callable[
+        [provisioning_service.UpdateApiHubInstanceRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
 

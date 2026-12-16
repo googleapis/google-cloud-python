@@ -4,6 +4,29 @@
 
 [1]: https://pypi.org/project/google-cloud-storage/#history
 
+## [3.18.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.0...google-cloud-storage-v3.18.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **storage:** close the write stream RPC when open or close fails ([#19324](https://github.com/googleapis/google-cloud-python/issues/19324)) ([e70d48b](https://github.com/googleapis/google-cloud-python/commit/e70d48bb29a3c63df9f7679ce259d3796e6745a0))
+
+## [3.18.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.3...google-cloud-storage-v3.18.0) (2026-12-08)
+
+
+### Features
+
+* **storage:** add enterprise storage class constants and tuple entries ([#18949](https://github.com/googleapis/google-cloud-python/issues/18949)) ([3f5856a](https://github.com/googleapis/google-cloud-python/commit/3f5856ae33310fba04d78a5c17279c496b6fa861))
+
+## [3.17.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.2...google-cloud-storage-v3.17.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **storage:** honor GOOGLE_CLOUD_UNIVERSE_DOMAIN in the REST client ([#19248](https://github.com/googleapis/google-cloud-python/issues/19248)) ([62853f2](https://github.com/googleapis/google-cloud-python/commit/62853f2e6b6109eb69822af5b681b215b53fc04a))
+* **storage:** pass universe_domain in generate_signed_post_policy_v4 ([#19243](https://github.com/googleapis/google-cloud-python/issues/19243)) ([4e60cbf](https://github.com/googleapis/google-cloud-python/commit/4e60cbfe6afe65bc83572350fb62914ba5c5d9ef))
+* **storage:** send gRPC keepalive pings on AsyncGrpcClient channels ([#19167](https://github.com/googleapis/google-cloud-python/issues/19167)) ([f935689](https://github.com/googleapis/google-cloud-python/commit/f93568930b3506c76cb6b5afb8696fa8063fd186))
+
 ## [3.17.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.1...google-cloud-storage-v3.17.2) (2026-11-23)
 
 

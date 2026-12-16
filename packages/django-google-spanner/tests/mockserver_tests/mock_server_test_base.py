@@ -58,12 +58,22 @@ def add_update_count(
     add_result(sql, result)
 
 
-def add_select1_result():
-    add_single_result("select 1", "c", TypeCode.INT64, [("1",)])
+def add_select1_result(spanner_service=None):
+    add_single_result(
+        "select 1",
+        "c",
+        TypeCode.INT64,
+        [("1",)],
+        spanner_service=spanner_service,
+    )
 
 
 def add_single_result(
-    sql: str, column_name: str, type_code: spanner_type.TypeCode, row
+    sql: str,
+    column_name: str,
+    type_code: spanner_type.TypeCode,
+    row,
+    spanner_service=None,
 ):
     result = result_set.ResultSet(
         dict(
@@ -86,7 +96,12 @@ def add_single_result(
         )
     )
     result.rows.extend(row)
-    MockServerTestBase.spanner_service.mock_spanner.add_result(sql, result)
+    target_service = (
+        spanner_service
+        if spanner_service is not None
+        else MockServerTestBase.spanner_service
+    )
+    target_service.mock_spanner.add_result(sql, result)
 
 
 def add_singer_query_result(sql: str):
@@ -145,6 +160,9 @@ def add_singer_query_result(sql: str):
     add_result(sql, result)
 
 
+_MISSING = object()
+
+
 class MockServerTestBase(unittest.TestCase):
     server: grpc.Server = None
     spanner_service: SpannerServicer = None
@@ -158,6 +176,7 @@ class MockServerTestBase(unittest.TestCase):
     @classmethod
     def setup_class(cls):
         cls._original_emulator_host = os.environ.pop("SPANNER_EMULATOR_HOST", None)
+        cls._original_google_cloud_project = os.environ.get("GOOGLE_CLOUD_PROJECT")
         os.environ["GOOGLE_CLOUD_PROJECT"] = "mockserver-project"
         (
             MockServerTestBase.server,
@@ -170,13 +189,26 @@ class MockServerTestBase(unittest.TestCase):
     def teardown_class(cls):
         if cls._original_emulator_host is not None:
             os.environ["SPANNER_EMULATOR_HOST"] = cls._original_emulator_host
+        if cls._original_google_cloud_project is not None:
+            os.environ["GOOGLE_CLOUD_PROJECT"] = cls._original_google_cloud_project
+        else:
+            os.environ.pop("GOOGLE_CLOUD_PROJECT", None)
         if MockServerTestBase.server is not None:
             MockServerTestBase.server.stop(grace=None)
             MockServerTestBase.server = None
 
     def setup_method(self, test_method):
+        self._original_projects = {}
+        self._original_options = {}
         for db, config in DATABASES.items():
             if config["ENGINE"] == "django_spanner":
+                self._original_projects[db] = connections[db].settings_dict.get(
+                    "PROJECT", _MISSING
+                )
+                self._original_options[db] = (
+                    connections[db].settings_dict["OPTIONS"].copy()
+                )
+                connections[db].settings_dict["PROJECT"] = self.client.project
                 connections[db].settings_dict["OPTIONS"]["client"] = self.client
                 connections[db].settings_dict["OPTIONS"]["pool"] = self.pool
 
@@ -184,6 +216,17 @@ class MockServerTestBase(unittest.TestCase):
         for db, config in DATABASES.items():
             if config["ENGINE"] == "django_spanner":
                 connections[db].close()
+                if db in self._original_projects:
+                    if self._original_projects[db] is _MISSING:
+                        connections[db].settings_dict.pop("PROJECT", None)
+                    else:
+                        connections[db].settings_dict["PROJECT"] = (
+                            self._original_projects[db]
+                        )
+                if db in self._original_options:
+                    connections[db].settings_dict["OPTIONS"] = self._original_options[
+                        db
+                    ]
         MockServerTestBase.spanner_service.clear_requests()
         MockServerTestBase.database_admin_service.clear_requests()
         self._client = None

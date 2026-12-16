@@ -907,6 +907,23 @@ class TestCloudLoggingHandler(unittest.TestCase):
         handler.close()
         self.assertFalse(handler._transport_open)
 
+    def test_failed_transport_init_does_not_leak_handler_into_client(self):
+        from google.cloud.logging_v2.logger import _GLOBAL_RESOURCE
+
+        class _RaisingTransport(_Transport):
+            def __init__(self, client, name, resource=None, **kwargs):
+                raise RuntimeError("transport init failed")
+
+        client = _Client(self.PROJECT)
+        with self.assertRaises(RuntimeError):
+            self._make_one(
+                client,
+                transport=_RaisingTransport,
+                resource=_GLOBAL_RESOURCE,
+            )
+
+        self.assertEqual(len(client._handlers), 0)
+
 
 class TestFormatAndParseMessage(unittest.TestCase):
     def test_none(self):

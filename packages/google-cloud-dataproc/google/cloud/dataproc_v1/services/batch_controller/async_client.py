@@ -54,7 +54,7 @@ from google.iam.v1 import (
 from google.longrunning import operations_pb2  # type: ignore
 
 from google.cloud.dataproc_v1.services.batch_controller import pagers
-from google.cloud.dataproc_v1.types import batches, operations, shared
+from google.cloud.dataproc_v1.types import batches, operations, shared, spark_common
 
 from .client import BatchControllerClient
 from .transports.base import DEFAULT_CLIENT_INFO, BatchControllerTransport
@@ -90,6 +90,10 @@ class BatchControllerAsyncClient:
     parse_crypto_key_path = staticmethod(BatchControllerClient.parse_crypto_key_path)
     service_path = staticmethod(BatchControllerClient.service_path)
     parse_service_path = staticmethod(BatchControllerClient.parse_service_path)
+    spark_application_path = staticmethod(BatchControllerClient.spark_application_path)
+    parse_spark_application_path = staticmethod(
+        BatchControllerClient.parse_spark_application_path
+    )
     common_billing_account_path = staticmethod(
         BatchControllerClient.common_billing_account_path
     )
@@ -801,6 +805,3040 @@ class BatchControllerAsyncClient:
             timeout=timeout,
             metadata=metadata,
         )
+
+    async def search_spark_applications(
+        self,
+        request: Optional[Union[batches.SearchSparkApplicationsRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationsAsyncPager:
+        r"""Obtain high level information and list of Spark
+        Applications corresponding to a batch
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_applications():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.search_spark_applications(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationsRequest, dict]]):
+                The request object. A request to get the summary of Spark
+                Applications
+            parent (:class:`str`):
+                Required. The fully qualified name of the batch to
+                retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID"
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationsAsyncPager:
+                A list of summary of Spark
+                Applications
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SearchSparkApplicationsRequest):
+            request = batches.SearchSparkApplicationsRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_applications
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationsAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application(
+        self,
+        request: Optional[Union[batches.AccessSparkApplicationRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationResponse:
+        r"""Obtain high level information corresponding to a
+        single Spark Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                response = await client.access_spark_application(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationRequest, dict]]):
+                The request object. A request to get the summary of a
+                Spark Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationResponse:
+                A summary of Spark Application
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.AccessSparkApplicationRequest):
+            request = batches.AccessSparkApplicationRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_jobs(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationJobsRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationJobsAsyncPager:
+        r"""Obtain list of spark jobs corresponding to a Spark
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_jobs():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationJobsRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_jobs(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationJobsRequest, dict]]):
+                The request object. A request to get the Jobs of a Spark
+                Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationJobsAsyncPager:
+                A list of Jobs associated with a
+                Spark Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SearchSparkApplicationJobsRequest):
+            request = batches.SearchSparkApplicationJobsRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_jobs
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationJobsAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_job(
+        self,
+        request: Optional[Union[batches.AccessSparkApplicationJobRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        job_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationJobResponse:
+        r"""Obtain data corresponding to a spark job for a Spark
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_job():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationJobRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    job_id=615,
+                )
+
+                # Make the request
+                response = await client.access_spark_application_job(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationJobRequest, dict]]):
+                The request object. A request to get details of a
+                particular job associated with a Spark
+                Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            job_id (:class:`int`):
+                Required. Job ID to fetch data for.
+                This corresponds to the ``job_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationJobResponse:
+                Details of a particular job
+                associated with Spark Application
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, job_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.AccessSparkApplicationJobRequest):
+            request = batches.AccessSparkApplicationJobRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if job_id is not None:
+            request.job_id = job_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_job
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_stages(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationStagesRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationStagesAsyncPager:
+        r"""Obtain data corresponding to stages for a Spark
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_stages():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationStagesRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_stages(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationStagesRequest, dict]]):
+                The request object. A request to get the Stages of a
+                Spark Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationStagesAsyncPager:
+                A list of stages associated with a
+                Spark Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SearchSparkApplicationStagesRequest):
+            request = batches.SearchSparkApplicationStagesRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_stages
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationStagesAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_stage_attempts(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationStageAttemptsRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        stage_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationStageAttemptsAsyncPager:
+        r"""Obtain data corresponding to a spark stage attempts
+        for a Spark Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_stage_attempts():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationStageAttemptsRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    stage_id=832,
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_stage_attempts(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationStageAttemptsRequest, dict]]):
+                The request object. A request to get a list of Stage
+                Attempts for a stage of a Spark
+                Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_id (:class:`int`):
+                Required. Stage ID for which attempts
+                are to be fetched
+
+                This corresponds to the ``stage_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationStageAttemptsAsyncPager:
+                A list of Stage Attempts for a Stage
+                of a Spark Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, stage_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SearchSparkApplicationStageAttemptsRequest):
+            request = batches.SearchSparkApplicationStageAttemptsRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if stage_id is not None:
+            request.stage_id = stage_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_stage_attempts
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationStageAttemptsAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_stage_attempt(
+        self,
+        request: Optional[
+            Union[batches.AccessSparkApplicationStageAttemptRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        stage_id: Optional[int] = None,
+        stage_attempt_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationStageAttemptResponse:
+        r"""Obtain data corresponding to a spark stage attempt
+        for a Spark Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_stage_attempt():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationStageAttemptRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    stage_id=832,
+                    stage_attempt_id=1694,
+                )
+
+                # Make the request
+                response = await client.access_spark_application_stage_attempt(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationStageAttemptRequest, dict]]):
+                The request object. A request to get a Stage Attempt for
+                a stage of a Spark Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_id (:class:`int`):
+                Required. Stage ID
+                This corresponds to the ``stage_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_attempt_id (:class:`int`):
+                Required. Stage Attempt ID
+                This corresponds to the ``stage_attempt_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationStageAttemptResponse:
+                Stage Attempt for a Stage of a Spark
+                Application
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, stage_id, stage_attempt_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.AccessSparkApplicationStageAttemptRequest):
+            request = batches.AccessSparkApplicationStageAttemptRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if stage_id is not None:
+            request.stage_id = stage_id
+        if stage_attempt_id is not None:
+            request.stage_attempt_id = stage_attempt_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_stage_attempt
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_stage_attempt_tasks(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationStageAttemptTasksRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        stage_id: Optional[int] = None,
+        stage_attempt_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationStageAttemptTasksAsyncPager:
+        r"""Obtain data corresponding to tasks for a spark stage
+        attempt for a Spark Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_stage_attempt_tasks():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationStageAttemptTasksRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    stage_id=832,
+                    stage_attempt_id=1694,
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_stage_attempt_tasks(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationStageAttemptTasksRequest, dict]]):
+                The request object. Request to get tasks for a stage of a
+                Spark Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_id (:class:`int`):
+                Required. Stage ID
+                This corresponds to the ``stage_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_attempt_id (:class:`int`):
+                Required. Stage Attempt ID
+                This corresponds to the ``stage_attempt_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationStageAttemptTasksAsyncPager:
+                List of tasks for a stage of a Spark
+                Application
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, stage_id, stage_attempt_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.SearchSparkApplicationStageAttemptTasksRequest
+        ):
+            request = batches.SearchSparkApplicationStageAttemptTasksRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if stage_id is not None:
+            request.stage_id = stage_id
+        if stage_attempt_id is not None:
+            request.stage_attempt_id = stage_attempt_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_stage_attempt_tasks
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationStageAttemptTasksAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_executors(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationExecutorsRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationExecutorsAsyncPager:
+        r"""Obtain data corresponding to executors for a Spark
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_executors():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationExecutorsRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_executors(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationExecutorsRequest, dict]]):
+                The request object. Request to get executors for a Spark
+                Application
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationExecutorsAsyncPager:
+                List of Executors associated with a
+                Spark Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SearchSparkApplicationExecutorsRequest):
+            request = batches.SearchSparkApplicationExecutorsRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_executors
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationExecutorsAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_executor_stage_summary(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationExecutorStageSummaryRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        stage_id: Optional[int] = None,
+        stage_attempt_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationExecutorStageSummaryAsyncPager:
+        r"""Obtain executor summary with respect to a spark stage
+        attempt.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_executor_stage_summary():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationExecutorStageSummaryRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    stage_id=832,
+                    stage_attempt_id=1694,
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_executor_stage_summary(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationExecutorStageSummaryRequest, dict]]):
+                The request object. Request to get executor summary with
+                respect to a spark stage attempt.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_id (:class:`int`):
+                Required. Stage ID
+                This corresponds to the ``stage_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_attempt_id (:class:`int`):
+                Required. Stage Attempt ID
+                This corresponds to the ``stage_attempt_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationExecutorStageSummaryAsyncPager:
+                List of Executors associated with a
+                Spark Application Stage.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, stage_id, stage_attempt_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.SearchSparkApplicationExecutorStageSummaryRequest
+        ):
+            request = batches.SearchSparkApplicationExecutorStageSummaryRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if stage_id is not None:
+            request.stage_id = stage_id
+        if stage_attempt_id is not None:
+            request.stage_attempt_id = stage_attempt_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_executor_stage_summary
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationExecutorStageSummaryAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_sql_queries(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationSqlQueriesRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationSqlQueriesAsyncPager:
+        r"""Obtain data corresponding to SQL Queries for a Spark
+        Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_sql_queries():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationSqlQueriesRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_sql_queries(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationSqlQueriesRequest, dict]]):
+                The request object. Request to get all queries for a
+                Spark Application.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationSqlQueriesAsyncPager:
+                List of all queries for a Spark
+                Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SearchSparkApplicationSqlQueriesRequest):
+            request = batches.SearchSparkApplicationSqlQueriesRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_sql_queries
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationSqlQueriesAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_sql_query(
+        self,
+        request: Optional[
+            Union[batches.AccessSparkApplicationSqlQueryRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        execution_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationSqlQueryResponse:
+        r"""Obtain data corresponding to a particular SQL Query
+        for a Spark Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_sql_query():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationSqlQueryRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    execution_id=1280,
+                )
+
+                # Make the request
+                response = await client.access_spark_application_sql_query(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationSqlQueryRequest, dict]]):
+                The request object. Request to get a specific query for a
+                Spark Application.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            execution_id (:class:`int`):
+                Required. Execution ID
+                This corresponds to the ``execution_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationSqlQueryResponse:
+                Details of a query for a Spark
+                Application
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, execution_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.AccessSparkApplicationSqlQueryRequest):
+            request = batches.AccessSparkApplicationSqlQueryRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if execution_id is not None:
+            request.execution_id = execution_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_sql_query
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_sql_spark_plan_graph(
+        self,
+        request: Optional[
+            Union[batches.AccessSparkApplicationSqlSparkPlanGraphRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        execution_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationSqlSparkPlanGraphResponse:
+        r"""Obtain Spark Plan Graph for a Spark Application SQL
+        execution. Limits the number of clusters returned as
+        part of the graph to 10000.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_sql_spark_plan_graph():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationSqlSparkPlanGraphRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    execution_id=1280,
+                )
+
+                # Make the request
+                response = await client.access_spark_application_sql_spark_plan_graph(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationSqlSparkPlanGraphRequest, dict]]):
+                The request object. Request SparkPlanGraph for an
+                execution
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            execution_id (:class:`int`):
+                Required. Execution ID
+                This corresponds to the ``execution_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationSqlSparkPlanGraphResponse:
+                SparkPlanGraph for a Spark
+                Application execution limited to maximum
+                10000 clusters.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, execution_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.AccessSparkApplicationSqlSparkPlanGraphRequest
+        ):
+            request = batches.AccessSparkApplicationSqlSparkPlanGraphRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if execution_id is not None:
+            request.execution_id = execution_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_sql_spark_plan_graph
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_stage_rdd_operation_graph(
+        self,
+        request: Optional[
+            Union[batches.AccessSparkApplicationStageRddOperationGraphRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        stage_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationStageRddOperationGraphResponse:
+        r"""Obtain RDD operation graph for a Spark Application
+        Stage. Limits the number of clusters returned as part of
+        the graph to 10000.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_stage_rdd_operation_graph():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationStageRddOperationGraphRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    stage_id=832,
+                )
+
+                # Make the request
+                response = await client.access_spark_application_stage_rdd_operation_graph(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationStageRddOperationGraphRequest, dict]]):
+                The request object. Request to get RDD operation graph
+                for a Spark Application Stage
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_id (:class:`int`):
+                Required. Stage ID
+                This corresponds to the ``stage_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationStageRddOperationGraphResponse:
+                RDD operation graph for a Spark
+                Application Stage limited to maximum
+                10000 clusters.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, stage_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.AccessSparkApplicationStageRddOperationGraphRequest
+        ):
+            request = batches.AccessSparkApplicationStageRddOperationGraphRequest(
+                request
+            )
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if stage_id is not None:
+            request.stage_id = stage_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_stage_rdd_operation_graph
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_environment_info(
+        self,
+        request: Optional[
+            Union[batches.AccessSparkApplicationEnvironmentInfoRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationEnvironmentInfoResponse:
+        r"""Obtain environment details for a Spark Application
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_environment_info():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationEnvironmentInfoRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                response = await client.access_spark_application_environment_info(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationEnvironmentInfoRequest, dict]]):
+                The request object. Request to get environment details of
+                a Spark Application.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationEnvironmentInfoResponse:
+                Environment details of a Spark
+                Application.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.AccessSparkApplicationEnvironmentInfoRequest
+        ):
+            request = batches.AccessSparkApplicationEnvironmentInfoRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_environment_info
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def summarize_spark_application_jobs(
+        self,
+        request: Optional[
+            Union[batches.SummarizeSparkApplicationJobsRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.SummarizeSparkApplicationJobsResponse:
+        r"""Obtain summary of Jobs for a Spark Application
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_summarize_spark_application_jobs():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SummarizeSparkApplicationJobsRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                response = await client.summarize_spark_application_jobs(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SummarizeSparkApplicationJobsRequest, dict]]):
+                The request object. Request to get summary of a Spark
+                Application Jobs.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.SummarizeSparkApplicationJobsResponse:
+                Summary of a Spark Application jobs.
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SummarizeSparkApplicationJobsRequest):
+            request = batches.SummarizeSparkApplicationJobsRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.summarize_spark_application_jobs
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def summarize_spark_application_stages(
+        self,
+        request: Optional[
+            Union[batches.SummarizeSparkApplicationStagesRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.SummarizeSparkApplicationStagesResponse:
+        r"""Obtain summary of Stages for a Spark Application
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_summarize_spark_application_stages():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SummarizeSparkApplicationStagesRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                response = await client.summarize_spark_application_stages(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SummarizeSparkApplicationStagesRequest, dict]]):
+                The request object. Request to get summary of a Spark
+                Application Stages.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.SummarizeSparkApplicationStagesResponse:
+                Summary of a Spark Application
+                stages.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SummarizeSparkApplicationStagesRequest):
+            request = batches.SummarizeSparkApplicationStagesRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.summarize_spark_application_stages
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def summarize_spark_application_stage_attempt_tasks(
+        self,
+        request: Optional[
+            Union[batches.SummarizeSparkApplicationStageAttemptTasksRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        stage_id: Optional[int] = None,
+        stage_attempt_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.SummarizeSparkApplicationStageAttemptTasksResponse:
+        r"""Obtain summary of Tasks for a Spark Application Stage
+        Attempt
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_summarize_spark_application_stage_attempt_tasks():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SummarizeSparkApplicationStageAttemptTasksRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    stage_id=832,
+                    stage_attempt_id=1694,
+                )
+
+                # Make the request
+                response = await client.summarize_spark_application_stage_attempt_tasks(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SummarizeSparkApplicationStageAttemptTasksRequest, dict]]):
+                The request object. Request to get summary of tasks for a
+                Spark Application Stage Attempt.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_id (:class:`int`):
+                Required. Stage ID
+                This corresponds to the ``stage_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            stage_attempt_id (:class:`int`):
+                Required. Stage Attempt ID
+                This corresponds to the ``stage_attempt_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.SummarizeSparkApplicationStageAttemptTasksResponse:
+                Summary of tasks for a Spark
+                Application stage attempt.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, stage_id, stage_attempt_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.SummarizeSparkApplicationStageAttemptTasksRequest
+        ):
+            request = batches.SummarizeSparkApplicationStageAttemptTasksRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if stage_id is not None:
+            request.stage_id = stage_id
+        if stage_attempt_id is not None:
+            request.stage_attempt_id = stage_attempt_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.summarize_spark_application_stage_attempt_tasks
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def summarize_spark_application_executors(
+        self,
+        request: Optional[
+            Union[batches.SummarizeSparkApplicationExecutorsRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.SummarizeSparkApplicationExecutorsResponse:
+        r"""Obtain summary of Executor Summary for a Spark
+        Application
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_summarize_spark_application_executors():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SummarizeSparkApplicationExecutorsRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                response = await client.summarize_spark_application_executors(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SummarizeSparkApplicationExecutorsRequest, dict]]):
+                The request object. Request to get consolidated summary
+                of executors for a Spark Application.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.SummarizeSparkApplicationExecutorsResponse:
+                Consolidated summary of executors for
+                a Spark Application.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.SummarizeSparkApplicationExecutorsRequest):
+            request = batches.SummarizeSparkApplicationExecutorsRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.summarize_spark_application_executors
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def search_spark_application_native_sql_queries(
+        self,
+        request: Optional[
+            Union[batches.SearchSparkApplicationNativeSqlQueriesRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchSparkApplicationNativeSqlQueriesAsyncPager:
+        r"""Obtain data corresponding to Native SQL Queries for a
+        Spark Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_search_spark_application_native_sql_queries():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.SearchSparkApplicationNativeSqlQueriesRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.search_spark_application_native_sql_queries(request=request)
+
+                # Handle the response
+                async for response in page_result:
+                    print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.SearchSparkApplicationNativeSqlQueriesRequest, dict]]):
+                The request object. Request to get all Native queries for
+                a Spark Application.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.services.batch_controller.pagers.SearchSparkApplicationNativeSqlQueriesAsyncPager:
+                List of all Native SQL queries
+                details for a Spark Application.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.SearchSparkApplicationNativeSqlQueriesRequest
+        ):
+            request = batches.SearchSparkApplicationNativeSqlQueriesRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.search_spark_application_native_sql_queries
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__aiter__` convenience method.
+        response = pagers.SearchSparkApplicationNativeSqlQueriesAsyncPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_native_sql_query(
+        self,
+        request: Optional[
+            Union[batches.AccessSparkApplicationNativeSqlQueryRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        execution_id: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationNativeSqlQueryResponse:
+        r"""Obtain data corresponding to a particular Native SQL
+        Query for a Spark Application.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_native_sql_query():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationNativeSqlQueryRequest(
+                    name="name_value",
+                    parent="parent_value",
+                    execution_id=1280,
+                )
+
+                # Make the request
+                response = await client.access_spark_application_native_sql_query(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationNativeSqlQueryRequest, dict]]):
+                The request object. Request to get a specific Native
+                query for a Spark Application.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            execution_id (:class:`int`):
+                Required. Execution ID
+                This corresponds to the ``execution_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationNativeSqlQueryResponse:
+                Details of a query for a Spark
+                Application
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent, execution_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, batches.AccessSparkApplicationNativeSqlQueryRequest):
+            request = batches.AccessSparkApplicationNativeSqlQueryRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+        if execution_id is not None:
+            request.execution_id = execution_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_native_sql_query
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    async def access_spark_application_native_build_info(
+        self,
+        request: Optional[
+            Union[batches.AccessSparkApplicationNativeBuildInfoRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> batches.AccessSparkApplicationNativeBuildInfoResponse:
+        r"""Obtain build data for Native Job
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataproc_v1
+
+            async def sample_access_spark_application_native_build_info():
+                # Create a client
+                client = dataproc_v1.BatchControllerAsyncClient()
+
+                # Initialize request argument(s)
+                request = dataproc_v1.AccessSparkApplicationNativeBuildInfoRequest(
+                    name="name_value",
+                    parent="parent_value",
+                )
+
+                # Make the request
+                response = await client.access_spark_application_native_build_info(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.dataproc_v1.types.AccessSparkApplicationNativeBuildInfoRequest, dict]]):
+                The request object. Request to get a Native build info
+                for a Spark Application.
+            name (:class:`str`):
+                Required. The fully qualified name of the spark
+                application to retrieve in the format
+                "projects/PROJECT_ID/locations/DATAPROC_REGION/batches/BATCH_ID/sparkApplications/APPLICATION_ID"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            parent (:class:`str`):
+                Required. Parent (Batch) resource
+                reference.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataproc_v1.types.AccessSparkApplicationNativeBuildInfoResponse:
+                Details of Native Build Info for a
+                Spark Application
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, batches.AccessSparkApplicationNativeBuildInfoRequest
+        ):
+            request = batches.AccessSparkApplicationNativeBuildInfoRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if name is not None:
+            request.name = name
+        if parent is not None:
+            request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.access_spark_application_native_build_info
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
 
     async def list_operations(
         self,

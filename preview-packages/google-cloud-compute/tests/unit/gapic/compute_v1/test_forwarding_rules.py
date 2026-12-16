@@ -4297,6 +4297,7 @@ def test_get_rest_call_success(request_type):
             load_balancing_scheme="load_balancing_scheme_value",
             name="name_value",
             network="network_value",
+            network_attachment="network_attachment_value",
             network_tier="network_tier_value",
             no_automate_dns_zone=True,
             port_range="port_range_value",
@@ -4306,6 +4307,7 @@ def test_get_rest_call_success(request_type):
             region="region_value",
             self_link="self_link_value",
             self_link_with_id="self_link_with_id_value",
+            service_class_id="service_class_id_value",
             service_label="service_label_value",
             service_name="service_name_value",
             source_ip_ranges=["source_ip_ranges_value"],
@@ -4355,6 +4357,7 @@ def test_get_rest_call_success(request_type):
     assert response.load_balancing_scheme == "load_balancing_scheme_value"
     assert response.name == "name_value"
     assert response.network == "network_value"
+    assert response.network_attachment == "network_attachment_value"
     assert response.network_tier == "network_tier_value"
     assert response.no_automate_dns_zone is True
     assert response.port_range == "port_range_value"
@@ -4364,6 +4367,7 @@ def test_get_rest_call_success(request_type):
     assert response.region == "region_value"
     assert response.self_link == "self_link_value"
     assert response.self_link_with_id == "self_link_with_id_value"
+    assert response.service_class_id == "service_class_id_value"
     assert response.service_label == "service_label_value"
     assert response.service_name == "service_name_value"
     assert response.source_ip_ranges == ["source_ip_ranges_value"]
@@ -4501,6 +4505,7 @@ def test_insert_rest_call_success(request_type):
         ],
         "name": "name_value",
         "network": "network_value",
+        "network_attachment": "network_attachment_value",
         "network_tier": "network_tier_value",
         "no_automate_dns_zone": True,
         "port_range": "port_range_value",
@@ -4510,6 +4515,7 @@ def test_insert_rest_call_success(request_type):
         "region": "region_value",
         "self_link": "self_link_value",
         "self_link_with_id": "self_link_with_id_value",
+        "service_class_id": "service_class_id_value",
         "service_directory_registrations": [
             {
                 "namespace": "namespace_value",
@@ -4934,6 +4940,7 @@ def test_patch_rest_call_success(request_type):
         ],
         "name": "name_value",
         "network": "network_value",
+        "network_attachment": "network_attachment_value",
         "network_tier": "network_tier_value",
         "no_automate_dns_zone": True,
         "port_range": "port_range_value",
@@ -4943,6 +4950,7 @@ def test_patch_rest_call_success(request_type):
         "region": "region_value",
         "self_link": "self_link_value",
         "self_link_with_id": "self_link_with_id_value",
+        "service_class_id": "service_class_id_value",
         "service_directory_registrations": [
             {
                 "namespace": "namespace_value",

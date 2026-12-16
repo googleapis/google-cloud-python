@@ -12,9 +12,17 @@
 # limitations under the License.
 
 
+import re
+
 from google.cloud.spanner_dbapi.connection import Connection
-from google.cloud.spanner_dbapi.parsed_statement import ParsedStatement, Statement
-from google.cloud.spanner_v1 import TypeCode
+from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+from google.cloud.spanner_dbapi.parsed_statement import (
+    ClientSideStatementType,
+    ParsedStatement,
+    Statement,
+    StatementType,
+)
+from google.cloud.spanner_v1 import PartitionQueryRequest, TypeCode
 from google.cloud.spanner_v1.types import spanner as spanner_types
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
@@ -41,13 +49,7 @@ class TestDbapiPartitionQuery(MockServerTestBase):
 
         # 3. Connect via DB-API and mark connection as read-only (required for partitioning)
         connection = Connection(self.instance, self.database)
-        connection._read_only = True
-
-        # Define partitioning parameters inside DB-API Statement
-        from google.cloud.spanner_dbapi.parsed_statement import (
-            ClientSideStatementType,
-            StatementType,
-        )
+        connection.read_only = True
 
         parsed = ParsedStatement(
             statement_type=StatementType.CLIENT_SIDE,
@@ -105,12 +107,7 @@ class TestDbapiPartitionQuery(MockServerTestBase):
 
         # 3. Establish Connection
         connection = Connection(self.instance, self.database)
-        connection._read_only = True
-
-        from google.cloud.spanner_dbapi.parsed_statement import (
-            ClientSideStatementType,
-            StatementType,
-        )
+        connection.read_only = True
 
         parsed = ParsedStatement(
             statement_type=StatementType.CLIENT_SIDE,
@@ -131,3 +128,66 @@ class TestDbapiPartitionQuery(MockServerTestBase):
                 all_names.append(row[0])
 
         self.assertEqual(["Charlie"], all_names)
+
+    @staticmethod
+    def _make_partition_query_statement(sql: str) -> ParsedStatement:
+        return ParsedStatement(
+            statement_type=StatementType.CLIENT_SIDE,
+            statement=Statement(sql),
+            client_side_statement_type=ClientSideStatementType.PARTITION_QUERY,
+            client_side_statement_params=[sql],
+        )
+
+    def _assert_partition_query_rejected(
+        self, *, autocommit: bool, mark_begin: bool
+    ) -> None:
+        parsed_statement = self._make_partition_query_statement(
+            "SELECT name FROM users WHERE active = true"
+        )
+        expected_error = re.escape(
+            "Partitioned query is not supported, because the connection is in a read/write transaction."
+        )
+        connection = Connection(self.instance, self.database, read_only=False)
+        try:
+            connection.autocommit = autocommit
+            if mark_begin:
+                connection.begin()
+            self.spanner_service.clear_requests()
+            with self.assertRaisesRegex(ProgrammingError, expected_error):
+                connection.partition_query(parsed_statement)
+            self.assertEqual(self.spanner_service.requests, [])
+        finally:
+            connection.close()
+
+    def test_partition_query_rejected_in_implicit_read_write_transaction(self) -> None:
+        self._assert_partition_query_rejected(autocommit=False, mark_begin=False)
+
+    def test_partition_query_rejected_in_explicit_read_write_transaction(self) -> None:
+        self._assert_partition_query_rejected(autocommit=True, mark_begin=True)
+
+    def test_partition_query_allowed_in_read_write_autocommit(self) -> None:
+        sql = "SELECT name FROM users WHERE active = true"
+        partition_response = spanner_types.PartitionResponse(
+            partitions=[spanner_types.Partition(partition_token=b"rw-autocommit-token")]
+        )
+        self.spanner_service.mock_spanner.add_partition_result(sql, partition_response)
+        add_single_result(sql, "name", TypeCode.STRING, [("Dana",)])
+        parsed_statement = self._make_partition_query_statement(sql)
+
+        connection = Connection(self.instance, self.database, read_only=False)
+        try:
+            connection.autocommit = True
+            self.spanner_service.clear_requests()
+            partition_ids = connection.partition_query(parsed_statement)
+            self.assertEqual(len(partition_ids), 1)
+            partition_requests = [
+                request
+                for request in self.spanner_service.requests
+                if isinstance(request, PartitionQueryRequest)
+            ]
+            self.assertEqual(len(partition_requests), 1)
+            self.assertEqual(partition_requests[0].sql, sql)
+            rows = list(connection.run_partition(partition_ids[0]))
+            self.assertEqual(rows, [["Dana"]])
+        finally:
+            connection.close()

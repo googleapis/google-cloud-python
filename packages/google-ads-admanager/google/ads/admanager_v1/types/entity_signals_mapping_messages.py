@@ -38,21 +38,6 @@ class EntitySignalsMapping(proto.Message):
     .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
     Attributes:
-        audience_segment_id (int):
-            Deprecated: ID of an AudienceSegment that
-            this mapping belongs to.
-
-            This field is a member of `oneof`_ ``entity``.
-        content_bundle_id (int):
-            Deprecated: ID of a ContentBundle that this
-            mapping belongs to.
-
-            This field is a member of `oneof`_ ``entity``.
-        custom_targeting_value_id (int):
-            Deprecated: ID of a CustomTargetingValue that
-            this mapping belongs to.
-
-            This field is a member of `oneof`_ ``entity``.
         audience_segment (str):
             The resource name of an
             [AudienceSegment][google.ads.admanager.v1.AudienceSegment]
@@ -78,14 +63,6 @@ class EntitySignalsMapping(proto.Message):
             Identifier. The resource name of the
             ``EntitySignalsMapping``. Format:
             ``networks/{network_code}/entitySignalsMappings/{entity_signals_mapping_id}``
-        entity_signals_mapping_id (int):
-            Output only. Deprecated: ``EntitySignalsMapping`` ID.
-
-            This field is a member of `oneof`_ ``_entity_signals_mapping_id``.
-        taxonomy_category_ids (MutableSequence[int]):
-            Optional. Deprecated: The IDs of the
-            categories that are associated with the
-            referencing entity.
         taxonomy_categories (MutableSequence[str]):
             Optional. The resource names of the
             [TaxonomyCategory][google.ads.admanager.v1.TaxonomyCategory]
@@ -93,21 +70,6 @@ class EntitySignalsMapping(proto.Message):
             ``networks/{network_code}/taxonomyCategories/{taxonomyCategoryId}``
     """
 
-    audience_segment_id: int = proto.Field(
-        proto.INT64,
-        number=3,
-        oneof="entity",
-    )
-    content_bundle_id: int = proto.Field(
-        proto.INT64,
-        number=4,
-        oneof="entity",
-    )
-    custom_targeting_value_id: int = proto.Field(
-        proto.INT64,
-        number=5,
-        oneof="entity",
-    )
     audience_segment: str = proto.Field(
         proto.STRING,
         number=10,
@@ -126,15 +88,6 @@ class EntitySignalsMapping(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    entity_signals_mapping_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
-    )
-    taxonomy_category_ids: MutableSequence[int] = proto.RepeatedField(
-        proto.INT64,
-        number=6,
     )
     taxonomy_categories: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,

@@ -2141,7 +2141,6 @@ def test_get_company_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = company_messages.Company(
             name="name_value",
-            company_id=1059,
             display_name="display_name_value",
             type_=company_enums.CompanyTypeEnum.CompanyType.ADVERTISER,
             address="address_value",
@@ -2171,7 +2170,6 @@ def test_get_company_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, company_messages.Company)
     assert response.name == "name_value"
-    assert response.company_id == 1059
     assert response.display_name == "display_name_value"
     assert response.type_ == company_enums.CompanyTypeEnum.CompanyType.ADVERTISER
     assert response.address == "address_value"
@@ -2433,7 +2431,6 @@ def test_create_company_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["company"] = {
         "name": "name_value",
-        "company_id": 1059,
         "display_name": "display_name_value",
         "type_": 1,
         "address": "address_value",
@@ -2523,7 +2520,6 @@ def test_create_company_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = company_messages.Company(
             name="name_value",
-            company_id=1059,
             display_name="display_name_value",
             type_=company_enums.CompanyTypeEnum.CompanyType.ADVERTISER,
             address="address_value",
@@ -2553,7 +2549,6 @@ def test_create_company_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, company_messages.Company)
     assert response.name == "name_value"
-    assert response.company_id == 1059
     assert response.display_name == "display_name_value"
     assert response.type_ == company_enums.CompanyTypeEnum.CompanyType.ADVERTISER
     assert response.address == "address_value"
@@ -2811,7 +2806,6 @@ def test_update_company_rest_call_success(request_type):
     request_init = {"company": {"name": "networks/sample1/companies/sample2"}}
     request_init["company"] = {
         "name": "networks/sample1/companies/sample2",
-        "company_id": 1059,
         "display_name": "display_name_value",
         "type_": 1,
         "address": "address_value",
@@ -2901,7 +2895,6 @@ def test_update_company_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = company_messages.Company(
             name="name_value",
-            company_id=1059,
             display_name="display_name_value",
             type_=company_enums.CompanyTypeEnum.CompanyType.ADVERTISER,
             address="address_value",
@@ -2931,7 +2924,6 @@ def test_update_company_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, company_messages.Company)
     assert response.name == "name_value"
-    assert response.company_id == 1059
     assert response.display_name == "display_name_value"
     assert response.type_ == company_enums.CompanyTypeEnum.CompanyType.ADVERTISER
     assert response.address == "address_value"

@@ -18,12 +18,16 @@ from __future__ import annotations
 from typing import MutableMapping, MutableSequence
 
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
+import google.protobuf.struct_pb2 as struct_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
+from google.backstory.types import entity as gb_entity
+from google.backstory.types import entity_risk, udm
 
 __protobuf__ = proto.module(
     package="google.cloud.chronicle.v1",
     manifest={
+        "Entity",
         "Watchlist",
         "WatchlistUserPreferences",
         "GetWatchlistRequest",
@@ -34,6 +38,78 @@ __protobuf__ = proto.module(
         "DeleteWatchlistRequest",
     },
 )
+
+
+class Entity(proto.Message):
+    r"""An Entity provides additional context about an entity in a UDM event
+    (asset, user, etc.). For example, a PROCESS_LAUNCH event describes
+    that user 'abc@example.corp' launched process 'shady.exe'. The event
+    does not include information that user 'abc@example.com' is a
+    recently terminated employee who administers a server storing
+    finance data. Information stored in one or more Entities can add
+    this additional context.
+
+    Attributes:
+        name (str):
+            The resource name of the entity. Format:
+            ``projects/{project}/locations/{location}/instances/{instance}/entities/{entity}``
+            ``projects/{project}/locations/{location}/instances/{instance}/analytics/{analytic}/entities/{entity}``
+            ``projects/{project}/locations/{location}/instances/{instance}/watchlists/{watchlist}/entities/{entity}``
+        metadata (google.backstory.types.EntityMetadata):
+            Entity metadata such as timestamp, product,
+            etc.
+        entity (google.backstory.types.Noun):
+            Noun in the UDM event that this entity
+            represents.
+        additional (google.protobuf.struct_pb2.Struct):
+            Important entity data that cannot be
+            adequately represented within the formal
+            sections of the Entity.
+        risk_score (google.backstory.types.EntityRisk):
+            Represents the entity risk scores resource
+        metric (google.backstory.types.Metric):
+            Metric details of the entity. Used if
+            EntityType is METRIC.
+        relations (MutableSequence[google.backstory.types.Relation]):
+            One or more relationships between the entity
+            (a) and other entities, including the
+            relationship type and related entity.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    metadata: gb_entity.EntityMetadata = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=gb_entity.EntityMetadata,
+    )
+    entity: udm.Noun = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=udm.Noun,
+    )
+    additional: struct_pb2.Struct = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=struct_pb2.Struct,
+    )
+    risk_score: entity_risk.EntityRisk = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message=entity_risk.EntityRisk,
+    )
+    metric: gb_entity.Metric = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        message=gb_entity.Metric,
+    )
+    relations: MutableSequence[gb_entity.Relation] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=8,
+        message=gb_entity.Relation,
+    )
 
 
 class Watchlist(proto.Message):

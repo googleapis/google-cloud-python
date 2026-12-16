@@ -25,10 +25,14 @@ from google.protobuf import json_format
 from google.cloud.agentregistry_v1.types import (
     agent,
     agentregistry_service,
+    ai_application,
     binding,
     endpoint,
+    finding,
     mcp_server,
     service,
+    skill,
+    skill_encryption_spec,
 )
 
 from .base import DEFAULT_CLIENT_INFO, AgentRegistryTransport
@@ -134,6 +138,42 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
             ]
             return http_options
 
+    class _BaseCreateSkill:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "skillId": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=projects/*/locations/*}/skills",
+                    "body": "skill",
+                },
+            ]
+            return http_options
+
+    class _BaseCreateSkillRevision:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=projects/*/locations/*/skills/*}/revisions",
+                    "body": "skill_revision",
+                },
+            ]
+            return http_options
+
     class _BaseDeleteBinding:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -162,6 +202,38 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
                 {
                     "method": "delete",
                     "uri": "/v1/{name=projects/*/locations/*/services/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteSkill:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=projects/*/locations/*/skills/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteSkillRevision:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=projects/*/locations/*/skills/*/revisions/*}",
                 },
             ]
             return http_options
@@ -198,6 +270,70 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
             ]
             return http_options
 
+    class _BaseGetAiApplication:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/aiApplications/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetAiApplicationAgent:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/aiApplications/*/agents/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetAiApplicationEndpoint:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/aiApplications/*/endpoints/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetAiApplicationMcpServer:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/aiApplications/*/mcpServers/*}",
+                },
+            ]
+            return http_options
+
     class _BaseGetBinding:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -230,6 +366,22 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
             ]
             return http_options
 
+    class _BaseGetFinding:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/findings/*}",
+                },
+            ]
+            return http_options
+
     class _BaseGetMcpServer:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -242,6 +394,22 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{name=projects/*/locations/*/mcpServers/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetPublisher:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/publishers/*}",
                 },
             ]
             return http_options
@@ -262,6 +430,54 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
             ]
             return http_options
 
+    class _BaseGetSkill:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/skills/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetSkillEncryptionSpec:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/skillEncryptionSpec}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetSkillRevision:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/skills/*/revisions/*}",
+                },
+            ]
+            return http_options
+
     class _BaseListAgents:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -274,6 +490,70 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{parent=projects/*/locations/*}/agents",
+                },
+            ]
+            return http_options
+
+    class _BaseListAiApplicationAgents:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/aiApplications/*}/agents",
+                },
+            ]
+            return http_options
+
+    class _BaseListAiApplicationEndpoints:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/aiApplications/*}/endpoints",
+                },
+            ]
+            return http_options
+
+    class _BaseListAiApplicationMcpServers:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/aiApplications/*}/mcpServers",
+                },
+            ]
+            return http_options
+
+    class _BaseListAiApplications:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}/aiApplications",
                 },
             ]
             return http_options
@@ -310,6 +590,22 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
             ]
             return http_options
 
+    class _BaseListFindings:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}/findings",
+                },
+            ]
+            return http_options
+
     class _BaseListMcpServers:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -326,6 +622,22 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
             ]
             return http_options
 
+    class _BaseListPublishers:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}/publishers",
+                },
+            ]
+            return http_options
+
     class _BaseListServices:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -338,6 +650,38 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{parent=projects/*/locations/*}/services",
+                },
+            ]
+            return http_options
+
+    class _BaseListSkillRevisions:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/skills/*}/revisions",
+                },
+            ]
+            return http_options
+
+    class _BaseListSkills:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}/skills",
                 },
             ]
             return http_options
@@ -376,6 +720,27 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
             ]
             return http_options
 
+    class _BaseSearchSkills:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=projects/*/locations/*}/skills:search",
+                    "body": "*",
+                },
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}/skills:search",
+                },
+            ]
+            return http_options
+
     class _BaseUpdateBinding:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -406,6 +771,40 @@ class _BaseAgentRegistryRestTransport(AgentRegistryTransport):
                     "method": "patch",
                     "uri": "/v1/{service.name=projects/*/locations/*/services/*}",
                     "body": "service",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateSkill:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{skill.name=projects/*/locations/*/skills/*}",
+                    "body": "skill",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateSkillEncryptionSpec:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{skill_encryption_spec.name=projects/*/locations/*/skillEncryptionSpec}",
+                    "body": "skill_encryption_spec",
                 },
             ]
             return http_options

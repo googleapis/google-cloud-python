@@ -787,6 +787,45 @@ class ForecastServiceClient(metaclass=ForecastServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def proposal_path(
+        network_code: str,
+        proposal: str,
+    ) -> str:
+        """Returns a fully-qualified proposal string."""
+        return "networks/{network_code}/proposals/{proposal}".format(
+            network_code=network_code,
+            proposal=proposal,
+        )
+
+    @staticmethod
+    def parse_proposal_path(path: str) -> Dict[str, str]:
+        """Parses a proposal path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/proposals/(?P<proposal>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def proposal_line_item_path(
+        network_code: str,
+        proposal_line_item: str,
+    ) -> str:
+        """Returns a fully-qualified proposal_line_item string."""
+        return "networks/{network_code}/proposalLineItems/{proposal_line_item}".format(
+            network_code=network_code,
+            proposal_line_item=proposal_line_item,
+        )
+
+    @staticmethod
+    def parse_proposal_line_item_path(path: str) -> Dict[str, str]:
+        """Parses a proposal_line_item path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/proposalLineItems/(?P<proposal_line_item>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def taxonomy_category_path(
         network_code: str,
         taxonomy_category: str,
@@ -1218,7 +1257,8 @@ class ForecastServiceClient(metaclass=ForecastServiceClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> forecast_service.RunAvailabilityForecastResponse:
-        r"""Gets the availability forecast for a [ProposalLineItem][] or
+        r"""Gets the availability forecast for a
+        [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem] or
         [LineItem][google.ads.admanager.v1.LineItem]. An availability
         forecast reports the maximum number of available units that the
         line item can book, and the total number of units matching the

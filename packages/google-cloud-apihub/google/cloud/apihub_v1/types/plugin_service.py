@@ -36,6 +36,7 @@ __protobuf__ = proto.module(
         "DisablePluginRequest",
         "PluginInstanceAction",
         "PluginInstance",
+        "SourceEnvironment",
         "CurationConfig",
         "ExecutionStatus",
         "CreatePluginRequest",
@@ -55,6 +56,8 @@ __protobuf__ = proto.module(
         "DisablePluginInstanceActionResponse",
         "UpdatePluginInstanceRequest",
         "DeletePluginInstanceRequest",
+        "ManagePluginInstanceSourceDataRequest",
+        "ManagePluginInstanceSourceDataResponse",
     },
 )
 
@@ -98,6 +101,10 @@ class GatewayType(proto.Enum):
         OTHERS (7):
             The gateway type for any other types of
             gateways.
+        AWS_API_GATEWAY (8):
+            The gateway type is AWS API Gateway.
+        AZURE_API_MANAGEMENT (9):
+            The gateway type is Azure API Management.
     """
 
     GATEWAY_TYPE_UNSPECIFIED = 0
@@ -108,6 +115,8 @@ class GatewayType(proto.Enum):
     CLOUD_ENDPOINTS = 5
     API_DISCOVERY = 6
     OTHERS = 7
+    AWS_API_GATEWAY = 8
+    AZURE_API_MANAGEMENT = 9
 
 
 class CurationType(proto.Enum):
@@ -138,7 +147,7 @@ class Plugin(proto.Message):
             ``projects/{project}/locations/{location}/plugins/{plugin}``
         display_name (str):
             Required. The display name of the plugin. Max
-            length is 50 characters (Unicode code points).
+            length is 500 characters (Unicode code points).
         type_ (google.cloud.apihub_v1.types.AttributeValues):
             Optional. The type of the API. This maps to the following
             system defined attribute:
@@ -151,7 +160,7 @@ class Plugin(proto.Message):
             plugin framework.
         description (str):
             Optional. The plugin description. Max length
-            is 2000 characters (Unicode code points).
+            is 500000 characters (Unicode code points).
         state (google.cloud.apihub_v1.types.Plugin.State):
             Output only. Represents the state of the
             plugin. Note this field will not be set for
@@ -555,12 +564,12 @@ class PluginInstanceAction(proto.Message):
         service_account (str):
             Optional. The service account used to publish
             data. Note, the service account will only be
-            accepted for non GCP plugins like OPDK.
+            accepted for non-Google Cloud plugins like OPDK.
         resource_config (google.cloud.apihub_v1.types.PluginInstanceAction.ResourceConfig):
             Output only. The configuration of resources
             created for a given plugin instance action. Note
-            these will be returned only in case of Non-GCP
-            plugins like OPDK.
+            these will be returned only in case of
+            non-Google Cloud plugins like OPDK.
     """
 
     class State(proto.Enum):
@@ -678,7 +687,7 @@ class PluginInstance(proto.Message):
             ``projects/{project}/locations/{location}/plugins/{plugin}/instances/{instance}``
         display_name (str):
             Required. The display name for this plugin
-            instance. Max length is 255 characters.
+            instance. Max length is 500 characters.
         auth_config (google.cloud.apihub_v1.types.AuthConfig):
             Optional. The authentication information for
             this plugin instance.
@@ -712,10 +721,15 @@ class PluginInstance(proto.Message):
         source_project_id (str):
             Optional. The source project id of the plugin
             instance. This will be the id of runtime project
-            in case of gcp based plugins and org id in case
-            of non gcp based plugins. This field will be a
-            required field for Google provided on-ramp
-            plugins.
+            in case of Google Cloud based plugins and org id
+            in case of non-Google Cloud based plugins. This
+            field will be a required field for Google
+            provided on-ramp plugins.
+        source_environments_config (MutableMapping[str, google.cloud.apihub_v1.types.SourceEnvironment]):
+            Optional. The source environment's config present in the
+            gateway instance linked to the plugin instance. The key is
+            the ``source_environment`` name from the SourceEnvironment
+            message.
     """
 
     class State(proto.Enum):
@@ -815,6 +829,56 @@ class PluginInstance(proto.Message):
         proto.STRING,
         number=11,
     )
+    source_environments_config: MutableMapping[str, "SourceEnvironment"] = (
+        proto.MapField(
+            proto.STRING,
+            proto.MESSAGE,
+            number=12,
+            message="SourceEnvironment",
+        )
+    )
+
+
+class SourceEnvironment(proto.Message):
+    r"""Message representing the source environment details.
+
+    Attributes:
+        source_environment (str):
+            Required. The name of the environment at the source. This
+            should map to
+            [Deployment][google.cloud.apihub.v1.SourceEnvironment.source_environment].
+        source_environment_uri (str):
+            The location where additional information
+            about source environments can be found. The
+            location should be relative path of the
+            environment manifest with respect to a plugin
+            instance.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Optional. The time at which the environment
+            was created at the source.
+        update_time (google.protobuf.timestamp_pb2.Timestamp):
+            Optional. The time at which the environment
+            was last updated at the source.
+    """
+
+    source_environment: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    source_environment_uri: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=timestamp_pb2.Timestamp,
+    )
+    update_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=timestamp_pb2.Timestamp,
+    )
 
 
 class CurationConfig(proto.Message):
@@ -906,6 +970,11 @@ class ExecutionStatus(proto.Message):
             end_time (google.protobuf.timestamp_pb2.Timestamp):
                 Output only. The last execution end time of
                 the plugin instance.
+            result_metadata (str):
+                Output only. The result metadata of the last
+                execution of the plugin instance. This will be a
+                string representation of a JSON object and will
+                be available on successful execution.
         """
 
         class Result(proto.Enum):
@@ -943,6 +1012,10 @@ class ExecutionStatus(proto.Message):
             proto.MESSAGE,
             number=4,
             message=timestamp_pb2.Timestamp,
+        )
+        result_metadata: str = proto.Field(
+            proto.STRING,
+            number=5,
         )
 
     current_execution_state: CurrentExecutionState = proto.Field(
@@ -1246,6 +1319,8 @@ class ListPluginInstancesRequest(proto.Message):
 
             - ``state`` - The state of the Plugin Instance. Allowed
               comparison operators: ``=``.
+            - ``source_project_id`` - The source project id of the
+              Plugin Instance. Allowed comparison operators: ``=``.
 
             A filter function is also supported in the filter string.
             The filter function is ``id(name)``. The ``id(name)``
@@ -1432,6 +1507,97 @@ class DeletePluginInstanceRequest(proto.Message):
         proto.STRING,
         number=1,
     )
+
+
+class ManagePluginInstanceSourceDataRequest(proto.Message):
+    r"""The
+    [ManagePluginInstanceSourceData][google.cloud.apihub.v1.ApiHubPlugin.ManagePluginInstanceSourceData]
+    method's request.
+
+    Attributes:
+        name (str):
+            Required. The name of the plugin instance for which data
+            needs to be managed. Format:
+            ``projects/{project}/locations/{location}/plugins/{plugin}/instances/{instance}``
+        data_type (google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest.DataType):
+            Required. Type of data to be managed.
+        action (google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest.Action):
+            Required. Action to be performed.
+        relative_path (str):
+            Required. Relative path of data being managed
+            for a given plugin instance.
+        data (bytes):
+            Required. Data to be managed.
+    """
+
+    class DataType(proto.Enum):
+        r"""Type of data to be managed.
+
+        Values:
+            DATA_TYPE_UNSPECIFIED (0):
+                Default unspecified type.
+            PROXY_DEPLOYMENT_MANIFEST (1):
+                Proxy deployment manifest.
+            ENVIRONMENT_MANIFEST (2):
+                Environment manifest.
+            PROXY_BUNDLE (3):
+                Proxy bundle.
+            SHARED_FLOW_BUNDLE (4):
+                Shared flow bundle.
+        """
+
+        DATA_TYPE_UNSPECIFIED = 0
+        PROXY_DEPLOYMENT_MANIFEST = 1
+        ENVIRONMENT_MANIFEST = 2
+        PROXY_BUNDLE = 3
+        SHARED_FLOW_BUNDLE = 4
+
+    class Action(proto.Enum):
+        r"""Action to be performed.
+
+        Values:
+            ACTION_UNSPECIFIED (0):
+                Default unspecified action.
+            UPLOAD (1):
+                Upload or upsert data.
+            DELETE (2):
+                Delete data.
+        """
+
+        ACTION_UNSPECIFIED = 0
+        UPLOAD = 1
+        DELETE = 2
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    data_type: DataType = proto.Field(
+        proto.ENUM,
+        number=2,
+        enum=DataType,
+    )
+    action: Action = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=Action,
+    )
+    relative_path: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    data: bytes = proto.Field(
+        proto.BYTES,
+        number=5,
+    )
+
+
+class ManagePluginInstanceSourceDataResponse(proto.Message):
+    r"""The
+    [ManagePluginInstanceSourceData][google.cloud.apihub.v1.ApiHubPlugin.ManagePluginInstanceSourceData]
+    method's response.
+
+    """
 
 
 __all__ = tuple(sorted(__protobuf__.manifest))

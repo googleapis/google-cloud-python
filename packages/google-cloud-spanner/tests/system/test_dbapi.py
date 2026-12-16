@@ -15,7 +15,6 @@ import base64
 import datetime
 import decimal
 import time
-from collections import defaultdict
 
 import pytest
 from google.api_core.datetime_helpers import DatetimeWithNanoseconds
@@ -31,8 +30,15 @@ from google.cloud.spanner_dbapi.exceptions import (
 from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import JsonObject
 from google.cloud.spanner_v1 import gapic_version as package_version
+from google.cloud.spanner_v1.database import Database
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from tests._helpers import is_multiplexed_enabled
+from tests._interceptors import (
+    MethodAbortInterceptor,
+    MethodCountInterceptor,
+    XGoogRequestIDHeaderInterceptor,
+    attach_sync_interceptors,
+)
 
 from . import _helpers
 
@@ -78,18 +84,47 @@ DDL_STATEMENTS = [stmt.strip() for stmt in DDL.split(";") if stmt.strip()]
 def raw_database(shared_instance, database_operation_timeout, not_postgres):
     database_id = _helpers.unique_id("dbapi-txn")
     pool = spanner_v1.BurstyPool(labels={"testcase": "database_api"})
-    database = shared_instance.database(
+    database = Database(
         database_id,
+        shared_instance,
         ddl_statements=DDL_STATEMENTS,
         pool=pool,
-        enable_interceptors_in_tests=True,
     )
-    op = database.create()
-    op.result(database_operation_timeout)  # raises on failure / timeout.
+    method_count_interceptor = MethodCountInterceptor()
+    method_abort_interceptor = MethodAbortInterceptor()
+    request_id_interceptor = XGoogRequestIDHeaderInterceptor()
+    created = False
+    try:
+        attach_sync_interceptors(
+            database,
+            [
+                method_count_interceptor,
+                method_abort_interceptor,
+                request_id_interceptor,
+            ],
+        )
+        database._method_count_interceptor = method_count_interceptor
+        database._method_abort_interceptor = method_abort_interceptor
+        database._pool.bind(database)
+        op = database.create()
+        op.result(database_operation_timeout)  # raises on failure / timeout.
+        created = True
 
-    yield database
-
-    database.drop()
+        yield database
+    finally:
+        try:
+            if created:
+                database.drop()
+        finally:
+            try:
+                database.close()
+            finally:
+                spanner_api = getattr(database, "_spanner_api", None)
+                transport = (
+                    getattr(spanner_api, "transport", None) if spanner_api else None
+                )
+                if transport is not None and hasattr(transport, "close"):
+                    transport.close()
 
 
 class TestDbApi:
@@ -102,7 +137,7 @@ class TestDbApi:
     def dbapi_database(self, raw_database):
         # Resetting the count so that each test gives correct count of the api
         # methods called during that test
-        raw_database._method_count_interceptor._counts = defaultdict(int)
+        raw_database._method_count_interceptor.reset()
         raw_database.run_in_transaction(self.clear_table)
 
         yield raw_database

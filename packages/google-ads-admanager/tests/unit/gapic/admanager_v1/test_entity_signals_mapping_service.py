@@ -1520,7 +1520,7 @@ def test_create_entity_signals_mapping_rest_flattened():
         mock_args = dict(
             parent="parent_value",
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
         )
         mock_args.update(sample_request)
@@ -1562,7 +1562,7 @@ def test_create_entity_signals_mapping_rest_flattened_error(transport: str = "re
             entity_signals_mapping_service.CreateEntitySignalsMappingRequest(),
             parent="parent_value",
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
         )
 
@@ -1705,7 +1705,7 @@ def test_update_entity_signals_mapping_rest_flattened():
         # get truthy value for each flattened field
         mock_args = dict(
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
             update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
         )
@@ -1748,7 +1748,7 @@ def test_update_entity_signals_mapping_rest_flattened_error(transport: str = "re
         client.update_entity_signals_mapping(
             entity_signals_mapping_service.UpdateEntitySignalsMappingRequest(),
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
             update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
         )
@@ -2094,7 +2094,7 @@ def test_batch_update_entity_signals_mappings_rest_flattened():
             requests=[
                 entity_signals_mapping_service.UpdateEntitySignalsMappingRequest(
                     entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                        audience_segment_id=1980
+                        audience_segment="audience_segment_value"
                     )
                 )
             ],
@@ -2145,7 +2145,7 @@ def test_batch_update_entity_signals_mappings_rest_flattened_error(
             requests=[
                 entity_signals_mapping_service.UpdateEntitySignalsMappingRequest(
                     entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                        audience_segment_id=1980
+                        audience_segment="audience_segment_value"
                     )
                 )
             ],
@@ -2281,10 +2281,7 @@ def test_get_entity_signals_mapping_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = entity_signals_mapping_messages.EntitySignalsMapping(
             name="name_value",
-            entity_signals_mapping_id=2660,
-            taxonomy_category_ids=[2267],
             taxonomy_categories=["taxonomy_categories_value"],
-            audience_segment_id=1980,
             audience_segment="audience_segment_value",
         )
 
@@ -2305,8 +2302,6 @@ def test_get_entity_signals_mapping_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, entity_signals_mapping_messages.EntitySignalsMapping)
     assert response.name == "name_value"
-    assert response.entity_signals_mapping_id == 2660
-    assert response.taxonomy_category_ids == [2267]
     assert response.taxonomy_categories == ["taxonomy_categories_value"]
 
 
@@ -2571,15 +2566,10 @@ def test_create_entity_signals_mapping_rest_call_success(request_type):
     # send a request that will satisfy transcoding
     request_init = {"parent": "networks/sample1"}
     request_init["entity_signals_mapping"] = {
-        "audience_segment_id": 1980,
-        "content_bundle_id": 1792,
-        "custom_targeting_value_id": 2663,
         "audience_segment": "audience_segment_value",
         "content_bundle": "content_bundle_value",
         "custom_targeting_value": "custom_targeting_value_value",
         "name": "name_value",
-        "entity_signals_mapping_id": 2660,
-        "taxonomy_category_ids": [2268, 2269],
         "taxonomy_categories": [
             "taxonomy_categories_value1",
             "taxonomy_categories_value2",
@@ -2665,10 +2655,7 @@ def test_create_entity_signals_mapping_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = entity_signals_mapping_messages.EntitySignalsMapping(
             name="name_value",
-            entity_signals_mapping_id=2660,
-            taxonomy_category_ids=[2267],
             taxonomy_categories=["taxonomy_categories_value"],
-            audience_segment_id=1980,
             audience_segment="audience_segment_value",
         )
 
@@ -2689,8 +2676,6 @@ def test_create_entity_signals_mapping_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, entity_signals_mapping_messages.EntitySignalsMapping)
     assert response.name == "name_value"
-    assert response.entity_signals_mapping_id == 2660
-    assert response.taxonomy_category_ids == [2267]
     assert response.taxonomy_categories == ["taxonomy_categories_value"]
 
 
@@ -2817,15 +2802,10 @@ def test_update_entity_signals_mapping_rest_call_success(request_type):
         }
     }
     request_init["entity_signals_mapping"] = {
-        "audience_segment_id": 1980,
-        "content_bundle_id": 1792,
-        "custom_targeting_value_id": 2663,
         "audience_segment": "audience_segment_value",
         "content_bundle": "content_bundle_value",
         "custom_targeting_value": "custom_targeting_value_value",
         "name": "networks/sample1/entitySignalsMappings/sample2",
-        "entity_signals_mapping_id": 2660,
-        "taxonomy_category_ids": [2268, 2269],
         "taxonomy_categories": [
             "taxonomy_categories_value1",
             "taxonomy_categories_value2",
@@ -2911,10 +2891,7 @@ def test_update_entity_signals_mapping_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = entity_signals_mapping_messages.EntitySignalsMapping(
             name="name_value",
-            entity_signals_mapping_id=2660,
-            taxonomy_category_ids=[2267],
             taxonomy_categories=["taxonomy_categories_value"],
-            audience_segment_id=1980,
             audience_segment="audience_segment_value",
         )
 
@@ -2935,8 +2912,6 @@ def test_update_entity_signals_mapping_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, entity_signals_mapping_messages.EntitySignalsMapping)
     assert response.name == "name_value"
-    assert response.entity_signals_mapping_id == 2660
-    assert response.taxonomy_category_ids == [2267]
     assert response.taxonomy_categories == ["taxonomy_categories_value"]
 
 

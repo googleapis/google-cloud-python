@@ -540,10 +540,21 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
     @staticmethod
     def _maybe_reescape(binary):
         binary = binary._clone()
+        binary.modifiers = binary.modifiers.copy()
         escape = binary.modifiers.pop("escape", None)
         if escape and escape != "\\":
+            if not (
+                isinstance(binary.right, elements.BindParameter)
+                and binary.right.unique
+                and isinstance(binary.right.value, str)
+            ):
+                raise sqlalchemy.exc.CompileError(
+                    "BigQuery only supports a custom escape character for literal "
+                    "strings"
+                )
+            binary.right = binary.right._clone()
             binary.right.value = escape.join(
-                v.replace(escape, "\\")
+                v.replace("\\", "\\\\").replace(escape, "\\")
                 for v in binary.right.value.split(escape + escape)
             )
         return binary
@@ -1346,6 +1357,7 @@ class BigQueryDialect(DefaultDialect):
         credentials_info=None,
         credentials_base64=None,
         list_tables_page_size=1000,
+        client_options=None,
         *args,
         **kwargs,
     ):
@@ -1360,6 +1372,7 @@ class BigQueryDialect(DefaultDialect):
         self.identifier_preparer = self.preparer(self)
         self.dataset_id = None
         self.list_tables_page_size = list_tables_page_size
+        self.client_options = client_options
 
     @classmethod
     def dbapi(cls):
@@ -1420,26 +1433,25 @@ class BigQueryDialect(DefaultDialect):
         self.dataset_id = dataset_id
         self.billing_project_id = self.billing_project_id or self.project_id
 
-        default_query_job_config = self.create_job_config(provided_job_config)
-
         if user_supplied_client:
             # The user is expected to supply a client with
             # create_engine('...', connect_args={'client': bq_client})
             return ([], {})
-        else:
-            client = _helpers.create_bigquery_client(
-                credentials_path=self.credentials_path,
-                credentials_info=self.credentials_info,
-                credentials_base64=self.credentials_base64,
-                project_id=self.billing_project_id,
-                location=self.location,
-                default_query_job_config=default_query_job_config,
-            )
-            # If the user specified `bigquery://` we need to set the project_id
-            # from the client
-            self.project_id = self.project_id or client.project
-            self.billing_project_id = self.billing_project_id or client.project
-            return ([], {"client": client})
+        client = _helpers.create_bigquery_client(
+            credentials_path=self.credentials_path,
+            credentials_info=self.credentials_info,
+            credentials_base64=self.credentials_base64,
+            project_id=self.billing_project_id,
+            location=self.location,
+            client_options=self.client_options,
+        )
+        # If the user specified `bigquery://` or `bigquery:///dataset` we need
+        # to set the project_id from the client before constructing the job
+        # config, so explicit credentials take precedence over ambient ADC.
+        self.project_id = self.project_id or client.project
+        self.billing_project_id = self.billing_project_id or client.project
+        client.default_query_job_config = self.create_job_config(provided_job_config)
+        return ([], {"client": client})
 
     @classmethod
     def engine_created(cls, engine):

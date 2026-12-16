@@ -91,6 +91,23 @@ def _deserialize_value(val: Any) -> Any:
 
 
 def decode_from_string(encoded_partition_id):
+    """Decode a string-encoded partition ID into a :class:`PartitionId`.
+
+    The input string is expected to be produced by :func:`encode_to_string`
+    (base64-encoded, gzip-compressed JSON). Because the payload is neither
+    encrypted nor signed, encoded partition IDs must only be accepted from
+    trusted producers over trusted channels.
+
+    Any query parameters under ``partition_result["query"]["params"]`` are
+    returned as JSON-compatible protobuf primitives (for example, 64-bit
+    integers as strings) for re-execution via ``BatchSnapshot.process``.
+
+    :type encoded_partition_id: str
+    :param encoded_partition_id: Serialized partition ID string.
+
+    :rtype: :class:`PartitionId`
+    :returns: Decoded ``BatchTransactionId`` and partition descriptor.
+    """
     gzip_bytes = base64.b64decode(bytes(encoded_partition_id, "utf-8"))
     partition_id_bytes = gzip.decompress(gzip_bytes)
 
@@ -113,6 +130,26 @@ def decode_from_string(encoded_partition_id):
 
 
 def encode_to_string(batch_transaction_id, partition_result):
+    """Encode a ``BatchTransactionId`` and partition batch into a string.
+
+    Serializes the transaction metadata, Spanner partition token, SQL/read
+    descriptor, parameters, and execution options as gzip-compressed,
+    base64-encoded JSON so the partition can be executed on another connection
+    targeting the same database. The encoded string is neither encrypted nor
+    signed and should only be shared with trusted workers over trusted
+    channels.
+
+    :type batch_transaction_id: :class:`~google.cloud.spanner_v1.BatchTransactionId`
+    :param batch_transaction_id: Transaction metadata for the batch snapshot.
+
+    :type partition_result: dict
+    :param partition_result: Partition descriptor produced by
+        ``BatchSnapshot.generate_query_batches`` or
+        ``BatchSnapshot.generate_read_batches``.
+
+    :rtype: str
+    :returns: Base64-encoded, gzip-compressed JSON partition ID.
+    """
     # Copy to avoid modifying the caller's dictionary in connection.py
     partition_result = copy.deepcopy(partition_result)
 
@@ -139,5 +176,7 @@ def encode_to_string(batch_transaction_id, partition_result):
 
 @dataclass
 class PartitionId:
+    """Decoded partition descriptor containing transaction and batch details."""
+
     batch_transaction_id: BatchTransactionId
     partition_result: Any

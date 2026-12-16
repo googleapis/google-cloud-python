@@ -22,6 +22,7 @@ import pytest  # type: ignore
 
 from google.auth import (
     _helpers,
+    compute_engine,
     crypt,
     environment_vars,
     exceptions,
@@ -515,6 +516,38 @@ def test_fetch_id_token_credentials_from_metadata_server(
             use_metadata_identity_endpoint=True,
             bind_id_token=expected_bind_id_token,
         )
+
+
+@pytest.mark.parametrize(
+    "metadata_universe",
+    ["example.com", "googleapis.com"],
+)
+def test_fetch_id_token_credentials_from_metadata_server_universe_domain(
+    monkeypatch, metadata_universe
+):
+    monkeypatch.delenv(environment_vars.CREDENTIALS, raising=False)
+    mock_req = mock.Mock()
+
+    with (
+        mock.patch("google.auth.compute_engine._metadata.ping", return_value=True),
+        mock.patch(
+            "google.auth.compute_engine._metadata.get_service_account_info",
+            autospec=True,
+            return_value={"email": "service-account@project.iam.gserviceaccount.com"},
+        ),
+        mock.patch(
+            "google.auth.compute_engine._metadata.get_universe_domain",
+            autospec=True,
+            return_value=metadata_universe,
+        ) as mock_get_universe,
+    ):
+        cred = id_token.fetch_id_token_credentials(ID_TOKEN_AUDIENCE, request=mock_req)
+        assert isinstance(cred, compute_engine.IDTokenCredentials)
+        mock_get_universe.assert_not_called()
+
+        assert cred.universe_domain == metadata_universe
+        assert cred.universe_domain == metadata_universe
+        mock_get_universe.assert_called_once()
 
 
 @pytest.mark.parametrize("bind_id_token", [None, True, False])

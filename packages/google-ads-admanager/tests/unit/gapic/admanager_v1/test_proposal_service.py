@@ -4814,6 +4814,7 @@ def test_create_proposal_rest_call_success(request_type):
             "new_version_from_buyer": True,
             "buyer_account_id": 1695,
             "partner_client_id": "partner_client_id_value",
+            "programmatic_buyer": "programmatic_buyer_value",
         },
         "buyer_rfp": {
             "cost_per_unit": {
@@ -5534,6 +5535,7 @@ def test_update_proposal_rest_call_success(request_type):
             "new_version_from_buyer": True,
             "buyer_account_id": 1695,
             "partner_client_id": "partner_client_id_value",
+            "programmatic_buyer": "programmatic_buyer_value",
         },
         "buyer_rfp": {
             "cost_per_unit": {
@@ -9264,9 +9266,34 @@ def test_parse_placement_path():
     assert expected == actual
 
 
-def test_proposal_path():
+def test_programmatic_buyer_path():
     network_code = "whelk"
-    proposal = "octopus"
+    programmatic_buyer = "octopus"
+    expected = "networks/{network_code}/programmaticBuyers/{programmatic_buyer}".format(
+        network_code=network_code,
+        programmatic_buyer=programmatic_buyer,
+    )
+    actual = ProposalServiceClient.programmatic_buyer_path(
+        network_code, programmatic_buyer
+    )
+    assert expected == actual
+
+
+def test_parse_programmatic_buyer_path():
+    expected = {
+        "network_code": "oyster",
+        "programmatic_buyer": "nudibranch",
+    }
+    path = ProposalServiceClient.programmatic_buyer_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = ProposalServiceClient.parse_programmatic_buyer_path(path)
+    assert expected == actual
+
+
+def test_proposal_path():
+    network_code = "cuttlefish"
+    proposal = "mussel"
     expected = "networks/{network_code}/proposals/{proposal}".format(
         network_code=network_code,
         proposal=proposal,
@@ -9277,8 +9304,8 @@ def test_proposal_path():
 
 def test_parse_proposal_path():
     expected = {
-        "network_code": "oyster",
-        "proposal": "nudibranch",
+        "network_code": "winkle",
+        "proposal": "nautilus",
     }
     path = ProposalServiceClient.proposal_path(**expected)
 
@@ -9288,8 +9315,8 @@ def test_parse_proposal_path():
 
 
 def test_taxonomy_category_path():
-    network_code = "cuttlefish"
-    taxonomy_category = "mussel"
+    network_code = "scallop"
+    taxonomy_category = "abalone"
     expected = "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
         network_code=network_code,
         taxonomy_category=taxonomy_category,
@@ -9302,8 +9329,8 @@ def test_taxonomy_category_path():
 
 def test_parse_taxonomy_category_path():
     expected = {
-        "network_code": "winkle",
-        "taxonomy_category": "nautilus",
+        "network_code": "squid",
+        "taxonomy_category": "clam",
     }
     path = ProposalServiceClient.taxonomy_category_path(**expected)
 
@@ -9313,8 +9340,8 @@ def test_parse_taxonomy_category_path():
 
 
 def test_team_path():
-    network_code = "scallop"
-    team = "abalone"
+    network_code = "whelk"
+    team = "octopus"
     expected = "networks/{network_code}/teams/{team}".format(
         network_code=network_code,
         team=team,
@@ -9325,8 +9352,8 @@ def test_team_path():
 
 def test_parse_team_path():
     expected = {
-        "network_code": "squid",
-        "team": "clam",
+        "network_code": "oyster",
+        "team": "nudibranch",
     }
     path = ProposalServiceClient.team_path(**expected)
 
@@ -9336,8 +9363,8 @@ def test_parse_team_path():
 
 
 def test_user_path():
-    network_code = "whelk"
-    user = "octopus"
+    network_code = "cuttlefish"
+    user = "mussel"
     expected = "networks/{network_code}/users/{user}".format(
         network_code=network_code,
         user=user,
@@ -9348,8 +9375,8 @@ def test_user_path():
 
 def test_parse_user_path():
     expected = {
-        "network_code": "oyster",
-        "user": "nudibranch",
+        "network_code": "winkle",
+        "user": "nautilus",
     }
     path = ProposalServiceClient.user_path(**expected)
 
@@ -9359,7 +9386,7 @@ def test_parse_user_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "cuttlefish"
+    billing_account = "scallop"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -9369,7 +9396,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "mussel",
+        "billing_account": "abalone",
     }
     path = ProposalServiceClient.common_billing_account_path(**expected)
 
@@ -9379,7 +9406,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "winkle"
+    folder = "squid"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -9389,7 +9416,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nautilus",
+        "folder": "clam",
     }
     path = ProposalServiceClient.common_folder_path(**expected)
 
@@ -9399,7 +9426,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "scallop"
+    organization = "whelk"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -9409,7 +9436,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "abalone",
+        "organization": "octopus",
     }
     path = ProposalServiceClient.common_organization_path(**expected)
 
@@ -9419,7 +9446,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "squid"
+    project = "oyster"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -9429,7 +9456,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "clam",
+        "project": "nudibranch",
     }
     path = ProposalServiceClient.common_project_path(**expected)
 
@@ -9439,8 +9466,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "whelk"
-    location = "octopus"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -9451,8 +9478,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = ProposalServiceClient.common_location_path(**expected)
 

@@ -154,7 +154,32 @@ class StartSession(proto.Message):
             be an unguessable string. If the client does not intend to
             reconnect to this session, the client may leave session_id
             unset.
+        authentication_type (google.cloud.sqladmin_v1beta4.types.StartSession.DatabaseAuthenticationType):
+            Optional. Indicates that the database
+            authentication type user is requesting. Default
+            is PASSWORD if not set.
     """
+
+    class DatabaseAuthenticationType(proto.Enum):
+        r"""Indicates the type of database authentication that the user
+        is requesting.
+
+        Values:
+            DATABASE_AUTHENTICATION_TYPE_UNSPECIFIED (0):
+                The database authentication type is
+                unspecified.
+            PASSWORD (1):
+                The database authentication type is password
+                (built-in) or manual IAM authentication (default
+                option).
+            AUTO_IAM_AUTHENTICATION (2):
+                The database authentication type is auto IAM
+                authentication.
+        """
+
+        DATABASE_AUTHENTICATION_TYPE_UNSPECIFIED = 0
+        PASSWORD = 1
+        AUTO_IAM_AUTHENTICATION = 2
 
     location_id: str = proto.Field(
         proto.STRING,
@@ -167,6 +192,11 @@ class StartSession(proto.Message):
     session_id: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+    authentication_type: DatabaseAuthenticationType = proto.Field(
+        proto.ENUM,
+        number=4,
+        enum=DatabaseAuthenticationType,
     )
 
 

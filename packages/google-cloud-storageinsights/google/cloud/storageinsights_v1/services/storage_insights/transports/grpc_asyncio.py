@@ -362,7 +362,8 @@ class StorageInsightsGrpcAsyncIOTransport(StorageInsightsTransport):
     ]:
         r"""Return a callable for the list report configs method over gRPC.
 
-        Lists ReportConfigs in a given project and location.
+        Lists the inventory report configurations in a given
+        project for a given location.
 
         Returns:
             Callable[[~.ListReportConfigsRequest],
@@ -391,7 +392,8 @@ class StorageInsightsGrpcAsyncIOTransport(StorageInsightsTransport):
     ]:
         r"""Return a callable for the get report config method over gRPC.
 
-        Gets details of a single ReportConfig.
+        Gets the inventory report configuration in a given
+        project for a given location.
 
         Returns:
             Callable[[~.GetReportConfigRequest],
@@ -420,8 +422,8 @@ class StorageInsightsGrpcAsyncIOTransport(StorageInsightsTransport):
     ]:
         r"""Return a callable for the create report config method over gRPC.
 
-        Creates a new ReportConfig in a given project and
-        location.
+        Creates a new inventory report configuration in a
+        given project for a given location.
 
         Returns:
             Callable[[~.CreateReportConfigRequest],
@@ -450,7 +452,8 @@ class StorageInsightsGrpcAsyncIOTransport(StorageInsightsTransport):
     ]:
         r"""Return a callable for the update report config method over gRPC.
 
-        Updates the parameters of a single ReportConfig.
+        Updates an existing inventory report configuration in
+        a given project for a given location.
 
         Returns:
             Callable[[~.UpdateReportConfigRequest],
@@ -478,7 +481,8 @@ class StorageInsightsGrpcAsyncIOTransport(StorageInsightsTransport):
     ]:
         r"""Return a callable for the delete report config method over gRPC.
 
-        Deletes a single ReportConfig.
+        Deletes an existing inventory report configuration in
+        a given project for a given location.
 
         Returns:
             Callable[[~.DeleteReportConfigRequest],
@@ -507,7 +511,8 @@ class StorageInsightsGrpcAsyncIOTransport(StorageInsightsTransport):
     ]:
         r"""Return a callable for the list report details method over gRPC.
 
-        Lists ReportDetails in a given project and location.
+        Lists the inventory reports in a given project for a
+        given location.
 
         Returns:
             Callable[[~.ListReportDetailsRequest],
@@ -536,7 +541,8 @@ class StorageInsightsGrpcAsyncIOTransport(StorageInsightsTransport):
     ]:
         r"""Return a callable for the get report detail method over gRPC.
 
-        Gets details of a single ReportDetail.
+        Gets an existing inventory report in a given project
+        for a given location.
 
         Returns:
             Callable[[~.GetReportDetailRequest],

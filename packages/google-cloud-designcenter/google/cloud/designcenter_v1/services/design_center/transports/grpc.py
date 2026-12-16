@@ -1789,6 +1789,39 @@ class DesignCenterGrpcTransport(DesignCenterTransport):
         return self._stubs["list_shared_template_revisions"]
 
     @property
+    def fetch_shared_template_revision_assessment_report(
+        self,
+    ) -> Callable[
+        [sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest],
+        sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse,
+    ]:
+        r"""Return a callable for the fetch shared template revision
+        assessment report method over gRPC.
+
+        Fetches the assessment report of a shared template
+        revision if present.
+
+        Returns:
+            Callable[[~.FetchSharedTemplateRevisionAssessmentReportRequest],
+                    ~.FetchSharedTemplateRevisionAssessmentReportResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_shared_template_revision_assessment_report" not in self._stubs:
+            self._stubs["fetch_shared_template_revision_assessment_report"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.designcenter.v1.DesignCenter/FetchSharedTemplateRevisionAssessmentReport",
+                    request_serializer=sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest.serialize,
+                    response_deserializer=sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse.deserialize,
+                )
+            )
+        return self._stubs["fetch_shared_template_revision_assessment_report"]
+
+    @property
     def create_catalog_template_revision(
         self,
     ) -> Callable[
@@ -1882,6 +1915,41 @@ class DesignCenterGrpcTransport(DesignCenterTransport):
                 )
             )
         return self._stubs["list_catalog_template_revisions"]
+
+    @property
+    def fetch_catalog_template_revision_assessment_report(
+        self,
+    ) -> Callable[
+        [
+            catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest
+        ],
+        catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse,
+    ]:
+        r"""Return a callable for the fetch catalog template
+        revision assessment report method over gRPC.
+
+        Fetches the assessment report of a catalog template
+        revision if present.
+
+        Returns:
+            Callable[[~.FetchCatalogTemplateRevisionAssessmentReportRequest],
+                    ~.FetchCatalogTemplateRevisionAssessmentReportResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_catalog_template_revision_assessment_report" not in self._stubs:
+            self._stubs["fetch_catalog_template_revision_assessment_report"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.designcenter.v1.DesignCenter/FetchCatalogTemplateRevisionAssessmentReport",
+                    request_serializer=catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest.serialize,
+                    response_deserializer=catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse.deserialize,
+                )
+            )
+        return self._stubs["fetch_catalog_template_revision_assessment_report"]
 
     @property
     def delete_catalog_template_revision(
