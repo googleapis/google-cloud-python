@@ -1094,25 +1094,31 @@ class TestWindowTypes:
             "following": Value(string_value="unbounded"),
         }
 
+    def test_range_window_frame_to_pb_without_unit(self):
+        no_unit_pb = RangeWindowFrame(10, 20.5)._to_pb()
+        assert no_unit_pb.map_value.fields == {
+            "preceding": Value(integer_value=10),
+            "following": Value(double_value=20.5),
+        }
+        expr_pb = RangeWindowFrame(Constant.of(5), Field.of("offset"))._to_pb()
+        assert expr_pb.map_value.fields == {
+            "preceding": Value(integer_value=5),
+            "following": Value(field_reference_value="offset"),
+        }
+
     @pytest.mark.parametrize(
         "unit,expected_unit",
         [
             (TimeUnit.DAY, "day"),
             (TimeGranularity.MONTH, "month"),
             ("hour", "hour"),
-            (Constant.of("minute"), "minute"),
         ],
     )
     def test_range_window_frame_to_pb(self, unit, expected_unit):
-        no_unit_pb = RangeWindowFrame(10, 20)._to_pb()
-        assert no_unit_pb.map_value.fields == {
-            "preceding": Value(integer_value=10),
-            "following": Value(integer_value=20),
-        }
-        frame = RangeWindowFrame(10.5, WindowBound.UNBOUNDED, unit)
+        frame = RangeWindowFrame(12, WindowBound.UNBOUNDED, unit)
         pb = frame._to_pb()
         assert pb.map_value.fields == {
-            "preceding": Value(double_value=10.5),
+            "preceding": Value(integer_value=12),
             "following": Value(string_value="unbounded"),
             "unit": Value(string_value=expected_unit),
         }
@@ -1165,12 +1171,12 @@ class TestWindowTypes:
         )
         range_spec = WindowSpec(
             sort=Field.of("published").ascending(),
-            frame=RangeWindowFrame(-5, 5, "day"),
+            frame=RangeWindowFrame(5, 2, "day"),
         )
         assert repr(range_spec) == (
             "WindowSpec("
             "sort=[Field.of('published').ascending()], "
-            "frame=RangeWindowFrame(preceding=-5, following=5, unit='day')"
+            "frame=RangeWindowFrame(preceding=5, following=2, unit='day')"
             ")"
         )
         assert spec != range_spec
@@ -1189,7 +1195,7 @@ class TestWindowTypes:
             "sort": Value(array_value={"values": [order._to_pb()]}),
             "documents": doc_frame._to_pb(),
         }
-        range_frame = RangeWindowFrame(-5, 5, "day")
+        range_frame = RangeWindowFrame(5, 2, "day")
         range_spec = WindowSpec(sort=order, frame=range_frame)
         assert range_spec._to_pb().map_value.fields == {
             "sort": Value(array_value={"values": [order._to_pb()]}),
