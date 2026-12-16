@@ -288,6 +288,9 @@ class AsyncAuthorizedSession:
             client_cert_callback (Optional[Callable[[], (bytes, bytes)]]):
                 The optional callback returns the client certificate and private
                 key bytes both in PEM format.
+                Coroutine functions are awaited on the event loop. Synchronous
+                callbacks run in a worker thread so they do not block the event
+                loop, and must be safe to call from a worker thread.
                 If the callback is None, application default SSL credentials
                 will be used.
 
