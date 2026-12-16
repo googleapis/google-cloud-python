@@ -354,7 +354,7 @@ class AsyncAppendableObjectWriter:
 
         async def _do_open():
             current_metadata = list(
-                metadata if metadata is not None else self._open_metadata or []
+                self._open_metadata if initial_open or metadata is None else metadata
             )
 
             # Cleanup stream from previous failed attempt, if any.
