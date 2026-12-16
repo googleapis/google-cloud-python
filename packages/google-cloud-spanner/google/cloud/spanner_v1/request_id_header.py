@@ -13,33 +13,26 @@
 # limitations under the License.
 
 import os
+import re
 
 REQ_ID_VERSION = 1  # The version of the x-goog-spanner-request-id spec.
 REQ_ID_HEADER_KEY = "x-goog-spanner-request-id"
 # Python clients always report channel 1.
 REQ_CHANNEL_ID = 1
 
+_REQUEST_ID_PATTERN = re.compile(
+    r"^(?P<version>\d+)\.(?P<process>[0-9a-f]{16})\."
+    r"(?P<client>\d+)\.(?P<channel>\d+)\.(?P<request>\d+)\.(?P<attempt>\d+)$",
+    re.ASCII,
+)
 
-def generate_rand_uint64():
+
+def generate_rand_uint64() -> int:
     return int.from_bytes(os.urandom(8), "big")
 
 
-def _get_process_id():
-    """Return the process ID used in every request ID of this process.
-
-    Users can override it with the ``SPANNER_PROCESS_ID`` or
-    ``GOOGLE_CLOUD_SPANNER_PROCESS_ID`` environment variable. Otherwise it is a
-    64-bit random value formatted as 16 lower-case hexadecimal characters,
-    matching the Java and Go clients.
-    """
-    return (
-        os.environ.get("SPANNER_PROCESS_ID")
-        or os.environ.get("GOOGLE_CLOUD_SPANNER_PROCESS_ID")
-        or f"{generate_rand_uint64():016x}"
-    )
-
-
-REQ_RAND_PROCESS_ID = _get_process_id()
+# 64-bit random process identifier formatted as 16 lowercase hexadecimal characters.
+REQ_RAND_PROCESS_ID = f"{generate_rand_uint64():016x}"
 _REQ_ID_PROCESS_PREFIX = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}."
 X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR = "x_goog_spanner_request_id"
 
@@ -94,26 +87,23 @@ def build_request_id(client_id, channel_id, nth_request, attempt):
     return f"{_REQ_ID_PROCESS_PREFIX}{client_id}.{channel_id}.{nth_request}.{attempt}"
 
 
-def parse_request_id(request_id_str):
+def parse_request_id(request_id_str: str) -> tuple[int, str, int, int, int, int]:
     """Parse ``<version>.<process>.<client>.<channel>.<request>.<attempt>``.
 
-    Returns a 6-tuple. The process ID is returned as its hexadecimal string;
-    the other five components are returned as ints.
+    Validates that ``<process>`` is 16 lowercase hexadecimal characters and the
+    remaining five components are non-negative ASCII integers.
+
+    Returns a 6-tuple of ``(version, process_id, client_id, channel_id,
+    nth_request, nth_attempt)``.
     """
-    splits = request_id_str.split(".")
-    if len(splits) != 6:
-        raise ValueError(
-            f"Request ID must have 6 dot-separated components, got {len(splits)}: "
-            f"{request_id_str!r}"
-        )
-    version, rand_process_id, client_id, channel_id, nth_request, nth_attempt = splits
-    if not rand_process_id:
-        raise ValueError(f"Request ID process ID must be non-empty: {request_id_str!r}")
+    match = _REQUEST_ID_PATTERN.fullmatch(request_id_str)
+    if match is None:
+        raise ValueError(f"Invalid request ID format: {request_id_str!r}")
     return (
-        int(version),
-        rand_process_id,
-        int(client_id),
-        int(channel_id),
-        int(nth_request),
-        int(nth_attempt),
+        int(match.group("version")),
+        match.group("process"),
+        int(match.group("client")),
+        int(match.group("channel")),
+        int(match.group("request")),
+        int(match.group("attempt")),
     )

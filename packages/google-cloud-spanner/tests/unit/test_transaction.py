@@ -1520,11 +1520,10 @@ class TestTransaction(OpenTelemetryBase):
     ) -> str:
         """Builds a request ID for an Spanner Client API request with the given database and attempt number."""
 
-        client = database._instance._client
-        nth_request = nth_request or client._nth_request.value
+        nth_request = nth_request or database._nth_request.value
 
         return build_request_id(
-            client_id=client._nth_client_id,
+            client_id=database._nth_client_id,
             channel_id=database._channel_id,
             nth_request=nth_request,
             attempt=attempt,

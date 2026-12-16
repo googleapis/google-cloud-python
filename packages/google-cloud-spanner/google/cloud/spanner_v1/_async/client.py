@@ -73,8 +73,6 @@ else:
 from google.cloud.spanner_v1._async._database_dialect import _DatabaseDialectCache
 from google.cloud.spanner_v1._async.instance import Instance
 from google.cloud.spanner_v1._helpers import (
-    _CLIENT_ID_COUNTER,
-    AtomicCounter,
     _merge_query_options,
     _metadata_with_prefix,
     _validate_client_context,
@@ -317,8 +315,6 @@ class Client(ClientWithProject):
     SCOPE = (SPANNER_ADMIN_SCOPE,)
     """The scopes required for Google Cloud Spanner."""
 
-    NTH_CLIENT = _CLIENT_ID_COUNTER
-
     def __init__(
         self,
         project=None,
@@ -473,8 +469,6 @@ class Client(ClientWithProject):
                 "default_transaction_options must be an instance of DefaultTransactionOptions"
             )
         self._default_transaction_options = default_transaction_options
-        self._nth_client_id = Client.NTH_CLIENT.increment()
-        self._nth_request = AtomicCounter(0)
         self._database_dialect_cache = _DatabaseDialectCache()
 
         self._host = "spanner.googleapis.com"
@@ -507,10 +501,6 @@ class Client(ClientWithProject):
             self._observability_options,
             _get_spanner_enable_builtin_metrics_env(),
         )
-
-    @property
-    def _next_nth_request(self):
-        return self._nth_request.increment()
 
     @property
     def credentials(self):

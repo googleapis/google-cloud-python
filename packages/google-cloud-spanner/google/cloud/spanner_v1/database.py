@@ -52,6 +52,8 @@ from google.cloud.spanner_v1._database_dialect import (
     _require_remaining_timeout,
 )
 from google.cloud.spanner_v1._helpers import (
+    _CLIENT_ID_COUNTER,
+    AtomicCounter,
     _augment_errors_with_request_id,
     _clone_request_options,
     _merge_query_options,
@@ -165,6 +167,7 @@ class Database(object):
                               statements in 'ddl_statements' above."""
 
     _spanner_api: SpannerClient = None
+    NTH_CLIENT = _CLIENT_ID_COUNTER
     _channel_id_val = REQ_CHANNEL_ID
     _req_id_prefix = _CachedPrefixDescriptor()
 
@@ -214,6 +217,8 @@ class Database(object):
             self._directed_read_options = None
             self.default_transaction_options = None
         self._proto_descriptors = proto_descriptors
+        self._nth_client_id = Database.NTH_CLIENT.increment()
+        self._nth_request = AtomicCounter(0)
         self._channel_id = REQ_CHANNEL_ID
         if pool is None:
             pool = BurstyPool(database_role=database_role)
@@ -963,15 +968,7 @@ class Database(object):
 
     @property
     def _next_nth_request(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_next_nth_request", 1)
-        return 1
-
-    @property
-    def _nth_client_id(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_nth_client_id", 0)
-        return 0
+        return self._nth_request.increment()
 
     def session(self, labels=None, database_role=None):
         """Factory to create a session for this database.

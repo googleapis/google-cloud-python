@@ -141,6 +141,11 @@ class TestDatabase(_BaseTest):
         self.assertIsNone(database.database_role)
         self.assertTrue(database._route_to_leader_enabled, True)
 
+    def test_default_channel_id_is_one(self):
+        instance = _Instance(self.INSTANCE_NAME)
+        database = self._make_one(self.DATABASE_ID, instance)
+        self.assertEqual(database._channel_id, 1)
+
     def test_resource_info(self):
         client = _Client()
         instance = _Instance(self.INSTANCE_NAME, client=client)
