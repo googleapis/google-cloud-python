@@ -25,18 +25,20 @@ LINT_PATHS = [
     "setup.py",
 ]
 
+# Align with DEFAULT_PYTHON_VERSION once CI mypy runs on 3.15
 MOCKSERVER_TEST_PYTHON_VERSION = "3.15"
 DEFAULT_PYTHON_VERSION = "3.14"
+PREVIEW_PYTHON_VERSION = "3.15"
 
-UNIT_TEST_PYTHON_VERSIONS = [
+ALL_PYTHON = (
     "3.10",
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
-]
-ALL_PYTHON = list(UNIT_TEST_PYTHON_VERSIONS)
+)
+LOWEST_PYTHON = ALL_PYTHON[0]
 
 SYSTEM_TEST_PYTHON_VERSIONS = ALL_PYTHON
 
@@ -95,7 +97,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -105,7 +107,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -123,7 +125,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -421,7 +423,7 @@ def core_deps_from_source(session, protobuf_implementation):
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=PREVIEW_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -523,7 +525,7 @@ def format(session: nox.sessions.Session) -> None:
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -532,7 +534,7 @@ def format(session: nox.sessions.Session) -> None:
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
