@@ -26,8 +26,6 @@
 
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
 if [ -z "${TEST_TYPE}" ]; then
     echo "missing TEST_TYPE env var"
     exit 1
@@ -83,12 +81,9 @@ case ${TEST_TYPE} in
         retval=$?
         ;;
     unit)
-        check_rc=0
-        python3 "${SCRIPT_DIR}/check_python_requires.py" "${PY_VERSION}" || check_rc=$?
-        if [ ${check_rc} -eq 10 ]; then
+        if [ "${PY_VERSION}" = "${ALLOW_SKIP_PY_VERSION:-}" ] && ! nox --list-sessions | grep -q "unit-${PY_VERSION}"; then
+            echo "Skipping unit-${PY_VERSION} as it is not supported by this package."
             retval=0
-        elif [ ${check_rc} -ne 0 ]; then
-            retval=${check_rc}
         else
             nox --stop-on-first-error -s "unit-${PY_VERSION}"
             retval=$?
