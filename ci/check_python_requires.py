@@ -28,6 +28,11 @@ import pathlib
 import re
 import sys
 
+try:
+    import tomllib  # Python 3.11+
+except ImportError:
+    tomllib = None
+
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 _CI_DIR = str(pathlib.Path(__file__).resolve().parent)
@@ -38,24 +43,31 @@ from python_versions import ALL_PYTHON, LOWEST_PYTHON
 
 SKIP_EXIT_CODE = 10
 
+_PYPROJECT_REQUIRES_PYTHON_RE = re.compile(
+    r'^\s*requires-python\s*=\s*["\']([^"\']+)["\']',
+    re.MULTILINE,
+)
+_SETUP_PY_REQUIRES_PYTHON_RE = re.compile(
+    r'^\s*python_requires\s*=\s*["\']([^"\']+)["\']',
+    re.MULTILINE,
+)
+
 
 def _extract_requires_python(pkg_dir: pathlib.Path) -> str | None:
+    """Extracts Requires-Python from package metadata, or None if undeclared."""
     pyproject = pkg_dir / "pyproject.toml"
     if pyproject.is_file():
         text = pyproject.read_text(encoding="utf-8")
-        try:
-            import tomllib  # Python 3.11+
-
-            data = tomllib.loads(text)
-            req = data.get("project", {}).get("requires-python")
-            if isinstance(req, str):
-                return req
-        except ImportError:
-            match = re.search(
-                r'^\s*requires-python\s*=\s*["\']([^"\']+)["\']',
-                text,
-                re.MULTILINE,
+        if tomllib is not None:
+            pyproject_data = tomllib.loads(text)
+            project = pyproject_data.get("project")
+            requires_python = (
+                project.get("requires-python") if isinstance(project, dict) else None
             )
+            if isinstance(requires_python, str):
+                return requires_python
+        else:
+            match = _PYPROJECT_REQUIRES_PYTHON_RE.search(text)
             if match:
                 return match.group(1)
 
@@ -74,47 +86,61 @@ def _extract_requires_python(pkg_dir: pathlib.Path) -> str | None:
                         ):
                             return kw.value.value
         except SyntaxError:
-            pass
-        match = re.search(
-            r'python_requires\s*=\s*["\']([^"\']+)["\']',
-            text,
-        )
-        if match:
-            return match.group(1)
+            # Fall back to anchored regex only when setup.py cannot be parsed as AST.
+            match = _SETUP_PY_REQUIRES_PYTHON_RE.search(text)
+            if match:
+                return match.group(1)
 
     setup_cfg = pkg_dir / "setup.cfg"
     if setup_cfg.is_file():
-        parser = configparser.ConfigParser()
+        parser = configparser.ConfigParser(interpolation=None)
         parser.read(setup_cfg, encoding="utf-8")
-        if parser.has_option("options", "python_requires"):
-            return parser.get("options", "python_requires").strip()
+        requires_python = parser.get("options", "python_requires", fallback=None)
+        if requires_python is not None:
+            return requires_python.strip()
 
     return None
 
 
 def check_package(pkg_dir: pathlib.Path, py_version: str) -> int:
-    """Return 0 to run tests, SKIP_EXIT_CODE to skip LOWEST_PYTHON, or 1 on error."""
+    """Validates a package's Requires-Python against the requested runtime.
+
+    Args:
+        pkg_dir: Path to the package root directory.
+        py_version: Target Python minor version (e.g., "3.10").
+
+    Returns:
+        0 to run tests, SKIP_EXIT_CODE to skip LOWEST_PYTHON, or 1 on error.
+    """
     if py_version not in ALL_PYTHON:
         print(f"ERROR: Unsupported PY_VERSION {py_version!r}.", file=sys.stderr)
         return 1
 
-    req = _extract_requires_python(pkg_dir)
-    if not req:
-        return 0
-
     try:
-        spec = SpecifierSet(req)
-    except InvalidSpecifier as exc:
+        requires_python = _extract_requires_python(pkg_dir)
+    except (ValueError, configparser.Error) as exc:
         print(
-            f"ERROR: Invalid Requires-Python {req!r} in {pkg_dir}: {exc}",
+            f"ERROR: Failed to parse package metadata in {pkg_dir}: {exc}",
             file=sys.stderr,
         )
         return 1
 
-    missing_non_eol = [v for v in ALL_PYTHON[1:] if v not in spec]
+    if not requires_python:
+        return 0
+
+    try:
+        spec = SpecifierSet(requires_python)
+    except InvalidSpecifier as exc:
+        print(
+            f"ERROR: Invalid Requires-Python {requires_python!r} in {pkg_dir}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+
+    missing_non_eol = [version for version in ALL_PYTHON[1:] if version not in spec]
     if missing_non_eol:
         print(
-            f"ERROR: {pkg_dir.name} declares python_requires={req!r}, which excludes "
+            f"ERROR: {pkg_dir.name} declares python_requires={requires_python!r}, which excludes "
             f"supported Python version(s) {missing_non_eol}.",
             file=sys.stderr,
         )
@@ -123,7 +149,7 @@ def check_package(pkg_dir: pathlib.Path, py_version: str) -> int:
     if py_version == LOWEST_PYTHON and py_version not in spec:
         print(
             f"::warning::Skipping unit-{py_version} for {pkg_dir.name}: "
-            f"package declares python_requires={req!r} (excludes LOWEST_PYTHON={py_version})."
+            f"package declares python_requires={requires_python!r} (excludes LOWEST_PYTHON={py_version})."
         )
         return SKIP_EXIT_CODE
 

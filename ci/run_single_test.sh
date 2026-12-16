@@ -27,7 +27,6 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEFAULT_PYTHON_VERSION=$(python3 -c "import sys; sys.path.insert(0, '${SCRIPT_DIR}'); import python_versions; print(python_versions.DEFAULT_PYTHON_VERSION)")
 
 if [ -z "${TEST_TYPE}" ]; then
     echo "missing TEST_TYPE env var"
@@ -84,21 +83,14 @@ case ${TEST_TYPE} in
         retval=$?
         ;;
     unit)
-        set +e
-        python3 "${SCRIPT_DIR}/check_python_requires.py" "${PY_VERSION}"
-        check_rc=$?
-        set -e
+        check_rc=0
+        python3 "${SCRIPT_DIR}/check_python_requires.py" "${PY_VERSION}" || check_rc=$?
         if [ ${check_rc} -eq 10 ]; then
             retval=0
         elif [ ${check_rc} -ne 0 ]; then
             retval=${check_rc}
         else
-            extra_args=()
-            if [ "${PY_VERSION}" = "${DEFAULT_PYTHON_VERSION}" ]; then
-                # Speed up builds on the newest Python runtime
-                extra_args=(--force-venv-backend uv)
-            fi
-            nox --stop-on-first-error "${extra_args[@]}" -s "unit-${PY_VERSION}"
+            nox --stop-on-first-error -s "unit-${PY_VERSION}"
             retval=$?
         fi
         ;;
