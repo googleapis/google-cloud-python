@@ -15,10 +15,15 @@
 from types import MappingProxyType
 from unittest import mock
 
+import google.auth
 import pytest
 import requests
 from google.api_core.client_options import ClientOptions
-from google.api_core.universe import EmptyUniverseError, UniverseMismatchError
+from google.api_core.universe import (
+    DEFAULT_UNIVERSE,
+    EmptyUniverseError,
+    UniverseMismatchError,
+)
 from google.auth import compute_engine
 from google.auth import credentials as auth_credentials
 from google.auth.transport.requests import AuthorizedSession
@@ -34,7 +39,7 @@ PROJECT = "test-project"
 CUSTOM_UNIVERSE = "example.com"
 
 
-def _make_credentials(universe_domain="googleapis.com"):
+def _make_credentials(universe_domain=DEFAULT_UNIVERSE):
     creds = mock.Mock(spec=auth_credentials.Credentials)
     creds.universe_domain = universe_domain
     return creds
@@ -42,16 +47,20 @@ def _make_credentials(universe_domain="googleapis.com"):
 
 def test_default_universe_domain():
     client = Client(project=PROJECT, credentials=_make_credentials())
-    assert client.universe_domain == "googleapis.com"
+    assert client.universe_domain == DEFAULT_UNIVERSE
     assert client.base_url == "https://datastore.googleapis.com"
 
 
 @pytest.mark.parametrize(
     "client_options",
     [
-        ClientOptions(universe_domain=CUSTOM_UNIVERSE),
-        {"universe_domain": CUSTOM_UNIVERSE},
-        MappingProxyType({"universe_domain": CUSTOM_UNIVERSE}),
+        pytest.param(
+            ClientOptions(universe_domain=CUSTOM_UNIVERSE), id="client_options"
+        ),
+        pytest.param({"universe_domain": CUSTOM_UNIVERSE}, id="dict"),
+        pytest.param(
+            MappingProxyType({"universe_domain": CUSTOM_UNIVERSE}), id="mapping_proxy"
+        ),
     ],
 )
 def test_universe_domain_from_client_options(client_options):
@@ -75,10 +84,10 @@ def test_client_options_overrides_env(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", CUSTOM_UNIVERSE)
     client = Client(
         project=PROJECT,
-        credentials=_make_credentials("googleapis.com"),
-        client_options={"universe_domain": "googleapis.com"},
+        credentials=_make_credentials(DEFAULT_UNIVERSE),
+        client_options={"universe_domain": DEFAULT_UNIVERSE},
     )
-    assert client.universe_domain == "googleapis.com"
+    assert client.universe_domain == DEFAULT_UNIVERSE
     assert client.base_url == "https://datastore.googleapis.com"
 
 
@@ -102,44 +111,76 @@ def test_emulator_host_precedence_and_anonymous_creds(monkeypatch):
         project=PROJECT,
         client_options={"api_endpoint": "https://custom.example.com"},
     )
+    assert client.universe_domain == CUSTOM_UNIVERSE
     assert client.base_url == "http://localhost:8081"
     assert isinstance(client._credentials, auth_credentials.AnonymousCredentials)
 
 
-@pytest.mark.parametrize("use_emulator", [False, True])
-def test_empty_universe_domain_in_options_raises(monkeypatch, use_emulator):
-    kwargs = {"project": PROJECT, "client_options": {"universe_domain": ""}}
-    if use_emulator:
-        monkeypatch.setenv(DATASTORE_EMULATOR_HOST, "localhost:8081")
-    else:
-        kwargs["credentials"] = _make_credentials()
-    with pytest.raises(EmptyUniverseError):
-        Client(**kwargs)
-
-
-@pytest.mark.parametrize("use_emulator", [False, True])
-def test_empty_universe_domain_in_env_raises(monkeypatch, use_emulator):
-    monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
-    kwargs = {"project": PROJECT}
-    if use_emulator:
-        monkeypatch.setenv(DATASTORE_EMULATOR_HOST, "localhost:8081")
-    else:
-        kwargs["credentials"] = _make_credentials()
-    with pytest.raises(EmptyUniverseError):
-        Client(**kwargs)
+@pytest.mark.parametrize(
+    "env_vars,client_options,credentials_factory",
+    [
+        pytest.param(
+            {}, {"universe_domain": ""}, _make_credentials, id="options_live_client"
+        ),
+        pytest.param(
+            {DATASTORE_EMULATOR_HOST: "localhost:8081"},
+            {"universe_domain": ""},
+            lambda: None,
+            id="options_emulator",
+        ),
+        pytest.param(
+            {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": ""},
+            None,
+            _make_credentials,
+            id="env_live_client",
+        ),
+        pytest.param(
+            {
+                "GOOGLE_CLOUD_UNIVERSE_DOMAIN": "",
+                DATASTORE_EMULATOR_HOST: "localhost:8081",
+            },
+            None,
+            lambda: None,
+            id="env_emulator",
+        ),
+    ],
+)
+def test_empty_universe_domain_raises(
+    monkeypatch, env_vars, client_options, credentials_factory
+):
+    for key, value in env_vars.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(EmptyUniverseError, match=r"(?i)empty"):
+        Client(
+            project=PROJECT,
+            credentials=credentials_factory(),
+            client_options=client_options,
+        )
 
 
 @pytest.mark.parametrize(
     "client_options,cred_universe,extra_kwargs",
     [
-        (None, CUSTOM_UNIVERSE, {}),
-        ({"universe_domain": CUSTOM_UNIVERSE}, "googleapis.com", {}),
-        ({"api_endpoint": f"https://datastore.{CUSTOM_UNIVERSE}"}, CUSTOM_UNIVERSE, {}),
-        (None, CUSTOM_UNIVERSE, {"_http": object()}),
+        pytest.param(None, CUSTOM_UNIVERSE, {}, id="default_client_custom_creds"),
+        pytest.param(
+            {"universe_domain": CUSTOM_UNIVERSE},
+            DEFAULT_UNIVERSE,
+            {},
+            id="custom_client_default_creds",
+        ),
+        pytest.param(
+            {"api_endpoint": f"https://datastore.{CUSTOM_UNIVERSE}"},
+            CUSTOM_UNIVERSE,
+            {},
+            id="api_endpoint_only_custom_creds",
+        ),
+        pytest.param(
+            None, CUSTOM_UNIVERSE, {"_http": object()}, id="custom_http_mismatch"
+        ),
     ],
 )
 def test_universe_mismatch_raises_on_init(client_options, cred_universe, extra_kwargs):
-    with pytest.raises(UniverseMismatchError):
+    with pytest.raises(UniverseMismatchError, match=r"does not match"):
         Client(
             project=PROJECT,
             credentials=_make_credentials(cred_universe),
@@ -149,28 +190,45 @@ def test_universe_mismatch_raises_on_init(client_options, cred_universe, extra_k
 
 
 def test_adc_universe_mismatch_raises_on_init():
-    with mock.patch(
-        "google.auth.default",
-        return_value=(_make_credentials(CUSTOM_UNIVERSE), None),
+    with (
+        mock.patch.object(
+            google.auth,
+            "default",
+            autospec=True,
+            return_value=(_make_credentials(CUSTOM_UNIVERSE), None),
+        ),
+        pytest.raises(UniverseMismatchError, match=r"does not match"),
     ):
-        with pytest.raises(UniverseMismatchError):
-            Client(project=PROJECT)
+        Client(project=PROJECT)
 
 
-def test_anonymous_and_uncached_compute_engine_credentials_exempt():
-    anon_client = Client(
+def test_anonymous_credentials_exempt():
+    client = Client(
         project=PROJECT,
         credentials=auth_credentials.AnonymousCredentials(),
         client_options={"universe_domain": CUSTOM_UNIVERSE},
     )
-    assert anon_client.universe_domain == CUSTOM_UNIVERSE
+    assert client.universe_domain == CUSTOM_UNIVERSE
 
-    gce_client = Client(
+
+def test_uncached_compute_engine_credentials_exempt():
+    client = Client(
         project=PROJECT,
         credentials=compute_engine.Credentials(),
         client_options={"universe_domain": CUSTOM_UNIVERSE},
     )
-    assert gce_client.universe_domain == CUSTOM_UNIVERSE
+    assert client.universe_domain == CUSTOM_UNIVERSE
+
+
+def test_cached_compute_engine_credentials_mismatch_raises():
+    cached_gce = compute_engine.Credentials(scopes=Client.SCOPE)
+    cached_gce._universe_domain_cached = True  # type: ignore[attr-defined]
+    with pytest.raises(UniverseMismatchError, match=r"does not match"):
+        Client(
+            project=PROJECT,
+            credentials=cached_gce,
+            client_options={"universe_domain": CUSTOM_UNIVERSE},
+        )
 
 
 def test_http_transport_uses_universe_base_url_and_skips_mtls(monkeypatch):
@@ -184,55 +242,63 @@ def test_http_transport_uses_universe_base_url_and_skips_mtls(monkeypatch):
         return response
 
     monkeypatch.setenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", "true")
-    monkeypatch.setattr(requests.Session, "send", _fake_send)
-
     client = Client(
         project=PROJECT,
         credentials=_make_credentials(CUSTOM_UNIVERSE),
         client_options={"universe_domain": CUSTOM_UNIVERSE},
         _use_grpc=False,
     )
-    with mock.patch.object(
-        AuthorizedSession, "configure_mtls_channel"
-    ) as configure_mtls:
-        client._datastore_api.lookup({"project_id": PROJECT})
+    with (
+        mock.patch.object(
+            requests.Session, "send", autospec=True, side_effect=_fake_send
+        ),
+        mock.patch.object(
+            AuthorizedSession, "configure_mtls_channel", autospec=True
+        ) as configure_mtls,
+    ):
+        result = client.get(client.key("Kind", 1))
 
+    assert result is None
     assert seen_urls == [
         f"https://datastore.{CUSTOM_UNIVERSE}/v1/projects/{PROJECT}:lookup"
     ]
     configure_mtls.assert_not_called()
 
 
-def test_http_revalidates_mutated_credentials_before_request(monkeypatch):
-    send = mock.Mock()
-    monkeypatch.setattr(requests.Session, "send", send)
-
+def test_http_revalidates_mutated_credentials_before_request():
     client = Client(
         project=PROJECT,
         credentials=_make_credentials(CUSTOM_UNIVERSE),
         client_options={"universe_domain": CUSTOM_UNIVERSE},
         _use_grpc=False,
     )
-    client._credentials = _make_credentials("googleapis.com")
+    client._credentials = _make_credentials(DEFAULT_UNIVERSE)
 
-    with pytest.raises(UniverseMismatchError):
-        client._datastore_api.lookup({"project_id": PROJECT})
+    with (
+        mock.patch.object(requests.Session, "send", autospec=True) as send,
+        pytest.raises(UniverseMismatchError, match=r"does not match"),
+    ):
+        client.get(client.key("Kind", 1))
 
     send.assert_not_called()
 
 
 @pytest.mark.skipif(not _HAVE_GRPC, reason="No gRPC")
-@mock.patch("google.cloud.datastore._gapic.make_secure_channel")
-def test_grpc_revalidates_mutated_credentials_before_channel(make_chan):
+def test_grpc_revalidates_mutated_credentials_before_channel():
+    from google.cloud.datastore import _gapic
+
     client = Client(
         project=PROJECT,
         credentials=_make_credentials(CUSTOM_UNIVERSE),
         client_options={"universe_domain": CUSTOM_UNIVERSE},
         _use_grpc=True,
     )
-    client._credentials = _make_credentials("googleapis.com")
+    client._credentials = _make_credentials(DEFAULT_UNIVERSE)
 
-    with pytest.raises(UniverseMismatchError):
+    with (
+        mock.patch.object(_gapic, "make_secure_channel", autospec=True) as make_chan,
+        pytest.raises(UniverseMismatchError, match=r"does not match"),
+    ):
         _ = client._datastore_api
 
     make_chan.assert_not_called()
@@ -241,6 +307,8 @@ def test_grpc_revalidates_mutated_credentials_before_channel(make_chan):
 @pytest.mark.skipif(not _HAVE_GRPC, reason="No gRPC")
 def test_grpc_preserves_env_universe_and_wires_real_gapic_client(monkeypatch):
     import grpc
+
+    from google.cloud.datastore import _gapic
 
     monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", CUSTOM_UNIVERSE)
     client = Client(
@@ -251,15 +319,16 @@ def test_grpc_preserves_env_universe_and_wires_real_gapic_client(monkeypatch):
     )
     monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "other.example.com")
 
-    fake_channel = grpc.insecure_channel("localhost:1")
-    try:
-        with mock.patch(
-            "google.cloud.datastore._gapic.make_secure_channel",
+    with (
+        grpc.insecure_channel("localhost:1") as fake_channel,
+        mock.patch.object(
+            _gapic,
+            "make_secure_channel",
+            autospec=True,
             return_value=fake_channel,
-        ) as make_chan:
-            api = client._datastore_api
-    finally:
-        fake_channel.close()
+        ) as make_chan,
+    ):
+        api = client._datastore_api
 
     assert client.universe_domain == CUSTOM_UNIVERSE
     assert client.base_url == f"https://datastore.{CUSTOM_UNIVERSE}"

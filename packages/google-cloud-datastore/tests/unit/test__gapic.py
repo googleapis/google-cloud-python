@@ -14,24 +14,20 @@
 
 import mock
 import pytest
+from google.api_core.universe import DEFAULT_UNIVERSE
 
 from google.cloud.datastore.client import _HAVE_GRPC
 
 
-def _make_client(base_url, universe_domain="googleapis.com"):
-    return mock.Mock(
-        _base_url=base_url,
-        _credentials=mock.sentinel.credentials,
-        _client_info=mock.sentinel.client_info,
-        universe_domain=universe_domain,
-        spec=[
-            "_base_url",
-            "_credentials",
-            "_client_info",
-            "universe_domain",
-            "_validate_universe_domain",
-        ],
-    )
+def _make_client(base_url, universe_domain=DEFAULT_UNIVERSE):
+    from google.cloud.datastore.client import Client
+
+    client = mock.create_autospec(Client, instance=True)
+    client._base_url = base_url
+    client._credentials = mock.sentinel.credentials
+    client._client_info = mock.sentinel.client_info
+    client.universe_domain = universe_domain
+    return client
 
 
 @pytest.mark.skipif(not _HAVE_GRPC, reason="No gRPC")
@@ -71,11 +67,19 @@ def test_live_api(make_chan, mock_transport, mock_klass):
     kwargs = mock_klass.call_args.kwargs
     assert kwargs["transport"] is mock.sentinel.transport
     assert kwargs["client_info"] is mock.sentinel.client_info
-    assert kwargs["client_options"].universe_domain == "googleapis.com"
+    assert kwargs["client_options"].universe_domain == DEFAULT_UNIVERSE
 
 
 @pytest.mark.skipif(not _HAVE_GRPC, reason="No gRPC")
-@pytest.mark.parametrize("host", ["localhost:8901", "localhost", "[::1]:8901"])
+@pytest.mark.parametrize(
+    "host",
+    [
+        pytest.param("localhost:8901", id="localhost_port"),
+        pytest.param("localhost", id="localhost_no_port"),
+        pytest.param("localhost:0", id="localhost_port_zero"),
+        pytest.param("[::1]:8901", id="ipv6_port"),
+    ],
+)
 @mock.patch(
     "google.cloud.datastore_v1.services.datastore.client.DatastoreClient",
     return_value=mock.sentinel.ds_client,
@@ -104,7 +108,7 @@ def test_emulator(make_chan, mock_transport, mock_klass, host):
     kwargs = mock_klass.call_args.kwargs
     assert kwargs["transport"] is mock.sentinel.transport
     assert kwargs["client_info"] is mock.sentinel.client_info
-    assert kwargs["client_options"].universe_domain == "googleapis.com"
+    assert kwargs["client_options"].universe_domain == DEFAULT_UNIVERSE
 
 
 def test_version_from_gapic_version_matches_datastore_version():
@@ -122,65 +126,90 @@ def test_version_from_gapic_version_matches_datastore_version():
 @pytest.mark.parametrize(
     "base_url,expected_channel_host,expected_transport_host",
     [
-        (
+        pytest.param(
             "https://datastore.example.com",
             "datastore.example.com",
             "datastore.example.com",
+            id="https_default",
         ),
-        (
+        pytest.param(
             "HTTPS://datastore.example.com/",
             "datastore.example.com",
             "datastore.example.com",
+            id="uppercase_scheme_trailing_slash",
         ),
-        (
+        pytest.param(
             " https://datastore.example.com ",
             "datastore.example.com",
             "datastore.example.com",
+            id="surrounding_whitespace",
         ),
-        ("datastore.example.com", "datastore.example.com", "datastore.example.com"),
-        (
+        pytest.param(
+            "datastore.example.com",
+            "datastore.example.com",
+            "datastore.example.com",
+            id="schemeless_host",
+        ),
+        pytest.param(
             "datastore.example.com:443",
             "datastore.example.com",
             "datastore.example.com:443",
+            id="schemeless_port_443",
         ),
-        (
+        pytest.param(
             "datastore.example.com/extra",
             "datastore.example.com",
             "datastore.example.com",
+            id="schemeless_with_path",
         ),
-        ("[::1]:443", "[::1]", "[::1]:443"),
+        pytest.param(
+            "[::1]:443",
+            "[::1]",
+            "[::1]:443",
+            id="ipv6_port_443",
+        ),
     ],
 )
-@mock.patch(
-    "google.cloud.datastore_v1.services.datastore.client.DatastoreClient",
-    return_value=mock.sentinel.ds_client,
-)
-@mock.patch(
-    "google.cloud.datastore_v1.services.datastore.transports.grpc.DatastoreGrpcTransport",
-    return_value=mock.sentinel.transport,
-)
-@mock.patch(
-    "google.cloud.datastore._gapic.make_secure_channel",
-    return_value=mock.sentinel.channel,
-)
-@mock.patch("google.cloud.datastore._gapic.insecure_channel")
 def test_live_api_endpoint_parsing(
-    insecure_chan,
-    make_chan,
-    mock_transport,
-    mock_klass,
     base_url,
     expected_channel_host,
     expected_transport_host,
 ):
     from google.cloud._http import DEFAULT_USER_AGENT
 
-    from google.cloud.datastore._gapic import make_datastore_api
+    from google.cloud.datastore import _gapic
+    from google.cloud.datastore_v1.services.datastore import (
+        client as datastore_client,
+    )
+    from google.cloud.datastore_v1.services.datastore.transports import (
+        grpc as datastore_grpc,
+    )
 
     client = _make_client(base_url, universe_domain="example.com")
-    ds_api = make_datastore_api(client)
-    assert ds_api is mock.sentinel.ds_client
+    with (
+        mock.patch.object(
+            datastore_client,
+            "DatastoreClient",
+            autospec=True,
+            return_value=mock.sentinel.ds_client,
+        ) as mock_klass,
+        mock.patch.object(
+            datastore_grpc,
+            "DatastoreGrpcTransport",
+            autospec=True,
+            return_value=mock.sentinel.transport,
+        ) as mock_transport,
+        mock.patch.object(
+            _gapic,
+            "make_secure_channel",
+            autospec=True,
+            return_value=mock.sentinel.channel,
+        ) as make_chan,
+        mock.patch.object(_gapic, "insecure_channel", autospec=True) as insecure_chan,
+    ):
+        ds_api = _gapic.make_datastore_api(client)
 
+    assert ds_api is mock.sentinel.ds_client
     client._validate_universe_domain.assert_called_once_with()
     insecure_chan.assert_not_called()
     make_chan.assert_called_once_with(
@@ -197,38 +226,108 @@ def test_live_api_endpoint_parsing(
 
 
 @pytest.mark.skipif(not _HAVE_GRPC, reason="No gRPC")
-@mock.patch("google.cloud.datastore._gapic.make_secure_channel")
-@mock.patch("google.cloud.datastore._gapic.insecure_channel")
 @pytest.mark.parametrize(
     "base_url,match",
     [
-        ("ftp://datastore.example.com", "Unsupported endpoint scheme 'ftp'"),
-        ("dns:///datastore.example.com", "Unsupported endpoint scheme 'dns'"),
-        (
+        pytest.param(
+            "ftp://datastore.example.com",
+            "Unsupported endpoint scheme 'ftp'",
+            id="ftp_scheme",
+        ),
+        pytest.param(
+            "dns:///datastore.example.com",
+            "Unsupported endpoint scheme 'dns'",
+            id="dns_scheme",
+        ),
+        pytest.param(
             "google-c2p:///datastore.example.com",
             "Unsupported endpoint scheme 'google-c2p'",
+            id="directpath_scheme",
         ),
-        ("://datastore.example.com", "Invalid endpoint URL"),
-        ("", "Invalid endpoint URL"),
-        ("   ", "Invalid endpoint URL"),
-        ("https://", "Invalid endpoint URL"),
-        ("http://", "Invalid endpoint URL"),
-        (":443", "Invalid endpoint URL"),
-        ("https://:443", "Invalid endpoint URL"),
-        ("https://user:pass@datastore.example.com", "Invalid endpoint URL"),
-        ("https://bad host.example.com", "Invalid endpoint URL"),
-        ("http:localhost:8081", "Port"),
-        ("datastore.example.com:abc", "Port"),
-        ("datastore.example.com:8443", "Unsupported HTTPS port 8443"),
-        ("https://datastore.example.com:8443", "Unsupported HTTPS port 8443"),
+        pytest.param(
+            "://datastore.example.com", "Invalid endpoint URL", id="empty_scheme"
+        ),
+        pytest.param("", "Invalid endpoint URL", id="empty"),
+        pytest.param("   ", "Invalid endpoint URL", id="whitespace_only"),
+        pytest.param("https://", "Invalid endpoint URL", id="https_no_host"),
+        pytest.param("http://", "Invalid endpoint URL", id="http_no_host"),
+        pytest.param(":443", "Invalid endpoint URL", id="port_only"),
+        pytest.param("https://:443", "Invalid endpoint URL", id="https_port_only"),
+        pytest.param(
+            "https://user:pass@datastore.example.com",
+            "Invalid endpoint URL",
+            id="userinfo",
+        ),
+        pytest.param(
+            "https://bad host.example.com",
+            "Invalid endpoint URL",
+            id="embedded_space",
+        ),
+        pytest.param(
+            "https://bad\nhost.example.com",
+            "Invalid endpoint URL",
+            id="embedded_newline",
+        ),
+        pytest.param(
+            "https://bad\thost.example.com",
+            "Invalid endpoint URL",
+            id="embedded_tab",
+        ),
+        pytest.param(
+            "https://bad\rhost.example.com",
+            "Invalid endpoint URL",
+            id="embedded_cr",
+        ),
+        pytest.param(
+            "https://datastore.example.com#frag",
+            "Invalid endpoint URL",
+            id="fragment",
+        ),
+        pytest.param(
+            "https://datastore.example.com\\evil.com",
+            "Invalid endpoint URL",
+            id="backslash",
+        ),
+        pytest.param(
+            "https://datastore.example.com\x00",
+            "Invalid endpoint URL",
+            id="nul_char",
+        ),
+        pytest.param("http:localhost:8081", "Port", id="opaque_http_scheme"),
+        pytest.param("datastore.example.com:abc", "Port", id="non_numeric_port"),
+        pytest.param("http://localhost:65536", "Port", id="port_out_of_range"),
+        pytest.param(
+            "datastore.example.com:0",
+            "Unsupported HTTPS port 0",
+            id="schemeless_port_zero",
+        ),
+        pytest.param(
+            "https://datastore.example.com:0",
+            "Unsupported HTTPS port 0",
+            id="https_port_zero",
+        ),
+        pytest.param(
+            "datastore.example.com:8443",
+            "Unsupported HTTPS port 8443",
+            id="schemeless_port_8443",
+        ),
+        pytest.param(
+            "https://datastore.example.com:8443",
+            "Unsupported HTTPS port 8443",
+            id="https_port_8443",
+        ),
     ],
 )
-def test_make_datastore_api_invalid_endpoint(insecure_chan, make_chan, base_url, match):
-    from google.cloud.datastore._gapic import make_datastore_api
+def test_make_datastore_api_invalid_endpoint(base_url, match):
+    from google.cloud.datastore import _gapic
 
     client = _make_client(base_url, universe_domain="example.com")
-    with pytest.raises(ValueError, match=match):
-        make_datastore_api(client)
+    with (
+        mock.patch.object(_gapic, "make_secure_channel", autospec=True) as make_chan,
+        mock.patch.object(_gapic, "insecure_channel", autospec=True) as insecure_chan,
+        pytest.raises(ValueError, match=match),
+    ):
+        _gapic.make_datastore_api(client)
 
     client._validate_universe_domain.assert_not_called()
     make_chan.assert_not_called()

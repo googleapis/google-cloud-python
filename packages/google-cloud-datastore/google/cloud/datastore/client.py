@@ -52,8 +52,6 @@ else:
 
 _MAX_LOOPS = 128
 """Maximum number of iterations to wait for deferred keys."""
-_DATASTORE_BASE_URL = "https://datastore.googleapis.com"
-"""Datastore API request URL base."""
 _DATASTORE_BASE_URL_TEMPLATE = "https://datastore.{universe_domain}"
 """Template for the Datastore API request URL base."""
 

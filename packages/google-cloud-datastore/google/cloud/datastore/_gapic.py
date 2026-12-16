@@ -25,9 +25,17 @@ from google.cloud.datastore_v1.services.datastore import client as datastore_cli
 from google.cloud.datastore_v1.services.datastore.transports import grpc
 
 
-def _parse_endpoint(base_url):
+def _parse_endpoint(base_url: str) -> tuple[str, str, int | None]:
     """Parse and validate a gRPC endpoint URL into ``(scheme, host, port)``."""
     raw = base_url.strip()
+    if (
+        not raw
+        or "#" in raw
+        or "\\" in raw
+        or not raw.isprintable()
+        or any(ch.isspace() for ch in raw)
+    ):
+        raise ValueError(f"Invalid endpoint URL: {base_url!r}")
     has_scheme = "://" in raw
     # Default scheme-less endpoints (e.g. "datastore.example.com") to HTTPS so
     # urlparse() does not drop the host or misread a host:port as a scheme.
@@ -42,11 +50,7 @@ def _parse_endpoint(base_url):
 
     hostname = parsed.hostname
     port = parsed.port  # Validates integer port in 0-65535.
-    if (
-        not hostname
-        or "@" in parsed.netloc
-        or any(ch.isspace() for ch in parsed.netloc)
-    ):
+    if not hostname or "@" in parsed.netloc:
         raise ValueError(f"Invalid endpoint URL: {base_url!r}")
 
     bracketed_host = f"[{hostname}]" if ":" in hostname else hostname

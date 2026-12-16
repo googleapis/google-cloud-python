@@ -18,6 +18,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def clean_universe_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure ambient workstation env vars never affect unit tests."""
+    monkeypatch.delenv("DATASTORE_EMULATOR_HOST", raising=False)
     monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
     monkeypatch.delenv("GOOGLE_API_USE_MTLS_ENDPOINT", raising=False)
     monkeypatch.delenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", raising=False)
