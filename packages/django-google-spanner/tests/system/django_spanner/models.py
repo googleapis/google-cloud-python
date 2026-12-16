@@ -27,11 +27,13 @@ class Number(models.Model):
 class Event(models.Model):
     start_date = models.DateTimeField()
     end_date = models.DateTimeField()
+    event_date = models.DateField(null=True)
+    event_time = models.TimeField(null=True)
 
     class Meta:
         constraints = [
             models.CheckConstraint(
-                check=models.Q(end_date__gt=models.F("start_date")),
+                condition=models.Q(end_date__gt=models.F("start_date")),
                 name="check_start_date",
             ),
         ]

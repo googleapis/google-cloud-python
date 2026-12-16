@@ -23,7 +23,6 @@ import proto  # type: ignore
 
 from google.ads.admanager_v1.types import (
     applied_label,
-    creative_asset,
     creative_enums,
     creative_placeholder,
     creative_third_party_data_declaration_status_enum,
@@ -37,6 +36,7 @@ from google.ads.admanager_v1.types import (
     vast_redirect_type_enum,
     video_tracking_url,
 )
+from google.ads.admanager_v1.types import creative_asset as gaa_creative_asset
 from google.ads.admanager_v1.types import size as gaa_size
 from google.ads.admanager_v1.types import (
     third_party_data_declaration as gaa_third_party_data_declaration,
@@ -69,6 +69,7 @@ __protobuf__ = proto.module(
         "VideoCreativeDetails",
         "VideoRedirectCreativeDetails",
         "VastInfo",
+        "CreativeTemplateVariableValue",
         "BuyerPlacementConfig",
     },
 )
@@ -172,10 +173,10 @@ class Creative(proto.Message):
 
             This field is a member of `oneof`_ ``details``.
         legacy_dfp_creative (google.ads.admanager_v1.types.LegacyDfpCreativeDetails):
-            Optional. A Creative that isn't supported by
-            Google DFP, but was migrated from DART.
-            Creatives of this type cannot be created or
-            modified.
+            Optional. A Creative that is not supported by
+            Google Ad Manager (formerly DFP/DART), but was
+            migrated from legacy systems. Creatives of this
+            type cannot be created or modified.
 
             This field is a member of `oneof`_ ``details``.
         programmatic_creative (google.ads.admanager_v1.types.ProgrammaticCreativeDetails):
@@ -658,10 +659,12 @@ class AspectRatioImageCreativeDetails(proto.Message):
         optional=True,
         enum=creative_enums.CreativeDestinationUrlTypeEnum.CreativeDestinationUrlType,
     )
-    image_assets: MutableSequence[creative_asset.CreativeAsset] = proto.RepeatedField(
-        proto.MESSAGE,
-        number=4,
-        message=creative_asset.CreativeAsset,
+    image_assets: MutableSequence[gaa_creative_asset.CreativeAsset] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=4,
+            message=gaa_creative_asset.CreativeAsset,
+        )
     )
     third_party_impression_tracking_urls: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
@@ -673,16 +676,29 @@ class AudioCreativeDetails(proto.Message):
     r"""A Creative that contains Ad Manager hosted audio ads and is
     served via VAST XML.
 
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
     Attributes:
         vast_info (google.ads.admanager_v1.types.VastInfo):
             Optional. Fields common to Video Ad Serving
             Template (VAST) creatives
+        source_url (str):
+            Optional. A URL that points to the source
+            media that will be used for transcoding.
+
+            This field is a member of `oneof`_ ``_source_url``.
     """
 
     vast_info: "VastInfo" = proto.Field(
         proto.MESSAGE,
         number=1,
         message="VastInfo",
+    )
+    source_url: str = proto.Field(
+        proto.STRING,
+        number=2,
+        optional=True,
     )
 
 
@@ -910,11 +926,11 @@ class Html5CreativeDetails(proto.Message):
         number=7,
         optional=True,
     )
-    html5_asset: creative_asset.CreativeAsset = proto.Field(
+    html5_asset: gaa_creative_asset.CreativeAsset = proto.Field(
         proto.MESSAGE,
         number=8,
         optional=True,
-        message=creative_asset.CreativeAsset,
+        message=gaa_creative_asset.CreativeAsset,
     )
 
 
@@ -1005,16 +1021,16 @@ class ImageCreativeDetails(proto.Message):
         optional=True,
         enum=creative_enums.CreativeLockedOrientationEnum.CreativeLockedOrientation,
     )
-    primary_image_asset: creative_asset.CreativeAsset = proto.Field(
+    primary_image_asset: gaa_creative_asset.CreativeAsset = proto.Field(
         proto.MESSAGE,
         number=6,
-        message=creative_asset.CreativeAsset,
+        message=gaa_creative_asset.CreativeAsset,
     )
-    secondary_image_assets: MutableSequence[creative_asset.CreativeAsset] = (
+    secondary_image_assets: MutableSequence[gaa_creative_asset.CreativeAsset] = (
         proto.RepeatedField(
             proto.MESSAGE,
             number=7,
-            message=creative_asset.CreativeAsset,
+            message=gaa_creative_asset.CreativeAsset,
         )
     )
     override_size: bool = proto.Field(
@@ -1122,10 +1138,10 @@ class ImageOverlayCreativeDetails(proto.Message):
         number=5,
         optional=True,
     )
-    primary_image_asset: creative_asset.CreativeAsset = proto.Field(
+    primary_image_asset: gaa_creative_asset.CreativeAsset = proto.Field(
         proto.MESSAGE,
         number=6,
-        message=creative_asset.CreativeAsset,
+        message=gaa_creative_asset.CreativeAsset,
     )
     creative_set_display_name: str = proto.Field(
         proto.STRING,
@@ -1503,9 +1519,9 @@ class InternalRedirectCreativeDetails(proto.Message):
 
 
 class LegacyDfpCreativeDetails(proto.Message):
-    r"""A Creative that isn't supported by Google DFP, but was
-    migrated from DART. Creatives of this type cannot be created or
-    modified.
+    r"""A Creative that is not supported by Google Ad Manager
+    (formerly DFP/DART), but was migrated from legacy systems.
+    Creatives of this type cannot be created or modified.
 
     """
 
@@ -1748,6 +1764,29 @@ class TemplateCreativeDetails(proto.Message):
             creative to be displayed in.
 
             This field is a member of `oneof`_ ``_locked_orientation``.
+        ssl_scan_result (google.ads.admanager_v1.types.CreativeSslScanResultEnum.CreativeSslScanResult):
+            Output only. The SSL compatibility scan
+            result of this creative.
+
+            This field is a member of `oneof`_ ``_ssl_scan_result``.
+        ssl_manual_override (google.ads.admanager_v1.types.CreativeSslOverrideEnum.CreativeSslOverride):
+            Optional. The manual override for the SSL
+            compatibility of this creative.
+
+            This field is a member of `oneof`_ ``_ssl_manual_override``.
+        creative_template (str):
+            Required. Immutable. The resource name of the
+            [CreativeTemplate][google.ads.admanager.v1.CreativeTemplate]
+            that this creative is created from. Format:
+            ``networks/{network_code}/creativeTemplates/{creative_template_id}``
+
+            This field is a member of `oneof`_ ``_creative_template``.
+        native_eligible (bool):
+            Output only. Whether this template creative is eligible for
+            native adserving. This value is based on the
+            [CreativeTemplate][google.ads.admanager.v1.CreativeTemplate].
+
+            This field is a member of `oneof`_ ``_native_eligible``.
         destination_url (str):
             Optional. The URL that the user is directed to if they click
             on the creative. This attribute is required unless the
@@ -1761,6 +1800,16 @@ class TemplateCreativeDetails(proto.Message):
             ``CLICK_TO_WEB``.
 
             This field is a member of `oneof`_ ``_destination_url_type``.
+        safe_frame_compatible (bool):
+            Output only. Whether the
+            [Creative][google.ads.admanager.v1.Creative] is compatible
+            for SafeFrame rendering. This value is based on the
+            [CreativeTemplate][google.ads.admanager.v1.CreativeTemplate].
+
+            This field is a member of `oneof`_ ``_safe_frame_compatible``.
+        creative_template_variable_values (MutableSequence[google.ads.admanager_v1.types.CreativeTemplateVariableValue]):
+            Optional. The values of the variables in the
+            [CreativeTemplate][google.ads.admanager.v1.CreativeTemplate].
     """
 
     amp_destination_url: str = proto.Field(
@@ -1774,6 +1823,32 @@ class TemplateCreativeDetails(proto.Message):
         optional=True,
         enum=creative_enums.CreativeLockedOrientationEnum.CreativeLockedOrientation,
     )
+    ssl_scan_result: creative_enums.CreativeSslScanResultEnum.CreativeSslScanResult = (
+        proto.Field(
+            proto.ENUM,
+            number=4,
+            optional=True,
+            enum=creative_enums.CreativeSslScanResultEnum.CreativeSslScanResult,
+        )
+    )
+    ssl_manual_override: creative_enums.CreativeSslOverrideEnum.CreativeSslOverride = (
+        proto.Field(
+            proto.ENUM,
+            number=5,
+            optional=True,
+            enum=creative_enums.CreativeSslOverrideEnum.CreativeSslOverride,
+        )
+    )
+    creative_template: str = proto.Field(
+        proto.STRING,
+        number=6,
+        optional=True,
+    )
+    native_eligible: bool = proto.Field(
+        proto.BOOL,
+        number=7,
+        optional=True,
+    )
     destination_url: str = proto.Field(
         proto.STRING,
         number=18,
@@ -1784,6 +1859,18 @@ class TemplateCreativeDetails(proto.Message):
         number=19,
         optional=True,
         enum=creative_enums.CreativeDestinationUrlTypeEnum.CreativeDestinationUrlType,
+    )
+    safe_frame_compatible: bool = proto.Field(
+        proto.BOOL,
+        number=9,
+        optional=True,
+    )
+    creative_template_variable_values: MutableSequence[
+        "CreativeTemplateVariableValue"
+    ] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=17,
+        message="CreativeTemplateVariableValue",
     )
 
 
@@ -2033,16 +2120,29 @@ class VideoCreativeDetails(proto.Message):
     r"""A Creative that contains Ad Manager hosted video ads and is
     served via VAST XML.
 
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
     Attributes:
         vast_info (google.ads.admanager_v1.types.VastInfo):
             Optional. Fields common to Video Ad Serving
             Template (VAST) creatives
+        source_url (str):
+            Optional. A URL that points to the source
+            media that will be used for transcoding.
+
+            This field is a member of `oneof`_ ``_source_url``.
     """
 
     vast_info: "VastInfo" = proto.Field(
         proto.MESSAGE,
         number=1,
         message="VastInfo",
+    )
+    source_url: str = proto.Field(
+        proto.STRING,
+        number=2,
+        optional=True,
     )
 
 
@@ -2206,6 +2306,68 @@ class VastInfo(proto.Message):
     companion_creatives: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=18,
+    )
+
+
+class CreativeTemplateVariableValue(proto.Message):
+    r"""Represents a value for a variable in a creative template.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        string_value (str):
+            Optional. The string value of the variable,
+            used for string and list variables.
+
+            This field is a member of `oneof`_ ``value``.
+        long_value (int):
+            Optional. The long value of the variable.
+
+            This field is a member of `oneof`_ ``value``.
+        url_value (str):
+            Optional. The URL value of the variable.
+
+            This field is a member of `oneof`_ ``value``.
+        creative_asset (google.ads.admanager_v1.types.CreativeAsset):
+            Optional. The asset value of the variable.
+
+            This field is a member of `oneof`_ ``value``.
+        unique_name (str):
+            Required. The unique name of the variable.
+
+            This field is a member of `oneof`_ ``_unique_name``.
+    """
+
+    string_value: str = proto.Field(
+        proto.STRING,
+        number=2,
+        oneof="value",
+    )
+    long_value: int = proto.Field(
+        proto.INT64,
+        number=3,
+        oneof="value",
+    )
+    url_value: str = proto.Field(
+        proto.STRING,
+        number=4,
+        oneof="value",
+    )
+    creative_asset: gaa_creative_asset.CreativeAsset = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        oneof="value",
+        message=gaa_creative_asset.CreativeAsset,
+    )
+    unique_name: str = proto.Field(
+        proto.STRING,
+        number=1,
+        optional=True,
     )
 
 

@@ -13,19 +13,41 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-from .ad_break_messages import (
-    AdBreak,
-)
 from .ad_break_optimization_type_enum import (
     AdBreakOptimizationTypeEnum,
 )
-from .ad_break_service import (
-    CreateAdBreakRequest,
-    DeleteAdBreakRequest,
-    GetAdBreakRequest,
-    ListAdBreaksRequest,
-    ListAdBreaksResponse,
-    UpdateAdBreakRequest,
+from .ad_category_enums import (
+    AdCategoryTypeEnum,
+)
+from .ad_category_messages import (
+    AdCategory,
+)
+from .ad_category_service import (
+    GetAdCategoryRequest,
+    ListAdCategoriesRequest,
+    ListAdCategoriesResponse,
+)
+from .ad_product_enums import (
+    AdProductInventoryTypeEnum,
+    AdProductStatusEnum,
+)
+from .ad_product_messages import (
+    AdProduct,
+)
+from .ad_product_service import (
+    BatchArchiveAdProductsRequest,
+    BatchArchiveAdProductsResponse,
+    BatchCreateAdProductsRequest,
+    BatchCreateAdProductsResponse,
+    BatchUnarchiveAdProductsRequest,
+    BatchUnarchiveAdProductsResponse,
+    BatchUpdateAdProductsRequest,
+    BatchUpdateAdProductsResponse,
+    CreateAdProductRequest,
+    GetAdProductRequest,
+    ListAdProductsRequest,
+    ListAdProductsResponse,
+    UpdateAdProductRequest,
 )
 from .ad_review_center_ad_enums import (
     AdReviewCenterAdStatusEnum,
@@ -135,8 +157,11 @@ from .ad_unit_service import (
     ListAdUnitsResponse,
     UpdateAdUnitRequest,
 )
-from .admanager_error import (
-    AdManagerError,
+from .advertiser_brand_selector import (
+    AdvertiserBrandSelector,
+)
+from .allocation_delivery_profile_messages import (
+    AllocationDeliveryProfile,
 )
 from .application_enums import (
     ApplicationApprovalStatusEnum,
@@ -170,6 +195,14 @@ from .asset_enums import (
 )
 from .asset_messages import (
     Asset,
+)
+from .audience_segment_category_messages import (
+    AudienceSegmentCategory,
+)
+from .audience_segment_category_service import (
+    GetAudienceSegmentCategoryRequest,
+    ListAudienceSegmentCategoriesRequest,
+    ListAudienceSegmentCategoriesResponse,
 )
 from .audience_segment_enums import (
     AudienceSegmentApprovalStatusEnum,
@@ -209,6 +242,14 @@ from .bandwidth_group_service import (
     ListBandwidthGroupsRequest,
     ListBandwidthGroupsResponse,
 )
+from .bidder_messages import (
+    Bidder,
+)
+from .bidder_service import (
+    GetBidderRequest,
+    ListBiddersRequest,
+    ListBiddersResponse,
+)
 from .brand_lift_partner_enum import (
     BrandLiftPartnerEnum,
 )
@@ -242,6 +283,9 @@ from .browser_service import (
     GetBrowserRequest,
     ListBrowsersRequest,
     ListBrowsersResponse,
+)
+from .buyer_type_enum import (
+    BuyerTypeEnum,
 )
 from .cdn_config_messages import (
     AdMediaDeliveryConfig,
@@ -277,6 +321,18 @@ from .cdn_security_policy_enum import (
 from .cdn_security_policy_origin_forwarding_enum import (
     CdnSecurityPolicyOriginForwardingEnum,
 )
+from .change_event_enums import (
+    ChangeEventResourceTypeEnum,
+    OperationTypeEnum,
+)
+from .change_event_messages import (
+    ChangeEvent,
+)
+from .change_event_service import (
+    GetChangeEventRequest,
+    ListChangeEventsRequest,
+    ListChangeEventsResponse,
+)
 from .child_content_eligibility_enum import (
     ChildContentEligibilityEnum,
 )
@@ -286,8 +342,6 @@ from .child_publisher_messages import (
 from .child_publisher_service import (
     BatchCreateChildPublishersRequest,
     BatchCreateChildPublishersResponse,
-    BatchRejectChildPublishersRequest,
-    BatchRejectChildPublishersResponse,
     BatchRenegotiateChildPublisherAgreementsRequest,
     BatchRenegotiateChildPublisherAgreementsResponse,
     BatchResendChildPublisherInvitationEmailsRequest,
@@ -430,6 +484,7 @@ from .creative_messages import (
     BuyerPlacementConfig,
     ClickTrackingCreativeDetails,
     Creative,
+    CreativeTemplateVariableValue,
     CustomCreativeDetails,
     Html5CreativeDetails,
     ImageCreativeDetails,
@@ -455,11 +510,17 @@ from .creative_placeholder import (
 from .creative_service import (
     BatchActivateCreativesRequest,
     BatchActivateCreativesResponse,
+    BatchCreateCreativesRequest,
+    BatchCreateCreativesResponse,
     BatchDeactivateCreativesRequest,
     BatchDeactivateCreativesResponse,
+    BatchUpdateCreativesRequest,
+    BatchUpdateCreativesResponse,
+    CreateCreativeRequest,
     GetCreativeRequest,
     ListCreativesRequest,
     ListCreativesResponse,
+    UpdateCreativeRequest,
 )
 from .creative_set_messages import (
     CreativeSet,
@@ -674,6 +735,9 @@ from .dai_session_service import (
 from .date_range import (
     DateRange,
 )
+from .dayparting_time_zone_enum import (
+    DaypartingTimeZoneEnum,
+)
 from .deal_buyer_permission_type_enum import (
     DealBuyerPermissionTypeEnum,
 )
@@ -716,9 +780,6 @@ from .device_manufacturer_service import (
 from .discount_type_enum import (
     DiscountTypeEnum,
 )
-from .early_ad_break_notification_enums import (
-    AdBreakStateEnum,
-)
 from .entity_signals_mapping_messages import (
     EntitySignalsMapping,
 )
@@ -736,11 +797,60 @@ from .entity_signals_mapping_service import (
 from .environment_type_enum import (
     EnvironmentTypeEnum,
 )
+from .exchange_advertiser_enums import (
+    ExchangeAdvertiserStatusEnum,
+)
+from .exchange_advertiser_messages import (
+    ExchangeAdvertiser,
+)
+from .exchange_advertiser_service import (
+    GetExchangeAdvertiserRequest,
+    ListExchangeAdvertisersRequest,
+    ListExchangeAdvertisersResponse,
+)
+from .exchange_brand_enums import (
+    ExchangeBrandStatusEnum,
+)
+from .exchange_brand_messages import (
+    ExchangeBrand,
+)
+from .exchange_brand_service import (
+    GetExchangeBrandRequest,
+    ListExchangeBrandsRequest,
+    ListExchangeBrandsResponse,
+)
 from .exchange_syndication_product_enum import (
     ExchangeSyndicationProductEnum,
 )
 from .exclusion_scope_enum import (
     ExclusionScopeEnum,
+)
+from .forecast_adjustment_enums import (
+    ForecastAdjustmentStatusEnum,
+    ForecastAdjustmentVolumeTypeEnum,
+)
+from .forecast_adjustment_messages import (
+    DailyVolumeSettings,
+    ForecastAdjustment,
+    HistoricalBasisVolumeSettings,
+    TotalVolumeSettings,
+)
+from .forecast_adjustment_service import (
+    BatchActivateForecastAdjustmentsRequest,
+    BatchActivateForecastAdjustmentsResponse,
+    BatchCreateForecastAdjustmentsRequest,
+    BatchCreateForecastAdjustmentsResponse,
+    BatchDeactivateForecastAdjustmentsRequest,
+    BatchDeactivateForecastAdjustmentsResponse,
+    BatchUpdateForecastAdjustmentsRequest,
+    BatchUpdateForecastAdjustmentsResponse,
+    CalculateDailyAdOpportunityCountsRequest,
+    CalculateDailyAdOpportunityCountsResponse,
+    CreateForecastAdjustmentRequest,
+    GetForecastAdjustmentRequest,
+    ListForecastAdjustmentsRequest,
+    ListForecastAdjustmentsResponse,
+    UpdateForecastAdjustmentRequest,
 )
 from .forecast_messages import (
     AlternativeUnitTypeForecast,
@@ -755,6 +865,8 @@ from .forecast_messages import (
     ForecastBreakdownEntry,
     ForecastBreakdownOptions,
     ForecastBreakdownTarget,
+    ForecastingLineItem,
+    ForecastingLineItemList,
     GrpDemographicBreakdown,
     LineItemDeliveryForecast,
     TargetingCriteriaBreakdown,
@@ -801,6 +913,9 @@ from .grp_settings import (
 from .grp_target_gender_enum import (
     GrpTargetGenderEnum,
 )
+from .inventory_url_messages import (
+    InventoryUrl,
+)
 from .label_enums import (
     LabelTypeEnum,
 )
@@ -833,9 +948,22 @@ from .line_item_creative_association_messages import (
     LineItemCreativeAssociationStats,
 )
 from .line_item_creative_association_service import (
+    BatchActivateLineItemCreativeAssociationsRequest,
+    BatchActivateLineItemCreativeAssociationsResponse,
+    BatchCreateLineItemCreativeAssociationsRequest,
+    BatchCreateLineItemCreativeAssociationsResponse,
+    BatchDeactivateLineItemCreativeAssociationsRequest,
+    BatchDeactivateLineItemCreativeAssociationsResponse,
+    BatchDeleteLineItemCreativeAssociationsRequest,
+    BatchUpdateLineItemCreativeAssociationsRequest,
+    BatchUpdateLineItemCreativeAssociationsResponse,
+    CreateLineItemCreativeAssociationRequest,
     GetLineItemCreativeAssociationRequest,
     ListLineItemCreativeAssociationsRequest,
     ListLineItemCreativeAssociationsResponse,
+    PreviewLineItemCreativeAssociationRequest,
+    PreviewLineItemCreativeAssociationResponse,
+    UpdateLineItemCreativeAssociationRequest,
 )
 from .line_item_deal_info import (
     LineItemDealInfo,
@@ -867,12 +995,8 @@ from .line_item_service import (
     BatchPauseLineItemsResponse,
     BatchReleaseLineItemsRequest,
     BatchReleaseLineItemsResponse,
-    BatchReserveAndOverbookLineItemsRequest,
-    BatchReserveAndOverbookLineItemsResponse,
     BatchReserveLineItemsRequest,
     BatchReserveLineItemsResponse,
-    BatchResumeAndOverbookLineItemsRequest,
-    BatchResumeAndOverbookLineItemsResponse,
     BatchResumeLineItemsRequest,
     BatchResumeLineItemsResponse,
     BatchUnarchiveLineItemsRequest,
@@ -916,9 +1040,6 @@ from .live_stream_event_enums import (
     LiveStreamEventStatusEnum,
     LiveStreamEventStreamingFormatEnum,
     SlateStatusEnum,
-)
-from .live_stream_event_messages import (
-    LiveStreamEvent,
 )
 from .live_stream_messages import (
     AuxiliaryAdSettings,
@@ -1058,8 +1179,6 @@ from .order_messages import (
     Order,
 )
 from .order_service import (
-    BatchApproveAndOverbookOrdersRequest,
-    BatchApproveAndOverbookOrdersResponse,
     BatchApproveOrdersRequest,
     BatchApproveOrdersResponse,
     BatchApproveOrdersWithoutReservationRequest,
@@ -1076,16 +1195,12 @@ from .order_service import (
     BatchDisapproveOrdersWithoutReservationChangesResponse,
     BatchPauseOrdersRequest,
     BatchPauseOrdersResponse,
-    BatchResumeAndOverbookOrdersRequest,
-    BatchResumeAndOverbookOrdersResponse,
     BatchResumeOrdersRequest,
     BatchResumeOrdersResponse,
     BatchRetractOrdersRequest,
     BatchRetractOrdersResponse,
     BatchRetractOrdersWithoutReservationChangesRequest,
     BatchRetractOrdersWithoutReservationChangesResponse,
-    BatchSubmitOrdersForApprovalAndOverbookRequest,
-    BatchSubmitOrdersForApprovalAndOverbookResponse,
     BatchSubmitOrdersForApprovalRequest,
     BatchSubmitOrdersForApprovalResponse,
     BatchSubmitOrdersForApprovalWithoutReservationChangesRequest,
@@ -1137,6 +1252,39 @@ from .placement_service import (
     ListPlacementsResponse,
     UpdatePlacementRequest,
 )
+from .pricing_rule_cpm_threshold_type_enum import (
+    PricingRuleCpmThresholdTypeEnum,
+)
+from .pricing_rule_enums import (
+    PricingRuleCreativeFormatEnum,
+    PricingRuleGoogleDemandTypeEnum,
+    PricingRuleSkipSelectTypeEnum,
+)
+from .pricing_rule_messages import (
+    PricingRule,
+    PricingRuleCandidateSelector,
+    PricingRuleCategorySelector,
+    PricingRuleCreativeFormatSelector,
+    PricingRuleDemandChannelBidderSet,
+    PricingRuleDemandSelector,
+    PricingRuleDurationSelector,
+    PricingRuleSizeSelector,
+    PricingRuleSkippabilitySelector,
+    PricingSubrule,
+)
+from .pricing_rule_service import (
+    BatchActivatePricingRulesRequest,
+    BatchActivatePricingRulesResponse,
+    BatchDeactivatePricingRulesRequest,
+    BatchDeactivatePricingRulesResponse,
+    BatchEnableTargetCpmPricingRulesRequest,
+    BatchEnableTargetCpmPricingRulesResponse,
+    CreatePricingRuleRequest,
+    GetPricingRuleRequest,
+    ListPricingRulesRequest,
+    ListPricingRulesResponse,
+    UpdatePricingRuleRequest,
+)
 from .private_auction_deal_messages import (
     PrivateAuctionDeal,
 )
@@ -1167,6 +1315,95 @@ from .programmatic_buyer_service import (
     GetProgrammaticBuyerRequest,
     ListProgrammaticBuyersRequest,
     ListProgrammaticBuyersResponse,
+)
+from .programmatic_creative_source_enum import (
+    ProgrammaticCreativeSourceEnum,
+)
+from .proposal_enums import (
+    BuyerRfpTypeEnum,
+    ProposalCompanyAssociationTypeEnum,
+)
+from .proposal_environment_type_enum import (
+    ProposalEnvironmentTypeEnum,
+)
+from .proposal_line_item_enums import (
+    ProposalLineItemReservationStatusEnum,
+)
+from .proposal_line_item_messages import (
+    ProposalLineItem,
+    ProposalLineItemMakegoodInfo,
+    ProposalLineItemStats,
+)
+from .proposal_line_item_service import (
+    BatchArchiveProposalLineItemsRequest,
+    BatchArchiveProposalLineItemsResponse,
+    BatchCreateProposalLineItemsRequest,
+    BatchCreateProposalLineItemsResponse,
+    BatchPauseProposalLineItemsRequest,
+    BatchPauseProposalLineItemsResponse,
+    BatchReleaseProposalLineItemsRequest,
+    BatchReleaseProposalLineItemsResponse,
+    BatchReserveProposalLineItemsRequest,
+    BatchReserveProposalLineItemsResponse,
+    BatchResumeProposalLineItemsRequest,
+    BatchResumeProposalLineItemsResponse,
+    BatchUnarchiveProposalLineItemsRequest,
+    BatchUnarchiveProposalLineItemsResponse,
+    BatchUpdateProposalLineItemsRequest,
+    BatchUpdateProposalLineItemsResponse,
+    CreateProposalLineItemRequest,
+    GetProposalLineItemRequest,
+    ListProposalLineItemsRequest,
+    ListProposalLineItemsResponse,
+    UpdateProposalLineItemRequest,
+)
+from .proposal_messages import (
+    BuyerRfp,
+    MarketplaceComment,
+    Proposal,
+    ProposalCompanyAssociation,
+    ProposalMarketplaceInfo,
+)
+from .proposal_negotiation_role_enum import (
+    ProposalNegotiationRoleEnum,
+)
+from .proposal_negotiation_status_enum import (
+    ProposalNegotiationStatusEnum,
+)
+from .proposal_service import (
+    BatchArchiveProposalsRequest,
+    BatchArchiveProposalsResponse,
+    BatchCreateProposalsRequest,
+    BatchCreateProposalsResponse,
+    BatchDiscardDraftProposalsRequest,
+    BatchDiscardDraftProposalsResponse,
+    BatchPauseProposalsRequest,
+    BatchPauseProposalsResponse,
+    BatchPushToOrderProposalsRequest,
+    BatchPushToOrderProposalsResponse,
+    BatchRedraftProposalsRequest,
+    BatchRedraftProposalsResponse,
+    BatchRequestBuyerAcceptProposalsRequest,
+    BatchRequestBuyerAcceptProposalsResponse,
+    BatchRequestBuyerReviewProposalsRequest,
+    BatchRequestBuyerReviewProposalsResponse,
+    BatchReserveProposalsRequest,
+    BatchReserveProposalsResponse,
+    BatchResumeProposalsRequest,
+    BatchResumeProposalsResponse,
+    BatchTerminateProposalsRequest,
+    BatchTerminateProposalsResponse,
+    BatchUnarchiveProposalsRequest,
+    BatchUnarchiveProposalsResponse,
+    BatchUpdateProposalsRequest,
+    BatchUpdateProposalsResponse,
+    CreateProposalRequest,
+    FetchMarketplaceCommentsRequest,
+    FetchMarketplaceCommentsResponse,
+    GetProposalRequest,
+    ListProposalsRequest,
+    ListProposalsResponse,
+    UpdateProposalRequest,
 )
 from .reach_partner_enum import (
     ReachPartnerEnum,
@@ -1236,8 +1473,13 @@ from .role_service import (
     ListRolesRequest,
     ListRolesResponse,
 )
+from .rule_status_enum import (
+    RuleStatusEnum,
+)
 from .site_enums import (
     SiteApprovalStatusEnum,
+    SiteDeactivationReasonEnum,
+    SiteDeactivationStatusEnum,
     SiteDisapprovalReasonEnum,
 )
 from .site_messages import (
@@ -1296,6 +1538,9 @@ from .suggested_ad_unit_service import (
     ListSuggestedAdUnitsRequest,
     ListSuggestedAdUnitsResponse,
 )
+from .supply_path_type_enum import (
+    SupplyPathTypeEnum,
+)
 from .target_platform_enum import (
     TargetPlatformEnum,
 )
@@ -1308,21 +1553,29 @@ from .targeting import (
     BandwidthTargeting,
     BrowserLanguageTargeting,
     BrowserTargeting,
+    BuyerUserListTargeting,
     CmsMetadataTargeting,
     ContentTargeting,
+    ContextualTargeting,
     CustomTargeting,
     CustomTargetingClause,
     CustomTargetingLiteral,
     DataSegmentTargeting,
+    DateTimeRangeTargeting,
+    DayPart,
+    DayPartTargeting,
     DeviceCapabilityTargeting,
     DeviceCategoryTargeting,
     DeviceManufacturerTargeting,
     FirstPartyMobileApplicationTargeting,
     GeoTargeting,
+    InventorySizeTargeting,
     InventoryTargeting,
+    InventoryUrlTargeting,
     MobileApplicationTargeting,
     MobileCarrierTargeting,
     OperatingSystemTargeting,
+    PublisherProvidedSignalsTargeting,
     RequestFormatTargeting,
     RequestPlatformTargeting,
     Targeting,
@@ -1408,6 +1661,20 @@ from .third_party_measurement_settings import (
 from .time_unit_enum import (
     TimeUnitEnum,
 )
+from .traffic_forecast_segment_messages import (
+    TrafficForecastSegment,
+)
+from .traffic_forecast_segment_service import (
+    BatchCreateTrafficForecastSegmentsRequest,
+    BatchCreateTrafficForecastSegmentsResponse,
+    BatchUpdateTrafficForecastSegmentsRequest,
+    BatchUpdateTrafficForecastSegmentsResponse,
+    CreateTrafficForecastSegmentRequest,
+    GetTrafficForecastSegmentRequest,
+    ListTrafficForecastSegmentsRequest,
+    ListTrafficForecastSegmentsResponse,
+    UpdateTrafficForecastSegmentRequest,
+)
 from .user_messages import (
     User,
 )
@@ -1458,16 +1725,72 @@ from .viewability_provider_service import (
 from .web_property import (
     WebProperty,
 )
+from .yield_enums import (
+    YieldEntityStatusEnum,
+    YieldIntegrationTypeEnum,
+    YieldPartnerSettingStatusEnum,
+    YieldPlatformEnum,
+)
+from .yield_environment_type_enum import (
+    YieldEnvironmentTypeEnum,
+)
+from .yield_format_enum import (
+    YieldFormatEnum,
+)
+from .yield_group_messages import (
+    YieldAdSource,
+    YieldGroup,
+)
+from .yield_group_service import (
+    BatchActivateYieldGroupsRequest,
+    BatchActivateYieldGroupsResponse,
+    BatchArchiveYieldGroupsRequest,
+    BatchArchiveYieldGroupsResponse,
+    BatchCreateYieldGroupsRequest,
+    BatchCreateYieldGroupsResponse,
+    BatchDeactivateYieldGroupsRequest,
+    BatchDeactivateYieldGroupsResponse,
+    BatchUpdateYieldGroupsRequest,
+    BatchUpdateYieldGroupsResponse,
+    CreateYieldGroupRequest,
+    GetYieldGroupRequest,
+    ListYieldGroupsRequest,
+    ListYieldGroupsResponse,
+    UpdateYieldGroupRequest,
+)
+from .yield_partner_messages import (
+    YieldPartner,
+    YieldPartnerSettings,
+)
+from .yield_partner_service import (
+    GetYieldPartnerRequest,
+    ListYieldPartnersRequest,
+    ListYieldPartnersResponse,
+)
 
 __all__ = (
-    "AdBreak",
     "AdBreakOptimizationTypeEnum",
-    "CreateAdBreakRequest",
-    "DeleteAdBreakRequest",
-    "GetAdBreakRequest",
-    "ListAdBreaksRequest",
-    "ListAdBreaksResponse",
-    "UpdateAdBreakRequest",
+    "AdCategoryTypeEnum",
+    "AdCategory",
+    "GetAdCategoryRequest",
+    "ListAdCategoriesRequest",
+    "ListAdCategoriesResponse",
+    "AdProductInventoryTypeEnum",
+    "AdProductStatusEnum",
+    "AdProduct",
+    "BatchArchiveAdProductsRequest",
+    "BatchArchiveAdProductsResponse",
+    "BatchCreateAdProductsRequest",
+    "BatchCreateAdProductsResponse",
+    "BatchUnarchiveAdProductsRequest",
+    "BatchUnarchiveAdProductsResponse",
+    "BatchUpdateAdProductsRequest",
+    "BatchUpdateAdProductsResponse",
+    "CreateAdProductRequest",
+    "GetAdProductRequest",
+    "ListAdProductsRequest",
+    "ListAdProductsResponse",
+    "UpdateAdProductRequest",
     "AdReviewCenterAdStatusEnum",
     "ArcCreativeFormatEnum",
     "ManualAdReviewCenterAdStatusEnum",
@@ -1542,7 +1865,8 @@ __all__ = (
     "ListAdUnitsRequest",
     "ListAdUnitsResponse",
     "UpdateAdUnitRequest",
-    "AdManagerError",
+    "AdvertiserBrandSelector",
+    "AllocationDeliveryProfile",
     "ApplicationApprovalStatusEnum",
     "ApplicationPlatformEnum",
     "ApplicationStoreEnum",
@@ -1564,6 +1888,10 @@ __all__ = (
     "AppliedLabel",
     "AssetImageDensityEnum",
     "Asset",
+    "AudienceSegmentCategory",
+    "GetAudienceSegmentCategoryRequest",
+    "ListAudienceSegmentCategoriesRequest",
+    "ListAudienceSegmentCategoriesResponse",
     "AudienceSegmentApprovalStatusEnum",
     "AudienceSegmentLicenseTypeEnum",
     "AudienceSegmentStatusEnum",
@@ -1592,6 +1920,10 @@ __all__ = (
     "GetBandwidthGroupRequest",
     "ListBandwidthGroupsRequest",
     "ListBandwidthGroupsResponse",
+    "Bidder",
+    "GetBidderRequest",
+    "ListBiddersRequest",
+    "ListBiddersResponse",
     "BrandLiftPartnerEnum",
     "BreakTemplate",
     "BreakTemplateMember",
@@ -1612,6 +1944,7 @@ __all__ = (
     "GetBrowserRequest",
     "ListBrowsersRequest",
     "ListBrowsersResponse",
+    "BuyerTypeEnum",
     "AdMediaDeliveryConfig",
     "CdnConfig",
     "CdnSecurityPolicy",
@@ -1634,12 +1967,16 @@ __all__ = (
     "CdnConfigTypeEnum",
     "CdnSecurityPolicyTypeEnum",
     "CdnSecurityPolicyOriginForwardingEnum",
+    "ChangeEventResourceTypeEnum",
+    "OperationTypeEnum",
+    "ChangeEvent",
+    "GetChangeEventRequest",
+    "ListChangeEventsRequest",
+    "ListChangeEventsResponse",
     "ChildContentEligibilityEnum",
     "ChildPublisher",
     "BatchCreateChildPublishersRequest",
     "BatchCreateChildPublishersResponse",
-    "BatchRejectChildPublishersRequest",
-    "BatchRejectChildPublishersResponse",
     "BatchRenegotiateChildPublisherAgreementsRequest",
     "BatchRenegotiateChildPublisherAgreementsResponse",
     "BatchResendChildPublisherInvitationEmailsRequest",
@@ -1734,6 +2071,7 @@ __all__ = (
     "BuyerPlacementConfig",
     "ClickTrackingCreativeDetails",
     "Creative",
+    "CreativeTemplateVariableValue",
     "CustomCreativeDetails",
     "Html5CreativeDetails",
     "ImageCreativeDetails",
@@ -1755,11 +2093,17 @@ __all__ = (
     "CreativePlaceholderCompanion",
     "BatchActivateCreativesRequest",
     "BatchActivateCreativesResponse",
+    "BatchCreateCreativesRequest",
+    "BatchCreateCreativesResponse",
     "BatchDeactivateCreativesRequest",
     "BatchDeactivateCreativesResponse",
+    "BatchUpdateCreativesRequest",
+    "BatchUpdateCreativesResponse",
+    "CreateCreativeRequest",
     "GetCreativeRequest",
     "ListCreativesRequest",
     "ListCreativesResponse",
+    "UpdateCreativeRequest",
     "CreativeSet",
     "CreateCreativeSetRequest",
     "GetCreativeSetRequest",
@@ -1905,6 +2249,7 @@ __all__ = (
     "DaiSession",
     "GetDaiSessionRequest",
     "DateRange",
+    "DaypartingTimeZoneEnum",
     "DealBuyerPermissionTypeEnum",
     "DealPriorityTierEnum",
     "CompanionDeliveryOptionEnum",
@@ -1925,7 +2270,6 @@ __all__ = (
     "ListDeviceManufacturersRequest",
     "ListDeviceManufacturersResponse",
     "DiscountTypeEnum",
-    "AdBreakStateEnum",
     "EntitySignalsMapping",
     "BatchCreateEntitySignalsMappingsRequest",
     "BatchCreateEntitySignalsMappingsResponse",
@@ -1937,8 +2281,39 @@ __all__ = (
     "ListEntitySignalsMappingsResponse",
     "UpdateEntitySignalsMappingRequest",
     "EnvironmentTypeEnum",
+    "ExchangeAdvertiserStatusEnum",
+    "ExchangeAdvertiser",
+    "GetExchangeAdvertiserRequest",
+    "ListExchangeAdvertisersRequest",
+    "ListExchangeAdvertisersResponse",
+    "ExchangeBrandStatusEnum",
+    "ExchangeBrand",
+    "GetExchangeBrandRequest",
+    "ListExchangeBrandsRequest",
+    "ListExchangeBrandsResponse",
     "ExchangeSyndicationProductEnum",
     "ExclusionScopeEnum",
+    "ForecastAdjustmentStatusEnum",
+    "ForecastAdjustmentVolumeTypeEnum",
+    "DailyVolumeSettings",
+    "ForecastAdjustment",
+    "HistoricalBasisVolumeSettings",
+    "TotalVolumeSettings",
+    "BatchActivateForecastAdjustmentsRequest",
+    "BatchActivateForecastAdjustmentsResponse",
+    "BatchCreateForecastAdjustmentsRequest",
+    "BatchCreateForecastAdjustmentsResponse",
+    "BatchDeactivateForecastAdjustmentsRequest",
+    "BatchDeactivateForecastAdjustmentsResponse",
+    "BatchUpdateForecastAdjustmentsRequest",
+    "BatchUpdateForecastAdjustmentsResponse",
+    "CalculateDailyAdOpportunityCountsRequest",
+    "CalculateDailyAdOpportunityCountsResponse",
+    "CreateForecastAdjustmentRequest",
+    "GetForecastAdjustmentRequest",
+    "ListForecastAdjustmentsRequest",
+    "ListForecastAdjustmentsResponse",
+    "UpdateForecastAdjustmentRequest",
     "AlternativeUnitTypeForecast",
     "AvailabilityForecast",
     "AvailabilityForecastOptions",
@@ -1951,6 +2326,8 @@ __all__ = (
     "ForecastBreakdownEntry",
     "ForecastBreakdownOptions",
     "ForecastBreakdownTarget",
+    "ForecastingLineItem",
+    "ForecastingLineItemList",
     "GrpDemographicBreakdown",
     "LineItemDeliveryForecast",
     "TargetingCriteriaBreakdown",
@@ -1976,6 +2353,7 @@ __all__ = (
     "GrpProviderEnum",
     "GrpSettings",
     "GrpTargetGenderEnum",
+    "InventoryUrl",
     "LabelTypeEnum",
     "Label",
     "BatchActivateLabelsRequest",
@@ -1995,9 +2373,22 @@ __all__ = (
     "LineItemCreativeAssociationStatusEnum",
     "LineItemCreativeAssociation",
     "LineItemCreativeAssociationStats",
+    "BatchActivateLineItemCreativeAssociationsRequest",
+    "BatchActivateLineItemCreativeAssociationsResponse",
+    "BatchCreateLineItemCreativeAssociationsRequest",
+    "BatchCreateLineItemCreativeAssociationsResponse",
+    "BatchDeactivateLineItemCreativeAssociationsRequest",
+    "BatchDeactivateLineItemCreativeAssociationsResponse",
+    "BatchDeleteLineItemCreativeAssociationsRequest",
+    "BatchUpdateLineItemCreativeAssociationsRequest",
+    "BatchUpdateLineItemCreativeAssociationsResponse",
+    "CreateLineItemCreativeAssociationRequest",
     "GetLineItemCreativeAssociationRequest",
     "ListLineItemCreativeAssociationsRequest",
     "ListLineItemCreativeAssociationsResponse",
+    "PreviewLineItemCreativeAssociationRequest",
+    "PreviewLineItemCreativeAssociationResponse",
+    "UpdateLineItemCreativeAssociationRequest",
     "LineItemDealInfo",
     "LineItemDeliveryForecastSourceEnum",
     "LineItemDiscount",
@@ -2017,12 +2408,8 @@ __all__ = (
     "BatchPauseLineItemsResponse",
     "BatchReleaseLineItemsRequest",
     "BatchReleaseLineItemsResponse",
-    "BatchReserveAndOverbookLineItemsRequest",
-    "BatchReserveAndOverbookLineItemsResponse",
     "BatchReserveLineItemsRequest",
     "BatchReserveLineItemsResponse",
-    "BatchResumeAndOverbookLineItemsRequest",
-    "BatchResumeAndOverbookLineItemsResponse",
     "BatchResumeLineItemsRequest",
     "BatchResumeLineItemsResponse",
     "BatchUnarchiveLineItemsRequest",
@@ -2052,7 +2439,6 @@ __all__ = (
     "LiveStreamEventStatusEnum",
     "LiveStreamEventStreamingFormatEnum",
     "SlateStatusEnum",
-    "LiveStreamEvent",
     "AuxiliaryAdSettings",
     "DashBridge",
     "HlsSettings",
@@ -2142,8 +2528,6 @@ __all__ = (
     "ListOperatingSystemVersionsResponse",
     "OrderStatusEnum",
     "Order",
-    "BatchApproveAndOverbookOrdersRequest",
-    "BatchApproveAndOverbookOrdersResponse",
     "BatchApproveOrdersRequest",
     "BatchApproveOrdersResponse",
     "BatchApproveOrdersWithoutReservationRequest",
@@ -2160,16 +2544,12 @@ __all__ = (
     "BatchDisapproveOrdersWithoutReservationChangesResponse",
     "BatchPauseOrdersRequest",
     "BatchPauseOrdersResponse",
-    "BatchResumeAndOverbookOrdersRequest",
-    "BatchResumeAndOverbookOrdersResponse",
     "BatchResumeOrdersRequest",
     "BatchResumeOrdersResponse",
     "BatchRetractOrdersRequest",
     "BatchRetractOrdersResponse",
     "BatchRetractOrdersWithoutReservationChangesRequest",
     "BatchRetractOrdersWithoutReservationChangesResponse",
-    "BatchSubmitOrdersForApprovalAndOverbookRequest",
-    "BatchSubmitOrdersForApprovalAndOverbookResponse",
     "BatchSubmitOrdersForApprovalRequest",
     "BatchSubmitOrdersForApprovalResponse",
     "BatchSubmitOrdersForApprovalWithoutReservationChangesRequest",
@@ -2208,6 +2588,31 @@ __all__ = (
     "ListPlacementsRequest",
     "ListPlacementsResponse",
     "UpdatePlacementRequest",
+    "PricingRuleCpmThresholdTypeEnum",
+    "PricingRuleCreativeFormatEnum",
+    "PricingRuleGoogleDemandTypeEnum",
+    "PricingRuleSkipSelectTypeEnum",
+    "PricingRule",
+    "PricingRuleCandidateSelector",
+    "PricingRuleCategorySelector",
+    "PricingRuleCreativeFormatSelector",
+    "PricingRuleDemandChannelBidderSet",
+    "PricingRuleDemandSelector",
+    "PricingRuleDurationSelector",
+    "PricingRuleSizeSelector",
+    "PricingRuleSkippabilitySelector",
+    "PricingSubrule",
+    "BatchActivatePricingRulesRequest",
+    "BatchActivatePricingRulesResponse",
+    "BatchDeactivatePricingRulesRequest",
+    "BatchDeactivatePricingRulesResponse",
+    "BatchEnableTargetCpmPricingRulesRequest",
+    "BatchEnableTargetCpmPricingRulesResponse",
+    "CreatePricingRuleRequest",
+    "GetPricingRuleRequest",
+    "ListPricingRulesRequest",
+    "ListPricingRulesResponse",
+    "UpdatePricingRuleRequest",
     "PrivateAuctionDeal",
     "CreatePrivateAuctionDealRequest",
     "GetPrivateAuctionDealRequest",
@@ -2225,6 +2630,75 @@ __all__ = (
     "GetProgrammaticBuyerRequest",
     "ListProgrammaticBuyersRequest",
     "ListProgrammaticBuyersResponse",
+    "ProgrammaticCreativeSourceEnum",
+    "BuyerRfpTypeEnum",
+    "ProposalCompanyAssociationTypeEnum",
+    "ProposalEnvironmentTypeEnum",
+    "ProposalLineItemReservationStatusEnum",
+    "ProposalLineItem",
+    "ProposalLineItemMakegoodInfo",
+    "ProposalLineItemStats",
+    "BatchArchiveProposalLineItemsRequest",
+    "BatchArchiveProposalLineItemsResponse",
+    "BatchCreateProposalLineItemsRequest",
+    "BatchCreateProposalLineItemsResponse",
+    "BatchPauseProposalLineItemsRequest",
+    "BatchPauseProposalLineItemsResponse",
+    "BatchReleaseProposalLineItemsRequest",
+    "BatchReleaseProposalLineItemsResponse",
+    "BatchReserveProposalLineItemsRequest",
+    "BatchReserveProposalLineItemsResponse",
+    "BatchResumeProposalLineItemsRequest",
+    "BatchResumeProposalLineItemsResponse",
+    "BatchUnarchiveProposalLineItemsRequest",
+    "BatchUnarchiveProposalLineItemsResponse",
+    "BatchUpdateProposalLineItemsRequest",
+    "BatchUpdateProposalLineItemsResponse",
+    "CreateProposalLineItemRequest",
+    "GetProposalLineItemRequest",
+    "ListProposalLineItemsRequest",
+    "ListProposalLineItemsResponse",
+    "UpdateProposalLineItemRequest",
+    "BuyerRfp",
+    "MarketplaceComment",
+    "Proposal",
+    "ProposalCompanyAssociation",
+    "ProposalMarketplaceInfo",
+    "ProposalNegotiationRoleEnum",
+    "ProposalNegotiationStatusEnum",
+    "BatchArchiveProposalsRequest",
+    "BatchArchiveProposalsResponse",
+    "BatchCreateProposalsRequest",
+    "BatchCreateProposalsResponse",
+    "BatchDiscardDraftProposalsRequest",
+    "BatchDiscardDraftProposalsResponse",
+    "BatchPauseProposalsRequest",
+    "BatchPauseProposalsResponse",
+    "BatchPushToOrderProposalsRequest",
+    "BatchPushToOrderProposalsResponse",
+    "BatchRedraftProposalsRequest",
+    "BatchRedraftProposalsResponse",
+    "BatchRequestBuyerAcceptProposalsRequest",
+    "BatchRequestBuyerAcceptProposalsResponse",
+    "BatchRequestBuyerReviewProposalsRequest",
+    "BatchRequestBuyerReviewProposalsResponse",
+    "BatchReserveProposalsRequest",
+    "BatchReserveProposalsResponse",
+    "BatchResumeProposalsRequest",
+    "BatchResumeProposalsResponse",
+    "BatchTerminateProposalsRequest",
+    "BatchTerminateProposalsResponse",
+    "BatchUnarchiveProposalsRequest",
+    "BatchUnarchiveProposalsResponse",
+    "BatchUpdateProposalsRequest",
+    "BatchUpdateProposalsResponse",
+    "CreateProposalRequest",
+    "FetchMarketplaceCommentsRequest",
+    "FetchMarketplaceCommentsResponse",
+    "GetProposalRequest",
+    "ListProposalsRequest",
+    "ListProposalsResponse",
+    "UpdateProposalRequest",
     "ReachPartnerEnum",
     "ReportDefinition",
     "ScheduleOptions",
@@ -2257,7 +2731,10 @@ __all__ = (
     "GetRoleRequest",
     "ListRolesRequest",
     "ListRolesResponse",
+    "RuleStatusEnum",
     "SiteApprovalStatusEnum",
+    "SiteDeactivationReasonEnum",
+    "SiteDeactivationStatusEnum",
     "SiteDisapprovalReasonEnum",
     "DisapprovalReason",
     "Site",
@@ -2297,6 +2774,7 @@ __all__ = (
     "GetSuggestedAdUnitRequest",
     "ListSuggestedAdUnitsRequest",
     "ListSuggestedAdUnitsResponse",
+    "SupplyPathTypeEnum",
     "TargetPlatformEnum",
     "TargetedVideoBumperTypeEnum",
     "AdUnitTargeting",
@@ -2304,21 +2782,29 @@ __all__ = (
     "BandwidthTargeting",
     "BrowserLanguageTargeting",
     "BrowserTargeting",
+    "BuyerUserListTargeting",
     "CmsMetadataTargeting",
     "ContentTargeting",
+    "ContextualTargeting",
     "CustomTargeting",
     "CustomTargetingClause",
     "CustomTargetingLiteral",
     "DataSegmentTargeting",
+    "DateTimeRangeTargeting",
+    "DayPart",
+    "DayPartTargeting",
     "DeviceCapabilityTargeting",
     "DeviceCategoryTargeting",
     "DeviceManufacturerTargeting",
     "FirstPartyMobileApplicationTargeting",
     "GeoTargeting",
+    "InventorySizeTargeting",
     "InventoryTargeting",
+    "InventoryUrlTargeting",
     "MobileApplicationTargeting",
     "MobileCarrierTargeting",
     "OperatingSystemTargeting",
+    "PublisherProvidedSignalsTargeting",
     "RequestFormatTargeting",
     "RequestPlatformTargeting",
     "Targeting",
@@ -2371,6 +2857,16 @@ __all__ = (
     "ThirdPartyDataDeclarationTypeEnum",
     "ThirdPartyMeasurementSettings",
     "TimeUnitEnum",
+    "TrafficForecastSegment",
+    "BatchCreateTrafficForecastSegmentsRequest",
+    "BatchCreateTrafficForecastSegmentsResponse",
+    "BatchUpdateTrafficForecastSegmentsRequest",
+    "BatchUpdateTrafficForecastSegmentsResponse",
+    "CreateTrafficForecastSegmentRequest",
+    "GetTrafficForecastSegmentRequest",
+    "ListTrafficForecastSegmentsRequest",
+    "ListTrafficForecastSegmentsResponse",
+    "UpdateTrafficForecastSegmentRequest",
     "User",
     "BatchActivateUsersRequest",
     "BatchActivateUsersResponse",
@@ -2401,4 +2897,32 @@ __all__ = (
     "ListViewabilityProvidersResponse",
     "UpdateViewabilityProviderRequest",
     "WebProperty",
+    "YieldEntityStatusEnum",
+    "YieldIntegrationTypeEnum",
+    "YieldPartnerSettingStatusEnum",
+    "YieldPlatformEnum",
+    "YieldEnvironmentTypeEnum",
+    "YieldFormatEnum",
+    "YieldAdSource",
+    "YieldGroup",
+    "BatchActivateYieldGroupsRequest",
+    "BatchActivateYieldGroupsResponse",
+    "BatchArchiveYieldGroupsRequest",
+    "BatchArchiveYieldGroupsResponse",
+    "BatchCreateYieldGroupsRequest",
+    "BatchCreateYieldGroupsResponse",
+    "BatchDeactivateYieldGroupsRequest",
+    "BatchDeactivateYieldGroupsResponse",
+    "BatchUpdateYieldGroupsRequest",
+    "BatchUpdateYieldGroupsResponse",
+    "CreateYieldGroupRequest",
+    "GetYieldGroupRequest",
+    "ListYieldGroupsRequest",
+    "ListYieldGroupsResponse",
+    "UpdateYieldGroupRequest",
+    "YieldPartner",
+    "YieldPartnerSettings",
+    "GetYieldPartnerRequest",
+    "ListYieldPartnersRequest",
+    "ListYieldPartnersResponse",
 )

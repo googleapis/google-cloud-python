@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-build/#history
 
+## [3.44.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-build-v3.43.0...google-cloud-build-v3.44.0) (2026-12-10)
+
+
+### Features
+
+* update API sources and regenerate ([#19416](https://github.com/googleapis/google-cloud-python/issues/19416)) ([1518fd2](https://github.com/googleapis/google-cloud-python/commit/1518fd2ca965a0e64ca66de6d25d4697d192d13e))
+
+## [3.43.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-build-v3.42.0...google-cloud-build-v3.43.0) (2026-11-05)
+
+
+### Features
+
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+
 ## [3.42.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-build-v3.41.0...google-cloud-build-v3.42.0) (2026-10-22)
 
 

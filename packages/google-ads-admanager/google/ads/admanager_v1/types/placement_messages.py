@@ -39,8 +39,6 @@ class Placement(proto.Message):
         name (str):
             Identifier. The resource name of the ``Placement``. Format:
             ``networks/{network_code}/placements/{placement_id}``
-        placement_id (int):
-            Output only. Deprecated: ``Placement`` ID.
         display_name (str):
             Required. The display name of the placement.
             This attribute has a maximum length of 255
@@ -77,10 +75,6 @@ class Placement(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    placement_id: int = proto.Field(
-        proto.INT64,
-        number=2,
     )
     display_name: str = proto.Field(
         proto.STRING,

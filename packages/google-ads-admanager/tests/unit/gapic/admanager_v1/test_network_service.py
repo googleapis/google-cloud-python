@@ -2931,30 +2931,30 @@ def test_parse_network_path():
     assert expected == actual
 
 
-def test_third_party_company_path():
+def test_rich_media_ads_company_path():
     network_code = "winkle"
-    third_party_company = "nautilus"
+    rich_media_ads_company = "nautilus"
     expected = (
-        "networks/{network_code}/thirdPartyCompanies/{third_party_company}".format(
+        "networks/{network_code}/richMediaAdsCompanies/{rich_media_ads_company}".format(
             network_code=network_code,
-            third_party_company=third_party_company,
+            rich_media_ads_company=rich_media_ads_company,
         )
     )
-    actual = NetworkServiceClient.third_party_company_path(
-        network_code, third_party_company
+    actual = NetworkServiceClient.rich_media_ads_company_path(
+        network_code, rich_media_ads_company
     )
     assert expected == actual
 
 
-def test_parse_third_party_company_path():
+def test_parse_rich_media_ads_company_path():
     expected = {
         "network_code": "scallop",
-        "third_party_company": "abalone",
+        "rich_media_ads_company": "abalone",
     }
-    path = NetworkServiceClient.third_party_company_path(**expected)
+    path = NetworkServiceClient.rich_media_ads_company_path(**expected)
 
     # Check that the path construction is reversible.
-    actual = NetworkServiceClient.parse_third_party_company_path(path)
+    actual = NetworkServiceClient.parse_rich_media_ads_company_path(path)
     assert expected == actual
 
 

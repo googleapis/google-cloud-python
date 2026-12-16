@@ -573,6 +573,22 @@ class _BaseDesignCenterRestTransport(DesignCenterTransport):
             ]
             return http_options
 
+    class _BaseFetchCatalogTemplateRevisionAssessmentReport:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/spaces/*/catalogs/*/templates/*/revisions/*}:fetchAssessmentReport",
+                },
+            ]
+            return http_options
+
     class _BaseFetchFrameworks:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -585,6 +601,22 @@ class _BaseDesignCenterRestTransport(DesignCenterTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{parent=projects/*/locations/*}:fetchFrameworks",
+                },
+            ]
+            return http_options
+
+    class _BaseFetchSharedTemplateRevisionAssessmentReport:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/spaces/*/sharedTemplates/*/revisions/*}:fetchAssessmentReport",
                 },
             ]
             return http_options

@@ -24,7 +24,7 @@ import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
-from google.api_core import gapic_v1, grpc_helpers
+from google.api_core import gapic_v1, grpc_helpers, operations_v1
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
@@ -201,6 +201,7 @@ class ApiHubGrpcTransport(ApiHubTransport):
         self._grpc_channel = None
         self._ssl_channel_credentials = ssl_channel_credentials
         self._stubs: Dict[str, Callable] = {}
+        self._operations_client: Optional[operations_v1.OperationsClient] = None
 
         if api_mtls_endpoint:
             warnings.warn("api_mtls_endpoint is deprecated", DeprecationWarning)
@@ -329,6 +330,22 @@ class ApiHubGrpcTransport(ApiHubTransport):
         return self._grpc_channel
 
     @property
+    def operations_client(self) -> operations_v1.OperationsClient:
+        """Create the client designed to process long-running operations.
+
+        This property caches on the instance; repeated calls return the same
+        client.
+        """
+        # Quick check: Only create a new client if we do not already have one.
+        if self._operations_client is None:
+            self._operations_client = operations_v1.OperationsClient(
+                self._logged_channel
+            )
+
+        # Return the client from cache.
+        return self._operations_client
+
+    @property
     def create_api(
         self,
     ) -> Callable[[apihub_service.CreateApiRequest], common_fields.Api]:
@@ -426,6 +443,7 @@ class ApiHubGrpcTransport(ApiHubTransport):
         - [maturity_level][google.cloud.apihub.v1.Api.maturity_level]
         - [api_style][google.cloud.apihub.v1.Api.api_style]
         - [attributes][google.cloud.apihub.v1.Api.attributes]
+        - [fingerprint][google.cloud.apihub.v1.Api.fingerprint]
 
         The
         [update_mask][google.cloud.apihub.v1.UpdateApiRequest.update_mask]
@@ -734,6 +752,37 @@ class ApiHubGrpcTransport(ApiHubTransport):
         return self._stubs["get_spec_contents"]
 
     @property
+    def fetch_additional_spec_content(
+        self,
+    ) -> Callable[
+        [apihub_service.FetchAdditionalSpecContentRequest],
+        apihub_service.FetchAdditionalSpecContentResponse,
+    ]:
+        r"""Return a callable for the fetch additional spec content method over gRPC.
+
+        Fetch additional spec content.
+
+        Returns:
+            Callable[[~.FetchAdditionalSpecContentRequest],
+                    ~.FetchAdditionalSpecContentResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_additional_spec_content" not in self._stubs:
+            self._stubs["fetch_additional_spec_content"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.apihub.v1.ApiHub/FetchAdditionalSpecContent",
+                    request_serializer=apihub_service.FetchAdditionalSpecContentRequest.serialize,
+                    response_deserializer=apihub_service.FetchAdditionalSpecContentResponse.deserialize,
+                )
+            )
+        return self._stubs["fetch_additional_spec_content"]
+
+    @property
     def list_specs(
         self,
     ) -> Callable[[apihub_service.ListSpecsRequest], apihub_service.ListSpecsResponse]:
@@ -816,7 +865,8 @@ class ApiHubGrpcTransport(ApiHubTransport):
 
         Delete a spec.
         Deleting a spec will also delete the associated
-        operations from the version.
+        operations from the version and remove any links between
+        the spec and deployments.
 
         Returns:
             Callable[[~.DeleteSpecRequest],
@@ -940,6 +990,18 @@ class ApiHubGrpcTransport(ApiHubTransport):
         - [details.http_operation.method][ApiOperation.details.http_operation.method]
         - [details.deprecated][ApiOperation.details.deprecated]
         - [attributes][google.cloud.apihub.v1.ApiOperation.attributes]
+        - [details.mcp_tool.title][ApiOperation.details.mcp_tool.title]
+        - [details.mcp_tool.description][ApiOperation.details.mcp_tool.description]
+        - [details.mcp_tool.input_schema][ApiOperation.details.mcp_tool.input_schema]
+        - [details.mcp_tool.output_schema][ApiOperation.details.mcp_tool.output_schema]
+        - [details.input_schema][ApiOperation.details.input_schema]
+        - [details.output_schema][ApiOperation.details.output_schema]
+        - [details.mcp_tool.annotations.title][ApiOperation.details.mcp_tool.annotations.title]
+        - [details.mcp_tool.annotations.read_only_hint][ApiOperation.details.mcp_tool.annotations.read_only_hint]
+        - [details.mcp_tool.annotations.destructive_hint][ApiOperation.details.mcp_tool.annotations.destructive_hint]
+        - [details.mcp_tool.annotations.idempotent_hint][ApiOperation.details.mcp_tool.annotations.idempotent_hint]
+        - [details.mcp_tool.annotations.open_world_hint][ApiOperation.details.mcp_tool.annotations.open_world_hint]
+        - [details.mcp_tool.annotations.additional_hints][ApiOperation.details.mcp_tool.annotations.additional_hints]
 
         The
         [update_mask][google.cloud.apihub.v1.UpdateApiOperationRequest.update_mask]
@@ -978,7 +1040,9 @@ class ApiHubGrpcTransport(ApiHubTransport):
         Delete an operation in an API version and we can
         delete only the operations created via create API. If
         the operation was created by parsing the spec, then it
-        can be deleted by editing or deleting the spec.
+        can be deleted by editing or deleting the spec. Deleting
+        an operation will also remove any links between the
+        operation and deployments.
 
         Returns:
             Callable[[~.DeleteApiOperationRequest],
@@ -1159,7 +1223,9 @@ class ApiHubGrpcTransport(ApiHubTransport):
     ) -> Callable[[apihub_service.DeleteDeploymentRequest], empty_pb2.Empty]:
         r"""Return a callable for the delete deployment method over gRPC.
 
-        Delete a deployment resource in the API hub.
+        Deletes a deployment resource in the API hub. A
+        deployment can only be deleted after its links to any
+        versions, specs, and API operations have been removed.
 
         Returns:
             Callable[[~.DeleteDeploymentRequest],
@@ -1520,6 +1586,71 @@ class ApiHubGrpcTransport(ApiHubTransport):
                 response_deserializer=apihub_service.ListExternalApisResponse.deserialize,
             )
         return self._stubs["list_external_apis"]
+
+    @property
+    def retrieve_api_views(
+        self,
+    ) -> Callable[
+        [apihub_service.RetrieveApiViewsRequest],
+        apihub_service.RetrieveApiViewsResponse,
+    ]:
+        r"""Return a callable for the retrieve api views method over gRPC.
+
+        Retrieve API views.
+
+        Returns:
+            Callable[[~.RetrieveApiViewsRequest],
+                    ~.RetrieveApiViewsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "retrieve_api_views" not in self._stubs:
+            self._stubs["retrieve_api_views"] = self._logged_channel.unary_unary(
+                "/google.cloud.apihub.v1.ApiHub/RetrieveApiViews",
+                request_serializer=apihub_service.RetrieveApiViewsRequest.serialize,
+                response_deserializer=apihub_service.RetrieveApiViewsResponse.deserialize,
+            )
+        return self._stubs["retrieve_api_views"]
+
+    @property
+    def configure_and_deploy_server(
+        self,
+    ) -> Callable[
+        [apihub_service.ConfigureAndDeployServerRequest], operations_pb2.Operation
+    ]:
+        r"""Return a callable for the configure and deploy server method over gRPC.
+
+        Configures and deploys a given server config for
+        given target. Currently this API supports only deploying
+        MCP server in Apigee X. For mcp server deployment in
+        apigee X, if there is already a mcp proxy deployed, then
+        this method will try to overwrite it by creating new
+        revision i.e. all existing tools will be removed and new
+        set of tools will be deployed.
+
+        Returns:
+            Callable[[~.ConfigureAndDeployServerRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "configure_and_deploy_server" not in self._stubs:
+            self._stubs["configure_and_deploy_server"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.apihub.v1.ApiHub/ConfigureAndDeployServer",
+                    request_serializer=apihub_service.ConfigureAndDeployServerRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["configure_and_deploy_server"]
 
     def close(self):
         self._logged_channel.close()
