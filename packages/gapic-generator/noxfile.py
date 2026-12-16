@@ -56,6 +56,7 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
+DEFAULT_PYTHON_VERSION = "3.14"
 ALL_PYTHON = (
     "3.10",
     "3.11",
@@ -883,7 +884,7 @@ def docfx(session):
     )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Perform typecheck analysis."""
     # Pin to click==8.1.3 to workaround https://github.com/pallets/click/issues/2558
