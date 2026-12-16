@@ -68,8 +68,9 @@ def _validate_http_field(value, patterns, message):
     """Check that an HTTP request line or header field matches a pattern.
 
     :type value: object
-    :param value: Field value. ``bytes`` and ``bytearray`` values are matched
-                  directly; other values are matched after ``str()``.
+    :param value: Field value. ``None`` is rejected. ``bytes`` and
+                  ``bytearray`` values are matched directly; other values
+                  are matched after ``str()``.
 
     :type patterns: tuple
     :param patterns: ``(str_pattern, bytes_pattern)`` compiled regexes that
@@ -78,8 +79,11 @@ def _validate_http_field(value, patterns, message):
     :type message: str
     :param message: Error message used when the value does not match.
 
-    :raises ValueError: if ``value`` does not match the pattern.
+    :raises ValueError: if ``value`` is ``None`` or does not match the
+                        pattern.
     """
+    if value is None:
+        raise ValueError(message)
     text_pattern, bytes_pattern = patterns
     if isinstance(value, (bytes, bytearray)):
         match = bytes_pattern.fullmatch(value)

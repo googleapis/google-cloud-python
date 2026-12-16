@@ -134,6 +134,10 @@ class TestMIMEApplicationHTTP(unittest.TestCase):
                 ("GET", "/example", {"": "value"}, "HTTP header name"),
                 ("GET", "/example", {"X-Example ": "value"}, "HTTP header name"),
                 ("GET", "/example", {"X-Example: extra": "value"}, "HTTP header name"),
+                (None, "/example", {}, "HTTP method"),
+                ("GET", None, {}, "HTTP URI"),
+                ("GET", "/example", {None: "value"}, "HTTP header name"),
+                ("GET", "/example", {"X-Example": None}, "HTTP header value"),
             ]
         )
         for method, uri, headers, field in cases:
