@@ -94,6 +94,90 @@ class TestMIMEApplicationHTTP(unittest.TestCase):
         mah = self._make_one(METHOD, PATH, HEADERS, BODY)
         self.assertEqual(mah.get_payload().splitlines(), LINES)
 
+    def test_ctor_body_multiline_str(self):
+        METHOD = "POST"
+        PATH = "/path/to/api"
+        BODY = "line1\r\nline2"
+        mah = self._make_one(METHOD, PATH, {}, BODY)
+        self.assertEqual(
+            mah.get_payload(),
+            "POST /path/to/api HTTP/1.1\r\n\r\nline1\r\nline2",
+        )
+
+    def test_ctor_validates_request_fields(self):
+        cases = []
+        for char in ("\r", "\n", "\x00"):
+            cases.extend(
+                [
+                    (f"GET{char}", "/example", {}, "HTTP method"),
+                    ("GET", f"/example{char}", {}, "HTTP URI"),
+                    (
+                        "GET",
+                        "/example",
+                        {f"X-Example{char}": "value"},
+                        "HTTP header name",
+                    ),
+                    (
+                        "GET",
+                        "/example",
+                        {"X-Example": f"value{char}"},
+                        "HTTP header value",
+                    ),
+                ]
+            )
+        cases.extend(
+            [
+                ("", "/example", {}, "HTTP method"),
+                ("GET /other", "/example", {}, "HTTP method"),
+                ("GET", "", {}, "HTTP URI"),
+                ("GET", "/example extra", {}, "HTTP URI"),
+                ("GET", "/example", {"": "value"}, "HTTP header name"),
+                ("GET", "/example", {"X-Example ": "value"}, "HTTP header name"),
+                ("GET", "/example", {"X-Example: extra": "value"}, "HTTP header name"),
+            ]
+        )
+        for method, uri, headers, field in cases:
+            with self.subTest(method=method, uri=uri, headers=headers):
+                with self.assertRaisesRegex(ValueError, field):
+                    self._make_one(method, uri, headers, None)
+
+    def test_ctor_validates_bytes_fields(self):
+        cases = []
+        for char in (b"\r", b"\n", b"\x00"):
+            cases.extend(
+                [
+                    (b"GET" + char, "/example", {}, "HTTP method"),
+                    ("GET", b"/example" + char, {}, "HTTP URI"),
+                    (
+                        "GET",
+                        "/example",
+                        {b"X-Example" + char: "value"},
+                        "HTTP header name",
+                    ),
+                    (
+                        "GET",
+                        "/example",
+                        {"X-Example": b"value" + char},
+                        "HTTP header value",
+                    ),
+                ]
+            )
+        for method, uri, headers, field in cases:
+            with self.subTest(method=method, uri=uri, headers=headers):
+                with self.assertRaisesRegex(ValueError, field):
+                    self._make_one(method, uri, headers, None)
+
+    def test_ctor_body_dict_copies_headers(self):
+        headers = {"X-Example": "value"}
+        mah = self._make_one("GET", "/example", headers, {"foo": "bar"})
+        self.assertEqual(headers, {"X-Example": "value"})
+        self.assertIn("Content-Type: application/json", mah.get_payload())
+
+    def test_ctor_body_dict_validates_headers(self):
+        headers = {"Content-Type": "text/plain\r\nX-Example: value"}
+        with self.assertRaisesRegex(ValueError, "HTTP header value"):
+            self._make_one("GET", "/example", headers, {"foo": "bar"})
+
 
 class TestBatch(unittest.TestCase):
     @staticmethod

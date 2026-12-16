@@ -32,6 +32,7 @@ Examples of situations when you might want to use the Batch module:
 
 import io
 import json
+import re
 from email.encoders import encode_noop
 from email.generator import Generator
 from email.mime.application import MIMEApplication
@@ -43,6 +44,49 @@ import requests
 from google.cloud import _helpers, exceptions
 from google.cloud.storage._http import Connection
 from google.cloud.storage.constants import _DEFAULT_TIMEOUT
+
+# Each pair holds the ``str`` and ``bytes`` forms of a pattern that a whole
+# HTTP field must match.
+# Methods and header names are RFC 9110 tokens.
+_HTTP_TOKEN_RES = (
+    re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"),
+    re.compile(rb"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"),
+)
+# URIs are non-empty and contain no whitespace or ASCII control characters.
+_HTTP_URI_RES = (
+    re.compile(r"[^\x00-\x20\x7f]+"),
+    re.compile(rb"[^\x00-\x20\x7f]+"),
+)
+# Header values contain no carriage return, line feed, or null characters.
+_HTTP_HEADER_VALUE_RES = (
+    re.compile(r"[^\r\n\x00]*"),
+    re.compile(rb"[^\r\n\x00]*"),
+)
+
+
+def _validate_http_field(value, patterns, message):
+    """Check that an HTTP request line or header field matches a pattern.
+
+    :type value: object
+    :param value: Field value. ``bytes`` and ``bytearray`` values are matched
+                  directly; other values are matched after ``str()``.
+
+    :type patterns: tuple
+    :param patterns: ``(str_pattern, bytes_pattern)`` compiled regexes that
+                     the whole value must match.
+
+    :type message: str
+    :param message: Error message used when the value does not match.
+
+    :raises ValueError: if ``value`` does not match the pattern.
+    """
+    text_pattern, bytes_pattern = patterns
+    if isinstance(value, (bytes, bytearray)):
+        match = bytes_pattern.fullmatch(value)
+    else:
+        match = text_pattern.fullmatch(str(value))
+    if match is None:
+        raise ValueError(message)
 
 
 class MIMEApplicationHTTP(MIMEApplication):
@@ -62,11 +106,39 @@ class MIMEApplicationHTTP(MIMEApplication):
     :type body: str
     :param body: (Optional) HTTP payload
 
+    :raises ValueError: if ``method`` or a header name is not an HTTP token,
+                        if ``uri`` is empty or contains whitespace or control
+                        characters, or if a header value contains a carriage
+                        return, line feed, or null character.
     """
 
     def __init__(self, method, uri, headers, body):
+        _validate_http_field(
+            method,
+            _HTTP_TOKEN_RES,
+            "Invalid HTTP method: must be a non-empty HTTP token.",
+        )
+        _validate_http_field(
+            uri,
+            _HTTP_URI_RES,
+            "Invalid HTTP URI: must be non-empty and must not contain "
+            "whitespace or control characters.",
+        )
+        for key, value in headers.items():
+            _validate_http_field(
+                key,
+                _HTTP_TOKEN_RES,
+                "Invalid HTTP header name: must be a non-empty HTTP token.",
+            )
+            _validate_http_field(
+                value,
+                _HTTP_HEADER_VALUE_RES,
+                "Invalid HTTP header value: must not contain CR, LF, or NUL "
+                "characters.",
+            )
         if isinstance(body, dict):
             body = json.dumps(body)
+            headers = dict(headers)
             headers["Content-Type"] = "application/json"
             headers["Content-Length"] = len(body)
         if body is None:
