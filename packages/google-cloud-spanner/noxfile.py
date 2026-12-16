@@ -42,7 +42,6 @@ DEFAULT_MOCK_SERVER_TESTS_PYTHON_VERSION = os.environ.get(
 SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.12"]
 
 ALL_PYTHON: List[str] = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -86,7 +85,6 @@ SYSTEM_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 
 nox.options.sessions = [
-    "unit-3.10",
     "unit-3.11",
     "unit-3.12",
     "unit-3.13",
@@ -468,22 +466,20 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".[tracing]")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -503,16 +499,14 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
     session.install("-e", ".[tracing]")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
