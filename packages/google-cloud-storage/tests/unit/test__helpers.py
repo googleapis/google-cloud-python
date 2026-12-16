@@ -1041,6 +1041,54 @@ class Test__bucket_bound_hostname_url(unittest.TestCase):
         self.assertEqual(self._call_fut(host=HOST, scheme=SCHEME), EXPECTED_URL)
 
 
+class Test__validate_name:
+    @staticmethod
+    def _call_fut(*args, **kwargs):
+        from google.cloud.storage._helpers import _validate_name
+
+        return _validate_name(*args, **kwargs)
+
+    @pytest.mark.parametrize(
+        "name",
+        (
+            None,
+            "b",
+            "name",
+            "BUCKET_NAME",
+            "bucket-name",
+            "buckets.example.com",
+            "a1_b2-c3.d4",
+        ),
+    )
+    def test_returns_valid_name(self, name):
+        assert self._call_fut(name) == name
+
+    @pytest.mark.parametrize(
+        "name",
+        (
+            "",
+            "example/bucket",
+            "example..bucket",
+            "example?param=1",
+            "example#part",
+            "example@host",
+            "example bucket",
+            "example\nbucket",
+            "example\n",
+            "\u03b1b",
+            123,
+            b"bucket",
+        ),
+    )
+    def test_rejects_invalid_name(self, name):
+        with pytest.raises(ValueError, match="Bucket names must start and end"):
+            self._call_fut(name)
+
+    def test_rejects_none_when_not_allowed(self):
+        with pytest.raises(ValueError, match="Bucket names must start and end"):
+            self._call_fut(None, allow_none=False)
+
+
 class Test__parse_bool_env:
     @staticmethod
     def _call_fut(*args, **kwargs):
