@@ -674,6 +674,7 @@ def to_gbq(
             location=location,
             credentials=connector.credentials,
             client_options=client_options,
+            bigquery_client=bqclient,
         )
         table_connector.create(
             table_id,
@@ -772,6 +773,7 @@ class _Table(GbqConnector):
             | Mapping[str, typing.Any]
             | None
         ) = None,
+        bigquery_client=None,
     ):
         self.dataset_id = dataset_id
         super(_Table, self).__init__(
@@ -781,7 +783,13 @@ class _Table(GbqConnector):
             credentials=credentials,
             private_key=private_key,
             client_options=client_options,
+            bigquery_client=bigquery_client,
         )
+        # A provided client overrides project_id with its own project, but
+        # this table lives in the project that was asked for. The client's
+        # project is only the default project for jobs.
+        if project_id is not None:
+            self.project_id = project_id
 
     def _table_ref(self, table_id):
         """Return a BigQuery client library table reference"""
@@ -863,13 +871,13 @@ class _Table(GbqConnector):
         if not _Dataset(
             self.project_id,
             credentials=self.credentials,
-            client_options=self.client_options,
+            bigquery_client=self.client,
         ).exists(self.dataset_id):
             _Dataset(
                 self.project_id,
                 credentials=self.credentials,
                 location=self.location,
-                client_options=self.client_options,
+                bigquery_client=self.client,
             ).create(self.dataset_id)
 
         table_ref = TableReference(
@@ -936,6 +944,7 @@ class _Dataset(GbqConnector):
             | Mapping[str, typing.Any]
             | None
         ) = None,
+        bigquery_client=None,
     ):
         super(_Dataset, self).__init__(
             project_id,
@@ -944,7 +953,11 @@ class _Dataset(GbqConnector):
             location=location,
             private_key=private_key,
             client_options=client_options,
+            bigquery_client=bigquery_client,
         )
+        # Keep the requested project even if the client belongs to another one.
+        if project_id is not None:
+            self.project_id = project_id
 
     def _dataset_ref(self, dataset_id):
         """Return a BigQuery client library dataset reference"""
