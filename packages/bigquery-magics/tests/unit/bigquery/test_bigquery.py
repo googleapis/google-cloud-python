@@ -2630,6 +2630,26 @@ def test_bigquery_magic_with_dict_params(ipython_ns_cleanup):
     assert df["tricky_value"][0] == '--params "value"'
 
 
+@pytest.mark.parametrize(
+    "values, element_type",
+    [
+        pytest.param([0.1, 0.1, -0.3], "FLOAT64", id="fractions-below-one"),
+        pytest.param([0, 1, -2], "INT64", id="integer-zero"),
+        pytest.param([0.0, -0.0, 1e-8], "FLOAT64", id="float-zero"),
+        pytest.param([1.0, 1.0, -3.0], "FLOAT64", id="nonzero-control"),
+    ],
+)
+def test_parse_magic_args_accepts_numeric_arrays(values, element_type):
+    # IPython expands $params to a Python dictionary literal before calling the magic.
+    line = f"result --params {{'my_array': {values!r}}} --project example-project"
+
+    params, args = magics._parse_magic_args(line)
+
+    expected = bigquery.ArrayQueryParameter("my_array", element_type, values)
+    assert [param.to_api_repr() for param in params] == [expected.to_api_repr()]
+    assert args.project == "example-project"
+
+
 def test_bigquery_magic_with_dict_params_nonexisting():
     globalipapp.start_ipython()
     ip = globalipapp.get_ipython()

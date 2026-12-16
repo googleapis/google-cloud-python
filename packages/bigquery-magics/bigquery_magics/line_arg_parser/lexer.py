@@ -68,7 +68,7 @@ token_types = OrderedDict(
         GOTO_PARSE_NON_PARAMS_OPTIONS=r"(?P<GOTO_PARSE_NON_PARAMS_OPTIONS>(?=--\w+))",  # found another option spec
         PY_BOOL=r"(?P<PY_BOOL>True|False)",
         DOLLAR_PY_ID=r"(?P<DOLLAR_PY_ID>\$[^\d\W]\w*)",
-        PY_NUMBER=r"(?P<PY_NUMBER>-?[1-9]\d*(?:\.\d+)?(:?[e|E][+-]?\d+)?)",
+        PY_NUMBER=r"(?P<PY_NUMBER>-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)",
         SQUOTE=r"(?P<SQUOTE>')",
         DQUOTE=r'(?P<DQUOTE>")',
         COLON=r"(?P<COLON>:)",
