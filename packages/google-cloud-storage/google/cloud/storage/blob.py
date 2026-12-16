@@ -5253,12 +5253,22 @@ def _maybe_rewind(stream, rewind=False):
 def _format_request_url(url):
     """Format a request URL with only its scheme, host/port, and path.
 
-    :type url: str
-    :param url: The request URL to format.
+    :type url: str, bytes, object, or None
+    :param url: The request URL to format. ``bytes`` are decoded as UTF-8
+                (undecodable bytes are replaced), and other non-``str``
+                values (such as ``urllib3.util.Url``) are converted with
+                ``str()``.
 
-    :rtype: str
-    :returns: The URL without userinfo, query, or fragment components.
+    :rtype: str or None
+    :returns: The URL without userinfo, query, or fragment components, or
+              ``None`` if ``url`` is ``None``.
     """
+    if url is None:
+        return None
+    if isinstance(url, bytes):
+        url = url.decode("utf-8", errors="replace")
+    elif not isinstance(url, str):
+        url = str(url)
     scheme, netloc, path, _, _ = urlsplit(url)
     netloc = netloc.rpartition("@")[2]
     return urlunsplit((scheme, netloc, path, "", ""))

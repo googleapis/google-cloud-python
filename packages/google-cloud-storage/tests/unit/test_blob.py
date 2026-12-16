@@ -26,6 +26,7 @@ from urllib.parse import urlencode
 
 import mock
 import pytest
+import urllib3.util
 from google.cloud.exceptions import NotFound
 
 from google.cloud.storage import _helpers, constants
@@ -7017,6 +7018,45 @@ class Test__raise_from_invalid_response(unittest.TestCase):
                 self.assertEqual(
                     exc_info.exception.message, f"GET {expected_url}: Failure"
                 )
+
+
+class Test__format_request_url:
+    @staticmethod
+    def _call_fut(url):
+        from google.cloud.storage.blob import _format_request_url
+
+        return _format_request_url(url)
+
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            pytest.param(None, None, id="none"),
+            pytest.param(
+                "https://user:pass@example.com/b/bucket/o?param=value#section",
+                "https://example.com/b/bucket/o",
+                id="str",
+            ),
+            pytest.param(
+                b"https://user:pass@example.com/b/bucket/o?param=value",
+                "https://example.com/b/bucket/o",
+                id="bytes",
+            ),
+            pytest.param(
+                b"https://example.com/b/bucket/o\xff?param=value",
+                "https://example.com/b/bucket/o\ufffd",
+                id="non_utf8_bytes",
+            ),
+            pytest.param(
+                urllib3.util.parse_url(
+                    "https://user:pass@example.com:8443/b/bucket/o?param=value"
+                ),
+                "https://example.com:8443/b/bucket/o",
+                id="urllib3_url",
+            ),
+        ],
+    )
+    def test_formats_url_types(self, url, expected):
+        assert self._call_fut(url) == expected
 
 
 class Test__add_query_parameters(unittest.TestCase):
