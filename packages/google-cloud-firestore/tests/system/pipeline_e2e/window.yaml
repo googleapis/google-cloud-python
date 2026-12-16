@@ -545,3 +545,400 @@ tests:
                 - Rank
                 - "genre_rank"
     assert_error: ".*sort.*"
+  - description: "testAddWindowFields - range frame with time unit"
+    pipeline:
+      - Collection: timestamps
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering:
+                    - Field: time
+                    - ASCENDING
+              frame:
+                RangeWindowFrame:
+                  preceding: 12
+                  following: current
+                  unit: hour
+          fields:
+            - AliasedExpression:
+                - Count
+                - "window_count"
+      - Select:
+          - window_count
+    assert_results:
+      - window_count: 1
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /timestamps
+          name: collection
+        - args:
+          - mapValue:
+              fields:
+                range:
+                  mapValue:
+                    fields:
+                      following:
+                        stringValue: current
+                      preceding:
+                        integerValue: '12'
+                      unit:
+                        stringValue: hour
+                sort:
+                  arrayValue:
+                    values:
+                    - mapValue:
+                        fields:
+                          direction:
+                            stringValue: ascending
+                          expression:
+                            fieldReferenceValue: time
+          - mapValue:
+              fields:
+                window_count:
+                  functionValue:
+                    name: count
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                window_count:
+                  fieldReferenceValue: window_count
+          name: select
+  - description: "testAddWindowFields - error on range frame without sort"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              frame:
+                RangeWindowFrame:
+                  preceding: unbounded
+                  following: current
+          fields:
+            - AliasedExpression:
+                - Count
+                - "window_count"
+    assert_error: ".*range.*"
+  - description: "testAddWindowFields - range frame with filter, sort, float offset, and ties"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: rating}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 0.25
+                  following: {WindowBound: current}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: rating}, ASCENDING]
+          - Ordering: [{Field: title}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "The Handmaid's Tale"
+        window_count: 1
+      - title: "1984"
+        window_count: 3
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 3
+      - title: "Dune"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with partition, filter, and Constant bound"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              partition: [genre]
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {Constant: 20}
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: published}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "1984"
+        window_count: 1
+      - title: "Dune"
+        window_count: 1
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 2
+      - title: "The Handmaid's Tale"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with descending sort"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, DESCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 15
+                  following: 10
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: published}, DESCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "The Handmaid's Tale"
+        window_count: 2
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 2
+      - title: "Dune"
+        window_count: 2
+      - title: "1984"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with negative offset"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 20
+                  following: -10
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: published}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "1984"
+        window_count: 0
+      - title: "Dune"
+        window_count: 1
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 1
+      - title: "The Handmaid's Tale"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with unbounded/current and string sort"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: genre}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {WindowBound: unbounded}
+                  following: {WindowBound: current}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: genre}, ASCENDING]
+          - Ordering: [{Field: title}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "1984"
+        window_count: 2
+      - title: "The Handmaid's Tale"
+        window_count: 2
+      - title: "Dune"
+        window_count: 4
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 4
+  - description: "testAddWindowFields - range frame with TimeUnit enum"
+    pipeline:
+      - Literals:
+          - {id: 1, sec: 0}
+          - {id: 2, sec: 3600}
+          - {id: 3, sec: 50400}
+      - AddFields:
+          - AliasedExpression:
+              - FunctionExpression.unix_seconds_to_timestamp: [{Field: sec}]
+              - "ts"
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: ts}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 12
+                  following: {WindowBound: current}
+                  unit: {TimeUnit: hour}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: id}, ASCENDING]
+      - Select: [id, window_count]
+    assert_results:
+      - {id: 1, window_count: 1}
+      - {id: 2, window_count: 2}
+      - {id: 3, window_count: 1}
+  - description: "testAddWindowFields - range frame with TimeGranularity enum"
+    pipeline:
+      - Literals:
+          - {id: 1, sec: 1767225600}
+          - {id: 2, sec: 1768435200}
+          - {id: 3, sec: 1772323200}
+      - AddFields:
+          - AliasedExpression:
+              - FunctionExpression.unix_seconds_to_timestamp: [{Field: sec}]
+              - "ts"
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: ts}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {WindowBound: unbounded}
+                  following: 1
+                  unit: {TimeGranularity: month}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: id}, ASCENDING]
+      - Select: [id, window_count]
+    assert_results:
+      - {id: 1, window_count: 2}
+      - {id: 2, window_count: 2}
+      - {id: 3, window_count: 3}
+  - description: "testAddWindowFields - error on range frame with invalid TimeGranularity unit"
+    pipeline:
+      - Collection: timestamps
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: time}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 1
+                  following: current
+                  unit: {TimeGranularity: isoweek}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*Unsupported time unit.*"
+  - description: "testAddWindowFields - error on range frame with multiple sorts and offset"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+                - Ordering: [{Field: rating}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 10
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*1 sort ordering.*"
+  - description: "testAddWindowFields - error on numeric range frame with non-numeric sort"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: genre}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 10
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*numbers.*"
+  - description: "testAddWindowFields - error on time range frame with non-timestamp sort"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 1
+                  following: current
+                  unit: {TimeUnit: day}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*dates.*"
+  - description: "testAddWindowFields - error on time range frame with fractional offset"
+    pipeline:
+      - Collection: timestamps
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: time}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 1.5
+                  following: current
+                  unit: {TimeUnit: hour}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*integer.*"
+  - description: "testAddWindowFields - error on range frame with inverted bounds"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: -2
+                  following: 1
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*lower bound.*upper bound.*"
+  - description: "testAddWindowFields - error on range frame with dynamic expression bound"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {Field: published}
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*Dynamic boundary expressions.*"

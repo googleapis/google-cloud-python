@@ -406,6 +406,75 @@ class DocumentWindowFrame(_WindowFrame):
         return {"documents": self._to_pb()}
 
 
+@dataclass
+class RangeWindowFrame(_WindowFrame):
+    """Defines a value-based or time-range window frame relative to the current document's sort value.
+
+    .. note::
+        This feature is in preview until the backend feature launches and is
+        subject to change.
+
+    Bounds are value or time offsets relative to the current document's sort
+    value, not document counts. `WindowBound.CURRENT` is peer-inclusive and
+    includes every document with the same sort value as the current document
+    (equivalent to an offset of `0` in value semantics, unlike
+    `DocumentWindowFrame`, which refers to the current position only).
+
+    At least one `sort` ordering is required on the enclosing `WindowSpec`.
+    Range frames with numeric or time offsets require a single `sort` ordering
+    on a numeric or timestamp field; setting `unit` requires timestamp sort
+    values even when bounds are `WindowBound.CURRENT` or
+    `WindowBound.UNBOUNDED`. Unitless frames bounded only by
+    `WindowBound.CURRENT` and `WindowBound.UNBOUNDED` support multiple sort
+    orderings and non-numeric sort values.
+
+    Example:
+        >>> from google.cloud.firestore_v1.pipeline_expressions import Field
+        >>> from google.cloud.firestore_v1.pipeline_types import (
+        ...     RangeWindowFrame,
+        ...     TimeUnit,
+        ...     WindowBound,
+        ...     WindowSpec,
+        ... )
+        >>> window = WindowSpec(
+        ...     sort=Field.of("time").ascending(),
+        ...     frame=RangeWindowFrame(
+        ...         preceding=12,
+        ...         following=WindowBound.CURRENT,
+        ...         unit=TimeUnit.HOUR,
+        ...     ),
+        ... )
+
+    Args:
+        preceding: The lower bound of the frame (a numeric offset, `WindowBound`,
+            or `Expression`). A positive offset looks backward relative to the
+            sort direction (subtracting from the current value for ascending
+            sorts, adding for descending sorts); a negative offset shifts the
+            lower bound past the current value. Numeric offsets must be finite,
+            and `preceding + following` must be at least `0`.
+        following: The upper bound of the frame (a numeric offset, `WindowBound`,
+            or `Expression`). A positive offset looks forward relative to the
+            sort direction (adding to the current value for ascending sorts,
+            subtracting for descending sorts); a negative offset shifts the
+            upper bound before the current value. Numeric offsets must be finite.
+        unit: Optional duration unit for time-range frames over timestamp sort
+            fields (`TimeUnit`, `TimeGranularity`, or lowercase `str`).
+            Supported units are `"microsecond"`, `"millisecond"`, `"second"`,
+            `"minute"`, `"hour"`, `"day"`, `"week"`, `"month"`, `"quarter"`,
+            and `"year"`. Calendar-aligned `TimeGranularity` values
+            (`WEEK_MONDAY` through `WEEK_SUNDAY`, `ISOWEEK`, and `ISOYEAR`) are
+            rejected by the backend. When `unit` is specified, offsets must be
+            whole numbers (exact 64-bit integers).
+    """
+
+    preceding: WindowBound | str | int | float | pipeline_expressions.Expression
+    following: WindowBound | str | int | float | pipeline_expressions.Expression
+    unit: Optional[TimeUnit | TimeGranularity | str] = None
+
+    def _to_dict(self) -> dict[str, Value]:
+        return {"range": self._to_pb()}
+
+
 class WindowSpec:
     """Configuration for a window in an `AddWindowFields` pipeline stage.
 
@@ -422,10 +491,10 @@ class WindowSpec:
             all documents in the partition. When specified without an explicit frame,
             aggregates default to a running window from the start of the partition
             through the current sort value.
-        frame: Optional `DocumentWindowFrame` defining a document-count window frame.
-            If `None`, the backend applies its default frame: all documents in the
-            partition when `sort` is omitted, or a range frame from unbounded preceding
-            through the current sort value when `sort` is specified.
+        frame: Optional `DocumentWindowFrame` or `RangeWindowFrame` defining a sliding
+            window frame. If `None`, the backend applies its default frame: all documents
+            in the partition when `sort` is omitted, or a range frame from unbounded
+            preceding through the current sort value when `sort` is specified.
     """
 
     def __init__(
@@ -437,7 +506,7 @@ class WindowSpec:
             | str
         ] = None,
         sort: Optional[Sequence[Ordering] | Ordering] = None,
-        frame: Optional[DocumentWindowFrame] = None,
+        frame: Optional[DocumentWindowFrame | RangeWindowFrame] = None,
     ):
         if partition is None:
             partition_list = []
@@ -465,7 +534,7 @@ class WindowSpec:
         else:
             self.sort = list(sort)
 
-        self.frame: Optional[DocumentWindowFrame] = frame
+        self.frame: Optional[DocumentWindowFrame | RangeWindowFrame] = frame
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, WindowSpec):
