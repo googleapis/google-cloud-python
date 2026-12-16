@@ -208,7 +208,7 @@ replacements:
       ]
     count: 1
   - paths: [
-      packages/google-cloud-bigtable/testing/constraints-3.10.txt,
+      packages/google-cloud-bigtable/testing/constraints-3.11.txt,
     ]
     before: |
         google-api-core==2.28.0
@@ -356,7 +356,7 @@ replacements:
 
       Quick Start
     count: 1
-    # Note: noxfile.py is heavily customized so we clobber the whole file. 
+    # Note: noxfile.py is heavily customized so we clobber the whole file.
   - paths: [
       packages/google-cloud-bigtable/noxfile.py
     ]
