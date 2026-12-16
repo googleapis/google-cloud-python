@@ -1648,13 +1648,8 @@ class BigQueryDialect(DefaultDialect):
         pass
 
     def get_view_definition(self, connection, view_name, schema=None, **kw):
-        if isinstance(connection, Engine):
-            connection = connection.connect()
-        client = connection.connection._client
-        if self.dataset_id:
-            view_name = f"{self.dataset_id}.{view_name}"
-        view = client.get_table(view_name)
-        return view.view_query
+        table = self._get_table(connection, view_name, schema)
+        return table.view_query
 
 
 _BaseTryCast = getattr(elements, "TryCast", elements.Cast)
