@@ -48,6 +48,7 @@ ALL_PYTHON: List[str] = [
     "3.14",
     "3.15",
 ]
+LOWEST_PYTHON = ALL_PYTHON[0]
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "asyncmock",
