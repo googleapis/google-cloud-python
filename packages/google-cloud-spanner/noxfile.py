@@ -739,7 +739,7 @@ def prerelease_deps(session, protobuf_implementation, database_dialect):
             )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=ALL_PYTHON)
 def mypy(session):
     """Run the type checker."""
     session.skip("Mypy is not yet supported")

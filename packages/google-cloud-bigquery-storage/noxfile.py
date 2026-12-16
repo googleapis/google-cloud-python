@@ -113,7 +113,7 @@ nox.options.sessions = [
 nox.options.error_on_missing_interpreters = True
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=ALL_PYTHON)
 def mypy(session):
     """Run the type checker."""
     # TODO(https://github.com/googleapis/gapic-generator-python/issues/2579):

@@ -116,7 +116,7 @@ def lint(session):
     session.run("flake8", "google", "tests")
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=UNIT_TEST_PYTHON_VERSIONS)
 def mypy(session):
     """Run the type checker."""
     session.install(
