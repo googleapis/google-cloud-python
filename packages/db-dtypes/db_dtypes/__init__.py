@@ -105,7 +105,7 @@ class TimeArray(core.BaseDatetimeArray):
         ).match,
     ) -> Optional[numpy.datetime64]:
         if isinstance(scalar, numpy.datetime64):
-            return scalar
+            return cls._time_of_day(scalar)
 
         # Convert pyarrow values to datetime.time.
         if isinstance(scalar, (pyarrow.Time32Scalar, pyarrow.Time64Scalar)):
@@ -129,7 +129,7 @@ class TimeArray(core.BaseDatetimeArray):
                 microsecond=scalar.microsecond,
             ).to_datetime64()
         elif isinstance(scalar, pandas.Timestamp):
-            return scalar.to_datetime64()
+            return cls._time_of_day(scalar.to_datetime64())
         elif isinstance(scalar, str):
             # iso string
             parsed = match_fn(scalar)
@@ -154,6 +154,12 @@ class TimeArray(core.BaseDatetimeArray):
             ).to_datetime64()
         else:
             raise TypeError("Invalid value type", scalar)
+
+    @staticmethod
+    def _time_of_day(value: numpy.datetime64) -> numpy.datetime64:
+        """Keep only the time of day, stored on the epoch date (1970-01-01)."""
+        value = value.astype(_NP_DTYPE)
+        return value - value.astype("datetime64[D]") + _NPEPOCH
 
     def _box_func(self, x):
         if pandas.isna(x):
@@ -250,7 +256,7 @@ class DateArray(core.BaseDatetimeArray):
         if pandas.isna(scalar):
             return numpy.datetime64("NaT", "D")
         elif isinstance(scalar, numpy.datetime64):
-            dateObj = pandas.Timestamp(scalar)
+            dateObj = pandas.Timestamp(scalar).normalize()
         elif isinstance(scalar, datetime.date):
             dateObj = pandas.Timestamp(
                 year=scalar.year, month=scalar.month, day=scalar.day
