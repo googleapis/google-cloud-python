@@ -27,6 +27,7 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULT_PYTHON_VERSION=$(python3 -c "import sys; sys.path.insert(0, '${SCRIPT_DIR}'); import python_versions; print(python_versions.DEFAULT_PYTHON_VERSION)")
 
 if [ -z "${TEST_TYPE}" ]; then
     echo "missing TEST_TYPE env var"
@@ -92,37 +93,13 @@ case ${TEST_TYPE} in
         elif [ ${check_rc} -ne 0 ]; then
             retval=${check_rc}
         else
-            case ${PY_VERSION} in
-            "3.10")
-                nox --stop-on-first-error -s unit-3.10
-                retval=$?
-                ;;
-            "3.11")
-                nox --stop-on-first-error -s unit-3.11
-                retval=$?
-                ;;
-            "3.12")
-                nox --stop-on-first-error -s unit-3.12
-                retval=$?
-                ;;
-            "3.13")
-                nox --stop-on-first-error -s unit-3.13
-                retval=$?
-                ;;
-            "3.14")
-                nox --stop-on-first-error -s unit-3.14
-                retval=$?
-                ;;
-            "3.15")
-                # This is needed to speed up builds
-                nox --stop-on-first-error --force-venv-backend uv -s unit-3.15
-                retval=$?
-                ;;
-            *)
-                echo "unsupported PY_VERSION"
-                exit 1
-                ;;
-            esac
+            extra_args=()
+            if [ "${PY_VERSION}" = "${DEFAULT_PYTHON_VERSION}" ]; then
+                # Speed up builds on the newest Python runtime
+                extra_args=(--force-venv-backend uv)
+            fi
+            nox --stop-on-first-error "${extra_args[@]}" -s "unit-${PY_VERSION}"
+            retval=$?
         fi
         ;;
     import_profile)
