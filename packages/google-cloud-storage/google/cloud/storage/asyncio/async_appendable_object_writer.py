@@ -216,6 +216,8 @@ class AsyncAppendableObjectWriter:
             )
         self.bytes_appended_since_last_flush = 0
         self._routing_token: Optional[str] = None
+        self._open_metadata: Optional[List[Tuple[str, str]]] = None
+        self._has_opened: bool = False
         self.object_resource: Optional[_storage_v2.Object] = None
         self._flush_count = 0
         self.blob: Optional[Blob] = None
@@ -343,10 +345,17 @@ class AsyncAppendableObjectWriter:
         if self._is_stream_open:
             raise ValueError("Underlying bidi-gRPC stream is already open")
 
+        initial_open = not self._has_opened
+        if initial_open:
+            self._open_metadata = list(metadata) if metadata is not None else None
+            self._has_opened = True
+
         retry_policy = self._merge_retry_policy(retry_policy)
 
         async def _do_open():
-            current_metadata = list(metadata) if metadata else []
+            current_metadata = list(
+                metadata if metadata is not None else self._open_metadata or []
+            )
 
             # Cleanup stream from previous failed attempt, if any.
             if self.write_obj_stream:
@@ -390,9 +399,18 @@ class AsyncAppendableObjectWriter:
                 self.offset = self.persisted_size
 
             self._is_stream_open = True
-            self._routing_token = None
 
-        await retry_policy(_do_open)()
+        try:
+            await retry_policy(_do_open)()
+        except Exception:
+            if initial_open:
+                self._has_opened = False
+                self._open_metadata = None
+            raise
+        finally:
+            # Keep a redirect token across transient open retries, but never
+            # retain it after this open attempt finishes.
+            self._routing_token = None
 
     async def append(
         self,
@@ -455,14 +473,8 @@ class AsyncAppendableObjectWriter:
                         f"Re-opening the stream with attempt_count: {attempt_count}"
                     )
 
-                    current_metadata = list(metadata) if metadata else []
+                    current_metadata = list(metadata) if metadata is not None else None
                     if write_state.routing_token:
-                        current_metadata.append(
-                            (
-                                "x-goog-request-params",
-                                f"routing_token={write_state.routing_token}",
-                            )
-                        )
                         self._routing_token = write_state.routing_token
 
                     self._is_stream_open = False
@@ -657,6 +669,8 @@ class AsyncAppendableObjectWriter:
             return await retry_policy(_do_close)()
         finally:
             self._is_stream_open = False
+            self._has_opened = False
+            self._open_metadata = None
 
     async def finalize(
         self,
