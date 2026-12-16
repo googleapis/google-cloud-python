@@ -952,6 +952,10 @@ class AsyncAppendableObjectWriter:
             try:
                 return await retry_policy(_do_finalize)()
             finally:
+                # Clear the writer state before awaiting the stream close, so a
+                # cancelled finalize can't leave the writer marked open.
+                self._is_stream_open = False
+                self.offset = None
                 if self.write_obj_stream:
                     try:
                         await self.write_obj_stream.close()
@@ -959,8 +963,10 @@ class AsyncAppendableObjectWriter:
                         logger.debug(
                             f"Stream close during finalize cleanup resulted in: {e}"
                         )
-                self._is_stream_open = False
-                self.offset = None
+                    except BaseException:
+                        # A cancelled close leaves the gRPC call unusable.
+                        self.write_obj_stream = None
+                        raise
 
     @property
     def is_stream_open(self) -> bool:
