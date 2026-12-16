@@ -2685,18 +2685,32 @@ class FunctionExpression(Expression):
         )
 
 
-class _WindowableMixin(Expression):
-    """Mixin providing ``over()`` for window and aggregate functions."""
+class WindowFunction(FunctionExpression):
+    """A base class for window functions that operate over a window of documents.
+
+    .. note::
+        This feature is in preview until the backend feature launches and is
+        subject to change.
+    """
+
+
+class AggregateFunction(FunctionExpression):
+    """A base class for aggregation functions that operate across multiple inputs."""
 
     def over(
         self,
         frame: DocumentWindowFrame | RangeWindowFrame,
-    ) -> "WindowFunction":
-        """Configures a window frame over which this function is evaluated.
+    ) -> WindowFunction:
+        """Evaluates this aggregate function over a specific window frame.
 
         .. note::
             This feature is in preview until the backend feature launches and is
             subject to change.
+
+        Cannot be combined with a stage-level `frame` on the enclosing
+        `WindowSpec`; the backend rejects stages that set both. Returns a
+        `WindowFunction`, so the result can be used in `add_window_fields()`,
+        not in `aggregate()`, and cannot be chained with another `over()` call.
 
         Example:
             >>> from google.cloud.firestore_v1.pipeline_expressions import Field
@@ -2707,35 +2721,27 @@ class _WindowableMixin(Expression):
             >>> expr = (
             ...     Field.of("rating")
             ...     .average()
-            ...     .over(DocumentWindowFrame(1, WindowBound.CURRENT))
+            ...     .over(
+            ...         DocumentWindowFrame(
+            ...             preceding=1,
+            ...             following=WindowBound.CURRENT,
+            ...         )
+            ...     )
             ...     .as_("moving_avg")
             ... )
 
         Args:
-            frame: A `DocumentWindowFrame` or `RangeWindowFrame` specifying the
-                window frame override for this function.
+            frame: A `DocumentWindowFrame` or `RangeWindowFrame` defining the
+                window frame for this aggregate function.
 
         Returns:
-            A `WindowFunction` with the specified window frame override.
+            A `WindowFunction` evaluated over the specified window frame.
         """
         return WindowFunction(
             "over",
             [self, _WindowFrameExpression(frame)],
             repr_function=lambda _: f"{self!r}.over({frame!r})",
         )
-
-
-class WindowFunction(_WindowableMixin, FunctionExpression):
-    """A base class for window functions that operate over a window of documents.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
-    """
-
-
-class AggregateFunction(_WindowableMixin, FunctionExpression):
-    """A base class for aggregation functions that operate across multiple inputs."""
 
 
 class Selectable(Expression):

@@ -2280,7 +2280,8 @@ class TestWindowExpressions:
         assert not issubclass(AggregateFunction, WindowFunction)
         assert not issubclass(WindowFunction, AggregateFunction)
         assert not issubclass(Expression, WindowFunction)
-        assert hasattr(WindowFunction, "over")
+        assert not hasattr(WindowFunction, "over")
+        assert not hasattr(Rank(), "over")
         assert hasattr(AggregateFunction, "over")
         assert not hasattr(Field.of("rating"), "over")
 
@@ -2290,6 +2291,7 @@ class TestWindowExpressions:
         win_fn = agg.over(frame)
         assert isinstance(win_fn, WindowFunction)
         assert not isinstance(win_fn, AggregateFunction)
+        assert not hasattr(win_fn, "over")
         assert (
             repr(win_fn)
             == "Field.of('rating').sum().over(DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT))"
@@ -2298,10 +2300,6 @@ class TestWindowExpressions:
             repr(expr.Count().over(frame))
             == "Count().over(DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT))"
         )
-        assert (
-            repr(Rank().over(frame))
-            == "Rank().over(DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT))"
-        )
         assert win_fn == agg.over(DocumentWindowFrame(1, WindowBound.CURRENT))
         assert win_fn != agg.over(RangeWindowFrame(1, WindowBound.CURRENT))
         assert win_fn != agg
@@ -2309,7 +2307,7 @@ class TestWindowExpressions:
 
     def test_over_to_pb(self):
         agg = Field.of("rating").sum()
-        doc_frame = DocumentWindowFrame(-1, WindowBound.CURRENT)
+        doc_frame = DocumentWindowFrame(1, WindowBound.CURRENT)
         doc_pb = agg.over(doc_frame)._to_pb()
         assert doc_pb.function_value.name == "over"
         assert list(doc_pb.function_value.args) == [
@@ -2317,18 +2315,11 @@ class TestWindowExpressions:
             Value(map_value={"fields": {"documents": doc_frame._to_pb()}}),
         ]
 
-        range_frame = RangeWindowFrame(-5, 5, "day")
+        range_frame = RangeWindowFrame(5, 2, "day")
         range_pb = agg.over(range_frame)._to_pb()
         assert range_pb.function_value.name == "over"
         assert list(range_pb.function_value.args) == [
             agg._to_pb(),
-            Value(map_value={"fields": {"range": range_frame._to_pb()}}),
-        ]
-
-        rank_pb = Rank().over(range_frame)._to_pb()
-        assert rank_pb.function_value.name == "over"
-        assert list(rank_pb.function_value.args) == [
-            Rank()._to_pb(),
             Value(map_value={"fields": {"range": range_frame._to_pb()}}),
         ]
 

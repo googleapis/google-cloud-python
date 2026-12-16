@@ -1092,7 +1092,7 @@ tests:
                 title:
                   fieldReferenceValue: title
           name: select
-  - description: "testAddWindowFields - error on rank() with over() frame"
+  - description: "testAddWindowFields - error on combining over() with stage-level frame"
     pipeline:
       - Collection: books
       - AddWindowFields:
@@ -1102,12 +1102,16 @@ tests:
                 - Ordering:
                     - Field: published
                     - ASCENDING
+              frame:
+                DocumentWindowFrame:
+                  preceding: 1
+                  following: current
           fields:
             - AliasedExpression:
-                - WindowFunction.over:
-                    - Rank
+                - AggregateFunction.over:
+                    - Count
                     - DocumentWindowFrame:
                         preceding: unbounded
                         following: current
-                - "pub_rank"
-    assert_error: ".*rank.*"
+                - "total_count"
+    assert_error: ".*stage-level window framing.*"
