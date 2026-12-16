@@ -682,18 +682,22 @@ class ArrayQueryParameter(_AbstractQueryParameter):
     @classmethod
     def _from_api_repr_struct(cls, resource):
         name = resource.get("name")
+        parameter_value = resource.get("parameterValue") or {}
+        array_values = parameter_value.get("arrayValues") or ()
+        item_type = resource["parameterType"]["arrayType"]
+        if not array_values:
+            return cls(name, StructQueryParameterType.from_api_repr(item_type), [])
+
         converted = []
         # We need to flatten the array to use the StructQueryParameter
-        # parse code.
-        resource_template = {
-            # The arrayType includes all the types of the fields of the STRUCT
-            "parameterType": resource["parameterType"]["arrayType"]
-        }
-        for array_value in resource["parameterValue"]["arrayValues"]:
+        # parse code. The array type includes the types of the STRUCT fields.
+        resource_template = {"parameterType": item_type}
+        for array_value in array_values:
             struct_resource = copy.deepcopy(resource_template)
             struct_resource["parameterValue"] = array_value
             struct_value = StructQueryParameter.from_api_repr(struct_resource)
             converted.append(struct_value)
+
         return cls(name, "STRUCT", converted)
 
     @classmethod
@@ -726,7 +730,7 @@ class ArrayQueryParameter(_AbstractQueryParameter):
             google.cloud.bigquery.query.ArrayQueryParameter: Instance
         """
         array_type = resource["parameterType"]["arrayType"]["type"]
-        if array_type == "STRUCT":
+        if array_type in {"STRUCT", "RECORD"}:
             return cls._from_api_repr_struct(resource)
         return cls._from_api_repr_scalar(resource)
 
