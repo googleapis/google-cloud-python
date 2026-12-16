@@ -760,6 +760,11 @@ class AsyncAppendableObjectWriter:
         ):
             if retry_policy is None:
                 retry_policy = AsyncRetry(predicate=_is_write_retryable)
+            deadline_at = (
+                time.monotonic() + retry_policy.timeout
+                if retry_policy.timeout is not None
+                else None
+            )
 
             await self._reconnect_if_dropped(retry_policy)
             strategy = _WriteResumptionStrategy()
@@ -795,7 +800,14 @@ class AsyncAppendableObjectWriter:
                             self._routing_token = write_state.routing_token
 
                         self._is_stream_open = False
-                        await self.open(metadata=current_metadata)
+                        # Reopen within this call's remaining time, reporting
+                        # errors to the caller's on_error.
+                        await self.open(
+                            retry_policy=self._remaining_retry_policy(
+                                retry_policy, deadline_at
+                            ),
+                            metadata=current_metadata,
+                        )
                         self.bytes_appended_since_last_flush = 0
 
                         if (self.persisted_size or 0) < write_state.initial_offset:
@@ -826,6 +838,9 @@ class AsyncAppendableObjectWriter:
                                     "write_state"
                                 ].persisted_size = resp.persisted_size
                                 self.offset = self.persisted_size
+                                # Earlier appends' tail bytes are confirmed now,
+                                # even if this call fails later.
+                                self._trim_tail(self.persisted_size)
                             if resp.write_handle:
                                 self.write_handle = resp.write_handle
                                 state["write_state"].write_handle = resp.write_handle
@@ -1031,8 +1046,8 @@ class AsyncAppendableObjectWriter:
                 return await retry_policy(_do_close)()
             finally:
                 # Closes a stream reopened by a retry that then failed.
-                await self._abort_stream()
                 self._tail.clear()
+                await self._abort_stream()
 
     async def finalize(
         self,
