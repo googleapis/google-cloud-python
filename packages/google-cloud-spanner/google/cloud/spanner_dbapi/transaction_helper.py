@@ -17,7 +17,7 @@ import sys
 import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, TypeVar
 
 from google.api_core.exceptions import Aborted
 
@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from google.cloud.spanner_dbapi import Connection, Cursor
 
 MAX_INTERNAL_RETRIES = 50
+_ResultT = TypeVar("_ResultT")
 
 
 class TransactionRetryHelper:
@@ -199,6 +200,55 @@ class TransactionRetryHelper:
     def has_recorded_cursor(self, cursor: Cursor) -> bool:
         """Return whether ``cursor`` has statements recorded in this transaction."""
         return cursor in self._last_statement_details_per_cursor
+
+    def _unbegun_active_transaction(self) -> Optional[Any]:
+        if not getattr(self._connection, "_spanner_transaction_started", False):
+            return None
+        transaction = getattr(self._connection, "_transaction", None)
+        if transaction is None or transaction._transaction_id:
+            return None
+        return transaction
+
+    def _run_with_inline_begin_fallback(
+        self, operation: Callable[[], _ResultT]
+    ) -> _ResultT:
+        try:
+            return operation()
+        except Aborted:
+            raise
+        except Exception:
+            transaction = self._unbegun_active_transaction()
+            if transaction is None:
+                raise
+            transaction._reset_and_begin()
+            if not transaction._transaction_id:
+                raise
+        return operation()
+
+    def run_with_retry(
+        self,
+        operation: Callable[[], _ResultT],
+        *,
+        in_retry_mode: bool = False,
+    ) -> _ResultT:
+        """Run a read-write transaction operation with inline-begin fallback and
+        Aborted retry handling.
+
+        If ``operation`` fails with a non-``Aborted`` error before inline-begin
+        has obtained a transaction ID, this executes an explicit
+        ``BeginTransaction`` RPC (at most once per transaction attempt) and
+        re-runs ``operation``. If ``operation`` or the explicit
+        ``BeginTransaction`` raises ``Aborted``, this either re-raises (when
+        ``in_retry_mode`` is True) or invokes :meth:`retry_transaction` before
+        re-running ``operation``.
+        """
+        while True:
+            try:
+                return self._run_with_inline_begin_fallback(operation)
+            except Aborted as exception:
+                if in_retry_mode:
+                    raise
+                self.retry_transaction(aborted_exception=exception)
 
     def retry_transaction(
         self,
