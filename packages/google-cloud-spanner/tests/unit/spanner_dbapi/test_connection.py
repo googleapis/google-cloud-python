@@ -626,16 +626,27 @@ class TestConnection(unittest.TestCase):
         with self.assertRaisesRegex(InterfaceError, "Connection is already closed"):
             connection.cursor()
 
+        # Closing an already-closed connection is a no-op.
+        connection.close()
+
+        transaction_connection = connect(
+            "test-instance",
+            "test-database",
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": "none"},
+        )
         mock_transaction = mock.MagicMock()
-        connection._transaction = mock_transaction
-        connection._spanner_transaction_started = True
+        transaction_connection._transaction = mock_transaction
+        transaction_connection._spanner_transaction_started = True
 
         mock_rollback = mock.MagicMock()
         mock_transaction.rollback = mock_rollback
 
-        connection.close()
+        transaction_connection.close()
 
         mock_rollback.assert_called_once_with()
+        self.assertTrue(transaction_connection.is_closed)
 
         uncached_connection = connect(
             "test-instance",
