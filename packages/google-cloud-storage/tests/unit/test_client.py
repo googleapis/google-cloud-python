@@ -3295,11 +3295,13 @@ class TestClient(unittest.TestCase):
 
         signing_credentials = _create_signing_credentials()
 
-        for bucket_name in ("", None, "example/bucket"):
+        for bucket_name, message in (
+            (None, "Bucket name cannot be None"),
+            ("", "Bucket names must start and end"),
+            ("example/bucket", "Bucket names must start and end"),
+        ):
             with self.subTest(bucket_name=bucket_name):
-                with self.assertRaisesRegex(
-                    ValueError, "Bucket names must start and end"
-                ):
+                with self.assertRaisesRegex(ValueError, message):
                     client.generate_signed_post_policy_v4(
                         bucket_name,
                         "object-name",

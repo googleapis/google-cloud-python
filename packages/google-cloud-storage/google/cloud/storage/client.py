@@ -2013,8 +2013,10 @@ class Client(ClientWithProject):
         :type access_token: str
         :param access_token: (Optional) Access token for a service account.
 
-        :raises: :exc:`ValueError` when ``bucket_name`` is empty or is not a
-                valid bucket name.
+        :raises: :exc:`TypeError` when ``bucket_name`` is neither ``None`` nor
+                a string.
+        :raises: :exc:`ValueError` when ``bucket_name`` is ``None``, empty, or
+                is not a valid bucket name.
         :raises: :exc:`ValueError` when mutually exclusive arguments are used.
         :raises: :exc:`ValueError` when ``credentials`` sign the policy, report
                 a non-default universe domain that differs from the universe

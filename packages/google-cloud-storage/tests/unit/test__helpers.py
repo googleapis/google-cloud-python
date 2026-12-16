@@ -1076,16 +1076,19 @@ class Test__validate_name:
             "example\nbucket",
             "example\n",
             "\u03b1b",
-            123,
-            b"bucket",
         ),
     )
     def test_rejects_invalid_name(self, name):
         with pytest.raises(ValueError, match="Bucket names must start and end"):
             self._call_fut(name)
 
+    @pytest.mark.parametrize("name", (123, b"bucket"))
+    def test_rejects_invalid_type(self, name):
+        with pytest.raises(TypeError, match="Bucket name must be a string"):
+            self._call_fut(name)
+
     def test_rejects_none_when_not_allowed(self):
-        with pytest.raises(ValueError, match="Bucket names must start and end"):
+        with pytest.raises(ValueError, match="Bucket name cannot be None"):
             self._call_fut(None, allow_none=False)
 
 
