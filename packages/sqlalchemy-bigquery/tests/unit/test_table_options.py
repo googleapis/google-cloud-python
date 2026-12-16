@@ -99,7 +99,7 @@ def test_table_clustering_fields_dialect_option(faux_conn):
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `id` INT64, `country` STRING, `town` STRING )"
-        " CLUSTER BY country, town"
+        " CLUSTER BY `country`, `town`"
     )
 
 
@@ -188,7 +188,7 @@ def test_table_time_partitioning_given_field_and_type__dialect_options(
     result = " ".join(faux_conn.test_data["execute"][-1][0].strip().split())
     expected = (
         f"CREATE TABLE `some_table` ( `id` INT64, `createdAt` {column_dtype.__visit_name__} )"
-        f" PARTITION BY {func_name}(createdAt, {time_partitioning_type})"
+        f" PARTITION BY {func_name}(`createdAt`, {time_partitioning_type})"
     )
     assert result == expected
 
@@ -214,7 +214,7 @@ def test_table_time_partitioning_given_field_but_no_type__dialect_option(faux_co
     result = " ".join(faux_conn.test_data["execute"][-1][0].strip().split())
     expected = (
         "CREATE TABLE `some_table` ( `id` INT64, `createdAt` DATETIME )"
-        " PARTITION BY DATETIME_TRUNC(createdAt, DAY)"
+        " PARTITION BY DATETIME_TRUNC(`createdAt`, DAY)"
     )
     assert result == expected
 
@@ -289,7 +289,7 @@ def test_table_time_partitioning_dialect_option_partition_expiration_days(faux_c
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `createdAt` DATETIME )"
-        " PARTITION BY DATETIME_TRUNC(createdAt, DAY)"
+        " PARTITION BY DATETIME_TRUNC(`createdAt`, DAY)"
         " OPTIONS(partition_expiration_days=0.25)"
     )
 
@@ -326,7 +326,7 @@ def test_table_range_partitioning_dialect_option(faux_conn):
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `id` INT64, `zipcode` INT64 )"
-        " PARTITION BY RANGE_BUCKET(zipcode, GENERATE_ARRAY(0, 100000, 2))"
+        " PARTITION BY RANGE_BUCKET(`zipcode`, GENERATE_ARRAY(0, 100000, 2))"
     )
 
 
@@ -422,7 +422,7 @@ def test_table_range_partitioning_dialect_option_default_interval(faux_conn):
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `id` INT64, `zipcode` INT64 )"
-        " PARTITION BY RANGE_BUCKET(zipcode, GENERATE_ARRAY(0, 100000, 1))"
+        " PARTITION BY RANGE_BUCKET(`zipcode`, GENERATE_ARRAY(0, 100000, 1))"
     )
 
 
@@ -465,8 +465,8 @@ def test_table_all_dialect_option(faux_conn):
     result = " ".join(faux_conn.test_data["execute"][-1][0].strip().split())
     expected = (
         "CREATE TABLE `some_table` ( `id` INT64, `country` STRING, `town` STRING, `createdAt` DATETIME )"
-        " PARTITION BY DATETIME_TRUNC(createdAt, DAY)"
-        " CLUSTER BY country, town"
+        " PARTITION BY DATETIME_TRUNC(`createdAt`, DAY)"
+        " CLUSTER BY `country`, `town`"
         " OPTIONS(partition_expiration_days=30.0, expiration_timestamp=TIMESTAMP '2038-01-01 00:00:00+00:00', require_partition_filter=true, default_rounding_mode='ROUND_HALF_EVEN')"
     )
 
@@ -555,3 +555,57 @@ def test_process_not_implementer_option_value(ddl_compiler):
     # expect to raise
     with pytest.raises(NotImplementedError):
         ddl_compiler._process_option_value(float)
+
+
+def test_table_clustering_and_partitioning_quote_column_names(faux_conn):
+    # Column names that need backticks must be quoted in CLUSTER BY and
+    # PARTITION BY, as they are in the column list.
+    with pytest.raises(sqlite3.OperationalError):
+        setup_table(
+            faux_conn,
+            "some_table",
+            sqlalchemy.Column("order", sqlalchemy.Integer),
+            sqlalchemy.Column("user id", sqlalchemy.Text),
+            sqlalchemy.Column("event time", sqlalchemy.TIMESTAMP),
+            bigquery_clustering_fields=["order", "user id"],
+            bigquery_time_partitioning=TimePartitioning(field="event time"),
+        )
+
+    assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
+        "CREATE TABLE `some_table` ( `order` INT64, `user id` STRING, `event time` TIMESTAMP )"
+        " PARTITION BY TIMESTAMP_TRUNC(`event time`, DAY)"
+        " CLUSTER BY `order`, `user id`"
+    )
+
+
+def test_table_clustering_uses_column_name_not_key(faux_conn):
+    # table.c is indexed by Column.key, so quoting must go through
+    # format_column to emit Column.name, matching the column list.
+    with pytest.raises(sqlite3.OperationalError):
+        setup_table(
+            faux_conn,
+            "some_table",
+            sqlalchemy.Column("user id", sqlalchemy.Text, key="user_id"),
+            bigquery_clustering_fields=["user_id"],
+        )
+
+    assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
+        "CREATE TABLE `some_table` ( `user id` STRING ) CLUSTER BY `user id`"
+    )
+
+
+def test_table_range_partitioning_quotes_column_name(faux_conn):
+    with pytest.raises(sqlite3.OperationalError):
+        setup_table(
+            faux_conn,
+            "some_table",
+            sqlalchemy.Column("end", sqlalchemy.INT),
+            bigquery_range_partitioning=RangePartitioning(
+                field="end", range_=PartitionRange(start=0, end=100, interval=10)
+            ),
+        )
+
+    assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
+        "CREATE TABLE `some_table` ( `end` INT64 )"
+        " PARTITION BY RANGE_BUCKET(`end`, GENERATE_ARRAY(0, 100, 10))"
+    )
