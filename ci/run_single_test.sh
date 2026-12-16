@@ -81,9 +81,16 @@ case ${TEST_TYPE} in
         retval=$?
         ;;
     unit)
-        if [ "${PY_VERSION}" = "${ALLOW_SKIP_PY_VERSION:-}" ] && ! nox --list-sessions | grep -q "unit-${PY_VERSION}"; then
-            echo "Skipping unit-${PY_VERSION} as it is not supported by this package."
-            retval=0
+        if [ "${PY_VERSION}" = "${ALLOW_SKIP_PY_VERSION:-}" ]; then
+            nox_check_out=$(nox --list-sessions -s "unit-${PY_VERSION}" 2>&1)
+            nox_check_rc=$?
+            if [ ${nox_check_rc} -ne 0 ] && echo "${nox_check_out}" | grep -q "Sessions not found: unit-${PY_VERSION}"; then
+                echo "Skipping unit-${PY_VERSION} as it is not supported by this package."
+                retval=0
+            else
+                nox --stop-on-first-error -s "unit-${PY_VERSION}"
+                retval=$?
+            fi
         else
             nox --stop-on-first-error -s "unit-${PY_VERSION}"
             retval=$?
