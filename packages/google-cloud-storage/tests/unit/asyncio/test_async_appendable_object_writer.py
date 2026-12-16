@@ -1037,6 +1037,31 @@ class TestAsyncAppendableObjectWriter:
         assert writer.is_stream_open
 
     @pytest.mark.asyncio
+    async def test_cancelled_finalize_leaves_writer_closed(
+        self, mock_appendable_writer
+    ):
+        """Verify a cancelled close(finalize_on_close=True) marks the writer closed."""
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        await writer.open()
+        mock_stream.is_stream_open = True
+        # Cancelled while waiting for the finalize response, and the cancelled
+        # gRPC call raises CancelledError on the cleanup close too.
+        mock_stream.recv.side_effect = asyncio.CancelledError()
+        mock_stream.close.side_effect = asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            await writer.close(finalize_on_close=True)
+
+        assert not writer.is_stream_open
+        assert writer.offset is None
+        assert writer.write_obj_stream is None
+        mock_stream.recv.side_effect = None
+        mock_stream.close.side_effect = None
+        await writer.open()
+        assert writer.is_stream_open
+
+    @pytest.mark.asyncio
     async def test_close_after_cancelled_append_leaves_writer_closed(
         self, mock_appendable_writer
     ):
