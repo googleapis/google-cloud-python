@@ -347,10 +347,8 @@ class TestJSONArrayReduce(base.BaseReduceTests):
         ser = pd.Series(data)
 
         if not self._supports_reduction(ser, op_name):
-            # Sum does not raise an Error (TypeError or otherwise)
-            if op_name != "sum":
-                with pytest.raises(TypeError):
-                    getattr(ser, op_name)(skipna=skipna)
+            with pytest.raises(TypeError):
+                getattr(ser, op_name)(skipna=skipna)
         else:
             # min/max with empty produce numpy warnings
             self.check_reduce(ser, op_name, skipna)
