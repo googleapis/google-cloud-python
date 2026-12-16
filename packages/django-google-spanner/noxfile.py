@@ -9,12 +9,29 @@
 
 from __future__ import absolute_import
 
+import importlib.util
 import os
 import pathlib
 import re
 import shutil
 
 import nox
+
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(parent / "nox_core.py")
+        for parent in pathlib.Path(__file__).resolve().parents
+        if (parent / "nox_core.py").is_file()
+    ),
+    str(pathlib.Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
+)
+if not os.path.isfile(_NOX_CORE_PATH):
+    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
 
 RUFF_VERSION = "ruff==0.14.14"
 LINT_PATHS = [
@@ -26,19 +43,12 @@ LINT_PATHS = [
 ]
 
 MOCKSERVER_TEST_PYTHON_VERSION = "3.12"
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-UNIT_TEST_PYTHON_VERSIONS = [
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
-ALL_PYTHON = list(UNIT_TEST_PYTHON_VERSIONS)
+ALL_PYTHON = _nox_core.ALL_PYTHON
+LOWEST_PYTHON = _nox_core.LOWEST_PYTHON
 
-SYSTEM_TEST_PYTHON_VERSIONS = ALL_PYTHON
+SYSTEM_TEST_PYTHON_VERSIONS = _nox_core.SYSTEM_TEST_PYTHON_VERSIONS
 
 DJANGO_VERSIONS = ["5.2", "6.0"]
 
@@ -95,7 +105,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -105,7 +115,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -123,7 +133,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -523,7 +533,7 @@ def format(session: nox.sessions.Session) -> None:
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -532,7 +542,7 @@ def format(session: nox.sessions.Session) -> None:
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )

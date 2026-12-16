@@ -30,10 +30,13 @@ import subprocess
 import sys
 
 # CI infrastructure and workflow paths that affect test execution
-CI_INFRASTRUCTURE_DIRS = {
-    ".github",
-    "ci",
-}
+CI_INFRASTRUCTURE_PATHS = frozenset(
+    {
+        ".github",
+        "ci",
+        "nox_core.py",
+    }
+)
 
 # Core dependency packages whose changes affect all downstream handwritten packages
 CORE_PACKAGES = {
@@ -170,7 +173,7 @@ def get_packages_to_test():
 
     for f in changed_files:
         parts = os.path.normpath(f).split(os.sep)
-        if parts and parts[0] in CI_INFRASTRUCTURE_DIRS:
+        if parts and parts[0] in CI_INFRASTRUCTURE_PATHS:
             has_ci_change = True
         if len(parts) >= 2 and parts[0] in package_dirs:
             pkg_name = parts[1]

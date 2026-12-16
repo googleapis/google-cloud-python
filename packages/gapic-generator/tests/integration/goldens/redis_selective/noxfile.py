@@ -13,12 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import importlib.util
 import os
 import pathlib
 import re
 import shutil
 import warnings
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 import nox
 
@@ -30,22 +31,33 @@ LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
-ALL_PYTHON = [
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+CURRENT_DIRECTORY = pathlib.Path(__file__).resolve().parent
+
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(parent / "nox_core.py")
+        for parent in CURRENT_DIRECTORY.parents
+        if (parent / "nox_core.py").is_file()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "nox_core.py"),
+)
+if not os.path.isfile(_NOX_CORE_PATH):
+    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
+
+# gapic-generator dropped Python 3.10 in #19489; simplify to _nox_core.ALL_PYTHON / _nox_core.LOWEST_PYTHON once 3.10 is removed from nox_core.py.
+ALL_PYTHON: Sequence[str] = tuple(v for v in _nox_core.ALL_PYTHON if v != "3.10")
 
 LOWEST_PYTHON = ALL_PYTHON[0]
 
-DEFAULT_PYTHON_VERSION = "3.15"
+DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
 
-PREVIEW_PYTHON_VERSION = "3.15"
+PREVIEW_PYTHON_VERSION = _nox_core.PREVIEW_PYTHON_VERSION
 
-
-CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
 MYPY_CONFIG_FILE = next(
@@ -74,7 +86,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ALL_PYTHON
+SYSTEM_TEST_PYTHON_VERSIONS: Sequence[str] = ALL_PYTHON
 SYSTEM_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "pytest",

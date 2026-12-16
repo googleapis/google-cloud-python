@@ -19,6 +19,7 @@
 
 from __future__ import absolute_import
 
+import importlib.util
 import os
 import shutil
 import sys
@@ -30,6 +31,22 @@ from os import path
 from pathlib import Path
 
 import nox  # type: ignore
+
+_NOX_CORE_PATH = os.environ.get("NOX_CORE_PATH") or next(
+    (
+        str(parent / "nox_core.py")
+        for parent in Path(__file__).resolve().parents
+        if (parent / "nox_core.py").is_file()
+    ),
+    str(Path(__file__).resolve().parent.parent.parent / "nox_core.py"),
+)
+if not os.path.isfile(_NOX_CORE_PATH):
+    raise ImportError(f"Could not find nox_core.py at {_NOX_CORE_PATH}")
+_nox_core_spec = importlib.util.spec_from_file_location("nox_core", _NOX_CORE_PATH)
+if _nox_core_spec is None or _nox_core_spec.loader is None:
+    raise ImportError(f"Could not load nox_core.py from {_NOX_CORE_PATH}")
+_nox_core = importlib.util.module_from_spec(_nox_core_spec)
+_nox_core_spec.loader.exec_module(_nox_core)
 
 nox.options.error_on_missing_interpreters = True
 
@@ -56,16 +73,8 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
-ALL_PYTHON = (
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-)
-
-NEWEST_PYTHON = ALL_PYTHON[-2]
+DEFAULT_PYTHON_VERSION = _nox_core.DEFAULT_PYTHON_VERSION
+ALL_PYTHON = _nox_core.ALL_PYTHON
 
 
 @nox.session(python=ALL_PYTHON)
@@ -533,7 +542,7 @@ def showcase_w_rest_async(
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mtls(
     session,
     templates="DEFAULT",
@@ -564,7 +573,7 @@ def showcase_mtls(
 
 # TODO(https://github.com/googleapis/google-cloud-python/issues/17752):
 # Remove showcase_pqc once grpcio >= 1.83.0 is enforced by default.
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_pqc(
     session,
     templates="DEFAULT",
@@ -704,7 +713,7 @@ def showcase_unit_alternative_templates(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_unit_add_iam_methods(session):
     with showcase_library(session, other_opts=("add-iam-methods",)) as lib:
         session.chdir(lib)
@@ -730,7 +739,7 @@ def showcase_unit_alternative_templates_mixins(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy(
     session,
     templates="DEFAULT",
@@ -767,12 +776,12 @@ def showcase_mypy(
         session.run("mypy", "-p", "google", "--check-untyped-defs")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy_alternative_templates(session):
     showcase_mypy(session, templates=ADS_TEMPLATES, other_opts=("old-naming",))
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def snippetgen(session):
     # Clone googleapis/api-common-protos which are referenced by the snippet
     # protos
@@ -898,7 +907,7 @@ def mypy(session):
     session.run("mypy", f"--config-file={MYPY_CONFIG_FILE}", "-p", "gapic")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint(session):
     """Run linters.
 
@@ -945,7 +954,7 @@ def lint(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint_setup_py(session):
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16186):
     # SKIP: This session was not enforced in the standalone (split) repo
@@ -955,7 +964,7 @@ def lint_setup_py(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def blacken(session):
     """Run ruff format.
 
@@ -980,7 +989,7 @@ def blacken(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def format(session):
     """
     Run ruff to sort imports and format code.
@@ -1126,7 +1135,7 @@ def system(session):
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -1142,7 +1151,7 @@ def prerelease_deps(session, protobuf_implementation):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
