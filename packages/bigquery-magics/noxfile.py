@@ -31,7 +31,7 @@ FLAKE8_VERSION = "flake8==6.1.0"
 RUFF_VERSION = "ruff==0.14.14"
 LINT_PATHS = ["docs", "bigquery_magics", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 
 UNIT_TEST_PYTHON_VERSIONS: List[str] = [
     "3.10",
@@ -368,7 +368,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -401,7 +401,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

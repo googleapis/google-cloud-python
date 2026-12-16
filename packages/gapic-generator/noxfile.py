@@ -56,6 +56,7 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
+DEFAULT_PYTHON_VERSION = "3.15"
 ALL_PYTHON = (
     "3.10",
     "3.11",
@@ -801,7 +802,7 @@ def snippetgen(session):
     session.run("py.test", "-vv", "tests/snippetgen")
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this generator."""
 
@@ -835,7 +836,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

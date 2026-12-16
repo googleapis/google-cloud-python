@@ -37,7 +37,7 @@ BLACK_PATHS = (
     "setup.py",
 )
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 ALL_PYTHON = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
 UNIT_TEST_PYTHON_VERSIONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
@@ -532,7 +532,7 @@ def blacken(session):
     session.run("black", *BLACK_PATHS)
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
 def docs(session):
     """Build the docs."""
@@ -569,7 +569,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
 def docfx(session):
     """Build the docfx yaml files for this library."""

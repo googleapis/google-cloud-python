@@ -35,7 +35,7 @@ nox.options.sessions = [
 nox.options.error_on_missing_interpreters = True
 
 ALL_PYTHON = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 BLACK_VERSION = "black==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"
 PYTEST_VERSION = "pytest"
@@ -204,7 +204,7 @@ def update_lower_bounds(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -238,7 +238,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

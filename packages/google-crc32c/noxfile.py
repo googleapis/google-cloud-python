@@ -24,7 +24,7 @@ import nox
 HERE = os.path.dirname(__file__)
 
 # Constants
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 UNIT_TEST_PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
 ALL_PYTHON = list(UNIT_TEST_PYTHON_VERSIONS)
 
@@ -213,13 +213,13 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Run all docs tests."""
     session.skip("Docs tests are not supported")
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Run all docfx tests."""
     session.skip("Docfx tests are not supported")
