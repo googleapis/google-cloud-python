@@ -11,9 +11,11 @@ from unittest import mock
 import google.auth
 import google.auth.credentials
 import pytest
+import sqlalchemy
+from google.cloud import bigquery
 from google.oauth2 import service_account
 
-from sqlalchemy_bigquery import _helpers
+from sqlalchemy_bigquery import _helpers, base
 
 
 class AnonymousCredentialsWithProject(google.auth.credentials.AnonymousCredentials):
@@ -258,3 +260,127 @@ def test_substitute_re_func_self(module_under_test):
 def test_google_client_info(user_agent, expected_user_agent):
     client_info = _helpers.google_client_info(user_agent=user_agent)
     assert client_info.to_user_agent().startswith(expected_user_agent)
+
+
+def test_create_bigquery_client_default_scopes_warns(monkeypatch, module_under_test):
+    mock_default = mock.Mock(
+        return_value=(google.auth.credentials.AnonymousCredentials(), "default-project")
+    )
+    monkeypatch.setattr(google.auth, "default", mock_default)
+
+    with pytest.warns(FutureWarning, match="default scopes will be narrowed"):
+        module_under_test.create_bigquery_client()
+
+    mock_default.assert_called_once_with(scopes=_helpers.SCOPES)
+
+
+@pytest.mark.parametrize(
+    ("scopes", "expected_scopes"),
+    [
+        pytest.param(
+            ("https://www.googleapis.com/auth/bigquery.readonly",),
+            ("https://www.googleapis.com/auth/bigquery.readonly",),
+            id="custom_tuple",
+        ),
+        pytest.param(
+            ["https://www.googleapis.com/auth/bigquery"],
+            ("https://www.googleapis.com/auth/bigquery",),
+            id="custom_list_normalized_to_tuple",
+        ),
+    ],
+)
+def test_create_bigquery_client_default_credentials_with_scopes(
+    monkeypatch, module_under_test, scopes, expected_scopes
+):
+    mock_default = mock.Mock(
+        return_value=(google.auth.credentials.AnonymousCredentials(), "default-project")
+    )
+    monkeypatch.setattr(google.auth, "default", mock_default)
+
+    module_under_test.create_bigquery_client(scopes=scopes)
+
+    mock_default.assert_called_once_with(scopes=expected_scopes)
+
+
+def test_create_bigquery_client_credentials_path_with_custom_scopes(
+    monkeypatch, module_under_test
+):
+    custom_scopes = ("https://www.googleapis.com/auth/bigquery",)
+    creds = mock.Mock(spec=service_account.Credentials, project_id="sa-project")
+    creds.with_scopes.return_value = AnonymousCredentialsWithProject("sa-project")
+    mock_service_account = mock.create_autospec(service_account.Credentials)
+    mock_service_account.from_service_account_file.return_value = creds
+    monkeypatch.setattr(service_account, "Credentials", mock_service_account)
+
+    module_under_test.create_bigquery_client(
+        credentials_path="path/to/key.json",
+        scopes=custom_scopes,
+    )
+
+    creds.with_scopes.assert_called_once_with(custom_scopes)
+
+
+def test_create_bigquery_client_credentials_info_with_custom_scopes(
+    monkeypatch, module_under_test
+):
+    custom_scopes = ("https://www.googleapis.com/auth/bigquery.readonly",)
+    creds = mock.Mock(spec=service_account.Credentials, project_id="sa-project")
+    creds.with_scopes.return_value = AnonymousCredentialsWithProject("sa-project")
+    mock_service_account = mock.create_autospec(service_account.Credentials)
+    mock_service_account.from_service_account_info.return_value = creds
+    monkeypatch.setattr(service_account, "Credentials", mock_service_account)
+
+    module_under_test.create_bigquery_client(
+        credentials_info={"type": "service_account", "project_id": "sa-project"},
+        scopes=custom_scopes,
+    )
+
+    creds.with_scopes.assert_called_once_with(custom_scopes)
+
+
+@pytest.mark.parametrize(
+    "invalid_scopes",
+    [
+        pytest.param("https://www.googleapis.com/auth/bigquery", id="str"),
+        pytest.param(b"https://www.googleapis.com/auth/bigquery", id="bytes"),
+        pytest.param(123, id="int"),
+    ],
+)
+def test_create_bigquery_client_invalid_scopes_raises(
+    monkeypatch, module_under_test, invalid_scopes
+):
+    mock_default = mock.Mock()
+    monkeypatch.setattr(google.auth, "default", mock_default)
+
+    with pytest.raises(
+        TypeError, match="scopes must be an iterable of strings or None"
+    ):
+        module_under_test.create_bigquery_client(scopes=invalid_scopes)
+
+    mock_default.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "scopes",
+    [
+        pytest.param(None, id="default_none"),
+        pytest.param(
+            ("https://www.googleapis.com/auth/bigquery.readonly",),
+            id="custom_readonly",
+        ),
+    ],
+)
+def test_dialect_forwards_scopes_to_create_bigquery_client(scopes):
+    dialect = base.BigQueryDialect(scopes=scopes)
+    url = sqlalchemy.engine.url.make_url("bigquery://test-proj/test_ds")
+    fake_client = mock.create_autospec(bigquery.Client, instance=True)
+    fake_client.project = "test-proj"
+    mock.seal(fake_client)
+
+    with mock.patch.object(
+        _helpers, "create_bigquery_client", autospec=True, return_value=fake_client
+    ) as mock_create:
+        dialect.create_connect_args(url)
+
+    mock_create.assert_called_once()
+    assert mock_create.call_args.kwargs["scopes"] is scopes
