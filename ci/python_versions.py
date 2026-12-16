@@ -25,8 +25,9 @@ ALL_PYTHON: tuple[str, ...] = (
 
 LOWEST_PYTHON: str = ALL_PYTHON[0]
 
-# Default runtime for lint/format/docs/uv builds: newest GA version.
-DEFAULT_PYTHON_VERSION: str = ALL_PYTHON[-1]
+# Default runtime for lint/format/docs/uv builds (explicit for CI tooling stability,
+# independent of ALL_PYTHON[-1] so adding a new GA version doesn't auto-bump tooling).
+DEFAULT_PYTHON_VERSION: str = "3.15"
 
 # Active preview/RC runtime (e.g., "3.16" once RC starts).
 PREVIEW_PYTHON_VERSION: str = "3.15"
