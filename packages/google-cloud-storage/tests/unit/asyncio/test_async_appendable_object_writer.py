@@ -769,7 +769,7 @@ class TestAsyncAppendableObjectWriter:
         # Setup mock to allow close() call
         mock_appendable_writer["mock_stream"].is_stream_open = True
 
-        async def mock_open(metadata=None):
+        async def mock_open(retry_policy=None, metadata=None):
             writer.write_obj_stream = mock_appendable_writer["mock_stream"]
             writer._is_stream_open = True
             writer.persisted_size = 5
@@ -1330,6 +1330,84 @@ class TestAsyncAppendableObjectWriter:
         assert not writer.is_stream_open
         with pytest.raises(ValueError, match="Stream is not open"):
             await writer.close(finalize_on_close=True)
+
+    @pytest.mark.asyncio
+    async def test_flush_inside_failed_append_trims_earlier_tail(
+        self, mock_appendable_writer
+    ):
+        """Verify a flush confirmed inside a failed append trims the earlier tail."""
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        mock_stream = mock_appendable_writer["mock_stream"]
+        self._attach_in_memory_server(
+            mock_stream, 9 * MIB, exceptions.BadRequest("fails after a flush")
+        )
+        await writer.open()
+        await writer.append(b"a" * (5 * MIB), retry_policy=self._fast_retry())
+        assert (writer._tail_offset, len(writer._tail)) == (4 * MIB, MIB)
+
+        # The flush inside this call confirms the earlier 1 MiB tail, then the
+        # call fails after it.
+        with pytest.raises(exceptions.BadRequest):
+            await writer.append(b"b" * (5 * MIB), retry_policy=self._fast_retry())
+        assert len(writer._tail) == 0
+
+        # Nothing is left to replay, so close() neither reopens nor raises
+        # DataLoss over the original error.
+        await writer.close(retry_policy=self._fast_retry())
+        assert mock_stream.open.await_count == 1
+        assert not writer.is_stream_open
+
+    @pytest.mark.asyncio
+    async def test_append_reopen_uses_caller_retry_policy(self, mock_appendable_writer):
+        """Verify append()'s reopen keeps the caller's deadline and on_error."""
+        from google.api_core.retry_async import AsyncRetry
+
+        writer = self._make_one(
+            mock_appendable_writer["mock_client"],
+            writer_options={"FLUSH_INTERVAL_BYTES": 4 * MIB},
+        )
+        self._attach_in_memory_server(
+            mock_appendable_writer["mock_stream"],
+            _MAX_CHUNK_SIZE_BYTES,
+            exceptions.ServiceUnavailable("stream reset"),
+        )
+        await writer.open()
+        open_policies = []
+        original_open = writer.open
+
+        async def recording_open(retry_policy=None, metadata=None):
+            open_policies.append(retry_policy)
+            await original_open(retry_policy=retry_policy, metadata=metadata)
+
+        writer.open = recording_open
+        errors = []
+
+        def on_error(exc):
+            errors.append(exc)
+
+        caller_policy = AsyncRetry(
+            predicate=_is_write_retryable,
+            initial=0.0,
+            maximum=0.0,
+            multiplier=1.0,
+            timeout=5.0,
+            on_error=on_error,
+        )
+
+        # The second chunk fails, so append() reopens the stream once.
+        await writer.append(
+            b"c" * (2 * _MAX_CHUNK_SIZE_BYTES), retry_policy=caller_policy
+        )
+
+        [reopen_policy] = open_policies
+        assert 0 < reopen_policy.timeout <= 5.0
+        assert reopen_policy._predicate is _is_write_retryable
+        reopen_error = exceptions.ServiceUnavailable("reopen retry")
+        reopen_policy._on_error(reopen_error)
+        assert errors[-1] is reopen_error
 
     async def _dropped_writer(self, mock_appendable_writer, first):
         """Returns a writer whose append() after `first` failed and dropped the stream."""
