@@ -871,13 +871,10 @@ class TestAsyncAppendableObjectWriter:
         writer.open.assert_awaited_once()
         assert not writer._is_stream_open
 
-    @pytest.mark.asyncio
-    async def test_close_retry_offset_mismatch_closes_reopened_stream(
-        self, mock_appendable_writer
-    ):
+    @staticmethod
+    def _setup_close_reopen_failure(writer, *, reopened_is_open, reopened_side_effect):
         from google.api_core.retry_async import AsyncRetry
 
-        writer = self._make_one(mock_appendable_writer["mock_client"])
         writer._is_stream_open = True
         writer.offset = 15
 
@@ -893,34 +890,50 @@ class TestAsyncAppendableObjectWriter:
 
         reopened_stream = mock.MagicMock()
         reopened_stream.is_stream_open = False
-
-        async def _close_reopened():
-            reopened_stream.is_stream_open = False
-
-        reopened_stream.close = AsyncMock(side_effect=_close_reopened)
+        reopened_stream.close = AsyncMock(side_effect=reopened_side_effect)
 
         async def _reopen():
-            reopened_stream.is_stream_open = True
+            reopened_stream.is_stream_open = reopened_is_open
             writer.write_obj_stream = reopened_stream
             writer.offset = 0
             writer._is_stream_open = True
 
         writer.open = AsyncMock(side_effect=_reopen)
-
         retry_policy = AsyncRetry(
             predicate=lambda exc: isinstance(exc, exceptions.ServiceUnavailable),
-            initial=0.01,
-            maximum=0.01,
-            deadline=0.03,
+            initial=0.0,
+            maximum=0.0,
+            deadline=10.0,
         )
+        # Stub _merge_retry_policy so the custom predicate stops retrying on
+        # InternalServerError deterministically instead of relying on deadline.
+        writer._merge_retry_policy = mock.Mock(side_effect=lambda rp: rp)
+        return reopened_stream, retry_policy
 
-        with pytest.raises(
-            (exceptions.RetryError, exceptions.InternalServerError)
-        ) as exc_info:
+    @pytest.mark.asyncio
+    async def test_close_retry_offset_mismatch_closes_reopened_stream(
+        self, mock_appendable_writer
+    ):
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        reopened_stream = mock.MagicMock()
+
+        async def _close_reopened():
+            reopened_stream.is_stream_open = False
+
+        reopened_stream, retry_policy = self._setup_close_reopen_failure(
+            writer,
+            reopened_is_open=True,
+            reopened_side_effect=_close_reopened,
+        )
+        # Bind _close_reopened to the returned reopened_stream instance.
+        reopened_stream.close.side_effect = _close_reopened
+
+        with pytest.raises(exceptions.InternalServerError) as exc_info:
             await writer.close(retry_policy=retry_policy)
         assert "Unrecoverable data loss" in str(exc_info.value)
 
-        writer.open.assert_awaited()
+        writer.open.assert_awaited_once()
+        writer._merge_retry_policy.assert_called_once_with(retry_policy)
         reopened_stream.close.assert_awaited_once()
         assert not reopened_stream.is_stream_open
         assert not writer.is_stream_open
@@ -929,45 +942,18 @@ class TestAsyncAppendableObjectWriter:
     async def test_close_cleanup_swallows_stream_close_error_and_marks_writer_closed(
         self, mock_appendable_writer
     ):
-        from google.api_core.retry_async import AsyncRetry
-
         writer = self._make_one(mock_appendable_writer["mock_client"])
-        writer._is_stream_open = True
-        writer.offset = 15
-
-        initial_stream = mock.MagicMock()
-        initial_stream.is_stream_open = True
-        initial_stream.close = AsyncMock(
-            side_effect=exceptions.ServiceUnavailable("503")
-        )
-        writer.write_obj_stream = initial_stream
-
-        reopened_stream = mock.MagicMock()
-        reopened_stream.is_stream_open = True
-        reopened_stream.close = AsyncMock(
-            side_effect=RuntimeError("cleanup close failed")
+        reopened_stream, retry_policy = self._setup_close_reopen_failure(
+            writer,
+            reopened_is_open=True,
+            reopened_side_effect=RuntimeError("cleanup close failed"),
         )
 
-        async def _reopen():
-            writer.write_obj_stream = reopened_stream
-            writer.offset = 0
-            writer._is_stream_open = True
-
-        writer.open = AsyncMock(side_effect=_reopen)
-
-        retry_policy = AsyncRetry(
-            predicate=lambda exc: isinstance(exc, exceptions.ServiceUnavailable),
-            initial=0.01,
-            maximum=0.01,
-            deadline=0.03,
-        )
-
-        with pytest.raises(
-            (exceptions.RetryError, exceptions.InternalServerError)
-        ) as exc_info:
+        with pytest.raises(exceptions.InternalServerError) as exc_info:
             await writer.close(retry_policy=retry_policy)
         assert "Unrecoverable data loss" in str(exc_info.value)
 
+        writer.open.assert_awaited_once()
         reopened_stream.close.assert_awaited_once()
         assert not writer.is_stream_open
 
@@ -976,39 +962,17 @@ class TestAsyncAppendableObjectWriter:
         self, mock_appendable_writer
     ):
         import asyncio
-        from google.api_core.retry_async import AsyncRetry
 
         writer = self._make_one(mock_appendable_writer["mock_client"])
-        writer._is_stream_open = True
-        writer.offset = 15
-
-        initial_stream = mock.MagicMock()
-        initial_stream.is_stream_open = True
-        initial_stream.close = AsyncMock(
-            side_effect=exceptions.ServiceUnavailable("503")
-        )
-        writer.write_obj_stream = initial_stream
-
-        reopened_stream = mock.MagicMock()
-        reopened_stream.is_stream_open = True
-        reopened_stream.close = AsyncMock(side_effect=asyncio.CancelledError())
-
-        async def _reopen():
-            writer.write_obj_stream = reopened_stream
-            writer.offset = 0
-            writer._is_stream_open = True
-
-        writer.open = AsyncMock(side_effect=_reopen)
-
-        retry_policy = AsyncRetry(
-            predicate=lambda exc: isinstance(exc, exceptions.ServiceUnavailable),
-            initial=0.01,
-            maximum=0.01,
-            deadline=0.03,
+        reopened_stream, retry_policy = self._setup_close_reopen_failure(
+            writer,
+            reopened_is_open=True,
+            reopened_side_effect=asyncio.CancelledError(),
         )
 
         with pytest.raises(asyncio.CancelledError):
             await writer.close(retry_policy=retry_policy)
 
+        writer.open.assert_awaited_once()
         reopened_stream.close.assert_awaited_once()
         assert not writer.is_stream_open
