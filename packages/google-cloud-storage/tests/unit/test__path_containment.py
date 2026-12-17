@@ -29,13 +29,13 @@ from google.cloud.storage.exceptions import InvalidPathError
 def _open_fd_count():
     if os.path.isdir("/proc/self/fd"):
         return len(os.listdir("/proc/self/fd"))
-    return None
+    return None  # pragma: NO COVER
 
 
 def _create_dir_link(target, link_path):
     """Create a directory symlink (or unprivileged NTFS junction on Windows)."""
     target_str, link_str = str(target), str(link_path)
-    if os.name == "nt":
+    if os.name == "nt":  # pragma: NO COVER
         try:
             os.symlink(target_str, link_str, target_is_directory=True)
             return
@@ -52,9 +52,9 @@ def _create_dir_link(target, link_path):
 def _remove_link(link_path):
     """Remove a symlink or Windows NTFS junction without touching its target."""
     link_str = str(link_path)
-    if not os.path.lexists(link_str):
+    if not os.path.lexists(link_str):  # pragma: NO COVER
         return
-    if os.name == "nt":
+    if os.name == "nt":  # pragma: NO COVER
         try:
             os.rmdir(link_str)
             return
@@ -62,14 +62,14 @@ def _remove_link(link_path):
             pass
     try:
         os.unlink(link_str)
-    except OSError:
+    except OSError:  # pragma: NO COVER
         pass
 
 
 def _create_file_symlink_or_skip(target, link_path):
     try:
         os.symlink(str(target), str(link_path))
-    except OSError as err:
+    except OSError as err:  # pragma: NO COVER
         if os.name == "nt" and getattr(err, "winerror", None) == 1314:
             pytest.skip("Windows file symlink privilege not held")
         raise
@@ -77,7 +77,7 @@ def _create_file_symlink_or_skip(target, link_path):
 
 @pytest.fixture(params=[True, False], ids=["posix", "fallback"])
 def containment_mode(request, monkeypatch):
-    if request.param and not pc.SAFE_OPEN_SUPPORTED:
+    if request.param and not pc.SAFE_OPEN_SUPPORTED:  # pragma: NO COVER
         pytest.skip("POSIX dir_fd safe open not supported on this platform")
     monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", request.param)
     return request.param
@@ -400,7 +400,7 @@ def test_open_rejects_fifo_without_blocking(tmp_path, containment_mode, exclusiv
 def test_readonly_parent_dir_preserves_permission_error_and_allows_existing_subdir(
     tmp_path, containment_mode
 ):
-    if hasattr(os, "geteuid") and os.geteuid() == 0:
+    if hasattr(os, "geteuid") and os.geteuid() == 0:  # pragma: NO COVER
         pytest.skip("root bypasses chmod 0555")
 
     root = tmp_path / "dest"
@@ -444,7 +444,7 @@ def test_contained_file_remove_deletes_only_matching_inode(tmp_path, containment
     f2 = root / "swapped.txt"
     with pc.open_for_write_within(str(root), str(f2)) as cf:
         cf.file.write(b"partial")
-        if os.name == "nt":
+        if os.name == "nt":  # pragma: NO COVER
             # Windows cannot unlink an open file handle; close first to test
             # post-close verification in remove().
             cf.file.close()
@@ -470,7 +470,7 @@ def test_contained_file_set_mtime_does_not_touch_swapped_symlink(
     f1 = root / "data.txt"
     with pc.open_for_write_within(str(root), str(f1)) as cf:
         cf.file.write(b"hello")
-        if os.name == "nt":
+        if os.name == "nt":  # pragma: NO COVER
             cf.file.close()
         f1.unlink()
         _create_file_symlink_or_skip(victim, f1)
@@ -495,7 +495,7 @@ def test_target_outside_root_and_root_itself_rejected(tmp_path, containment_mode
 
 def test_no_file_descriptor_leaks(tmp_path):
     before = _open_fd_count()
-    if before is None:
+    if before is None:  # pragma: NO COVER
         pytest.skip("/proc/self/fd not available")
 
     root = tmp_path / "dest"
@@ -593,7 +593,7 @@ def test_fallback_file_exists_race_branches(tmp_path, monkeypatch):
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFOs only")
 def test_open_rejects_fifo_with_active_reader_without_writing(tmp_path):
     """Even when a FIFO has a reader (so O_NONBLOCK open succeeds), S_ISREG rejects it."""
-    if not pc.SAFE_OPEN_SUPPORTED:
+    if not pc.SAFE_OPEN_SUPPORTED:  # pragma: NO COVER
         pytest.skip("POSIX safe open only")
     root = tmp_path / "dest"
     root.mkdir()
@@ -639,7 +639,7 @@ def test_fallback_post_open_swap_detected_before_truncate(tmp_path, monkeypatch)
     leaf = root / "race.txt"
     real_open = os.open
 
-    if os.name == "nt":
+    if os.name == "nt":  # pragma: NO COVER
         # On Windows an open file handle cannot be unlinked; simulate a
         # post-open swap via lstat returning a mismatched/reparse stat.
         real_lstat = os.lstat
@@ -681,3 +681,326 @@ def test_fallback_post_open_swap_detected_before_truncate(tmp_path, monkeypatch)
                 pc.open_for_write_within(str(root), str(leaf))
 
     assert victim.read_bytes() == b"KEEP-INTACT"
+
+
+def test_open_exclusive_creates_new_file(tmp_path, containment_mode):
+    root = tmp_path / "dest"
+    root.mkdir()
+    target = root / "brand_new.txt"
+    with pc.open_for_write_within(str(root), str(target), exclusive=True) as cf:
+        cf.file.write(b"fresh")
+    assert target.read_bytes() == b"fresh"
+
+
+def test_helper_predicates_and_edge_cases(tmp_path):
+    missing = tmp_path / "missing"
+    assert pc._is_symlink_path(str(missing)) is False
+
+    root = tmp_path / "dest"
+    root.mkdir()
+    reg = root / "reg.txt"
+    reg.write_bytes(b"ok")
+
+    if pc.SAFE_OPEN_SUPPORTED:
+        dir_fd = os.open(str(root), pc._DIR_FLAGS)
+        try:
+            assert pc._is_symlink_at("missing", dir_fd) is False
+            assert pc._is_non_regular_at("reg.txt", dir_fd) is False
+            assert pc._is_non_regular_at("missing", dir_fd) is False
+            sub = root / "sub"
+            sub.mkdir()
+            assert pc._is_non_regular_at("sub", dir_fd) is True
+        finally:
+            os.close(dir_fd)
+
+    # get_root_identity returns None when filesystem reports st_ino == 0.
+    zero_ino_stat = types.SimpleNamespace(
+        st_mode=stat.S_IFDIR | 0o755, st_dev=1, st_ino=0
+    )
+    with mock.patch.object(os, "lstat", return_value=zero_ino_stat):
+        assert pc.get_root_identity(str(root)) is None
+
+    # _relative_parts rejects invalid components defensively.
+    fake_rel = types.SimpleNamespace(parts=("a", "..", "b"))
+    fake_path = mock.MagicMock()
+    fake_path.relative_to.return_value = fake_rel
+    with mock.patch.object(pc, "Path", return_value=fake_path):
+        with pytest.raises(InvalidPathError):
+            pc._relative_parts(str(root), str(root / "a"))
+
+
+def test_open_root_posix_error_and_swap_branches(tmp_path):
+    if not pc.SAFE_OPEN_SUPPORTED:  # pragma: NO COVER
+        pytest.skip("POSIX safe open only")
+
+    # Non-symlink OSError (e.g. FileNotFoundError) propagates.
+    with pytest.raises(FileNotFoundError):
+        pc._open_root_posix(str(tmp_path / "no_such_root"))
+
+    # Root swapped between os.open and os.lstat raises InvalidPathError.
+    root = tmp_path / "dest"
+    root.mkdir()
+    mismatched_stat = types.SimpleNamespace(
+        st_mode=stat.S_IFDIR | 0o755, st_dev=999999, st_ino=999999
+    )
+    with mock.patch.object(os, "lstat", return_value=mismatched_stat):
+        with pytest.raises(InvalidPathError):
+            pc._open_root_posix(str(root))
+
+
+def test_walk_posix_retry_races(tmp_path):
+    if not pc.SAFE_OPEN_SUPPORTED:  # pragma: NO COVER
+        pytest.skip("POSIX safe open only")
+
+    root = tmp_path / "dest"
+    root.mkdir()
+
+    # 1. Concurrent mkdir FileExistsError race succeeds on retry.
+    real_mkdir = os.mkdir
+
+    def racing_mkdir(path, mode=0o777, *, dir_fd=None):
+        real_mkdir(path, mode, dir_fd=dir_fd)
+        raise FileExistsError(errno.EEXIST, "exists", path)
+
+    with mock.patch.object(os, "mkdir", side_effect=racing_mkdir):
+        pc.makedirs_within(str(root), str(root / "raced_sub"))
+    assert (root / "raced_sub").is_dir()
+
+    # 2. Exhausted retry loop (directory repeatedly deleted) raises InvalidPathError.
+    root_fd = pc._open_root_posix(str(root))
+    with (
+        mock.patch.object(os, "open", side_effect=FileNotFoundError),
+        mock.patch.object(os, "mkdir", return_value=None),
+    ):
+        with pytest.raises(InvalidPathError):
+            pc._walk_posix(root_fd, ("vanishing",), create=True)
+
+
+def test_posix_open_eopnotsupp_and_file_exists_stat_error(tmp_path):
+    if not pc.SAFE_OPEN_SUPPORTED:  # pragma: NO COVER
+        pytest.skip("POSIX safe open only")
+
+    root = tmp_path / "dest"
+    root.mkdir()
+    sub_dir = root / "adir"
+    sub_dir.mkdir()
+
+    # EOPNOTSUPP on a non-regular file is classified as InvalidPathError.
+    real_open = os.open
+
+    def eopnotsupp_on_leaf(path, flags, mode=0o777, *, dir_fd=None):
+        if dir_fd is not None and path == "adir":
+            raise OSError(errno.EOPNOTSUPP, "Operation not supported")
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    if hasattr(errno, "EOPNOTSUPP"):
+        with mock.patch.object(os, "open", side_effect=eopnotsupp_on_leaf):
+            with pytest.raises(InvalidPathError):
+                pc._open_for_write_posix(
+                    str(root),
+                    str(sub_dir),
+                    exclusive=False,
+                    create_directories=False,
+                    expected_root_id=None,
+                )
+
+    # FileExistsError followed by os.stat OSError re-raises original FileExistsError.
+    def eexist_on_leaf(path, flags, mode=0o777, *, dir_fd=None):
+        if dir_fd is not None and path == "gone.txt":
+            raise FileExistsError(errno.EEXIST, "exists", path)
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    with mock.patch.object(os, "open", side_effect=eexist_on_leaf):
+        with pytest.raises(FileExistsError):
+            pc._open_for_write_posix(
+                str(root),
+                str(root / "gone.txt"),
+                exclusive=True,
+                create_directories=False,
+                expected_root_id=None,
+            )
+
+
+def test_fallback_root_and_walk_edge_cases(tmp_path, monkeypatch):
+    monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+
+    # Non-directory root raises NotADirectoryError.
+    not_a_dir = tmp_path / "file.txt"
+    not_a_dir.write_bytes(b"x")
+    with pytest.raises(NotADirectoryError):
+        pc._verify_fallback_root(str(not_a_dir))
+
+    # Windows (os.name == "nt") ancestor reparse-point verification.
+    root = tmp_path / "dest"
+    root.mkdir()
+    real_lstat = os.lstat
+
+    with (
+        mock.patch.object(os, "name", "nt"),
+        mock.patch.object(pc, "Path", type(tmp_path)),
+    ):
+        # Clean ancestors succeed.
+        assert pc._verify_fallback_root(str(root)) == type(tmp_path)(
+            os.path.realpath(str(root))
+        )
+
+        # Ancestor with name-surrogate reparse tag raises InvalidPathError.
+        def reparse_parent_lstat(path):
+            if str(path) == str(tmp_path):
+                return types.SimpleNamespace(
+                    st_mode=stat.S_IFDIR | 0o755,
+                    st_reparse_tag=0xA0000003,
+                    st_dev=1,
+                    st_ino=1,
+                )
+            return real_lstat(path)
+
+        with mock.patch.object(os, "lstat", side_effect=reparse_parent_lstat):
+            with pytest.raises(InvalidPathError):
+                pc._verify_fallback_root(str(root))
+
+        # _raise_dir_error on Windows raises PermissionError.
+        with pytest.raises(PermissionError):
+            pc._raise_dir_error(str(root / "d"))
+
+    # _walk_fallback concurrent mkdir FileExistsError race succeeds.
+    real_mkdir = os.mkdir
+
+    def racing_mkdir(path, mode=0o777):
+        real_mkdir(path, mode)
+        raise FileExistsError(errno.EEXIST, "exists", path)
+
+    with mock.patch.object(os, "mkdir", side_effect=racing_mkdir):
+        pc.makedirs_within(str(root), str(root / "raced_fb"))
+    assert (root / "raced_fb").is_dir()
+
+    # _walk_fallback rejects directory whose realpath escapes root.
+    real_realpath = os.path.realpath
+
+    def escaping_realpath(p):
+        if str(p).endswith("raced_fb"):
+            return str(tmp_path / "escaped")
+        return real_realpath(p)
+
+    with mock.patch.object(os.path, "realpath", side_effect=escaping_realpath):
+        with pytest.raises(InvalidPathError):
+            pc._walk_fallback(str(root), ("raced_fb",), create=False)
+
+
+def test_fallback_verify_leaf_and_contained_file_edge_cases(tmp_path, monkeypatch):
+    root = tmp_path / "dest"
+    root.mkdir()
+
+    # _fallback_verify_leaf returns False when target is missing or replaced.
+    f1 = root / "f1.txt"
+    f1.write_bytes(b"a")
+    st1 = os.lstat(f1)
+    f1.unlink()
+    assert pc._fallback_verify_leaf(str(root), str(f1), st1) is False
+
+    f2 = root / "f1.txt"
+    f2.write_bytes(b"different")
+    # Force a different stat to simulate replaced inode.
+    fake_old_stat = types.SimpleNamespace(st_dev=st1.st_dev, st_ino=st1.st_ino + 999999)
+    assert pc._fallback_verify_leaf(str(root), str(f2), fake_old_stat) is False
+
+    # ContainedFile.set_mtime & remove when already closed or racing FileNotFoundError.
+    monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+    f3 = root / "f3.txt"
+    with pc.open_for_write_within(str(root), str(f3)) as cf:
+        cf.file.write(b"hi")
+        cf.file.close()
+        with mock.patch.object(os, "utime", side_effect=FileNotFoundError):
+            cf.set_mtime(1700000000.0)
+        with mock.patch.object(os, "unlink", side_effect=FileNotFoundError):
+            cf.remove()
+
+    # POSIX ContainedFile.remove when file was already deleted before stat / before unlink.
+    if pc.os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
+        monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", True)
+        f4 = root / "f4.txt"
+        with pc.open_for_write_within(str(root), str(f4)) as cf:
+            cf.file.write(b"hi")
+            f4.unlink()
+            cf.remove()  # os.stat raises FileNotFoundError -> no error
+
+        f5 = root / "f5.txt"
+        with pc.open_for_write_within(str(root), str(f5)) as cf:
+            cf.file.write(b"hi")
+            with mock.patch.object(os, "unlink", side_effect=FileNotFoundError):
+                cf.remove()  # os.unlink raises FileNotFoundError -> no error
+
+
+def test_fallback_open_remaining_race_branches(tmp_path, monkeypatch):
+    monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+    root = tmp_path / "dest"
+    root.mkdir()
+
+    # 1. FileExistsError when follow-up lstat raises OSError -> re-raises FileExistsError.
+    with mock.patch.object(
+        os, "open", side_effect=FileExistsError(errno.EEXIST, "exists")
+    ):
+        with pytest.raises(FileExistsError):
+            pc.open_for_write_within(str(root), str(root / "vanished"), exclusive=True)
+
+    # 2. FileExistsError when raced target is a non-regular file (FIFO/socket).
+    non_reg = types.SimpleNamespace(
+        st_mode=stat.S_IFIFO | 0o644, st_dev=1, st_ino=1, st_reparse_tag=0
+    )
+    real_lstat = os.lstat
+    calls = {"n": 0}
+
+    def lstat_then_fifo(path):
+        if str(path).endswith("raced_fifo"):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise FileNotFoundError
+            return non_reg
+        return real_lstat(path)
+
+    with (
+        mock.patch.object(os, "lstat", side_effect=lstat_then_fifo),
+        mock.patch.object(
+            os, "open", side_effect=FileExistsError(errno.EEXIST, "exists")
+        ),
+    ):
+        with pytest.raises(InvalidPathError):
+            pc.open_for_write_within(
+                str(root), str(root / "raced_fifo"), exclusive=True
+            )
+
+    # 3. Non-symlink OSError from os.open re-raises.
+    with mock.patch.object(
+        os, "open", side_effect=PermissionError(errno.EACCES, "denied")
+    ):
+        with pytest.raises(PermissionError):
+            pc.open_for_write_within(str(root), str(root / "perm.txt"))
+
+    # 4. Post-open fstat is non-regular -> InvalidPathError.
+    with mock.patch.object(os, "fstat", return_value=non_reg):
+        with pytest.raises(InvalidPathError):
+            pc.open_for_write_within(str(root), str(root / "nonreg_fd.txt"))
+
+    # 5. Post-open lstat raises FileNotFoundError -> InvalidPathError.
+    real_open = os.open
+
+    def open_and_unlink(path, flags, mode=0o777):
+        fd = real_open(path, flags, mode)
+        os.unlink(path)
+        return fd
+
+    with mock.patch.object(os, "open", side_effect=open_and_unlink):
+        with pytest.raises(InvalidPathError):
+            pc.open_for_write_within(str(root), str(root / "unlinked.txt"))
+
+    # 6. Post-open realpath escapes root -> InvalidPathError.
+    real_realpath = os.path.realpath
+
+    def escaping_leaf_realpath(p):
+        if str(p).endswith("escaped_leaf.txt"):
+            return str(tmp_path / "outside.txt")
+        return real_realpath(p)
+
+    with mock.patch.object(os.path, "realpath", side_effect=escaping_leaf_realpath):
+        with pytest.raises(InvalidPathError):
+            pc.open_for_write_within(str(root), str(root / "escaped_leaf.txt"))

@@ -596,10 +596,8 @@ def _open_for_write_fallback(
         if not exclusive:
             os.ftruncate(file_fd, 0)
         file_obj = os.fdopen(file_fd, "wb")
-        file_fd = None  # Ownership transferred to file_obj.
     except BaseException:
-        if file_fd is not None:
-            os.close(file_fd)
+        os.close(file_fd)
         raise
 
     return ContainedFile(

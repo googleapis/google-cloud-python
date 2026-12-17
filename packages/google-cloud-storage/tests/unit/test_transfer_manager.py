@@ -1499,7 +1499,7 @@ class _StubBucket:
 def _create_dir_link(target, link_path):
     """Create a directory symlink (or unprivileged NTFS junction on Windows)."""
     target_str, link_str = str(target), str(link_path)
-    if os.name == "nt":
+    if os.name == "nt":  # pragma: NO COVER
         try:
             os.symlink(target_str, link_str, target_is_directory=True)
             return
@@ -1518,9 +1518,9 @@ def _create_dir_link(target, link_path):
 def _remove_link(link_path):
     """Remove a symlink or Windows NTFS junction without touching its target."""
     link_str = str(link_path)
-    if not os.path.lexists(link_str):
+    if not os.path.lexists(link_str):  # pragma: NO COVER
         return
-    if os.name == "nt":
+    if os.name == "nt":  # pragma: NO COVER
         try:
             os.rmdir(link_str)
             return
@@ -1528,14 +1528,14 @@ def _remove_link(link_path):
             pass
     try:
         os.unlink(link_str)
-    except OSError:
+    except OSError:  # pragma: NO COVER
         pass
 
 
 def _create_file_symlink_or_skip(target, link_path):
     try:
         os.symlink(str(target), str(link_path))
-    except OSError as err:
+    except OSError as err:  # pragma: NO COVER
         if os.name == "nt" and getattr(err, "winerror", None) == 1314:
             pytest.skip("Windows file symlink privilege not held")
         raise
@@ -1557,8 +1557,7 @@ def test_download_many_to_path_toctou_window_a_makedirs_symlink(
 
     def plant_symlink_after_resolve(target_dir, blob_path):
         resolved = real_resolve(target_dir, blob_path)
-        if not os.path.lexists(str(sub_link)):
-            _create_dir_link(outside, sub_link)
+        _create_dir_link(outside, sub_link)
         return resolved
 
     bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"PAYLOAD"))
@@ -2026,7 +2025,7 @@ def test_download_many_to_path_mtime_preserved_and_safe_against_swap(tmp_path):
     assert results == [None]
     assert int((dest / "ok.txt").stat().st_mtime) == int(updated.timestamp())
 
-    if os.name == "nt":
+    if os.name == "nt":  # pragma: NO COVER
         # Windows prevents unlinking an open file handle (WinError 32);
         # post-close swap verification is covered in test__path_containment.py.
         return
@@ -2092,3 +2091,34 @@ def test_download_many_to_path_creates_nonexistent_destination_root(tmp_path):
     )
     assert results == [None]
     assert (dest / "sub" / "file.txt").read_bytes() == b"HELLO"
+
+
+def test_download_to_contained_path_edge_cases(tmp_path):
+    from google.cloud.storage._path_containment import _ContainedPath
+
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    target = _ContainedPath(
+        str(dest / "a.txt"),
+        str(dest),
+        blob_name="a.txt",
+        exclusive=False,
+        create_directories=False,
+    )
+
+    # Non-exclusive FileExistsError is re-raised rather than converted to skip sentinel.
+    blob = _PickleableDownloadBlob(b"DATA")
+    with mock.patch.object(
+        transfer_manager, "open_for_write_within", side_effect=FileExistsError
+    ):
+        with pytest.raises(FileExistsError):
+            transfer_manager._download_to_contained_path(blob, target)
+
+    # Non-numeric updated.timestamp() skips set_mtime cleanly.
+    non_numeric_updated = mock.MagicMock()
+    non_numeric_updated.timestamp.return_value = None
+    blob_non_numeric = _PickleableDownloadBlob(b"DATA", updated=non_numeric_updated)
+    assert (
+        transfer_manager._download_to_contained_path(blob_non_numeric, target) is None
+    )
+    assert (dest / "a.txt").read_bytes() == b"DATA"
