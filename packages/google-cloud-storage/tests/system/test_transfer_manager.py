@@ -762,6 +762,7 @@ def _upload_toctou_fixtures(shared_bucket, file_data, blobs_to_delete, blob_name
 def test_download_many_to_path_toctou_window_a_dir_symlink(
     shared_bucket, file_data, blobs_to_delete
 ):
+    """Cases C01, C11, C16 (go/py-sdk-tt-cases)."""
     import warnings
     from unittest import mock
 
@@ -828,6 +829,7 @@ def test_download_many_to_path_toctou_window_a_dir_symlink(
 def test_download_many_to_path_toctou_window_b_dir_symlink(
     shared_bucket, file_data, blobs_to_delete, worker_type, raise_exception
 ):
+    """Cases C01, C11, C14, C16 (go/py-sdk-tt-cases)."""
     import shutil
     import warnings
     from unittest import mock
@@ -895,13 +897,13 @@ def test_download_many_to_path_toctou_window_b_dir_symlink(
 @pytest.mark.parametrize(
     "skip_if_exists,create_directories,target_inside,dangling",
     [
-        (False, True, False, False),  # Sheet Row 7 (existing outside)
-        (False, True, False, True),  # Sheet Row 7 (dangling outside)
-        (False, False, False, False),  # Sheet Row 8 (existing outside)
-        (True, True, False, False),  # Sheet Row 9 (existing outside)
-        (True, True, False, True),  # Sheet Row 9 (dangling outside)
-        (True, False, True, False),  # Sheet Row 10 (existing inside)
-        (True, False, True, True),  # Sheet Row 10 (dangling inside)
+        (False, True, False, False),  # Case C01 (existing outside)
+        (False, True, False, True),  # Case C01 (dangling outside)
+        (False, False, False, False),  # Case C02 (existing outside)
+        (True, True, False, False),  # Case C03 (existing outside)
+        (True, True, False, True),  # Case C03 (dangling outside)
+        (True, False, True, False),  # Case C04 (existing inside)
+        (True, False, True, True),  # Case C04 (dangling inside)
     ],
 )
 def test_download_many_to_path_toctou_window_b_leaf_symlink(
@@ -913,6 +915,7 @@ def test_download_many_to_path_toctou_window_b_leaf_symlink(
     target_inside,
     dangling,
 ):
+    """Cases C01, C02, C03, C04, C14, C16 (go/py-sdk-tt-cases)."""
     import warnings
     from unittest import mock
 
@@ -991,6 +994,7 @@ def test_download_many_to_path_toctou_window_b_leaf_symlink(
 def test_download_many_to_path_toctou_skip_if_exists_regular_file_race(
     shared_bucket, file_data, blobs_to_delete, worker_type
 ):
+    """Cases C05, C14 (go/py-sdk-tt-cases)."""
     from unittest import mock
 
     blob_names = ["race.txt", "good.txt"]
@@ -1039,6 +1043,7 @@ def test_download_many_to_path_toctou_skip_if_exists_regular_file_race(
 def test_download_many_to_path_toctou_post_open_not_found_cleanup(
     shared_bucket, file_data, blobs_to_delete
 ):
+    """Case C10 (go/py-sdk-tt-cases)."""
     from unittest import mock
 
     from google.cloud.storage.blob import Blob
@@ -1109,6 +1114,7 @@ def test_download_many_to_path_toctou_post_open_not_found_cleanup(
 def test_download_many_to_path_toctou_post_open_mtime(
     shared_bucket, file_data, blobs_to_delete
 ):
+    """Case C10 (go/py-sdk-tt-cases)."""
     from unittest import mock
 
     from google.cloud.storage.blob import Blob

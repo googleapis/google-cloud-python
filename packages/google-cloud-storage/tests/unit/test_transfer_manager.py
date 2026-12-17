@@ -1545,6 +1545,7 @@ def _create_file_symlink_or_skip(target, link_path):
 def test_download_many_to_path_toctou_window_a_makedirs_symlink(
     tmp_path, skip_if_exists
 ):
+    """Cases C01, C03, C11 (go/py-sdk-tt-cases)."""
     import warnings
 
     dest = tmp_path / "dest"
@@ -1598,6 +1599,7 @@ def test_download_many_to_path_toctou_window_a_makedirs_symlink(
 def test_download_many_to_path_toctou_window_b_intermediate_symlink_thread(
     tmp_path, skip_if_exists, create_directories, raise_exception
 ):
+    """Cases C01, C02, C11 (go/py-sdk-tt-cases)."""
     import shutil
     import warnings
 
@@ -1660,6 +1662,7 @@ def test_download_many_to_path_toctou_window_b_intermediate_symlink_thread(
 def test_download_many_to_path_toctou_window_b_intermediate_symlink_process(
     tmp_path, skip_if_exists, create_directories, raise_exception
 ):
+    """Cases C01, C11, C14 (go/py-sdk-tt-cases)."""
     import shutil
     import warnings
 
@@ -1717,6 +1720,7 @@ def test_download_many_to_path_toctou_window_b_intermediate_symlink_process(
 def test_download_many_to_path_toctou_window_b_leaf_symlink_thread(
     tmp_path, skip_if_exists, create_directories, target_inside, dangling
 ):
+    """Cases C01, C02, C03, C04, C06, C07 (go/py-sdk-tt-cases)."""
     import warnings
 
     dest = tmp_path / "dest"
@@ -1771,15 +1775,16 @@ def test_download_many_to_path_toctou_window_b_leaf_symlink_thread(
 @pytest.mark.parametrize(
     "skip_if_exists,create_directories,target_inside,dangling",
     [
-        (False, True, False, False),  # Row 7
-        (False, False, False, True),  # Row 8 (dangling)
-        (True, True, False, False),  # Row 9
-        (True, False, True, False),  # Row 10 (inside)
+        (False, True, False, False),  # Case C01
+        (False, False, False, True),  # Case C02 (dangling)
+        (True, True, False, False),  # Case C03
+        (True, False, True, False),  # Case C04 (inside)
     ],
 )
 def test_download_many_to_path_toctou_window_b_leaf_symlink_process(
     tmp_path, skip_if_exists, create_directories, target_inside, dangling
 ):
+    """Cases C01, C02, C03, C04, C14 (go/py-sdk-tt-cases)."""
     import warnings
 
     dest = tmp_path / "dest"
@@ -1832,7 +1837,7 @@ def test_download_many_to_path_toctou_window_b_leaf_symlink_process(
 
 
 def test_download_many_to_path_root_swap_on_iteration_zero_rejected(tmp_path):
-    """Pinning root before iteration 0 prevents swapping destination_directory mid-loop."""
+    """Case C08 (go/py-sdk-tt-cases): pinning root before iteration 0 prevents mid-loop swap."""
     import warnings
 
     dest = tmp_path / "dest"
@@ -1887,6 +1892,7 @@ def test_download_many_to_path_root_swap_on_iteration_zero_rejected(tmp_path):
 def test_download_many_to_path_toctou_skip_if_exists_regular_file_race(
     tmp_path, worker_type
 ):
+    """Cases C05, C14 (go/py-sdk-tt-cases)."""
     dest = tmp_path / "dest"
     dest.mkdir()
 
@@ -1923,6 +1929,7 @@ def test_download_many_to_path_toctou_skip_if_exists_regular_file_race(
 def test_download_many_to_path_skip_if_exists_existing_directory_preserves_error(
     tmp_path, raise_exception
 ):
+    """Case C13 (go/py-sdk-tt-cases)."""
     dest = tmp_path / "dest"
     (dest / "existing_dir").mkdir(parents=True)
     bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"DATA"))
@@ -1962,6 +1969,7 @@ def test_download_many_to_path_skip_if_exists_existing_directory_preserves_error
 def test_download_many_to_path_post_open_cleanup_safe_against_symlink_swap(
     tmp_path, exc_cls
 ):
+    """Case C10 (go/py-sdk-tt-cases)."""
     dest = tmp_path / "dest"
     outside = tmp_path / "outside"
     dest.mkdir()
@@ -2000,6 +2008,7 @@ def test_download_many_to_path_post_open_cleanup_safe_against_symlink_swap(
 
 
 def test_download_many_to_path_mtime_preserved_and_safe_against_swap(tmp_path):
+    """Case C10 (go/py-sdk-tt-cases)."""
     import datetime
 
     dest = tmp_path / "dest"
@@ -2053,6 +2062,7 @@ def test_download_many_to_path_mtime_preserved_and_safe_against_swap(tmp_path):
 
 
 def test_download_many_to_path_symlink_loop_skipped_with_warning(tmp_path):
+    """Case C15 (go/py-sdk-tt-cases)."""
     import warnings
 
     dest = tmp_path / "dest"
