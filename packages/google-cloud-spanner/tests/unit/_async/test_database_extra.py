@@ -337,6 +337,7 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         mock_session = mock.AsyncMock()
         mock_session.session_id = "s1"
         mock_session.name = "projects/p/instances/i/databases/db/sessions/s1"
+        mock_session.is_multiplexed = False
         mock_session.exists.return_value = False
 
         new_session = mock.AsyncMock()
@@ -364,6 +365,7 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         mock_session = mock.AsyncMock()
         mock_session.session_id = "s1"
         mock_session.name = "projects/p/instances/i/databases/db/sessions/s1"
+        mock_session.is_multiplexed = False
         mock_session.exists.return_value = False
 
         new_session = mock.AsyncMock()

@@ -3096,6 +3096,30 @@ class TestSnapshotCheckout(_BaseTest):
         self.assertEqual(pool._session, session)
         pool._new_session.assert_not_called()
 
+    def test_context_mgr_multiplexed_not_found_error(self):
+        from google.cloud.exceptions import NotFound
+
+        database = _Database(self.DATABASE_NAME)
+        session = _Session(database, name="mux-session-1")
+        session.is_multiplexed = True
+        session.exists = mock.MagicMock(return_value=False)
+        pool = database._pool = _Pool()
+        pool._new_session = mock.MagicMock()
+        pool.put = mock.MagicMock()
+        database.sessions_manager.get_session = mock.MagicMock(return_value=session)
+        database.sessions_manager.put_session = mock.MagicMock()
+
+        checkout = self._make_one(database)
+
+        with self.assertRaisesRegex(NotFound, "No rows matched the given query."):
+            with checkout as _:
+                raise NotFound("No rows matched the given query.")
+
+        session.exists.assert_not_called()
+        pool._new_session.assert_not_called()
+        pool.put.assert_not_called()
+        database.sessions_manager.put_session.assert_called_once_with(session)
+
     def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
         session = _Session(database)
@@ -4130,6 +4154,30 @@ class TestMutationGroupsCheckout(_BaseTest):
         # Assert that session-1 was not removed from pool.
         self.assertEqual(pool._session, session)
         pool._new_session.assert_not_called()
+
+    def test_context_mgr_multiplexed_not_found_error(self):
+        from google.cloud.exceptions import NotFound
+
+        database = _Database(self.DATABASE_NAME)
+        session = _Session(database, name="mux-session-1")
+        session.is_multiplexed = True
+        session.exists = mock.MagicMock(return_value=False)
+        pool = database._pool = _Pool()
+        pool._new_session = mock.MagicMock()
+        pool.put = mock.MagicMock()
+        database.sessions_manager.get_session = mock.MagicMock(return_value=session)
+        database.sessions_manager.put_session = mock.MagicMock()
+
+        checkout = self._make_one(database)
+
+        with self.assertRaisesRegex(NotFound, "No rows matched the given query."):
+            with checkout as _:
+                raise NotFound("No rows matched the given query.")
+
+        session.exists.assert_not_called()
+        pool._new_session.assert_not_called()
+        pool.put.assert_not_called()
+        database.sessions_manager.put_session.assert_called_once_with(session)
 
     def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
