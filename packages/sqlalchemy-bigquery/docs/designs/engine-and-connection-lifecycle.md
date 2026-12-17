@@ -1,7 +1,7 @@
 # Engine and Connection Lifecycle
 
 * **Author:** Tim Sweña
-* **Status:** Draft (Living Design Document)
+* **Status:** Living Design Document
 * **Date:** 2026-12-17
 * **Audience:** Contributors and reviewers working on `sqlalchemy-bigquery` who may not be familiar with SQLAlchemy internals.
 * **Baseline:** `sqlalchemy-bigquery` `1.19.0`, declared `sqlalchemy>=1.4.41,<3.0.0`, `google-cloud-bigquery>=3.20.1,<4.0.0`.
@@ -12,12 +12,12 @@
 
 ## Overview
 
-This GitHub-only living document maps the path from SQLAlchemy's public engine and connection APIs to `sqlalchemy-bigquery` and `google-cloud-bigquery`'s DB-API layer. It is excluded from Sphinx and `googleapis.dev` builds and is not bundled in PyPI distributions. It answers two questions for contributors:
+This GitHub-only living document maps the path from SQLAlchemy's public engine and connection APIs to `sqlalchemy-bigquery` and `google-cloud-bigquery`'s DB-API layer. It answers two questions for contributors:
 
 1. Which public SQLAlchemy APIs are users expected to call to construct an engine and connect to BigQuery?
 2. How does that public surface map through `sqlalchemy-bigquery`, including parameter precedence, client ownership, and known quirks?
 
-It lives at `packages/sqlalchemy-bigquery/docs/designs/engine-and-connection-lifecycle.md` (indexed by [./README.md](./README.md)). Cite relative repository paths and symbol names rather than line numbers, and keep proposed changes inside the future-work tables instead of mixing them into current-behavior sections.
+When updating this document, cite relative repository paths and symbol names rather than line numbers, and keep proposed changes inside the future-work tables instead of mixing them into current-behavior sections.
 
 ---
 
@@ -27,32 +27,27 @@ It lives at `packages/sqlalchemy-bigquery/docs/designs/engine-and-connection-lif
 
 Contributors who know Python and Google Cloud but do not know SQLAlchemy can run into friction because:
 
-* **Missing entry-point guidance:** `BigQueryDialect` and its connection hooks carry no docstrings explaining that SQLAlchemy—not end users—instantiates the dialect (while `__all__` exports `BigQueryDialect` directly). Contributors reviewing or adding connection parameters can assume callers instantiate the dialect directly.
+* **Implicit SQLAlchemy entry point:** `__all__` exports `BigQueryDialect` directly, and its connection hooks (`create_connect_args()`, `engine_created()`, `do_execute()`) are invoked by SQLAlchemy rather than end users. Contributors reviewing or adding connection parameters can assume callers instantiate the dialect directly unless they understand SQLAlchemy's dialect lifecycle.
 * **Frequent connection changes:** Four of the ten commits before `1.19.0` modified connection or credential handling (`credentials_base64` URL redaction, project resolution before job-config creation, `client_options` support, and keyword-over-URL credential precedence). Without a shared reference, reviewers re-explain the same mechanics repeatedly.
 * **Non-obvious, inconsistent behavior:** Inputs enter through multiple channels (URL path, URL query string, `create_engine()` keyword arguments, `connect_args`, and `execution_options`) with opposite precedence rules across parameters, eager `bigquery.Client` creation during `create_engine()`, shared-versus-per-connection client ownership, silent drops of unknown query keys, and skipped client and job-config setup when `user_supplied_client=True`.
-* **Stale user-facing documentation:** [`README.rst`](../../README.rst) lists `credentials_info` as a connection-string parameter (ignored by [`parse_url()`](../../sqlalchemy_bigquery/parse_url.py)) while omitting `user_supplied_client` in that sentence, and omits newer connection options such as `billing_project_id` and `client_options`.
 
 ---
 
 ## Goals
 
-* Establish this GitHub-only living document and a minimal [./README.md](./README.md) index for contributors unfamiliar with SQLAlchemy.
+* Serve as a living reference for contributors unfamiliar with SQLAlchemy internals.
 * Present a plain-English mental model upfront (cast of characters, common misconceptions, and a call-flow diagram) before walking through package hooks.
 * Map SQLAlchemy's public engine and connection APIs to `sqlalchemy-bigquery` and `google-cloud-bigquery`. Isolate non-applicable features under `Out of Scope / Does Not Apply to BigQuery`, and document only SQLAlchemy 1.4/2.0/2.1 version differences that affect how this package or its tests are implemented.
 * Provide a canonical reference for parameters, precedence, client ownership, and quirks, tracing `location` and `client_options` as implemented examples.
 * Record two separate forward-looking tables: short-term, low-disruption recommendations and design goals (including a general direction to check all supported channels and fail fast on conflicting values for new parameters), and longer-term cleanup plus potentially applicable unsupported features (noting that migrating existing parameters requires a phased rollout, customer notifications, and a separate design).
-* Make the directory discoverable and excluded from published builds (detailed in `Detailed Implementation Plan` below), fixing only the stale `credentials_info` / `user_supplied_client` sentence in the README files edited for discoverability.
-* Keep the document ready for periodic and PR-triggered drift checks using `Proposed — not implemented yet.` banners on the future-work sections, symbol-based references, and a tracked-source-files list.
+* Stay ready for periodic and PR-triggered drift checks using `Proposed — not implemented yet.` banners on the future-work sections, symbol-based references, and a tracked-source-files list.
 
 ---
 
 ## Non-Goals
 
-* Changing runtime behavior in `sqlalchemy_bigquery/` (the only Python edits planned are a class docstring on `BigQueryDialect` and updating `exclude_patterns` in [`docs/conf.py`](../conf.py)).
-* Publishing this document to `googleapis.dev` or bundling it in PyPI distributions.
+* Changing or prescribing runtime behavior inline (this document describes current behavior; proposed changes live only in the two future-work tables).
 * Duplicating upstream SQLAlchemy documentation or documenting `google-cloud-bigquery` internals beyond the DB-API and client-construction boundary.
-* Editing generated package files (`CONTRIBUTING.rst`, `MANIFEST.in`, `noxfile.py`, `.flake8`, `.coveragerc`) marked `DO NOT EDIT!` by synthtool (the repository automation that regenerates those files).
-* Cleaning up unrelated stale content in `README.rst` or `docs/conf.py` (such as legacy repository names or old SQLAlchemy 1.x usage snippets).
 * Designing large refactors inline (lazy client creation, replacing `parse_url()`'s 9-tuple, async engine support, or dropping SQLAlchemy 1.4).
 * Adding automated CI drift-detection gates or Markdown link-checking jobs.
 
@@ -283,7 +278,7 @@ Neither `location` nor `client_options` enforces the target fail-fast cross-chan
 | `list_tables_page_size` | URL query (`int`), `create_engine()` keyword argument | `1000` | URL wins via truthy `or` (`?list_tables_page_size=0` falls back) | Reflection (`_get_table_or_view_names`) | Still used by reflection |
 | `credentials_path` | URL query, `create_engine()` keyword argument | `None` | Keyword tier beats URL tier; #1 within tier | `create_bigquery_client` | Stored on `self`; ignored |
 | `credentials_base64` | URL query (masked in `engine.url`), `create_engine()` keyword argument | `None` | Keyword tier beats URL tier; #2 within tier (decoded before `credentials_path` check; `"e30="` decodes to `{}` and overwrites `credentials_info`, falling through to ADC) | `create_bigquery_client` | Stored on `self`; ignored |
-| `credentials_info` | `create_engine()` keyword argument only (silently ignored in URL; formerly misdocumented in `README.rst`) | `None` | Keyword tier beats URL tier; #3 within tier (`{}` is falsy) | `create_bigquery_client` | Stored on `self`; ignored |
+| `credentials_info` | `create_engine()` keyword argument only (silently ignored in URL) | `None` | Keyword tier beats URL tier; #3 within tier (`{}` is falsy) | `create_bigquery_client` | Stored on `self`; ignored |
 | `client_options` | `create_engine()` keyword argument only | `None` | `ClientOptions \| Mapping \| None` via `_normalize_client_options()` | `bigquery.Client` | Stored on `self`; ignored |
 | `user_supplied_client` | URL query only | `False` | `.lower() == "true"` (unlike `parse_boolean()`, which accepts only `"true"`/`"false"` case-insensitively and raises `ValueError` on other strings; `"1"`/`"yes"` become `False`) | `create_connect_args` | Triggers early `([], {})` return |
 | `client` | `connect_args` | `None` | Overwrites `cparams["client"]` | `dbapi.connect` | Passed to `dbapi.connect()` |
@@ -316,8 +311,6 @@ See [`parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) as the source of tr
 * **Telemetry and diagnostics:** `google_client_info()` sends `sqlalchemy/<sqlalchemy.__version__>` without `sqlalchemy_bigquery.__version__`. Because `dbapi.Connection` calls `client._ensure_bqstorage_client()` without `client_info` or `client_options`, auto-created `BigQueryReadClient` instances do not inherit the parent REST client's `sqlalchemy/` user agent or other `client_options` fields (only `universe_domain` is inherited): `google-cloud-bigquery` supplies its own default Storage `ClientInfo` (amended with its `legacy-gcb/... pandas-gbq/...` user agent), and falls back to REST with a `UserWarning` when a custom `api_endpoint` or `BIGQUERY_EMULATOR_HOST` is configured. None of the silent-drop or precedence-override paths in `sqlalchemy-bigquery` emit logs or warnings.
 * **Unclosed reflection connections when passed an `Engine`:** `_get_table()`, `get_schema_names()`, `get_table_names()`, `get_view_names()`, and `get_view_definition()` call `connection.connect()` when given an `Engine` without closing the checked-out connection.
 * **In-place `QueryJobConfig` mutation:** `dbapi.Cursor._execute()` assigns `query_parameters` directly onto a truthy `job_config` passed through `execution_options["job_config"]`, mutating shared `QueryJobConfig` instances in place.
-
-*Note on `README.rst` scope:* Only the stale `credentials_info` / `user_supplied_client` sentence is fixed alongside this document. Undocumented `billing_project_id`, `client_options`, `credentials_base64` keyword argument, and `connect_args` storage options—plus legacy `googlecloudplatform.github.io` URLs and SQLAlchemy 1.x usage snippets—are deferred.
 
 ### Short-Term Recommendations & Design Goals
 
@@ -372,7 +365,7 @@ Run drift checks periodically and on PRs touching any file below, the `sqlalchem
 
 ## Alternatives Considered
 
-This section covers alternative designs for `sqlalchemy-bigquery`'s connection logic (not document-format choices, which are covered in `Non-Goals`).
+This section covers alternative designs for `sqlalchemy-bigquery`'s connection logic.
 
 ### Alternative A: Lazy `bigquery.Client` creation inside `dbapi.connect()` (or a thin wrapper)
 
@@ -404,9 +397,7 @@ This section covers alternative designs for `sqlalchemy-bigquery`'s connection l
 
 * **SQLAlchemy Conventions & Backward Compatibility:** Follow SQLAlchemy conventions (`create_engine()`, URL syntax, `connect_args`, and `Dialect` lifecycle contracts). Do not introduce breaking changes without advance `DeprecationWarning` or `FutureWarning` notices, migration guidance, and a major version bump (Semantic Versioning).
 * **Security & Privacy:** Never embed real credentials or base64-encoded service account keys in this document or linked examples. `_CredentialsHidingURL` limits are documented under `Known Quirks, Silent Drops, and Telemetry`.
-* **Build, Packaging & Link Durability:** Keep `docs/designs/` excluded from both `nox -s docs` (`sphinx-build -W`) and `nox -s docfx` (`googleapis.dev` publishing build) via `"designs"` in `exclude_patterns` in [`docs/conf.py`](../conf.py). `MANIFEST.in` omits `docs/`, so no files enter PyPI sdists or wheels. Because `README.rst` is published to PyPI (where URLs stay permanent on older releases) and `googleapis.dev`, link it to the `docs/designs` directory via an absolute GitHub `main` URL rather than a relative link or filename. Inside `docs/designs/*.md`, use relative repository paths so links resolve on branches, PRs, and forks.
 * **Maintainability & Drift Cost:** Keep the document concise, prefer tables over pasted code, and cite symbol names instead of line numbers so unrelated edits do not trigger false drift.
-* **Rollout & Rollback:** No runtime code, schema, or API behavior changes occur. Rollback is a single `git revert` of the documentation PR (the only external artifact is the `README.rst` pointer once a future PyPI release ships).
 
 ---
 
@@ -424,140 +415,3 @@ This section covers alternative designs for `sqlalchemy-bigquery`'s connection l
 * Package end-user documentation: [`README.rst`](../../README.rst) and [`docs/alembic.rst`](../alembic.rst)
 * Packaging and dependency metadata: [`setup.py`](../../setup.py) and [`testing/constraints-3.11.txt`](../../testing/constraints-3.11.txt)
 * BigQuery DB-API implementation (sibling package): [`connection.py`](../../../google-cloud-bigquery/google/cloud/bigquery/dbapi/connection.py)
-
----
-
-## Detailed Implementation Plan
-
-> Keep this section in PR 1 so reviewers can inspect the implementation steps. Immediately after PR 1 merges, open a small follow-up PR that:
-> 1. Deletes this `## Detailed Implementation Plan` section, its surrounding `---` separators, and the `*Drafted with EGM*` footer.
-> 2. Updates `Status` in the header from `Draft (Living Design Document)` to `Living Design Document`.
-> 3. Updates the two now-resolved statements in `The Problem` (missing `BigQueryDialect` docstrings and the stale `credentials_info` sentence in `README.rst`), turns future-tense PR-1 wording in `Goals`/`Non-Goals` into present tense, removes the `Note on README.rst scope` sentence about PR 1, and trims the single-PR rollback sentence in `Non-Functional Requirements`.
-
-### Target Files to Create/Modify (Ordered by Phase)
-
-#### Phase 1 — Exclude `docs/designs/` Before Adding Markdown Files
-
-##### 1. `packages/sqlalchemy-bigquery/docs/conf.py` (Modify)
-
-* **Type / Scope:** Sphinx build configuration (not generated by synthtool; the repository-root [`librarian.yaml`](../../../../librarian.yaml) sets `library_type: INTEGRATION` for `sqlalchemy-bigquery`, marking it as a handwritten package).
-* **Rationale:** [`docs/conf.py`](../conf.py) enables `recommonmark` and includes `.md` in `source_suffix`, and `nox -s docs` runs `sphinx-build -W` (warnings as errors). Updating `exclude_patterns` first prevents Sphinx from failing on GitHub-Flavored Markdown tables, Mermaid blocks, or missing `toctree` entries, and prevents `nox -s docfx` from publishing them to `googleapis.dev`.
-* **Proposed Changes:** Append `"designs"` (matching `"_build"`) to `exclude_patterns` with a comment placed above the entry (keeping lines within 88 characters so `nox -s lint` passes `ruff check --select I` and `ruff format --check`):
-
-  ```python
-      # GitHub-only Markdown and Mermaid design documents, excluded from
-      # Sphinx/recommonmark parsing and googleapis.dev publishing.
-      "designs",
-  ```
-
-#### Phase 2 — Add Design Documents
-
-##### 2. `packages/sqlalchemy-bigquery/docs/designs/engine-and-connection-lifecycle.md` (Finalize in place; new to git)
-
-* **Type / Scope:** GitHub-Flavored Markdown documentation (living design document; no license header required, matching `README.rst`, `CHANGELOG.md`, and `docs/alembic.rst`).
-* **Rationale:** Provides the canonical, GitHub-only reference mapping SQLAlchemy's public engine and connection APIs through `sqlalchemy-bigquery` and `google-cloud-bigquery`'s DB-API layer.
-* **Proposed Changes:** Finalize this draft in place as valid GitHub-Flavored Markdown (tables with matching column counts, valid Mermaid `sequenceDiagram`, resolved relative repository paths, and symbol-based references with no line numbers).
-
-##### 3. `packages/sqlalchemy-bigquery/docs/designs/README.md` (Create)
-
-* **Type / Scope:** GitHub-Flavored Markdown index (no license header required).
-* **Rationale:** Renders automatically when browsing `docs/designs` on GitHub and decouples the permanent PyPI link in `README.rst` from individual filenames. Keep it minimal (a two-sentence disclaimer and one-row table) until more documents exist, deferring multi-document governance conventions until needed.
-* **Proposed Changes:** Create [`README.md`](./README.md) with:
-
-  ```markdown
-  # Design Documents
-
-  These Markdown documents are hosted on GitHub for contributors. They are
-  excluded from Sphinx/`googleapis.dev` builds and PyPI distributions.
-
-  | Document | Status | Summary |
-  | :--- | :--- | :--- |
-  | [Engine and Connection Lifecycle](./engine-and-connection-lifecycle.md) | Living Design Document | Maps SQLAlchemy's engine and connection APIs into `sqlalchemy-bigquery` and BigQuery's DB-API layer. |
-  ```
-
-* **Phase 2 checkpoint:** Run `nox -s docs` (followed by its `find` check) and `nox -s docfx`.
-
-#### Phase 3 — Add Discoverability Pointers
-
-##### 4. `packages/sqlalchemy-bigquery/README.rst` (Modify)
-
-* **Type / Scope:** reStructuredText package README (rendered on GitHub and published to PyPI as `long_description` via `setup.py`).
-* **Rationale:** `CONTRIBUTING.rst` is generated by synthtool (`DO NOT EDIT!`), making [`README.rst`](../../README.rst) the primary editable package-level entry point for discovering `docs/designs`. Because this file is being edited for discoverability, the PR also fixes the single stale parameter-list sentence in `Connection String Parameters`.
-* **Proposed Changes:**
-  * Under `Connection String Parameters`, replace the parameter-list sentence with (keeping double backticks, no Oxford comma, no trailing period, and the existing link):
-
-    ```rst
-    The ``credentials_path``, ``credentials_base64``, ``location``, ``arraysize``, ``list_tables_page_size`` and ``user_supplied_client`` parameters are used by this library, and the rest are used to create a `QueryJobConfig <https://googlecloudplatform.github.io/google-cloud-python/latest/bigquery/generated/google.cloud.bigquery.job.QueryJobConfig.html#google.cloud.bigquery.job.QueryJobConfig>`_
-    ```
-
-  * Append a `Contributing` section (12-hyphen underline matching the heading length and the `Installation` H2 style) with absolute GitHub `main` URLs (relative links break on PyPI and `googleapis.dev`; do not use the legacy `python-bigquery-sqlalchemy` repository name):
-
-    ```rst
-    Contributing
-    ------------
-
-    See the `Contributing Guide <https://github.com/googleapis/google-cloud-python/blob/main/packages/sqlalchemy-bigquery/CONTRIBUTING.rst>`_
-    and the `GitHub-only design documents <https://github.com/googleapis/google-cloud-python/tree/main/packages/sqlalchemy-bigquery/docs/designs>`_
-    (hosted on GitHub for contributors).
-    ```
-
-  * Leave unrelated stale lines in `README.rst` untouched.
-
-##### 5. `packages/sqlalchemy-bigquery/docs/README.rst` (Modify)
-
-* **Type / Scope:** reStructuredText copy of `README.rst` (regular file, mode `100644`, not a symlink; included by `docs/index.rst` for Sphinx and `docfx`).
-* **Rationale:** Keeps the Sphinx/`googleapis.dev` copy byte-identical to root `README.rst` so rendered docs stay consistent and drop the stale `credentials_info` statement.
-* **Proposed Changes:** Apply the same two edits made to `packages/sqlalchemy-bigquery/README.rst` to [`docs/README.rst`](../README.rst).
-
-##### 6. `packages/sqlalchemy-bigquery/sqlalchemy_bigquery/base.py` (Modify)
-
-* **Type / Scope:** Python class docstring only (updates `__doc__`; zero executable statements modified).
-* **Rationale:** `BigQueryDialect` is exported in `__all__` and has no class docstring explaining that callers connect through `create_engine()`, so contributors reading code directly can assume callers instantiate `BigQueryDialect` directly.
-* **Proposed Changes:** Add this class docstring on `BigQueryDialect` in [`base.py`](../../sqlalchemy_bigquery/base.py) (double backticks, within 88 characters per line):
-
-  ```python
-      """SQLAlchemy dialect for Google BigQuery.
-
-      Connect through ``sqlalchemy.create_engine()``; direct instantiation is
-      only for offline SQL compilation. See
-      ``docs/designs/engine-and-connection-lifecycle.md`` for details.
-      """
-  ```
-
-* **Phase 3 checkpoint:** Run README parity, `nox -s lint`, and `nox -s lint_setup_py`.
-
-### Explicitly Untouched Files
-
-Do not edit:
-
-* `docs/index.rst` (internal documents must not appear in the published toctree)
-* `MANIFEST.in` (already omits `docs/`)
-* Synthtool-generated files (`CONTRIBUTING.rst`, `noxfile.py`, `.flake8`, `.coveragerc`)
-* `tests/conftest.py` (removing the test-only `bigquery.bigquery` line stays in a follow-up PR verified with `nox -s compliance`)
-* Executable logic under `sqlalchemy_bigquery/`
-
-### Verification Plan
-
-#### Pre-Merge Checks (Run from `packages/sqlalchemy-bigquery/`)
-
-*Prerequisites:* `nox` plus Python `3.11` and `3.14` installed locally (see `CONTRIBUTING.rst`).
-
-* **README parity:** Run `test ! -L docs/README.rst && diff -u README.rst docs/README.rst` (must produce no output), and after staging confirm `git ls-files -s docs/README.rst` reports mode `100644` (it inspects the staged index).
-* **Static analysis and linting (Python 3.14):** Run `nox -s lint` (runs `ruff check --select I`, `ruff format --check`, `flake8`, and `scripts/check_compiler_safety.py`). Check trailing whitespace and trailing newlines on the new Markdown files with `git add -N docs/designs/ && git diff --check`.
-* **RST and packaging check (Python 3.14):** Run `nox -s lint_setup_py` (`setup.py check --restructuredtext --strict`). Optionally confirm no design files leak into an sdist (requires `build`, `setuptools`, and `wheel`): run `rm -rf dist && python3 -m build --sdist --no-isolation --outdir dist . && if tar -tzf dist/*.tar.gz | grep -iq designs; then exit 1; fi && rm -rf dist` (and remove any untracked `sqlalchemy_bigquery.egg-info/`).
-* **Sphinx HTML build (Python 3.11, `-W`):** Run `nox -s docs`, confirm zero warnings or errors, and run `find docs/_build/html -iname '*design*'` (must produce no output) *before* running `nox -s docfx`, which deletes `docs/_build`.
-* **DocFX build (Python 3.11):** Run `nox -s docfx` and inspect its output manually for warnings (it omits `-W`), run `find docs/_build -iname '*design*'` (must produce no output), and confirm `docs/_build/html/docfx_yaml/toc.yml` contains no `designs` entry.
-* **Unit tests and coverage:** Because `noxfile.py` sets `error_on_missing_interpreters = True` with `ALL_PYTHON` (`3.10`–`3.15`), bare `nox -s unit` fails unless all six Python versions are installed; each `unit` run also passes `--cov-append --cov-report= --cov-fail-under=0`. Because `base.py` only adds a class docstring (no executable lines), rely on CI or verify locally with `rm -f .coverage && nox -s "unit-3.11(protobuf_implementation='upb')" "unit-3.14(protobuf_implementation='upb')" && nox -s cover` (`unit-3.14` alone can miss SQLAlchemy 1.4-gated branches such as `dbapi()`).
-* **PR branch spot-check:** Inspect GitHub rendering of the new Markdown files and Mermaid diagram on the PR branch, and confirm every relative link resolves.
-
-#### Post-Merge Check
-
-* Confirm the two absolute GitHub `main` URLs in `README.rst` (`CONTRIBUTING.rst` and `docs/designs`) resolve after merge.
-
-#### Commit Title Convention
-
-* Use `docs(sqlalchemy-bigquery): ...` (Conventional Commits) so release automation does not bump the package version. *Note:* Changing *any* file under `packages/sqlalchemy-bigquery/` triggers the monorepo `docs`, `lint`, and `unittest` workflows automatically (not `base.py` alone).
-
----
-
-*Drafted with EGM*
