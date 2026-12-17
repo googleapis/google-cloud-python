@@ -638,7 +638,7 @@ replacements:
       }
     count: 1
   - paths: [
-      packages/google-cloud-storage/testing/constraints-3.10.txt
+      packages/google-cloud-storage/testing/constraints-3.11.txt
     ]
     before: |
       google-api-core==2.28.0
@@ -664,7 +664,6 @@ replacements:
       google-crc32c==1.6.0
     count: 1
   - paths: [
-      packages/google-cloud-storage/testing/constraints-3.11.txt,
       packages/google-cloud-storage/testing/constraints-3.12.txt,
     ]
     before: |
@@ -682,7 +681,7 @@ replacements:
       google-crc32c
       protobuf
       opentelemetry-api
-    count: 2
+    count: 1
   - paths: [
       packages/google-cloud-storage/testing/constraints-3.13.txt,
       packages/google-cloud-storage/testing/constraints-3.14.txt,
