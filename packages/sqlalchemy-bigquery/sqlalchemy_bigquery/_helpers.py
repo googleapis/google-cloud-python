@@ -9,7 +9,8 @@ import copy
 import functools
 import json
 import re
-from collections.abc import Mapping
+import warnings
+from collections.abc import Iterable, Mapping
 from typing import Any, Optional
 
 import google.auth
@@ -74,6 +75,35 @@ def _normalize_client_options(
     )
 
 
+def _normalize_scopes(scopes: Iterable[str] | None) -> tuple[str, ...]:
+    """Normalize ``scopes`` to a tuple of OAuth scope strings.
+
+    Args:
+        scopes: Optional iterable of OAuth scope strings. If ``None``,
+            defaults to :data:`SCOPES`.
+
+    Returns:
+        A tuple of OAuth scope strings to attach to credentials.
+
+    Raises:
+        TypeError: If ``scopes`` is a ``str``, ``bytes``, or not iterable.
+    """
+    if scopes is None:
+        warnings.warn(
+            "Pass scopes explicitly to restrict permissions; the default scopes "
+            "will be narrowed in a future major release.",
+            FutureWarning,
+            stacklevel=3,
+        )
+        return SCOPES
+    if isinstance(scopes, (str, bytes)) or not isinstance(scopes, Iterable):
+        raise TypeError(
+            "scopes must be an iterable of strings or None; "
+            f"got {type(scopes).__name__}"
+        )
+    return tuple(scopes)
+
+
 def create_bigquery_client(
     credentials_info: Optional[dict] = None,
     credentials_path: Optional[str] = None,
@@ -83,6 +113,7 @@ def create_bigquery_client(
     project_id: Optional[str] = None,
     user_agent: Optional[google.api_core.client_info.ClientInfo] = None,
     client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+    scopes: Iterable[str] | None = None,
 ) -> google.cloud.bigquery.Client:
     """Construct a BigQuery client object.
 
@@ -106,8 +137,13 @@ def create_bigquery_client(
             Client options (such as ``universe_domain`` or ``api_endpoint``)
             forwarded to ``google.cloud.bigquery.Client``. If ``None``, default
             client options are used.
+        scopes (Iterable[str] | None):
+            Optional OAuth scopes to attach to credentials. If ``None``,
+            defaults to :data:`SCOPES` (which includes BigQuery, cloud-platform,
+            and Drive scopes for external tables).
     """
 
+    effective_scopes = _normalize_scopes(scopes)
     default_project = None
 
     if credentials_base64:
@@ -117,16 +153,16 @@ def create_bigquery_client(
         credentials = service_account.Credentials.from_service_account_file(
             credentials_path
         )
-        credentials = credentials.with_scopes(SCOPES)
+        credentials = credentials.with_scopes(effective_scopes)
         default_project = credentials.project_id
     elif credentials_info:
         credentials = service_account.Credentials.from_service_account_info(
             credentials_info
         )
-        credentials = credentials.with_scopes(SCOPES)
+        credentials = credentials.with_scopes(effective_scopes)
         default_project = credentials.project_id
     else:
-        credentials, default_project = google.auth.default(scopes=SCOPES)
+        credentials, default_project = google.auth.default(scopes=effective_scopes)
 
     if project_id is None:
         project_id = default_project
