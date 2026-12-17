@@ -160,6 +160,7 @@ class _LoggingAPI(object):
             labels=labels,
             entries=log_entry_pbs,
             partial_success=partial_success,
+            dry_run=dry_run,
         )
         self._gapic_api.write_log_entries(request=request)
 
