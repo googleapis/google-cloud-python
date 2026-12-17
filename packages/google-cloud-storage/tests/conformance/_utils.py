@@ -2,7 +2,6 @@ import os
 import subprocess
 import time
 import traceback
-from typing import Optional, Tuple
 
 import requests
 
@@ -47,12 +46,12 @@ def stop_testbench(container_name: str) -> None:
 def start_testbench(
     container_name: str,
     host_http_port: int,
-    host_grpc_port: Optional[int] = None,
+    host_grpc_port: int | None = None,
     image: str = DEFAULT_TESTBENCH_IMAGE,
     ready_timeout: float = 30.0,
     pull: bool = True,
-    docker_network: Optional[str] = None,
-) -> Tuple[str, Optional[str]]:
+    docker_network: str | None = None,
+) -> tuple[str, str | None]:
     """Pull and start storage-testbench, returning (http_endpoint, grpc_endpoint).
 
     When ``docker_network`` is provided or ``STORAGE_TESTBENCH_DOCKER_NETWORK``
