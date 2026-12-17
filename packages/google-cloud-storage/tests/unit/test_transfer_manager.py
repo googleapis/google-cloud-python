@@ -1775,10 +1775,10 @@ def test_download_many_to_path_toctou_window_b_leaf_symlink_thread(
 @pytest.mark.parametrize(
     "skip_if_exists,create_directories,target_inside,dangling",
     [
-        (False, True, False, False),  # Case C01
-        (False, False, False, True),  # Case C02 (dangling)
-        (True, True, False, False),  # Case C03
-        (True, False, True, False),  # Case C04 (inside)
+        (False, True, False, False),  # Case C01 (go/py-sdk-tt-cases)
+        (False, False, False, True),  # Case C02 (dangling, go/py-sdk-tt-cases)
+        (True, True, False, False),  # Case C03 (go/py-sdk-tt-cases)
+        (True, False, True, False),  # Case C04 (inside, go/py-sdk-tt-cases)
     ],
 )
 def test_download_many_to_path_toctou_window_b_leaf_symlink_process(

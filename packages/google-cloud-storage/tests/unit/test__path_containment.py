@@ -117,6 +117,8 @@ def test_skip_sentinels_picklable():
 
 
 def test_is_unsafe_reparse_point_tags():
+    """Case C11 (go/py-sdk-tt-cases)."""
+
     def _fake_stat(mode, tag=0):
         return types.SimpleNamespace(st_mode=mode, st_reparse_tag=tag)
 
@@ -170,6 +172,7 @@ def test_makedirs_and_open_happy_path(tmp_path, containment_mode):
 
 
 def test_open_and_makedirs_with_relative_root(tmp_path, monkeypatch, containment_mode):
+    """Case C16 (go/py-sdk-tt-cases)."""
     real_tmp = os.path.realpath(str(tmp_path))
     monkeypatch.chdir(real_tmp)
     os.mkdir("rel_dest")
@@ -193,6 +196,7 @@ def test_open_overwrites_existing_when_not_exclusive(tmp_path, containment_mode)
 
 
 def test_makedirs_rejects_intermediate_dir_link(tmp_path, containment_mode):
+    """Cases C01, C11 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     outside = tmp_path / "outside"
     root.mkdir()
@@ -211,6 +215,7 @@ def test_makedirs_rejects_intermediate_dir_link(tmp_path, containment_mode):
 def test_open_rejects_intermediate_dir_link_outside_and_inside(
     tmp_path, containment_mode
 ):
+    """Cases C01, C02, C06, C11 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     outside = tmp_path / "outside"
     inside_real = root / "real"
@@ -240,6 +245,7 @@ def test_open_rejects_intermediate_dir_link_outside_and_inside(
 def test_open_rejects_leaf_symlink(
     tmp_path, containment_mode, exclusive, dangling, target_inside
 ):
+    """Cases C01, C02, C03, C04, C06, C07 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     outside = tmp_path / "outside"
     root.mkdir()
@@ -265,6 +271,7 @@ def test_open_rejects_leaf_symlink(
 def test_open_exclusive_existing_regular_file_raises_file_exists(
     tmp_path, containment_mode
 ):
+    """Case C05 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     root.mkdir()
     target = root / "existing.txt"
@@ -280,6 +287,7 @@ def test_open_exclusive_existing_regular_file_raises_file_exists(
 def test_open_existing_directory_at_leaf_preserves_os_error(
     tmp_path, containment_mode, exclusive
 ):
+    """Case C13 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     root.mkdir()
     leaf_dir = root / "folder"
@@ -327,6 +335,7 @@ def test_open_intermediate_regular_file_raises_not_a_directory(
 
 
 def test_root_identity_swap_detected(tmp_path, containment_mode):
+    """Case C08 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     other = tmp_path / "other"
     root.mkdir()
@@ -346,6 +355,7 @@ def test_root_identity_swap_detected(tmp_path, containment_mode):
 
 
 def test_root_replaced_with_dir_link_detected(tmp_path, containment_mode):
+    """Case C08 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     outside = tmp_path / "outside"
     root.mkdir()
@@ -367,6 +377,7 @@ def test_root_replaced_with_dir_link_detected(tmp_path, containment_mode):
 def test_root_ancestor_dir_link_detected_even_without_root_id(
     tmp_path, containment_mode
 ):
+    """Case C08 (go/py-sdk-tt-cases)."""
     outside = tmp_path / "outside"
     (outside / "dest").mkdir(parents=True)
     parent_link = tmp_path / "parent_link"
@@ -387,6 +398,7 @@ def test_root_ancestor_dir_link_detected_even_without_root_id(
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFOs only")
 @pytest.mark.parametrize("exclusive", [False, True])
 def test_open_rejects_fifo_without_blocking(tmp_path, containment_mode, exclusive):
+    """Case C09 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     root.mkdir()
     fifo = root / "pipe"
@@ -400,6 +412,7 @@ def test_open_rejects_fifo_without_blocking(tmp_path, containment_mode, exclusiv
 def test_readonly_parent_dir_preserves_permission_error_and_allows_existing_subdir(
     tmp_path, containment_mode
 ):
+    """Case C12 (go/py-sdk-tt-cases)."""
     if hasattr(os, "geteuid") and os.geteuid() == 0:  # pragma: NO COVER
         pytest.skip("root bypasses chmod 0555")
 
@@ -426,6 +439,7 @@ def test_readonly_parent_dir_preserves_permission_error_and_allows_existing_subd
 
 
 def test_contained_file_remove_deletes_only_matching_inode(tmp_path, containment_mode):
+    """Case C10 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     outside = tmp_path / "outside"
     root.mkdir()
@@ -459,6 +473,7 @@ def test_contained_file_remove_deletes_only_matching_inode(tmp_path, containment
 def test_contained_file_set_mtime_does_not_touch_swapped_symlink(
     tmp_path, containment_mode
 ):
+    """Case C10 (go/py-sdk-tt-cases)."""
     root = tmp_path / "dest"
     outside = tmp_path / "outside"
     root.mkdir()

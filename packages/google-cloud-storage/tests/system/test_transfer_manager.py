@@ -897,13 +897,13 @@ def test_download_many_to_path_toctou_window_b_dir_symlink(
 @pytest.mark.parametrize(
     "skip_if_exists,create_directories,target_inside,dangling",
     [
-        (False, True, False, False),  # Case C01 (existing outside)
-        (False, True, False, True),  # Case C01 (dangling outside)
-        (False, False, False, False),  # Case C02 (existing outside)
-        (True, True, False, False),  # Case C03 (existing outside)
-        (True, True, False, True),  # Case C03 (dangling outside)
-        (True, False, True, False),  # Case C04 (existing inside)
-        (True, False, True, True),  # Case C04 (dangling inside)
+        (False, True, False, False),  # Case C01 (existing outside, go/py-sdk-tt-cases)
+        (False, True, False, True),  # Case C01 (dangling outside, go/py-sdk-tt-cases)
+        (False, False, False, False),  # Case C02 (existing outside, go/py-sdk-tt-cases)
+        (True, True, False, False),  # Case C03 (existing outside, go/py-sdk-tt-cases)
+        (True, True, False, True),  # Case C03 (dangling outside, go/py-sdk-tt-cases)
+        (True, False, True, False),  # Case C04 (existing inside, go/py-sdk-tt-cases)
+        (True, False, True, True),  # Case C04 (dangling inside, go/py-sdk-tt-cases)
     ],
 )
 def test_download_many_to_path_toctou_window_b_leaf_symlink(
