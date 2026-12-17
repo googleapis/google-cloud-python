@@ -256,7 +256,7 @@ Connection API represents a wrap-around for Python Spanner API, written in accor
    connection = connect("instance-id", "database-id")
    connection.autocommit = True
 
-   cursor = connection.cursor()   
+   cursor = connection.cursor()
    cursor.execute("SELECT * FROM table_name")
 
    result = cursor.fetchall()
