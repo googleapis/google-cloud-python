@@ -23,8 +23,9 @@ from unittest import mock
 import pytest
 import sqlalchemy
 
-from sqlalchemy_bigquery import _helpers
+from sqlalchemy_bigquery import _helpers, base
 
+from . import fauxdbi
 from .conftest import sqlalchemy_2_0_or_higher, sqlalchemy_before_2_0
 
 
@@ -299,3 +300,43 @@ def test_url_credentials_used_when_keyword_credentials_are_empty(
     assert engine.dialect.credentials_base64 == "dXJsLWtleQ=="
     assert call_kwargs["credentials_path"] == "/url/key.json"
     assert call_kwargs["credentials_base64"] == "dXJsLWtleQ=="
+
+
+@pytest.mark.parametrize(
+    "engine_kwargs",
+    [
+        pytest.param({}, id="missing-connect-args"),
+        pytest.param({"connect_args": {"client": None}}, id="client-is-none"),
+        pytest.param(
+            {"credentials_info": {"type": "service_account"}},
+            id="with-keyword-credentials",
+        ),
+    ],
+)
+def test_user_supplied_client_without_client_raises_on_connect(
+    monkeypatch, engine_kwargs
+):
+    mock_dbapi_connect = mock.MagicMock()
+    monkeypatch.setattr(base.dbapi, "connect", mock_dbapi_connect)
+    engine = sqlalchemy.create_engine(
+        "bigquery://myproject/mydataset?user_supplied_client=true",
+        **engine_kwargs,
+    )
+
+    with pytest.raises(ValueError, match="user_supplied_client=True"):
+        engine.connect()
+
+    mock_dbapi_connect.assert_not_called()
+
+
+def test_user_supplied_client_with_connect_args_client_connects(faux_conn):
+    custom_client = fauxdbi.FauxClient(project_id="custom-project")
+    engine = sqlalchemy.create_engine(
+        "bigquery://myproject/mydataset?user_supplied_client=true",
+        connect_args={"client": custom_client},
+    )
+
+    with engine.connect() as conn:
+        actual_client = conn.connection._client
+
+    assert actual_client is custom_client
