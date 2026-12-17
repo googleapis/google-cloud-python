@@ -12,38 +12,34 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import json
 import os
 import shutil
 import socket
 import ssl
 import subprocess
-import sys
 import tempfile
-import textwrap
 import time
 from pathlib import Path
 
 import grpc
 import pytest
+import requests
 from google import showcase
-from packaging.version import Version
+from google.auth import credentials as ga_credentials
+from google.showcase import EchoClient
+from google.showcase_v1beta1.services.echo.transports import EchoRestInterceptor
+from packaging.version import InvalidVersion, Version
 
-_OPENSSL_MLKEM1024_CONF = textwrap.dedent(
-    """\
-    openssl_conf = openssl_init
+_MIN_MLKEM1024_SHOWCASE_VERSION = Version("0.45.0")
 
-    [openssl_init]
-    ssl_conf = ssl_module
 
-    [ssl_module]
-    system_default = tls_system_default
+class _EchoRestMetadataInterceptor(EchoRestInterceptor):
+    def __init__(self):
+        self.response_metadata = []
 
-    [tls_system_default]
-    Groups = MLKEM1024
-    """
-)
-_MLKEM1024_PROBE_SCRIPT = Path(__file__).resolve().with_name("_pqc_mlkem1024_probe.py")
+    def post_echo_with_metadata(self, response, metadata):
+        self.response_metadata = list(metadata)
+        return response, metadata
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -98,8 +94,19 @@ def _ca_cert_ready(ca_cert_path):
         return False
 
 
+def _openssl_conf_enables_mlkem1024():
+    """Returns True if OPENSSL_CONF points to a config that opts into MLKEM1024."""
+    conf_path = os.environ.get("OPENSSL_CONF")
+    if not conf_path:
+        return False
+    try:
+        return "MLKEM1024" in Path(conf_path).read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
 def _resolve_showcase_binary():
-    """Locates a gapic-showcase binary supporting --tls-groups (v0.45.0+)."""
+    """Locates a gapic-showcase >= 0.45.0 binary (required for ML-KEM-1024 / 0x0202)."""
     candidates = []
     path_bin = shutil.which("gapic-showcase")
     if path_bin:
@@ -112,14 +119,17 @@ def _resolve_showcase_binary():
     for candidate in candidates:
         try:
             result = subprocess.run(
-                [candidate, "run", "--help"],
+                [candidate, "--version"],
                 capture_output=True,
                 text=True,
                 timeout=5,
             )
-            if "--tls-groups" in result.stdout or "--tls-groups" in result.stderr:
+            if (
+                result.returncode == 0
+                and Version(result.stdout.strip()) >= _MIN_MLKEM1024_SHOWCASE_VERSION
+            ):
                 return candidate
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError, InvalidVersion):
             continue
 
     return None
@@ -199,35 +209,19 @@ def mlkem1024_showcase_server(require_tls):
                     proc.wait(timeout=5)
 
 
-def _run_rest_mlkem1024_probe(host, ca_cert_path, openssl_conf_path=None):
-    """Runs _pqc_mlkem1024_probe.py in a fresh subprocess so OpenSSL loads OPENSSL_CONF."""
-    env = os.environ.copy()
-    # requests prioritizes REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE over session.verify,
-    # and local proxies break direct TLS connections to localhost.
-    for var in (
-        "REQUESTS_CA_BUNDLE",
-        "CURL_CA_BUNDLE",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "ALL_PROXY",
-        "http_proxy",
-        "https_proxy",
-        "all_proxy",
-    ):
-        env.pop(var, None)
-    env["NO_PROXY"] = "localhost,127.0.0.1"
-    if openssl_conf_path is not None:
-        env["OPENSSL_CONF"] = str(openssl_conf_path)
-    else:
-        env.pop("OPENSSL_CONF", None)
-
-    return subprocess.run(
-        [sys.executable, str(_MLKEM1024_PROBE_SCRIPT), host, ca_cert_path],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
+def _build_mlkem1024_rest_client(host, ca_cert_path):
+    """Builds a REST EchoClient trusting only the isolated Showcase Auto-TLS CA."""
+    interceptor = _EchoRestMetadataInterceptor()
+    transport_cls = EchoClient.get_transport_class("rest")
+    transport = transport_cls(
+        credentials=ga_credentials.AnonymousCredentials(),
+        host=host,
+        url_scheme="https",
+        interceptor=interceptor,
     )
+    transport._session.trust_env = False
+    transport._session.verify = ca_cert_path
+    return EchoClient(transport=transport), interceptor
 
 
 def test_pqc_grpc(intercepted_echo_grpc):
@@ -286,50 +280,55 @@ async def test_pqc_grpc_async(intercepted_echo_grpc_async):
     ssl.OPENSSL_VERSION_INFO < (3, 5, 0),
     reason=f"ML-KEM-1024 requires OpenSSL >= 3.5.0 (current: {ssl.OPENSSL_VERSION})",
 )
+@pytest.mark.skipif(
+    _openssl_conf_enables_mlkem1024(),
+    reason="Requires default OpenSSL config without MLKEM1024 opt-in.",
+)
 def test_pqc_rest_mlkem1024_default_rejected(mlkem1024_showcase_server):
     """Verifies an unconfigured REST client fails handshake against a 0x0202-only server."""
     host, ca_cert_path = mlkem1024_showcase_server
-    result = _run_rest_mlkem1024_probe(host, ca_cert_path, openssl_conf_path=None)
+    client, _ = _build_mlkem1024_rest_client(host, ca_cert_path)
 
-    assert result.returncode != 0, (
-        "Expected unconfigured default REST client to fail TLS handshake against "
-        f"ML-KEM-1024-only server, but it succeeded: {result.stdout}"
-    )
-    stderr_lower = result.stderr.lower()
-    assert "certificate_verify_failed" not in stderr_lower, (
-        f"Expected TLS handshake failure (not cert verification error), got: {result.stderr}"
+    with pytest.raises(requests.exceptions.SSLError) as exc_info:
+        client.echo(
+            request=showcase.EchoRequest(content="Verify ML-KEM-1024 rejection.")
+        )
+
+    err_lower = str(exc_info.value).lower()
+    assert "certificate_verify_failed" not in err_lower, (
+        f"Expected TLS handshake failure (not cert verification error), got: {exc_info.value}"
     )
     assert (
-        "handshake failure" in stderr_lower
-        or "alert" in stderr_lower
-        or "illegal parameter" in stderr_lower
-    ), f"Expected TLS handshake failure in stderr, got: {result.stderr}"
+        "handshake failure" in err_lower
+        or "alert" in err_lower
+        or "illegal parameter" in err_lower
+    ), f"Expected TLS handshake failure, got: {exc_info.value}"
 
 
 @pytest.mark.skipif(
     ssl.OPENSSL_VERSION_INFO < (3, 5, 0),
     reason=f"ML-KEM-1024 requires OpenSSL >= 3.5.0 (current: {ssl.OPENSSL_VERSION})",
 )
-def test_pqc_rest_mlkem1024_opt_in(mlkem1024_showcase_server, tmp_path):
+@pytest.mark.skipif(
+    not _openssl_conf_enables_mlkem1024(),
+    reason="Requires OPENSSL_CONF enabling MLKEM1024 (run via nox -s showcase_pqc).",
+)
+def test_pqc_rest_mlkem1024_opt_in(mlkem1024_showcase_server):
     """Verifies REST client negotiates ML-KEM-1024 (0x0202) when opted in via OPENSSL_CONF."""
     host, ca_cert_path = mlkem1024_showcase_server
-    openssl_conf = tmp_path / "openssl_mlkem1024.cnf"
-    openssl_conf.write_text(_OPENSSL_MLKEM1024_CONF, encoding="utf-8")
+    client, interceptor = _build_mlkem1024_rest_client(host, ca_cert_path)
 
-    result = _run_rest_mlkem1024_probe(
-        host, ca_cert_path, openssl_conf_path=openssl_conf
+    response = client.echo(
+        request=showcase.EchoRequest(content="Verify ML-KEM-1024 connection.")
     )
-    assert result.returncode == 0, (
-        f"ML-KEM-1024 REST opt-in probe failed (rc={result.returncode}):\n"
-        f"stdout: {result.stdout}\nstderr: {result.stderr}"
-    )
+    assert response.content == "Verify ML-KEM-1024 connection."
 
-    payload = json.loads(result.stdout)
-    assert payload["content"] == "Verify ML-KEM-1024 connection."
-    assert payload["x-showcase-tls-group"] == "MLKEM1024", (
-        f"Expected negotiated TLS group MLKEM1024, got: {payload['x-showcase-tls-group']}"
+    headers = {key.lower(): value for key, value in interceptor.response_metadata}
+    negotiated_group = headers.get("x-showcase-tls-group")
+    supported_groups = headers.get("x-showcase-tls-client-supported-groups") or ""
+    assert negotiated_group == "MLKEM1024", (
+        f"Expected negotiated TLS group MLKEM1024, got: {negotiated_group}"
     )
-    supported_groups = payload["x-showcase-tls-client-supported-groups"] or ""
     assert "MLKEM1024" in supported_groups, (
         f"Expected MLKEM1024 in client supported groups, got: {supported_groups}"
     )
