@@ -1458,3 +1458,637 @@ def test__ChecksummingSparseFileWrapper():
         wrapper.write(b"ijklmnop")
         assert wrapper.crc == google_crc32c.value(b"abcdefghijklmnop")
         handle.write.assert_called_with(b"ijklmnop")
+
+
+class _PickleableDownloadBlob(Blob):
+    """Top-level picklable Blob subclass for THREAD and PROCESS containment tests."""
+
+    def __init__(
+        self,
+        payload=b"downloaded-bytes",
+        *,
+        error=None,
+        updated=None,
+        on_write_callback=None,
+    ):
+        self._payload = payload
+        self._error = error
+        self._test_updated = updated
+        self._on_write_callback = on_write_callback
+
+    @property
+    def updated(self):
+        return self._test_updated
+
+    def _prep_and_do_download(self, file_obj, *args, **kwargs):
+        file_obj.write(self._payload)
+        if self._on_write_callback is not None:
+            self._on_write_callback()
+        if self._error is not None:
+            raise self._error
+
+
+class _StubBucket:
+    def __init__(self, blob_factory):
+        self._blob_factory = blob_factory
+
+    def blob(self, name):
+        return self._blob_factory(name)
+
+
+def _create_dir_link(target, link_path):
+    """Create a directory symlink (or unprivileged NTFS junction on Windows)."""
+    target_str, link_str = str(target), str(link_path)
+    if os.name == "nt":
+        try:
+            os.symlink(target_str, link_str, target_is_directory=True)
+            return
+        except OSError:
+            import subprocess
+
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", link_str, target_str],
+                check=True,
+                capture_output=True,
+            )
+            return
+    os.symlink(target_str, link_str)
+
+
+def _remove_link(link_path):
+    """Remove a symlink or Windows NTFS junction without touching its target."""
+    link_str = str(link_path)
+    if not os.path.lexists(link_str):
+        return
+    if os.name == "nt":
+        try:
+            os.rmdir(link_str)
+            return
+        except OSError:
+            pass
+    try:
+        os.unlink(link_str)
+    except OSError:
+        pass
+
+
+def _create_file_symlink_or_skip(target, link_path):
+    try:
+        os.symlink(str(target), str(link_path))
+    except OSError as err:
+        if os.name == "nt" and getattr(err, "winerror", None) == 1314:
+            pytest.skip("Windows file symlink privilege not held")
+        raise
+
+
+@pytest.mark.parametrize("skip_if_exists", [False, True])
+def test_download_many_to_path_toctou_window_a_makedirs_symlink(
+    tmp_path, skip_if_exists
+):
+    import warnings
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    sub_link = dest / "sub"
+
+    real_resolve = transfer_manager._resolve_path
+
+    def plant_symlink_after_resolve(target_dir, blob_path):
+        resolved = real_resolve(target_dir, blob_path)
+        if not os.path.lexists(str(sub_link)):
+            _create_dir_link(outside, sub_link)
+        return resolved
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"PAYLOAD"))
+
+    try:
+        with (
+            mock.patch.object(
+                transfer_manager,
+                "_resolve_path",
+                side_effect=plant_symlink_after_resolve,
+            ),
+            warnings.catch_warnings(record=True) as w,
+        ):
+            warnings.simplefilter("always")
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["sub/nested/evil.txt"],
+                destination_directory=str(dest),
+                create_directories=True,
+                skip_if_exists=skip_if_exists,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+            )
+
+        assert len(results) == 1
+        assert isinstance(results[0], UserWarning)
+        assert "will **NOT** be downloaded" in str(results[0])
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        assert not (outside / "nested").exists()
+        assert not (outside / "nested" / "evil.txt").exists()
+    finally:
+        _remove_link(sub_link)
+
+
+@pytest.mark.parametrize("skip_if_exists", [False, True])
+@pytest.mark.parametrize("create_directories", [False, True])
+@pytest.mark.parametrize("raise_exception", [False, True])
+def test_download_many_to_path_toctou_window_b_intermediate_symlink_thread(
+    tmp_path, skip_if_exists, create_directories, raise_exception
+):
+    import shutil
+    import warnings
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    victim = outside / "file.txt"
+    victim.write_bytes(b"ORIGINAL")
+    sub = dest / "sub"
+
+    real_download_many = transfer_manager.download_many
+
+    def swap_dir_before_download_many(blob_file_pairs, *args, **kwargs):
+        if sub.exists():
+            shutil.rmtree(sub)
+        _create_dir_link(outside, sub)
+        return real_download_many(blob_file_pairs, *args, **kwargs)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"OVERWRITTEN"))
+
+    try:
+        with (
+            mock.patch.object(
+                transfer_manager,
+                "download_many",
+                side_effect=swap_dir_before_download_many,
+            ),
+            warnings.catch_warnings(record=True) as w,
+        ):
+            warnings.simplefilter("always")
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["sub/file.txt"],
+                destination_directory=str(dest),
+                create_directories=create_directories,
+                skip_if_exists=skip_if_exists,
+                raise_exception=raise_exception,
+                worker_type=transfer_manager.THREAD,
+            )
+
+        assert len(results) == 1
+        assert isinstance(results[0], UserWarning)
+        assert "will **NOT** be downloaded" in str(results[0])
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        assert victim.read_bytes() == b"ORIGINAL"
+    finally:
+        _remove_link(sub)
+
+
+@pytest.mark.parametrize(
+    "skip_if_exists,create_directories,raise_exception",
+    [
+        (False, True, False),
+        (False, False, True),
+        (True, True, True),
+        (True, False, False),
+    ],
+)
+def test_download_many_to_path_toctou_window_b_intermediate_symlink_process(
+    tmp_path, skip_if_exists, create_directories, raise_exception
+):
+    import shutil
+    import warnings
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    victim = outside / "file.txt"
+    victim.write_bytes(b"ORIGINAL")
+    sub = dest / "sub"
+
+    real_download_many = transfer_manager.download_many
+
+    def swap_dir_before_download_many(blob_file_pairs, *args, **kwargs):
+        if sub.exists():
+            shutil.rmtree(sub)
+        _create_dir_link(outside, sub)
+        return real_download_many(blob_file_pairs, *args, **kwargs)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"OVERWRITTEN"))
+
+    try:
+        with (
+            mock.patch.object(
+                transfer_manager,
+                "download_many",
+                side_effect=swap_dir_before_download_many,
+            ),
+            warnings.catch_warnings(record=True) as w,
+        ):
+            warnings.simplefilter("always")
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["sub/file.txt"],
+                destination_directory=str(dest),
+                create_directories=create_directories,
+                skip_if_exists=skip_if_exists,
+                raise_exception=raise_exception,
+                worker_type=transfer_manager.PROCESS,
+            )
+
+        assert len(results) == 1
+        assert isinstance(results[0], UserWarning)
+        assert "will **NOT** be downloaded" in str(results[0])
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        assert victim.read_bytes() == b"ORIGINAL"
+    finally:
+        _remove_link(sub)
+
+
+@pytest.mark.parametrize("skip_if_exists", [False, True])
+@pytest.mark.parametrize("create_directories", [False, True])
+@pytest.mark.parametrize("target_inside", [False, True])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_download_many_to_path_toctou_window_b_leaf_symlink_thread(
+    tmp_path, skip_if_exists, create_directories, target_inside, dangling
+):
+    import warnings
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+
+    base = dest if target_inside else outside
+    victim = base / "victim.txt"
+    if not dangling:
+        victim.write_bytes(b"ORIGINAL")
+
+    probe = tmp_path / "probe_link"
+    _create_file_symlink_or_skip(victim, probe)
+    _remove_link(probe)
+
+    real_download_many = transfer_manager.download_many
+
+    def plant_leaf_symlink(blob_file_pairs, *args, **kwargs):
+        os.symlink(str(victim), str(dest / "leaf.txt"))
+        return real_download_many(blob_file_pairs, *args, **kwargs)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"OVERWRITTEN"))
+
+    with (
+        mock.patch.object(
+            transfer_manager, "download_many", side_effect=plant_leaf_symlink
+        ),
+        warnings.catch_warnings(record=True) as w,
+    ):
+        warnings.simplefilter("always")
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["leaf.txt"],
+            destination_directory=str(dest),
+            create_directories=create_directories,
+            skip_if_exists=skip_if_exists,
+            raise_exception=True,
+            worker_type=transfer_manager.THREAD,
+        )
+
+    assert len(results) == 1
+    assert isinstance(results[0], UserWarning)
+    assert "will **NOT** be downloaded" in str(results[0])
+    assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+    if dangling:
+        assert not victim.exists()
+    else:
+        assert victim.read_bytes() == b"ORIGINAL"
+
+
+@pytest.mark.parametrize(
+    "skip_if_exists,create_directories,target_inside,dangling",
+    [
+        (False, True, False, False),  # Row 7
+        (False, False, False, True),  # Row 8 (dangling)
+        (True, True, False, False),  # Row 9
+        (True, False, True, False),  # Row 10 (inside)
+    ],
+)
+def test_download_many_to_path_toctou_window_b_leaf_symlink_process(
+    tmp_path, skip_if_exists, create_directories, target_inside, dangling
+):
+    import warnings
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+
+    base = dest if target_inside else outside
+    victim = base / "victim.txt"
+    if not dangling:
+        victim.write_bytes(b"ORIGINAL")
+
+    probe = tmp_path / "probe_link"
+    _create_file_symlink_or_skip(victim, probe)
+    _remove_link(probe)
+
+    real_download_many = transfer_manager.download_many
+
+    def plant_leaf_symlink(blob_file_pairs, *args, **kwargs):
+        os.symlink(str(victim), str(dest / "leaf.txt"))
+        return real_download_many(blob_file_pairs, *args, **kwargs)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"OVERWRITTEN"))
+
+    with (
+        mock.patch.object(
+            transfer_manager, "download_many", side_effect=plant_leaf_symlink
+        ),
+        warnings.catch_warnings(record=True) as w,
+    ):
+        warnings.simplefilter("always")
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["leaf.txt"],
+            destination_directory=str(dest),
+            create_directories=create_directories,
+            skip_if_exists=skip_if_exists,
+            raise_exception=True,
+            worker_type=transfer_manager.PROCESS,
+        )
+
+    assert len(results) == 1
+    assert isinstance(results[0], UserWarning)
+    assert "will **NOT** be downloaded" in str(results[0])
+    assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+    if dangling:
+        assert not victim.exists()
+    else:
+        assert victim.read_bytes() == b"ORIGINAL"
+
+
+def test_download_many_to_path_root_swap_on_iteration_zero_rejected(tmp_path):
+    """Pinning root before iteration 0 prevents swapping destination_directory mid-loop."""
+    import warnings
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+
+    real_resolve = transfer_manager._resolve_path
+    swapped = {"done": False}
+
+    def swap_root_during_first_resolve(target_dir, blob_path):
+        resolved = real_resolve(target_dir, blob_path)
+        if not swapped["done"]:
+            swapped["done"] = True
+            dest.rmdir()
+            _create_dir_link(outside, dest)
+        return resolved
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"PAYLOAD"))
+
+    try:
+        with (
+            mock.patch.object(
+                transfer_manager,
+                "_resolve_path",
+                side_effect=swap_root_during_first_resolve,
+            ),
+            warnings.catch_warnings(record=True) as w,
+        ):
+            warnings.simplefilter("always")
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["first.txt", "second.txt"],
+                destination_directory=str(dest),
+                create_directories=True,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+            )
+
+        assert len(results) == 2
+        assert all(isinstance(r, UserWarning) for r in results)
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        assert not (outside / "first.txt").exists()
+        assert not (outside / "second.txt").exists()
+    finally:
+        _remove_link(dest)
+
+
+@pytest.mark.parametrize(
+    "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
+)
+def test_download_many_to_path_toctou_skip_if_exists_regular_file_race(
+    tmp_path, worker_type
+):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    real_download_many = transfer_manager.download_many
+
+    def create_file_before_worker(blob_file_pairs, *args, **kwargs):
+        (dest / "race.txt").write_bytes(b"EXISTING-CONTENT")
+        return real_download_many(blob_file_pairs, *args, **kwargs)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"NEW-CONTENT"))
+
+    with mock.patch.object(
+        transfer_manager, "download_many", side_effect=create_file_before_worker
+    ):
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["race.txt"],
+            destination_directory=str(dest),
+            skip_if_exists=True,
+            raise_exception=True,
+            worker_type=worker_type,
+        )
+
+    assert len(results) == 1
+    assert isinstance(results[0], UserWarning)
+    assert (
+        str(results[0])
+        == "The blob race.txt is skipped because destination file already exists"
+    )
+    assert (dest / "race.txt").read_bytes() == b"EXISTING-CONTENT"
+
+
+@pytest.mark.parametrize("raise_exception", [False, True])
+def test_download_many_to_path_skip_if_exists_existing_directory_preserves_error(
+    tmp_path, raise_exception
+):
+    dest = tmp_path / "dest"
+    (dest / "existing_dir").mkdir(parents=True)
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"DATA"))
+    expected_err = PermissionError if os.name == "nt" else IsADirectoryError
+
+    if raise_exception:
+        with pytest.raises(expected_err):
+            transfer_manager.download_many_to_path(
+                bucket,
+                ["existing_dir"],
+                destination_directory=str(dest),
+                skip_if_exists=True,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+            )
+    else:
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["existing_dir"],
+            destination_directory=str(dest),
+            skip_if_exists=True,
+            raise_exception=False,
+            worker_type=transfer_manager.THREAD,
+        )
+        assert len(results) == 1
+        assert isinstance(results[0], expected_err)
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows prevents unlinking an open file handle (WinError 32)",
+)
+@pytest.mark.parametrize(
+    "exc_cls",
+    [DataCorruption, exceptions.NotFound],
+)
+def test_download_many_to_path_post_open_cleanup_safe_against_symlink_swap(
+    tmp_path, exc_cls
+):
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_bytes(b"DO-NOT-DELETE")
+
+    target = dest / "corrupt.txt"
+
+    def swap_to_symlink():
+        target.unlink()
+        os.symlink(str(victim), str(target))
+
+    err = (
+        DataCorruption(None, "checksum mismatch")
+        if exc_cls is DataCorruption
+        else exceptions.NotFound("missing")
+    )
+    bucket = _StubBucket(
+        lambda name: _PickleableDownloadBlob(
+            b"PARTIAL", error=err, on_write_callback=swap_to_symlink
+        )
+    )
+
+    results = transfer_manager.download_many_to_path(
+        bucket,
+        ["corrupt.txt"],
+        destination_directory=str(dest),
+        raise_exception=False,
+        worker_type=transfer_manager.THREAD,
+    )
+    assert len(results) == 1
+    assert isinstance(results[0], exc_cls)
+    assert victim.exists()
+    assert victim.read_bytes() == b"DO-NOT-DELETE"
+
+
+def test_download_many_to_path_mtime_preserved_and_safe_against_swap(tmp_path):
+    import datetime
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_bytes(b"KEEP")
+    orig_mtime = victim.stat().st_mtime
+
+    updated = datetime.datetime(2024, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
+
+    # Normal download sets mtime to blob.updated.
+    normal_bucket = _StubBucket(
+        lambda name: _PickleableDownloadBlob(b"OK", updated=updated)
+    )
+    results = transfer_manager.download_many_to_path(
+        normal_bucket,
+        ["ok.txt"],
+        destination_directory=str(dest),
+        worker_type=transfer_manager.THREAD,
+    )
+    assert results == [None]
+    assert int((dest / "ok.txt").stat().st_mtime) == int(updated.timestamp())
+
+    if os.name == "nt":
+        # Windows prevents unlinking an open file handle (WinError 32);
+        # post-close swap verification is covered in test__path_containment.py.
+        return
+
+    # If attacker swaps leaf during download, outside victim mtime is untouched.
+    swapped = dest / "swapped.txt"
+
+    def swap_to_symlink():
+        swapped.unlink()
+        os.symlink(str(victim), str(swapped))
+
+    swap_bucket = _StubBucket(
+        lambda name: _PickleableDownloadBlob(
+            b"OK", updated=updated, on_write_callback=swap_to_symlink
+        )
+    )
+    results = transfer_manager.download_many_to_path(
+        swap_bucket,
+        ["swapped.txt"],
+        destination_directory=str(dest),
+        worker_type=transfer_manager.THREAD,
+    )
+    assert results == [None]
+    assert victim.stat().st_mtime == orig_mtime
+
+
+def test_download_many_to_path_symlink_loop_skipped_with_warning(tmp_path):
+    import warnings
+
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    _create_file_symlink_or_skip(dest / "b", dest / "a")
+    _create_file_symlink_or_skip(dest / "a", dest / "b")
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"DATA"))
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["a/file.txt"],
+            destination_directory=str(dest),
+            raise_exception=True,
+            worker_type=transfer_manager.THREAD,
+        )
+
+    assert len(results) == 1
+    assert isinstance(results[0], UserWarning)
+    assert "will **NOT** be downloaded" in str(results[0])
+    assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+
+
+def test_download_many_to_path_creates_nonexistent_destination_root(tmp_path):
+    dest = tmp_path / "brand_new_root"
+    assert not dest.exists()
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"HELLO"))
+
+    results = transfer_manager.download_many_to_path(
+        bucket,
+        ["sub/file.txt"],
+        destination_directory=str(dest),
+        create_directories=True,
+        worker_type=transfer_manager.THREAD,
+    )
+    assert results == [None]
+    assert (dest / "sub" / "file.txt").read_bytes() == b"HELLO"

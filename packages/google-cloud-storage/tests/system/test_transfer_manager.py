@@ -694,3 +694,343 @@ def test_upload_chunks_concurrently_with_quoted_blob_names(
             source_contents = sf.read()
             temp_contents = tmp.read()
             assert source_contents == temp_contents
+
+
+def _create_dir_link(target, link_path):
+    """Create a directory symlink (or unprivileged NTFS junction on Windows)."""
+    if os.name == "nt":
+        try:
+            os.symlink(target, link_path, target_is_directory=True)
+            return
+        except OSError:
+            import subprocess
+
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", link_path, target],
+                check=True,
+                capture_output=True,
+            )
+            return
+    os.symlink(target, link_path)
+
+
+def _remove_dir_link(link_path):
+    """Remove a directory symlink or Windows NTFS junction without touching its target."""
+    if not os.path.lexists(link_path):
+        return
+    if os.name == "nt":
+        try:
+            os.rmdir(link_path)
+            return
+        except OSError:
+            pass
+    try:
+        os.unlink(link_path)
+    except OSError:
+        pass
+
+
+def _create_file_symlink_or_skip(target, link_path):
+    try:
+        os.symlink(target, link_path)
+    except OSError as err:
+        if os.name == "nt" and getattr(err, "winerror", None) == 1314:
+            pytest.skip("Windows file symlink privilege not held")
+        raise
+
+
+def _upload_toctou_fixtures(shared_bucket, file_data, blobs_to_delete, blob_names):
+    import uuid
+
+    prefix = f"toctou_{uuid.uuid4().hex}/"
+    pairs = [
+        (file_data["simple"]["path"], shared_bucket.blob(prefix + name))
+        for name in blob_names
+    ]
+    upload_results = transfer_manager.upload_many(
+        pairs,
+        worker_type=transfer_manager.THREAD,
+        deadline=DEADLINE,
+        raise_exception=True,
+    )
+    assert upload_results == [None] * len(blob_names)
+    for _, blob in pairs:
+        blobs_to_delete.append(blob)
+    return prefix
+
+
+def test_download_many_to_path_toctou_window_a_dir_symlink(
+    shared_bucket, file_data, blobs_to_delete
+):
+    import warnings
+    from unittest import mock
+
+    blob_names = ["sub/nested/evil.txt", "good.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        dest = os.path.join(root_tmp, "dest")
+        outside = os.path.join(root_tmp, "outside")
+        os.makedirs(dest)
+        os.makedirs(outside)
+
+        sub_link = os.path.join(dest, "sub")
+        real_resolve = transfer_manager._resolve_path
+
+        def plant_dir_link_after_resolve(target_dir, blob_path):
+            resolved = real_resolve(target_dir, blob_path)
+            if blob_path == "sub/nested/evil.txt" and not os.path.lexists(sub_link):
+                _create_dir_link(outside, sub_link)
+            return resolved
+
+        try:
+            with (
+                mock.patch.object(
+                    transfer_manager,
+                    "_resolve_path",
+                    side_effect=plant_dir_link_after_resolve,
+                ),
+                warnings.catch_warnings(record=True) as w,
+            ):
+                warnings.simplefilter("always")
+                results = transfer_manager.download_many_to_path(
+                    shared_bucket,
+                    blob_names,
+                    destination_directory=dest,
+                    blob_name_prefix=prefix,
+                    create_directories=True,
+                    raise_exception=True,
+                    worker_type=transfer_manager.THREAD,
+                    deadline=DEADLINE,
+                )
+
+            assert len(results) == 2
+            assert isinstance(results[0], UserWarning)
+            assert "will **NOT** be downloaded" in str(results[0])
+            assert results[1] is None
+            assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+            assert not os.path.exists(os.path.join(outside, "nested"))
+            with open(os.path.join(dest, "good.txt"), "rb") as f:
+                assert f.read() == expected_bytes
+        finally:
+            _remove_dir_link(sub_link)
+
+
+@pytest.mark.parametrize(
+    "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
+)
+@pytest.mark.parametrize("raise_exception", [False, True])
+def test_download_many_to_path_toctou_window_b_dir_symlink(
+    shared_bucket, file_data, blobs_to_delete, worker_type, raise_exception
+):
+    import shutil
+    import warnings
+    from unittest import mock
+
+    blob_names = ["sub/evil.txt", "good.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        dest = os.path.join(root_tmp, "dest")
+        outside = os.path.join(root_tmp, "outside")
+        os.makedirs(dest)
+        os.makedirs(outside)
+        victim = os.path.join(outside, "evil.txt")
+        with open(victim, "wb") as f:
+            f.write(b"ORIGINAL-OUTSIDE")
+
+        sub = os.path.join(dest, "sub")
+        real_download_many = transfer_manager.download_many
+
+        def swap_subdir_before_workers(blob_file_pairs, *args, **kwargs):
+            if os.path.isdir(sub):
+                shutil.rmtree(sub)
+            _create_dir_link(outside, sub)
+            return real_download_many(blob_file_pairs, *args, **kwargs)
+
+        try:
+            with (
+                mock.patch.object(
+                    transfer_manager,
+                    "download_many",
+                    side_effect=swap_subdir_before_workers,
+                ),
+                warnings.catch_warnings(record=True) as w,
+            ):
+                warnings.simplefilter("always")
+                results = transfer_manager.download_many_to_path(
+                    shared_bucket,
+                    blob_names,
+                    destination_directory=dest,
+                    blob_name_prefix=prefix,
+                    create_directories=True,
+                    raise_exception=raise_exception,
+                    worker_type=worker_type,
+                    deadline=DEADLINE,
+                )
+
+            assert len(results) == 2
+            assert isinstance(results[0], UserWarning)
+            assert "will **NOT** be downloaded" in str(results[0])
+            assert results[1] is None
+            assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+            with open(victim, "rb") as f:
+                assert f.read() == b"ORIGINAL-OUTSIDE"
+            with open(os.path.join(dest, "good.txt"), "rb") as f:
+                assert f.read() == expected_bytes
+        finally:
+            _remove_dir_link(sub)
+
+
+@pytest.mark.parametrize(
+    "skip_if_exists,create_directories,target_inside,dangling",
+    [
+        (False, True, False, False),  # Sheet Row 7 (existing outside)
+        (False, True, False, True),  # Sheet Row 7 (dangling outside)
+        (False, False, False, False),  # Sheet Row 8 (existing outside)
+        (True, True, False, False),  # Sheet Row 9 (existing outside)
+        (True, True, False, True),  # Sheet Row 9 (dangling outside)
+        (True, False, True, False),  # Sheet Row 10 (existing inside)
+        (True, False, True, True),  # Sheet Row 10 (dangling inside)
+    ],
+)
+def test_download_many_to_path_toctou_window_b_leaf_symlink(
+    shared_bucket,
+    file_data,
+    blobs_to_delete,
+    skip_if_exists,
+    create_directories,
+    target_inside,
+    dangling,
+):
+    import warnings
+    from unittest import mock
+
+    # Verify file symlink capability before uploading fixtures to GCS so
+    # unprivileged Windows hosts skip cleanly without wasted RPCs.
+    with tempfile.TemporaryDirectory() as probe_tmp:
+        probe_target = os.path.join(probe_tmp, "target.txt")
+        with open(probe_target, "wb") as f:
+            f.write(b"x")
+        probe_link = os.path.join(probe_tmp, "probe_link")
+        _create_file_symlink_or_skip(probe_target, probe_link)
+        os.unlink(probe_link)
+
+    blob_names = ["leaf.txt", "good.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        dest = os.path.join(root_tmp, "dest")
+        outside = os.path.join(root_tmp, "outside")
+        os.makedirs(dest)
+        os.makedirs(outside)
+
+        base = dest if target_inside else outside
+        victim = os.path.join(base, "victim.txt")
+        if not dangling:
+            with open(victim, "wb") as f:
+                f.write(b"ORIGINAL-VICTIM")
+
+        real_download_many = transfer_manager.download_many
+
+        def plant_leaf_symlink(blob_file_pairs, *args, **kwargs):
+            os.symlink(victim, os.path.join(dest, "leaf.txt"))
+            return real_download_many(blob_file_pairs, *args, **kwargs)
+
+        with (
+            mock.patch.object(
+                transfer_manager, "download_many", side_effect=plant_leaf_symlink
+            ),
+            warnings.catch_warnings(record=True) as w,
+        ):
+            warnings.simplefilter("always")
+            results = transfer_manager.download_many_to_path(
+                shared_bucket,
+                blob_names,
+                destination_directory=dest,
+                blob_name_prefix=prefix,
+                create_directories=create_directories,
+                skip_if_exists=skip_if_exists,
+                raise_exception=True,
+                worker_type=transfer_manager.PROCESS,
+                deadline=DEADLINE,
+            )
+
+        assert len(results) == 2
+        assert isinstance(results[0], UserWarning)
+        assert "will **NOT** be downloaded" in str(results[0])
+        assert results[1] is None
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        if dangling:
+            assert not os.path.exists(victim)
+        else:
+            with open(victim, "rb") as f:
+                assert f.read() == b"ORIGINAL-VICTIM"
+        with open(os.path.join(dest, "good.txt"), "rb") as f:
+            assert f.read() == expected_bytes
+
+
+@pytest.mark.parametrize(
+    "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
+)
+def test_download_many_to_path_toctou_skip_if_exists_regular_file_race(
+    shared_bucket, file_data, blobs_to_delete, worker_type
+):
+    from unittest import mock
+
+    blob_names = ["race.txt", "good.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as dest:
+        real_download_many = transfer_manager.download_many
+
+        def create_file_before_workers(blob_file_pairs, *args, **kwargs):
+            with open(os.path.join(dest, "race.txt"), "wb") as f:
+                f.write(b"EXISTING-KEEP")
+            return real_download_many(blob_file_pairs, *args, **kwargs)
+
+        with mock.patch.object(
+            transfer_manager, "download_many", side_effect=create_file_before_workers
+        ):
+            results = transfer_manager.download_many_to_path(
+                shared_bucket,
+                blob_names,
+                destination_directory=dest,
+                blob_name_prefix=prefix,
+                skip_if_exists=True,
+                raise_exception=True,
+                worker_type=worker_type,
+                deadline=DEADLINE,
+            )
+
+        assert len(results) == 2
+        assert isinstance(results[0], UserWarning)
+        assert (
+            str(results[0])
+            == "The blob race.txt is skipped because destination file already exists"
+        )
+        assert results[1] is None
+        with open(os.path.join(dest, "race.txt"), "rb") as f:
+            assert f.read() == b"EXISTING-KEEP"
+        with open(os.path.join(dest, "good.txt"), "rb") as f:
+            assert f.read() == expected_bytes
