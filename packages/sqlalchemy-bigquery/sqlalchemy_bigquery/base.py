@@ -1423,6 +1423,7 @@ class BigQueryDialect(DefaultDialect):
         self.dataset_id = None
         self.list_tables_page_size = list_tables_page_size
         self.client_options = client_options
+        self._user_supplied_client = False
 
     @classmethod
     def dbapi(cls):
@@ -1497,6 +1498,7 @@ class BigQueryDialect(DefaultDialect):
         self.dataset_id = dataset_id
         self.billing_project_id = self.billing_project_id or self.project_id
 
+        self._user_supplied_client = user_supplied_client
         if user_supplied_client:
             # The user is expected to supply a client with
             # create_engine('...', connect_args={'client': bq_client})
@@ -1516,6 +1518,14 @@ class BigQueryDialect(DefaultDialect):
         self.billing_project_id = self.billing_project_id or client.project
         client.default_query_job_config = self.create_job_config(provided_job_config)
         return ([], {"client": client})
+
+    def connect(self, *cargs: Any, **cparams: Any) -> Any:
+        if self._user_supplied_client and cparams.get("client") is None:
+            raise ValueError(
+                "user_supplied_client=True requires passing a BigQuery client "
+                "via connect_args={'client': ...}."
+            )
+        return super().connect(*cargs, **cparams)
 
     @classmethod
     def engine_created(cls, engine):
