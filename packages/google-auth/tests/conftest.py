@@ -12,14 +12,39 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
 import os
 import sys
 from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import environment_vars
+from google.auth import _regional_access_boundary_utils, environment_vars
 from google.auth.transport import _mtls_helper
+
+INVALID_UNIVERSE_DOMAIN_MATCH = (
+    r"Universe domain must be a valid non-empty domain string\."
+)
+
+INVALID_NON_NONE_UNIVERSE_DOMAINS = [
+    pytest.param("", id="empty"),
+    pytest.param("   ", id="whitespace_only"),
+    pytest.param("example.com/path", id="contains_path"),
+]
+
+INVALID_UNIVERSE_DOMAINS = [
+    pytest.param(None, id="none"),
+    *INVALID_NON_NONE_UNIVERSE_DOMAINS,
+]
+
+
+def make_regional_access_boundary_data():
+    return _regional_access_boundary_utils._RegionalAccessBoundaryData(
+        encoded_locations="0xABC",
+        expiry=datetime.datetime(2030, 1, 1),
+        cooldown_expiry=None,
+        cooldown_duration=_regional_access_boundary_utils.DEFAULT_REGIONAL_ACCESS_BOUNDARY_COOLDOWN,
+    )
 
 
 def pytest_configure():
@@ -55,11 +80,16 @@ def clean_cert_config_env(monkeypatch, tmp_path):
         environment_vars.CLOUDSDK_CONTEXT_AWARE_CERTIFICATE_CONFIG_FILE_PATH,
         raising=False,
     )
+    monkeypatch.delenv(
+        environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+        raising=False,
+    )
     monkeypatch.setattr(
         _mtls_helper,
         "_GKE_CREDENTIAL_BUNDLE_PATH",
         str(tmp_path / "gke" / "credential" / "bundle" / "path"),
     )
+    monkeypatch.setattr(_mtls_helper, "_spiffe_poll_timed_out", False)
 
 
 @pytest.fixture

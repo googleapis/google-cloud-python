@@ -18,7 +18,15 @@ import unittest
 import uuid
 from datetime import timezone
 
+import grpc
 import mock
+import pytest
+from google.api_core.exceptions import Aborted, from_grpc_error
+from google.protobuf import any_pb2
+from google.protobuf.duration_pb2 import Duration
+from google.rpc import code_pb2, status_pb2
+from google.rpc.error_details_pb2 import ErrorInfo, RetryInfo
+from grpc_status import rpc_status
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.semconv.resource import ResourceAttributes
 
@@ -600,6 +608,44 @@ class Test_get_cloud_region(unittest.TestCase):
             self.assertIn("Failed to detect GCP resource location", log.output[0])
 
 
+class Test_try_to_coerce_bytes(unittest.TestCase):
+    def _callFUT(self, *args, **kw):
+        from google.cloud.spanner_v1._helpers import _try_to_coerce_bytes
+
+        return _try_to_coerce_bytes(*args, **kw)
+
+    def test_w_valid_bytes(self):
+        valid_bytes = b"sample_bytes"
+        result = self._callFUT(valid_bytes)
+        self.assertEqual(result, valid_bytes)
+
+    def test_w_invalid_bytes(self):
+        invalid_bytes = b"\xff\xfe"
+        with self.assertRaises(ValueError):
+            self._callFUT(invalid_bytes)
+
+
+class Test_validate_and_decode_bytes(unittest.TestCase):
+    def _callFUT(self, *args, **kw):
+        from google.cloud.spanner_v1._helpers import _validate_and_decode_bytes
+
+        return _validate_and_decode_bytes(*args, **kw)
+
+    def test_w_valid_bytes(self):
+        valid_bytes = b"sample_bytes"
+        result = self._callFUT(valid_bytes)
+        self.assertEqual(result, "sample_bytes")
+        self.assertIsInstance(result, str)
+
+    def test_w_invalid_bytes(self):
+        invalid_bytes = b"\xff\xfe"
+        with self.assertRaises(ValueError) as context:
+            self._callFUT(invalid_bytes)
+        self.assertIn(
+            "Received a bytes that is not base64 encoded", str(context.exception)
+        )
+
+
 class Test_make_value_pb(unittest.TestCase):
     def _callFUT(self, *args, **kw):
         from google.cloud.spanner_v1._helpers import _make_value_pb
@@ -614,10 +660,12 @@ class Test_make_value_pb(unittest.TestCase):
         from google.protobuf.struct_pb2 import Value
 
         BYTES = b"BYTES"
-        expected = Value(string_value=BYTES)
+        expected = Value(string_value="BYTES")
         value_pb = self._callFUT(BYTES)
         self.assertIsInstance(value_pb, Value)
         self.assertEqual(value_pb, expected)
+        self.assertIsInstance(value_pb.string_value, str)
+        self.assertEqual(value_pb.string_value, "BYTES")
 
     def test_w_invalid_bytes(self):
         BYTES = b"\xff\xfe\x03&"
@@ -868,10 +916,15 @@ class Test_make_value_pb(unittest.TestCase):
         from .testdata import singer_pb2
 
         singer_info = singer_pb2.SingerInfo()
-        expected = Value(string_value=base64.b64encode(singer_info.SerializeToString()))
+        expected = Value(
+            string_value=base64.b64encode(singer_info.SerializeToString()).decode(
+                "utf-8"
+            )
+        )
         value_pb = self._callFUT(singer_info)
         self.assertIsInstance(value_pb, Value)
         self.assertEqual(value_pb, expected)
+        self.assertIsInstance(value_pb.string_value, str)
 
     def test_w_proto_enum(self):
         from google.protobuf.struct_pb2 import Value
@@ -881,6 +934,140 @@ class Test_make_value_pb(unittest.TestCase):
         value_pb = self._callFUT(singer_pb2.Genre.ROCK)
         self.assertIsInstance(value_pb, Value)
         self.assertEqual(value_pb.string_value, "3")
+
+    def test_w_json_object(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import JsonObject
+
+        value = JsonObject({"key": "value"})
+        value_pb = self._callFUT(value)
+        self.assertIsInstance(value_pb, Value)
+        self.assertEqual(value_pb.string_value, '{"key":"value"}')
+
+    def test_w_uuid(self):
+        import uuid
+
+        from google.protobuf.struct_pb2 import Value
+
+        unique_id = uuid.uuid4()
+        value_pb = self._callFUT(unique_id)
+        self.assertIsInstance(value_pb, Value)
+        self.assertEqual(value_pb.string_value, str(unique_id))
+
+    def test_w_interval(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1.data_types import Interval
+
+        interval = Interval(months=1, days=2, nanos=3000)
+        value_pb = self._callFUT(interval)
+        self.assertIsInstance(value_pb, Value)
+        self.assertEqual(value_pb.string_value, str(interval))
+
+    def test_w_proto_message_none(self):
+        from unittest.mock import MagicMock
+
+        from google.protobuf.message import Message
+
+        mock_message = MagicMock(spec=Message)
+        mock_message.SerializeToString.return_value = None
+        value_pb = self._callFUT(mock_message)
+        self.assertTrue(value_pb.HasField("null_value"))
+
+    def test_w_subclass_fallback(self):
+        import decimal
+        import uuid
+        from unittest.mock import MagicMock
+
+        from google.api_core import datetime_helpers
+        from google.protobuf.struct_pb2 import ListValue
+
+        from google.cloud.spanner_v1 import JsonObject
+        from google.cloud.spanner_v1.data_types import Interval
+
+        class CustomList(list):
+            pass
+
+        class CustomTuple(tuple):
+            pass
+
+        class CustomInt(int):
+            pass
+
+        class CustomFloat(float):
+            pass
+
+        class CustomDate(datetime.date):
+            pass
+
+        class CustomDatetime(datetime.datetime):
+            pass
+
+        class CustomDatetimeNanos(datetime_helpers.DatetimeWithNanoseconds):
+            pass
+
+        class CustomBytes(bytes):
+            pass
+
+        class CustomStr(str):
+            pass
+
+        class CustomDecimal(decimal.Decimal):
+            pass
+
+        class CustomJsonObject(JsonObject):
+            pass
+
+        class CustomInterval(Interval):
+            pass
+
+        class CustomUUID(uuid.UUID):
+            pass
+
+        mock_bool = MagicMock(spec=bool)
+        mock_list_value = MagicMock(spec=ListValue)
+        mock_list_value.__getitem__.side_effect = IndexError
+
+        fallback_cases = [
+            (CustomList([1]), "list_value"),
+            (CustomTuple((1,)), "list_value"),
+            (CustomInt(42), "string_value"),
+            (CustomFloat(3.14), "number_value"),
+            (CustomFloat(float("nan")), "string_value"),
+            (CustomFloat(float("inf")), "string_value"),
+            (CustomDate(2023, 5, 10), "string_value"),
+            (
+                CustomDatetime(2023, 5, 10, 12, 0, tzinfo=datetime.timezone.utc),
+                "string_value",
+            ),
+            (
+                CustomDatetimeNanos(
+                    2023, 5, 10, 12, 0, nanosecond=500, tzinfo=datetime.timezone.utc
+                ),
+                "string_value",
+            ),
+            (CustomBytes(b"custom_bytes"), "string_value"),
+            (CustomStr("custom_str"), "string_value"),
+            (CustomDecimal("99.95"), "string_value"),
+            (CustomJsonObject({"a": 1}), "string_value"),
+            (CustomJsonObject(None), "null_value"),
+            (CustomInterval(months=2), "string_value"),
+            (
+                CustomUUID("12345678-1234-5678-1234-567812345678"),
+                "string_value",
+            ),
+            (mock_bool, "bool_value"),
+            (mock_list_value, "list_value"),
+        ]
+
+        for value, field in fallback_cases:
+            with self.subTest(val_type=type(value).__name__):
+                result = self._callFUT(value)
+                self.assertTrue(
+                    result.HasField(field),
+                    f"Expected field {field} for {type(value)}, got {result}",
+                )
 
 
 class Test_make_list_value_pb(unittest.TestCase):
@@ -1361,7 +1548,9 @@ class Test_parse_value_pb(unittest.TestCase):
         VALUE = singer_pb2.SingerInfo()
         field_type = Type(code=TypeCode.PROTO)
         field_name = "proto_message_column"
-        value_pb = Value(string_value=base64.b64encode(VALUE.SerializeToString()))
+        value_pb = Value(
+            string_value=base64.b64encode(VALUE.SerializeToString()).decode("utf-8")
+        )
         column_info = {"proto_message_column": singer_pb2.SingerInfo()}
 
         self.assertEqual(
@@ -1578,12 +1767,15 @@ class Test_retry(unittest.TestCase):
 
         self.assertEqual(test_api.test_fxn.call_count, 2)
 
-    def test_check_rst_stream_error(self):
+    def test_retry_with_retryable_internal_error_predicate(self):
         import functools
 
         from google.api_core.exceptions import InternalServerError
 
-        from google.cloud.spanner_v1._helpers import _check_rst_stream_error, _retry
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
 
         test_api = mock.create_autospec(self.test_class)
         test_api.test_fxn.side_effect = [
@@ -1594,11 +1786,149 @@ class Test_retry(unittest.TestCase):
 
         _retry(
             functools.partial(test_api.test_fxn),
-            allowed_exceptions={InternalServerError: _check_rst_stream_error},
+            allowed_exceptions={InternalServerError: _is_retryable_internal_error},
             delay=0,
         )
 
         self.assertEqual(test_api.test_fxn.call_count, 3)
+
+    _RETRYABLE_INTERNAL_ERROR_MESSAGES = (
+        "RST_STREAM",
+        "INTERNAL: stream terminated by RST_STREAM.",
+        "Received RST_STREAM with error code 2",
+        "INTERNAL: Received unexpected EOS on DATA frame from server.",
+        "INTERNAL: HTTP/2 error code: INTERNAL_ERROR",
+        "INTERNAL: Connection closed with unknown cause",
+        "Authentication backend internal server error. Please retry",
+        "INTERNAL: Authentication backend internal server error. Please retry.",
+    )
+
+    def test_retry_with_all_retryable_internal_error_messages(self):
+        import functools
+
+        from google.api_core.exceptions import InternalServerError
+
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
+
+        test_api = mock.create_autospec(self.test_class)
+        test_api.test_fxn.side_effect = [
+            InternalServerError(error_message)
+            for error_message in self._RETRYABLE_INTERNAL_ERROR_MESSAGES
+        ] + [True]
+
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            result = _retry(
+                functools.partial(test_api.test_fxn),
+                retry_count=len(self._RETRYABLE_INTERNAL_ERROR_MESSAGES),
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+                delay=2,
+            )
+
+        self.assertTrue(result)
+        self.assertEqual(
+            test_api.test_fxn.call_count,
+            len(self._RETRYABLE_INTERNAL_ERROR_MESSAGES) + 1,
+        )
+        self.assertEqual(
+            sleep_mock.call_count, len(self._RETRYABLE_INTERNAL_ERROR_MESSAGES)
+        )
+
+    def test_retry_with_non_retryable_internal_error(self):
+        import functools
+
+        from google.api_core.exceptions import InternalServerError
+
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
+
+        test_api = mock.create_autospec(self.test_class)
+        test_api.test_fxn.side_effect = [
+            InternalServerError("non-retryable internal error"),
+            True,
+        ]
+
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            with self.assertRaisesRegex(
+                InternalServerError, "non-retryable internal error"
+            ):
+                _retry(
+                    functools.partial(test_api.test_fxn),
+                    allowed_exceptions={
+                        InternalServerError: _is_retryable_internal_error
+                    },
+                    delay=2,
+                )
+
+        self.assertEqual(test_api.test_fxn.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_retry_internal_error_exhausted(self):
+        import functools
+
+        from google.api_core.exceptions import InternalServerError
+
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
+
+        test_api = mock.create_autospec(self.test_class)
+        test_api.test_fxn.side_effect = InternalServerError(
+            "HTTP/2 error code: INTERNAL_ERROR"
+        )
+
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            with self.assertRaisesRegex(
+                InternalServerError, "HTTP/2 error code: INTERNAL_ERROR"
+            ):
+                _retry(
+                    functools.partial(test_api.test_fxn),
+                    retry_count=2,
+                    allowed_exceptions={
+                        InternalServerError: _is_retryable_internal_error
+                    },
+                    delay=2,
+                )
+
+        self.assertEqual(test_api.test_fxn.call_count, 3)
+        sleep_mock.assert_has_calls([mock.call(2), mock.call(4)])
+
+    def test_is_retryable_internal_error(self):
+        from google.api_core.exceptions import (
+            BadGateway,
+            InternalServerError,
+            InvalidArgument,
+            ServiceUnavailable,
+            Unknown,
+        )
+
+        from google.cloud.spanner_v1._helpers import _is_retryable_internal_error
+
+        for error_message in self._RETRYABLE_INTERNAL_ERROR_MESSAGES:
+            with self.subTest(error_message=error_message):
+                self.assertTrue(
+                    _is_retryable_internal_error(InternalServerError(error_message))
+                )
+
+        non_retryable_errors = [
+            InternalServerError("Internal server error."),
+            InternalServerError(""),
+            InternalServerError(None),
+            mock.Mock(spec=InternalServerError),
+            InvalidArgument("RST_STREAM"),
+            Unknown("Connection closed with unknown cause"),
+            ServiceUnavailable("HTTP/2 error code: INTERNAL_ERROR"),
+            BadGateway("RST_STREAM"),
+            ValueError("RST_STREAM"),
+        ]
+        for exception in non_retryable_errors:
+            with self.subTest(exception=exception):
+                self.assertFalse(_is_retryable_internal_error(exception))
 
     def test_retry_on_aborted_exception_with_success_after_first_aborted_retry(self):
         import functools
@@ -2973,3 +3303,608 @@ class TestCreateSpannerOmniTransport(unittest.TestCase):
                 self.assertIsInstance(
                     mock_factory.call_args[1]["credentials"], AnonymousCredentials
                 )
+
+
+class TestRequestIdHelpers(unittest.TestCase):
+    def test_build_request_id(self):
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+            build_request_id,
+        )
+
+        req_id = build_request_id(1, 2, 3, 4)
+        expected = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.1.2.3.4"
+        self.assertEqual(req_id, expected)
+
+    def test_with_request_id(self):
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_HEADER_KEY,
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+            with_request_id,
+        )
+
+        expected_id = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.10.20.30.1"
+        metadata, req_id = with_request_id(10, 20, 30, 1, [("prior", "val")])
+        self.assertEqual(req_id, expected_id)
+        self.assertEqual(metadata, [("prior", "val"), (REQ_ID_HEADER_KEY, expected_id)])
+
+    def test_with_request_id_metadata_only(self):
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_HEADER_KEY,
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+            with_request_id_metadata_only,
+        )
+
+        expected_id = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.10.20.30.1"
+        metadata = with_request_id_metadata_only(10, 20, 30, 1)
+        self.assertEqual(metadata, [(REQ_ID_HEADER_KEY, expected_id)])
+
+    def test_with_request_id_span_recording(self):
+        from unittest import mock
+
+        from google.cloud.spanner_v1.request_id_header import (
+            X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR,
+            with_request_id,
+        )
+
+        mock_span = mock.Mock()
+        mock_span.is_recording.return_value = True
+
+        _, req_id = with_request_id(1, 1, 1, 1, span=mock_span)
+        mock_span.set_attribute.assert_called_once_with(
+            X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR, req_id
+        )
+
+    def test_with_request_id_span_non_recording(self):
+        from unittest import mock
+
+        from google.cloud.spanner_v1.request_id_header import with_request_id
+
+        mock_span = mock.Mock()
+        mock_span.is_recording.return_value = False
+
+        with_request_id(1, 1, 1, 1, span=mock_span)
+        mock_span.set_attribute.assert_not_called()
+
+    def test_augment_errors_with_request_id_success(self):
+        from google.cloud.spanner_v1._helpers import _augment_errors_with_request_id
+
+        with _augment_errors_with_request_id("test-req-id"):
+            val = 42
+        self.assertEqual(val, 42)
+
+    def test_augment_errors_with_request_id_google_api_call_error(self):
+        from google.api_core.exceptions import GoogleAPICallError
+
+        from google.cloud.spanner_v1._helpers import _augment_errors_with_request_id
+
+        err = GoogleAPICallError("something went wrong")
+        with self.assertRaises(GoogleAPICallError) as ctx:
+            with _augment_errors_with_request_id("test-req-id"):
+                raise err
+
+        raised = ctx.exception
+        self.assertIs(raised, err)
+        self.assertEqual(getattr(raised, "request_id", None), "test-req-id")
+        self.assertIn("request_id = test-req-id", raised.message)
+
+    def test_augment_errors_with_request_id_non_api_error(self):
+        from google.cloud.spanner_v1._helpers import _augment_errors_with_request_id
+
+        err = ValueError("regular error")
+        with self.assertRaises(ValueError) as ctx:
+            with _augment_errors_with_request_id("test-req-id"):
+                raise err
+
+        raised = ctx.exception
+        self.assertIs(raised, err)
+        self.assertFalse(hasattr(raised, "request_id"))
+
+    def test_atomic_counter_slots(self):
+        from google.cloud.spanner_v1._helpers import AtomicCounter
+
+        counter = AtomicCounter()
+        self.assertFalse(hasattr(counter, "__dict__"))
+        self.assertEqual(counter.value, 0)
+        self.assertEqual(counter.increment(), 1)
+        self.assertEqual(counter.value, 1)
+        counter += 2
+        self.assertEqual(counter.value, 3)
+        counter.reset()
+        self.assertEqual(counter.value, 0)
+
+    def test_helpers_metadata_with_request_id_wrappers(self):
+        from google.cloud.spanner_v1._helpers import (
+            _metadata_with_request_id,
+            _metadata_with_request_id_and_req_id,
+        )
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_HEADER_KEY,
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+        )
+
+        expected_id = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.1.2.3.4"
+        meta = _metadata_with_request_id(1, 2, 3, 4, [("key", "val")])
+        self.assertEqual(meta, [("key", "val"), (REQ_ID_HEADER_KEY, expected_id)])
+
+        meta_tuple, req_id = _metadata_with_request_id_and_req_id(1, 2, 3, 4)
+        self.assertEqual(req_id, expected_id)
+        self.assertEqual(meta_tuple, [(REQ_ID_HEADER_KEY, expected_id)])
+
+    def test_parse_request_id(self):
+        from google.cloud.spanner_v1.request_id_header import parse_request_id
+
+        parsed = parse_request_id("1.12345.2.3.4.5")
+        self.assertEqual(parsed, (1, 12345, 2, 3, 4, 5))
+
+    def test_with_request_id_metadata_only_span_recording(self):
+        from unittest import mock
+
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_HEADER_KEY,
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+            X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR,
+            with_request_id_metadata_only,
+        )
+
+        mock_span = mock.Mock()
+        mock_span.is_recording.return_value = True
+
+        expected_id = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.1.2.3.4"
+        meta = with_request_id_metadata_only(
+            1, 2, 3, 4, other_metadata=[("k", "v")], span=mock_span
+        )
+        self.assertEqual(meta, [("k", "v"), (REQ_ID_HEADER_KEY, expected_id)])
+        mock_span.set_attribute.assert_called_once_with(
+            X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR, expected_id
+        )
+
+    def test_with_request_id_metadata_only_span_non_recording(self):
+        from unittest import mock
+
+        from google.cloud.spanner_v1.request_id_header import (
+            with_request_id_metadata_only,
+        )
+
+        mock_span = mock.Mock()
+        mock_span.is_recording.return_value = False
+
+        with_request_id_metadata_only(1, 2, 3, 4, span=mock_span)
+        mock_span.set_attribute.assert_not_called()
+
+    def test_cached_prefix_descriptor(self):
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+            _CachedPrefixDescriptor,
+        )
+
+        class DummyDB:
+            _nth_client_id = 5
+            _channel_id = 10
+            _req_id_prefix = _CachedPrefixDescriptor()
+
+        # Class access returns descriptor instance
+        self.assertIsInstance(DummyDB._req_id_prefix, _CachedPrefixDescriptor)
+
+        # Instance access computes and caches in __dict__
+        db = DummyDB()
+        expected = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.10."
+        self.assertEqual(db._req_id_prefix, expected)
+        self.assertEqual(db.__dict__["_req_id_prefix"], expected)
+
+
+class _StubRpcError(grpc.RpcError):
+    def __init__(self, status):
+        super().__init__()
+        self._status = status
+
+    def code(self):
+        return self._status.code
+
+    def details(self):
+        return self._status.details
+
+    def trailing_metadata(self):
+        return self._status.trailing_metadata
+
+
+def _make_aborted_with_retry_info(retry_info: RetryInfo) -> Aborted:
+    cause = mock.Mock()
+    cause.trailing_metadata.return_value = (
+        ("google.rpc.retryinfo-bin", retry_info.SerializeToString()),
+    )
+    return Aborted("aborted", errors=[cause])
+
+
+def _make_rpc_status_with_retry_info(retry_info: RetryInfo) -> grpc.Status:
+    packed_detail = any_pb2.Any()
+    packed_detail.Pack(retry_info)
+    status_proto = status_pb2.Status(
+        code=code_pb2.ABORTED,
+        message="aborted with status details",
+        details=[packed_detail],
+    )
+    return rpc_status.to_status(status_proto)
+
+
+class TestRetryDelayHelpers:
+    def test_extract_server_retry_delay_from_grpc_status_details(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        status = _make_rpc_status_with_retry_info(retry_info)
+
+        aborted_from_grpc = from_grpc_error(_StubRpcError(status))
+        assert _helpers._extract_server_retry_delay(aborted_from_grpc) == 0.25
+
+    def test_extract_retry_info_from_packed_any_details(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        packed_detail = any_pb2.Any()
+        packed_detail.Pack(retry_info)
+        status_proto = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="aborted with packed details",
+            details=[packed_detail],
+        )
+
+        # Plain Python list of Any entries and protobuf RepeatedCompositeContainer.
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("aborted", details=[packed_detail])
+            )
+            == 0.25
+        )
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("aborted", details=status_proto.details)
+            )
+            == 0.25
+        )
+
+    def test_extract_server_retry_delay_skips_invalid_and_unrelated_details(self):
+        corrupt_any = any_pb2.Any(
+            type_url="type.googleapis.com/google.rpc.RetryInfo",
+            value=b"\xff\xff\xff\xff\xff",
+        )
+        unrelated_any = any_pb2.Any()
+        unrelated_any.Pack(ErrorInfo(reason="OTHER"))
+        negative_packed_any = any_pb2.Any()
+        negative_packed_any.Pack(RetryInfo(retry_delay=Duration(seconds=-1, nanos=0)))
+        negative_retry_info = RetryInfo(retry_delay=Duration(seconds=-2, nanos=0))
+        valid_retry_info = RetryInfo(retry_delay=Duration(seconds=1, nanos=500_000_000))
+
+        details = [
+            ErrorInfo(reason="UNPACKED_OTHER"),
+            corrupt_any,
+            unrelated_any,
+            negative_packed_any,
+            negative_retry_info,
+            valid_retry_info,
+        ]
+        assert (
+            _helpers._extract_server_retry_delay(Aborted("aborted", details=details))
+            == 1.5
+        )
+
+    def test_extract_server_retry_delay_prefers_structured_details_over_trailing_metadata(
+        self,
+    ):
+        structured_retry_info = RetryInfo(
+            retry_delay=Duration(seconds=0, nanos=250_000_000)
+        )
+        legacy_retry_info = RetryInfo(retry_delay=Duration(seconds=5, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", legacy_retry_info.SerializeToString()),
+        )
+        exception = Aborted("aborted", errors=[cause], details=[structured_retry_info])
+        assert _helpers._extract_server_retry_delay(exception) == 0.25
+
+    def test_extract_server_retry_delay_falls_back_to_trailing_metadata_when_details_have_error_info(
+        self,
+    ):
+        legacy_retry_info = RetryInfo(retry_delay=Duration(seconds=2, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", legacy_retry_info.SerializeToString()),
+        )
+        exception = Aborted(
+            "aborted",
+            errors=[cause],
+            details=[ErrorInfo(reason="OTHER")],
+        )
+        assert _helpers._extract_server_retry_delay(exception) == 2.0
+
+    @pytest.mark.parametrize(
+        "bad_entry",
+        [
+            ("other-key", b"ignored"),
+            ("google.rpc.retryinfo-bin", "non-bytes"),
+            ("google.rpc.retryinfo-bin", b"\xff\xff\xff"),
+            (
+                "google.rpc.retryinfo-bin",
+                RetryInfo(
+                    retry_delay=Duration(seconds=-1, nanos=0)
+                ).SerializeToString(),
+            ),
+        ],
+        ids=[
+            "unrelated_key",
+            "non_bytes_value",
+            "corrupt_retryinfo_bin",
+            "invalid_retry_info_in_trailer",
+        ],
+    )
+    def test_extract_server_retry_delay_skips_malformed_metadata_entries(
+        self, bad_entry
+    ):
+        valid_retry_info = RetryInfo(retry_delay=Duration(seconds=1, nanos=500_000_000))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            bad_entry,
+            ("google.rpc.retryinfo-bin", valid_retry_info.SerializeToString()),
+        )
+        assert (
+            _helpers._extract_server_retry_delay(Aborted("aborted", errors=[cause]))
+            == 1.5
+        )
+
+    def test_extract_server_retry_delay_handles_empty_or_none_metadata(self):
+        none_meta_cause = mock.Mock()
+        none_meta_cause.trailing_metadata.return_value = None
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("none meta", errors=[none_meta_cause])
+            )
+            is None
+        )
+        assert _helpers._extract_server_retry_delay(Aborted("no metadata")) is None
+
+    @pytest.mark.parametrize(
+        "retry_info",
+        [
+            RetryInfo(),
+            RetryInfo(retry_delay=Duration(seconds=-1, nanos=0)),
+            RetryInfo(retry_delay=Duration(seconds=0, nanos=-5)),
+            RetryInfo(retry_delay=Duration(seconds=315_576_000_001, nanos=0)),
+            RetryInfo(retry_delay=Duration(seconds=1, nanos=1_000_000_000)),
+        ],
+        ids=[
+            "missing_field",
+            "negative_seconds",
+            "negative_nanos",
+            "seconds_above_proto_max",
+            "nanos_at_one_second",
+        ],
+    )
+    def test_extract_server_retry_delay_rejects_invalid_retry_info(self, retry_info):
+        exception = _make_aborted_with_retry_info(retry_info)
+        assert _helpers._extract_server_retry_delay(exception) is None
+        # Falls back to default_retry_delay when supplied, or jittered backoff otherwise.
+        assert (
+            _helpers._get_retry_delay(exception, attempts=1, default_retry_delay=1.25)
+            == 1.25
+        )
+        with mock.patch(
+            "google.cloud.spanner_v1._helpers.random.random",
+            return_value=1.0,
+        ):
+            assert (
+                _helpers._get_retry_delay(exception, attempts=1)
+                == _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS
+            )
+
+    @pytest.mark.parametrize(
+        ("seconds", "nanos", "expected"),
+        [
+            (0, 0, 0.0),
+            (0, 1, 1e-9),
+            (32, 0, 32.0),
+            (32, 1, 32.0 + 1e-9),
+            (3600, 0, 3600.0),
+            (315_576_000_000, 999_999_999, 315_576_000_000 + 999_999_999 / 1.0e9),
+        ],
+        ids=[
+            "explicit_zero",
+            "min_positive_1ns",
+            "at_32s",
+            "just_over_32s",
+            "oversized_1h_unclamped",
+            "max_valid_proto_duration_unclamped",
+        ],
+    )
+    def test_get_retry_delay_valid_and_boundary_retry_info(
+        self, seconds, nanos, expected
+    ):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=seconds, nanos=nanos))
+        exception = _make_aborted_with_retry_info(retry_info)
+        assert _helpers._get_retry_delay(exception, attempts=1) == pytest.approx(
+            expected
+        )
+        # Valid server RetryInfo takes precedence over default_retry_delay.
+        assert _helpers._get_retry_delay(
+            exception, attempts=1, default_retry_delay=0.5
+        ) == pytest.approx(expected)
+        # Underlying gRPC call object passed directly is also supported.
+        assert _helpers._get_retry_delay(
+            exception.errors[0], attempts=1
+        ) == pytest.approx(expected)
+
+    @pytest.mark.parametrize(
+        ("attempts", "random_value", "expected"),
+        [
+            (-1, 0.0, 0.5 * _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (0, 1.0, _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (1, 0.0, 0.5 * _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (1, 1.0, _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (
+                2,
+                0.0,
+                0.5
+                * _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS
+                * _helpers._DEFAULT_RETRY_DELAY_MULTIPLIER,
+            ),
+            (50, 0.0, 0.5 * _helpers._MAX_RETRY_DELAY_SECS),
+            (50, 1.0, _helpers._MAX_RETRY_DELAY_SECS),
+            (10_000, 0.0, 0.5 * _helpers._MAX_RETRY_DELAY_SECS),
+            (10_000, 1.0, _helpers._MAX_RETRY_DELAY_SECS),
+        ],
+    )
+    def test_get_retry_delay_fallback_backoff(self, attempts, random_value, expected):
+        exception = Aborted("plain abort")
+        with mock.patch(
+            "google.cloud.spanner_v1._helpers.random.random",
+            return_value=random_value,
+        ):
+            assert _helpers._get_retry_delay(
+                exception, attempts=attempts
+            ) == pytest.approx(expected)
+
+    @pytest.mark.parametrize(
+        ("default_retry_delay", "expected"),
+        [
+            (0, 0.0),
+            (1.5, 1.5),
+            (32.0, 32.0),
+            (32.5, 32.5),
+            (999.0, 999.0),
+        ],
+    )
+    def test_get_retry_delay_default_retry_delay_valid(
+        self, default_retry_delay, expected
+    ):
+        assert (
+            _helpers._get_retry_delay(
+                Aborted("plain abort"),
+                attempts=1,
+                default_retry_delay=default_retry_delay,
+            )
+            == expected
+        )
+
+    @pytest.mark.parametrize(
+        "bad_delay",
+        [-0.1, float("nan"), float("inf"), -float("inf"), True, False, "1.0"],
+    )
+    def test_get_retry_delay_rejects_invalid_default_retry_delay(self, bad_delay):
+        with pytest.raises(
+            ValueError,
+            match="default_retry_delay must be a non-negative finite number",
+        ):
+            _helpers._get_retry_delay(
+                Aborted("plain abort"), attempts=1, default_retry_delay=bad_delay
+            )
+
+    def test_retry_on_aborted_exception_validates_default_retry_delay_up_front(self):
+        operation = mock.Mock()
+        with pytest.raises(
+            ValueError,
+            match="default_retry_delay must be a non-negative finite number",
+        ):
+            _helpers._retry_on_aborted_exception(
+                operation, deadline=100.0, default_retry_delay=-1.0
+            )
+        operation.assert_not_called()
+
+    def test_delay_until_retry_honors_structured_retry_info(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        exception = Aborted("aborted with details", details=[retry_info])
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(exception, deadline=20.0, attempts=1)
+
+        sleep_mock.assert_called_once_with(0.25)
+
+    def test_delay_until_retry_uses_precomputed_delay_without_recomputing(self):
+        exception = Aborted("aborted")
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch(
+                "google.cloud.spanner_v1._helpers._get_retry_delay"
+            ) as get_delay_mock,
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(
+                exception, deadline=20.0, attempts=1, delay=0.75
+            )
+
+        get_delay_mock.assert_not_called()
+        sleep_mock.assert_called_once_with(0.75)
+
+    def test_delay_until_retry_caps_sleep_at_max_retry_delay_within_long_deadline(self):
+        exception = Aborted(
+            "oversized server retry delay",
+            details=[RetryInfo(retry_delay=Duration(seconds=3500, nanos=0))],
+        )
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(exception, deadline=3700.0, attempts=1)
+
+        sleep_mock.assert_called_once_with(_helpers._MAX_RETRY_DELAY_SECS)
+
+    def test_delay_until_retry_skips_sleep_when_delay_is_zero_or_none(self):
+        exception = Aborted("aborted")
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(
+                exception, deadline=20.0, attempts=1, default_retry_delay=0
+            )
+            with mock.patch(
+                "google.cloud.spanner_v1._helpers._get_retry_delay",
+                return_value=None,
+            ):
+                _helpers._delay_until_retry(exception, deadline=20.0, attempts=1)
+
+        sleep_mock.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("exception", "deadline", "default_delay", "expected_message"),
+        [
+            (Aborted("aborted"), 10.0, 0, "aborted"),
+            (Aborted("aborted"), 12.0, 5.0, "aborted"),
+            (
+                Aborted(
+                    "long server retry delay",
+                    details=[RetryInfo(retry_delay=Duration(seconds=60, nanos=0))],
+                ),
+                50.0,
+                None,
+                "long server retry delay",
+            ),
+        ],
+        ids=[
+            "deadline_reached",
+            "default_delay_past_deadline",
+            "server_retry_info_past_deadline",
+        ],
+    )
+    def test_delay_until_retry_raises_without_sleeping_when_deadline_exceeded(
+        self, exception, deadline, default_delay, expected_message
+    ):
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            with pytest.raises(Aborted, match=expected_message):
+                _helpers._delay_until_retry(
+                    exception,
+                    deadline=deadline,
+                    attempts=1,
+                    default_retry_delay=default_delay,
+                )
+
+        sleep_mock.assert_not_called()

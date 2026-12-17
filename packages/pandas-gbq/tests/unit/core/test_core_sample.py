@@ -114,6 +114,18 @@ def test_calculate_target_bytes_with_target_mb():
     assert actual_bytes == expected_bytes
 
 
+@pytest.mark.parametrize(
+    "target_mb",
+    [
+        pytest.param(0, id="zero"),
+        pytest.param(-1, id="negative"),
+    ],
+)
+def test_calculate_target_bytes_with_invalid_target_mb(target_mb):
+    with pytest.raises(ValueError, match="target_mb must be a positive integer"):
+        pandas_gbq.core.sample._calculate_target_bytes(target_mb)
+
+
 @mock.patch("psutil.virtual_memory")
 def test_calculate_target_bytes_with_available_memory(mock_virtual_memory):
     # Mock psutil.virtual_memory to return a mock object with an 'available' attribute.

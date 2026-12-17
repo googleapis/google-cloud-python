@@ -46,11 +46,6 @@ authentication methods:
    example of using this authentication method with other libraries that use
    Google BigQuery.
 
-   .. note::
-
-      To use Colab authentication, install version 1.8.0 or later of the
-      ``pydata-google-auth`` package.
-
 3. Application Default Credentials via the :func:`google.auth.default`
    function.
 
@@ -211,7 +206,7 @@ credentials are not found.
       credentials = pydata_google_auth.get_user_credentials(
           SCOPES,
           # Use the NOOP cache to avoid writing credentials to disk.
-          cache=pydata_google_auth.cache.NOOP,
+          credentials_cache=pydata_google_auth.cache.NOOP,
       )
 
 Additional information on the user credentials authentication mechanism

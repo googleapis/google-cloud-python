@@ -45,8 +45,8 @@ class CdnSecurityPolicyTypeEnum(proto.Message):
                 Security policy for accessing content on the
                 Akamai CDN.
             CLOUD_MEDIA (2):
-                Security policy for access content on Google
-                Cloud Media CDN.
+                Deprecated: Cloud Media CDN is no longer supported; use
+                ``AKAMAI`` or ``NONE`` instead.
             NONE (3):
                 Indicates that no authentication is
                 necessary.

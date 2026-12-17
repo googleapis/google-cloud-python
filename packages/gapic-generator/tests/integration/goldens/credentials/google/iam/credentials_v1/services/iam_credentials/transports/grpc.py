@@ -20,7 +20,11 @@ import warnings
 from typing import Callable, Dict, Optional, Sequence, Tuple, Union
 from typing import TYPE_CHECKING
 
-from google.iam.credentials_v1._compat import _observability, apply_channel_interceptors
+from google.iam.credentials_v1._compat import (
+    _observability,
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+    apply_channel_interceptors,
+)
 
 from google.api_core import client_options as client_options_lib
 from google.api_core import grpc_helpers
@@ -52,7 +56,7 @@ _LOGGER = std_logging.getLogger(__name__)
 
 class _LoggingClientInterceptor(grpc.UnaryUnaryClientInterceptor):  # pragma: NO COVER
     def intercept_unary_unary(self, continuation, client_call_details, request):
-        logging_enabled = CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG)
+        logging_enabled = CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG) and _LOGGER.hasHandlers()
         if logging_enabled:  # pragma: NO COVER
             request_metadata = client_call_details.metadata
             if isinstance(request, proto.Message):
@@ -226,6 +230,7 @@ class IAMCredentialsGrpcTransport(IAMCredentialsTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -282,9 +287,12 @@ class IAMCredentialsGrpcTransport(IAMCredentialsTransport):
             )
 
         channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
         if (
             _observability is not None
-            and (otel_interceptor := _observability.get_otel_interceptor(self._client_options)) is not None
+            and (otel_interceptor := _observability.get_otel_interceptor(self._client_options, **_otel_interceptor_kwargs)) is not None
             and otel_interceptor not in channel_interceptors
             and not any(getattr(i, "_is_otel_interceptor", None) is True for i in channel_interceptors)
         ):

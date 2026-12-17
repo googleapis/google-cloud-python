@@ -29,8 +29,7 @@ from google.cloud.spanner_v1._async._helpers import _retry
 from google.cloud.spanner_v1._async.batch import _BatchBase
 from google.cloud.spanner_v1._async.snapshot import _SnapshotBase
 from google.cloud.spanner_v1._helpers import (
-    AtomicCounter,
-    _check_rst_stream_error,
+    _is_retryable_internal_error,
     _make_value_pb,
     _merge_client_context,
     _merge_query_options,
@@ -68,6 +67,16 @@ class Transaction(_SnapshotBase, _BatchBase):
     :type session: :class:`~google.cloud.spanner_v1.session.Session`
     :param session: the session used to perform the commit
 
+    :type client_context: :class:`~google.cloud.spanner_v1.types.RequestOptions.ClientContext` or :class:`dict`
+    :param client_context: (Optional) client context to use for the transaction.
+
+    :type _previous_transaction_id: Optional[bytes]
+    :param _previous_transaction_id:
+        (Optional) Internal parameter intended for libraries such as
+        ``spanner_dbapi``. Identifier of the previous aborted transaction when
+        retrying on a multiplexed session, used by the server to preserve lock
+        priority. Ignored for non-multiplexed sessions.
+
     :raises ValueError: if session has an existing transaction
     """
 
@@ -83,7 +92,13 @@ class Transaction(_SnapshotBase, _BatchBase):
     _multi_use: bool = True
     _read_only: bool = False
 
-    def __init__(self, session, client_context=None):
+    def __init__(
+        self,
+        session: Any,
+        client_context: Any = None,
+        *,
+        _previous_transaction_id: Optional[bytes] = None,
+    ) -> None:
         super(Transaction, self).__init__(
             session, client_context=client_context, multi_use=True
         )
@@ -92,8 +107,11 @@ class Transaction(_SnapshotBase, _BatchBase):
         # If this transaction is used to retry a previous aborted transaction with a
         # multiplexed session, the identifier for that transaction is used to increase
         # the lock order of the new transaction (see :meth:`_build_transaction_options_pb`).
-        # This attribute should only be set by :meth:`~google.cloud.spanner_v1.session.Session.run_in_transaction`.
-        self._multiplexed_session_previous_transaction_id: Optional[bytes] = None
+        self._multiplexed_session_previous_transaction_id: Optional[bytes] = (
+            _previous_transaction_id
+            if _previous_transaction_id and session.is_multiplexed
+            else None
+        )
 
     def _build_transaction_options_pb(self) -> TransactionOptions:
         """Builds and returns transaction options for this transaction.
@@ -156,13 +174,13 @@ class Transaction(_SnapshotBase, _BatchBase):
                     session._database, "observability_options", None
                 ),
                 metadata=metadata,
-            ),
+            ) as span,
             MetricsCapture(self._resource_info),
         ):
-            method = functools.partial(method, request=request)
+            method = functools.partial(method, request=request, span=span)
             response = await _retry(
                 method,
-                allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
             )
 
         return response
@@ -202,29 +220,30 @@ class Transaction(_SnapshotBase, _BatchBase):
                 ) as span,
                 MetricsCapture(self._resource_info),
             ):
-                attempt = AtomicCounter(0)
+                attempt = 0
                 nth_request = database._next_nth_request
 
-                def wrapped_method(*args, **kwargs):
-                    attempt.increment()
+                async def wrapped_method():
+                    nonlocal attempt
+                    attempt += 1
                     call_metadata, error_augmenter = database.with_error_augmentation(
                         nth_request,
-                        attempt.value,
+                        attempt,
                         metadata,
                         span,
                     )
-                    rollback_method = functools.partial(
-                        api.rollback,
-                        session=session.name,
-                        transaction_id=self._transaction_id,
-                        metadata=call_metadata,
-                    )
                     with error_augmenter:
-                        return rollback_method(*args, **kwargs)
+                        return await api.rollback(
+                            session=session.name,
+                            transaction_id=self._transaction_id,
+                            metadata=call_metadata,
+                        )
 
                 await _retry(
                     wrapped_method,
-                    allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                    allowed_exceptions={
+                        InternalServerError: _is_retryable_internal_error
+                    },
                 )
 
         self.rolled_back = True
@@ -236,7 +255,6 @@ class Transaction(_SnapshotBase, _BatchBase):
         self._execute_sql_request_count = 0
         await self.begin()
 
-    @CrossSync.convert
     @CrossSync.convert
     async def commit(
         self, return_commit_stats=False, request_options=None, max_commit_delay=None
@@ -323,11 +341,12 @@ class Transaction(_SnapshotBase, _BatchBase):
 
             add_span_event(span, "Starting Commit")
 
-            attempt = AtomicCounter(0)
+            attempt = 0
             nth_request = database._next_nth_request
 
-            async def wrapped_method(*args, **kwargs):
-                attempt.increment()
+            async def wrapped_method():
+                nonlocal attempt
+                attempt += 1
                 commit_request_args = {
                     "mutations": mutations,
                     **common_commit_request_args,
@@ -339,17 +358,15 @@ class Transaction(_SnapshotBase, _BatchBase):
 
                 call_metadata, error_augmenter = database.with_error_augmentation(
                     nth_request,
-                    attempt.value,
+                    attempt,
                     metadata,
                     span,
                 )
-                commit_method = functools.partial(
-                    api.commit,
-                    request=CommitRequest(**commit_request_args),
-                    metadata=call_metadata,
-                )
                 with error_augmenter:
-                    return await commit_method(*args, **kwargs)
+                    return await api.commit(
+                        request=CommitRequest(**commit_request_args),
+                        metadata=call_metadata,
+                    )
 
             commit_retry_event_name = "Transaction Commit Attempt Failed. Retrying"
 
@@ -365,7 +382,7 @@ class Transaction(_SnapshotBase, _BatchBase):
 
             commit_response_pb: CommitResponse = await _retry(
                 wrapped_method,
-                allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
                 before_next_retry=before_next_retry,
             )
 
@@ -556,22 +573,21 @@ class Transaction(_SnapshotBase, _BatchBase):
             )
 
             nth_request = database._next_nth_request
-            attempt = AtomicCounter(0)
+            attempt = 0
 
-            async def wrapped_method(*args, **kwargs):
-                attempt.increment()
+            async def wrapped_method(request=execute_sql_request, span=None):
+                nonlocal attempt
+                attempt += 1
                 call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt.value, metadata
-                )
-                execute_sql_method = functools.partial(
-                    api.execute_sql,
-                    request=execute_sql_request,
-                    metadata=call_metadata,
-                    retry=retry,
-                    timeout=timeout,
+                    nth_request, attempt, metadata, span
                 )
                 with error_augmenter:
-                    return await execute_sql_method(*args, **kwargs)
+                    return await api.execute_sql(
+                        request=request,
+                        metadata=call_metadata,
+                        retry=retry,
+                        timeout=timeout,
+                    )
 
             result_set_pb: ResultSet = await self._execute_request(
                 wrapped_method,
@@ -712,22 +728,21 @@ class Transaction(_SnapshotBase, _BatchBase):
             )
 
             nth_request = database._next_nth_request
-            attempt = AtomicCounter(0)
+            attempt = 0
 
-            async def wrapped_method(*args, **kwargs):
-                attempt.increment()
+            async def wrapped_method(request=execute_batch_dml_request, span=None):
+                nonlocal attempt
+                attempt += 1
                 call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt.value, metadata
-                )
-                execute_batch_dml_method = functools.partial(
-                    api.execute_batch_dml,
-                    request=execute_batch_dml_request,
-                    metadata=call_metadata,
-                    retry=retry,
-                    timeout=timeout,
+                    nth_request, attempt, metadata, span
                 )
                 with error_augmenter:
-                    return await execute_batch_dml_method(*args, **kwargs)
+                    return await api.execute_batch_dml(
+                        request=request,
+                        metadata=call_metadata,
+                        retry=retry,
+                        timeout=timeout,
+                    )
 
             response_pb: ExecuteBatchDmlResponse = await self._execute_request(
                 wrapped_method,

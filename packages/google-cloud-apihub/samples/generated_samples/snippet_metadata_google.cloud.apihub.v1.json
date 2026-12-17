@@ -8,9 +8,500 @@
     ],
     "language": "PYTHON",
     "name": "google-cloud-apihub",
-    "version": "0.7.1"
+    "version": "0.7.3"
   },
   "snippets": [
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAddonAsyncClient",
+          "shortName": "ApiHubAddonAsyncClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAddonAsyncClient.get_addon",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubAddon.GetAddon",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubAddon",
+            "shortName": "ApiHubAddon"
+          },
+          "shortName": "GetAddon"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.GetAddonRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.types.Addon",
+        "shortName": "get_addon"
+      },
+      "description": "Sample for GetAddon",
+      "file": "apihub_v1_generated_api_hub_addon_get_addon_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubAddon_GetAddon_async",
+      "segments": [
+        {
+          "end": 51,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 51,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 52,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_addon_get_addon_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAddonClient",
+          "shortName": "ApiHubAddonClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAddonClient.get_addon",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubAddon.GetAddon",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubAddon",
+            "shortName": "ApiHubAddon"
+          },
+          "shortName": "GetAddon"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.GetAddonRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.types.Addon",
+        "shortName": "get_addon"
+      },
+      "description": "Sample for GetAddon",
+      "file": "apihub_v1_generated_api_hub_addon_get_addon_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubAddon_GetAddon_sync",
+      "segments": [
+        {
+          "end": 51,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 51,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 52,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_addon_get_addon_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAddonAsyncClient",
+          "shortName": "ApiHubAddonAsyncClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAddonAsyncClient.list_addons",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubAddon.ListAddons",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubAddon",
+            "shortName": "ApiHubAddon"
+          },
+          "shortName": "ListAddons"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ListAddonsRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.services.api_hub_addon.pagers.ListAddonsAsyncPager",
+        "shortName": "list_addons"
+      },
+      "description": "Sample for ListAddons",
+      "file": "apihub_v1_generated_api_hub_addon_list_addons_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubAddon_ListAddons_async",
+      "segments": [
+        {
+          "end": 52,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 52,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 53,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_addon_list_addons_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAddonClient",
+          "shortName": "ApiHubAddonClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAddonClient.list_addons",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubAddon.ListAddons",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubAddon",
+            "shortName": "ApiHubAddon"
+          },
+          "shortName": "ListAddons"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ListAddonsRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.services.api_hub_addon.pagers.ListAddonsPager",
+        "shortName": "list_addons"
+      },
+      "description": "Sample for ListAddons",
+      "file": "apihub_v1_generated_api_hub_addon_list_addons_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubAddon_ListAddons_sync",
+      "segments": [
+        {
+          "end": 52,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 52,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 53,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_addon_list_addons_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAddonAsyncClient",
+          "shortName": "ApiHubAddonAsyncClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAddonAsyncClient.manage_addon_config",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubAddon.ManageAddonConfig",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubAddon",
+            "shortName": "ApiHubAddon"
+          },
+          "shortName": "ManageAddonConfig"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ManageAddonConfigRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "config",
+            "type": "google.cloud.apihub_v1.types.AddonConfig"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.api_core.operation_async.AsyncOperation",
+        "shortName": "manage_addon_config"
+      },
+      "description": "Sample for ManageAddonConfig",
+      "file": "apihub_v1_generated_api_hub_addon_manage_addon_config_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubAddon_ManageAddonConfig_async",
+      "segments": [
+        {
+          "end": 59,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 59,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 56,
+          "start": 50,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 60,
+          "start": 57,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_addon_manage_addon_config_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAddonClient",
+          "shortName": "ApiHubAddonClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAddonClient.manage_addon_config",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubAddon.ManageAddonConfig",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubAddon",
+            "shortName": "ApiHubAddon"
+          },
+          "shortName": "ManageAddonConfig"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ManageAddonConfigRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "config",
+            "type": "google.cloud.apihub_v1.types.AddonConfig"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.api_core.operation.Operation",
+        "shortName": "manage_addon_config"
+      },
+      "description": "Sample for ManageAddonConfig",
+      "file": "apihub_v1_generated_api_hub_addon_manage_addon_config_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubAddon_ManageAddonConfig_sync",
+      "segments": [
+        {
+          "end": 59,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 59,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 56,
+          "start": 50,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 60,
+          "start": 57,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_addon_manage_addon_config_sync.py"
+    },
     {
       "canonical": true,
       "clientMethod": {
@@ -4635,6 +5126,199 @@
           "fullName": "google.cloud.apihub_v1.ApiHubPluginAsyncClient",
           "shortName": "ApiHubPluginAsyncClient"
         },
+        "fullName": "google.cloud.apihub_v1.ApiHubPluginAsyncClient.manage_plugin_instance_source_data",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubPlugin.ManagePluginInstanceSourceData",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubPlugin",
+            "shortName": "ApiHubPlugin"
+          },
+          "shortName": "ManagePluginInstanceSourceData"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "data_type",
+            "type": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest.DataType"
+          },
+          {
+            "name": "action",
+            "type": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest.Action"
+          },
+          {
+            "name": "relative_path",
+            "type": "str"
+          },
+          {
+            "name": "data",
+            "type": "bytes"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataResponse",
+        "shortName": "manage_plugin_instance_source_data"
+      },
+      "description": "Sample for ManagePluginInstanceSourceData",
+      "file": "apihub_v1_generated_api_hub_plugin_manage_plugin_instance_source_data_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubPlugin_ManagePluginInstanceSourceData_async",
+      "segments": [
+        {
+          "end": 55,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 55,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 52,
+          "start": 50,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 56,
+          "start": 53,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_plugin_manage_plugin_instance_source_data_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubPluginClient",
+          "shortName": "ApiHubPluginClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubPluginClient.manage_plugin_instance_source_data",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHubPlugin.ManagePluginInstanceSourceData",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHubPlugin",
+            "shortName": "ApiHubPlugin"
+          },
+          "shortName": "ManagePluginInstanceSourceData"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "data_type",
+            "type": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest.DataType"
+          },
+          {
+            "name": "action",
+            "type": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataRequest.Action"
+          },
+          {
+            "name": "relative_path",
+            "type": "str"
+          },
+          {
+            "name": "data",
+            "type": "bytes"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.types.ManagePluginInstanceSourceDataResponse",
+        "shortName": "manage_plugin_instance_source_data"
+      },
+      "description": "Sample for ManagePluginInstanceSourceData",
+      "file": "apihub_v1_generated_api_hub_plugin_manage_plugin_instance_source_data_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHubPlugin_ManagePluginInstanceSourceData_sync",
+      "segments": [
+        {
+          "end": 55,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 55,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 52,
+          "start": 50,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 56,
+          "start": 53,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_plugin_manage_plugin_instance_source_data_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubPluginAsyncClient",
+          "shortName": "ApiHubPluginAsyncClient"
+        },
         "fullName": "google.cloud.apihub_v1.ApiHubPluginAsyncClient.update_plugin_instance",
         "method": {
           "fullName": "google.cloud.apihub.v1.ApiHubPlugin.UpdatePluginInstance",
@@ -4795,6 +5479,175 @@
         }
       ],
       "title": "apihub_v1_generated_api_hub_plugin_update_plugin_instance_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAsyncClient",
+          "shortName": "ApiHubAsyncClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAsyncClient.configure_and_deploy_server",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHub",
+            "shortName": "ApiHub"
+          },
+          "shortName": "ConfigureAndDeployServer"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ConfigureAndDeployServerRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "mcp_server_config",
+            "type": "google.cloud.apihub_v1.types.McpServerConfig"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.api_core.operation_async.AsyncOperation",
+        "shortName": "configure_and_deploy_server"
+      },
+      "description": "Sample for ConfigureAndDeployServer",
+      "file": "apihub_v1_generated_api_hub_configure_and_deploy_server_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHub_ConfigureAndDeployServer_async",
+      "segments": [
+        {
+          "end": 64,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 64,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 54,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 61,
+          "start": 55,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 65,
+          "start": 62,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_configure_and_deploy_server_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubClient",
+          "shortName": "ApiHubClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubClient.configure_and_deploy_server",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHub",
+            "shortName": "ApiHub"
+          },
+          "shortName": "ConfigureAndDeployServer"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.ConfigureAndDeployServerRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "mcp_server_config",
+            "type": "google.cloud.apihub_v1.types.McpServerConfig"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.api_core.operation.Operation",
+        "shortName": "configure_and_deploy_server"
+      },
+      "description": "Sample for ConfigureAndDeployServer",
+      "file": "apihub_v1_generated_api_hub_configure_and_deploy_server_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHub_ConfigureAndDeployServer_sync",
+      "segments": [
+        {
+          "end": 64,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 64,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 54,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 61,
+          "start": 55,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 65,
+          "start": 62,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_configure_and_deploy_server_sync.py"
     },
     {
       "canonical": true,
@@ -7119,6 +7972,175 @@
         }
       ],
       "title": "apihub_v1_generated_api_hub_delete_version_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAsyncClient",
+          "shortName": "ApiHubAsyncClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAsyncClient.fetch_additional_spec_content",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHub",
+            "shortName": "ApiHub"
+          },
+          "shortName": "FetchAdditionalSpecContent"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.FetchAdditionalSpecContentRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "spec_content_type",
+            "type": "google.cloud.apihub_v1.types.SpecContentType"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.types.FetchAdditionalSpecContentResponse",
+        "shortName": "fetch_additional_spec_content"
+      },
+      "description": "Sample for FetchAdditionalSpecContent",
+      "file": "apihub_v1_generated_api_hub_fetch_additional_spec_content_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHub_FetchAdditionalSpecContent_async",
+      "segments": [
+        {
+          "end": 51,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 51,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 52,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_fetch_additional_spec_content_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubClient",
+          "shortName": "ApiHubClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubClient.fetch_additional_spec_content",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHub",
+            "shortName": "ApiHub"
+          },
+          "shortName": "FetchAdditionalSpecContent"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.FetchAdditionalSpecContentRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "spec_content_type",
+            "type": "google.cloud.apihub_v1.types.SpecContentType"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.types.FetchAdditionalSpecContentResponse",
+        "shortName": "fetch_additional_spec_content"
+      },
+      "description": "Sample for FetchAdditionalSpecContent",
+      "file": "apihub_v1_generated_api_hub_fetch_additional_spec_content_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHub_FetchAdditionalSpecContent_sync",
+      "segments": [
+        {
+          "end": 51,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 51,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 52,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_fetch_additional_spec_content_sync.py"
     },
     {
       "canonical": true,
@@ -9695,6 +10717,175 @@
         }
       ],
       "title": "apihub_v1_generated_api_hub_list_versions_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubAsyncClient",
+          "shortName": "ApiHubAsyncClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubAsyncClient.retrieve_api_views",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHub.RetrieveApiViews",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHub",
+            "shortName": "ApiHub"
+          },
+          "shortName": "RetrieveApiViews"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.RetrieveApiViewsRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "view",
+            "type": "google.cloud.apihub_v1.types.ApiViewType"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.services.api_hub.pagers.RetrieveApiViewsAsyncPager",
+        "shortName": "retrieve_api_views"
+      },
+      "description": "Sample for RetrieveApiViews",
+      "file": "apihub_v1_generated_api_hub_retrieve_api_views_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHub_RetrieveApiViews_async",
+      "segments": [
+        {
+          "end": 53,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 53,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 46,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 47,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 54,
+          "start": 50,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_retrieve_api_views_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ApiHubClient",
+          "shortName": "ApiHubClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ApiHubClient.retrieve_api_views",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.ApiHub.RetrieveApiViews",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.ApiHub",
+            "shortName": "ApiHub"
+          },
+          "shortName": "RetrieveApiViews"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.RetrieveApiViewsRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "view",
+            "type": "google.cloud.apihub_v1.types.ApiViewType"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.cloud.apihub_v1.services.api_hub.pagers.RetrieveApiViewsPager",
+        "shortName": "retrieve_api_views"
+      },
+      "description": "Sample for RetrieveApiViews",
+      "file": "apihub_v1_generated_api_hub_retrieve_api_views_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_ApiHub_RetrieveApiViews_sync",
+      "segments": [
+        {
+          "end": 53,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 53,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 46,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 47,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 54,
+          "start": 50,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_api_hub_retrieve_api_views_sync.py"
     },
     {
       "canonical": true,
@@ -12844,6 +14035,175 @@
         }
       ],
       "title": "apihub_v1_generated_provisioning_lookup_api_hub_instance_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ProvisioningAsyncClient",
+          "shortName": "ProvisioningAsyncClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ProvisioningAsyncClient.update_api_hub_instance",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.Provisioning.UpdateApiHubInstance",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.Provisioning",
+            "shortName": "Provisioning"
+          },
+          "shortName": "UpdateApiHubInstance"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.UpdateApiHubInstanceRequest"
+          },
+          {
+            "name": "api_hub_instance",
+            "type": "google.cloud.apihub_v1.types.ApiHubInstance"
+          },
+          {
+            "name": "update_mask",
+            "type": "google.protobuf.field_mask_pb2.FieldMask"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.api_core.operation_async.AsyncOperation",
+        "shortName": "update_api_hub_instance"
+      },
+      "description": "Sample for UpdateApiHubInstance",
+      "file": "apihub_v1_generated_provisioning_update_api_hub_instance_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_Provisioning_UpdateApiHubInstance_async",
+      "segments": [
+        {
+          "end": 54,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 54,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 44,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 51,
+          "start": 45,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 55,
+          "start": 52,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_provisioning_update_api_hub_instance_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.cloud.apihub_v1.ProvisioningClient",
+          "shortName": "ProvisioningClient"
+        },
+        "fullName": "google.cloud.apihub_v1.ProvisioningClient.update_api_hub_instance",
+        "method": {
+          "fullName": "google.cloud.apihub.v1.Provisioning.UpdateApiHubInstance",
+          "service": {
+            "fullName": "google.cloud.apihub.v1.Provisioning",
+            "shortName": "Provisioning"
+          },
+          "shortName": "UpdateApiHubInstance"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.cloud.apihub_v1.types.UpdateApiHubInstanceRequest"
+          },
+          {
+            "name": "api_hub_instance",
+            "type": "google.cloud.apihub_v1.types.ApiHubInstance"
+          },
+          {
+            "name": "update_mask",
+            "type": "google.protobuf.field_mask_pb2.FieldMask"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.api_core.operation.Operation",
+        "shortName": "update_api_hub_instance"
+      },
+      "description": "Sample for UpdateApiHubInstance",
+      "file": "apihub_v1_generated_provisioning_update_api_hub_instance_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "apihub_v1_generated_Provisioning_UpdateApiHubInstance_sync",
+      "segments": [
+        {
+          "end": 54,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 54,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 44,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 51,
+          "start": 45,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 55,
+          "start": 52,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "apihub_v1_generated_provisioning_update_api_hub_instance_sync.py"
     },
     {
       "canonical": true,

@@ -455,6 +455,22 @@ replacements:
   - paths: [
       packages/google-cloud-logging/noxfile.py
     ]
+    before: 'RUFF_VERSION = "ruff==0\.14\.14"\n\nLINT_PATHS ='
+    after: |-
+      RUFF_VERSION = "ruff==0.14.14"
+      PYTEST_VERSION = "pytest"
+
+      LINT_PATHS =
+    count: 1
+  - paths: [
+      packages/google-cloud-logging/noxfile.py
+    ]
+    before: '"pytest",'
+    after: 'PYTEST_VERSION,'
+    count: 2
+  - paths: [
+      packages/google-cloud-logging/noxfile.py
+    ]
     before: |
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List\[str\] = \[\]
     after: |

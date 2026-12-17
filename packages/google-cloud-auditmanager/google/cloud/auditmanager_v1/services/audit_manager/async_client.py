@@ -331,8 +331,8 @@ class AuditManagerAsyncClient:
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> auditmanager.AuditSchedule:
-        r"""Creates a new audit schedule in a given project and
-        location.
+        r"""Creates a new audit schedule in a given location for
+        an organization, folder, or project.
 
         .. code-block:: python
 
@@ -373,11 +373,12 @@ class AuditManagerAsyncClient:
                 The request object. Request message for
                 [CreateAuditSchedule][google.cloud.auditmanager.v1.AuditManager.CreateAuditSchedule].
             parent (:class:`str`):
-                Required. Project or folder that this audit schedule is
-                for, in one of the following formats:
+                Required. Project, folder, or organization that this
+                audit schedule is for, in one of the following formats:
 
                 - ``projects/{project}/locations/{location}``
                 - ``folders/{folder}/locations/{location}``
+                - ``organizations/{organization}/locations/{location}``
 
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -410,6 +411,7 @@ class AuditManagerAsyncClient:
 
                    - projects/{project}/locations/{location}/auditSchedules/{audit_schedule}
                    - folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}
+                   - organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}
 
         """
         # Create or coerce a protobuf request object.
@@ -537,6 +539,7 @@ class AuditManagerAsyncClient:
 
                    - projects/{project}/locations/{location}/auditSchedules/{audit_schedule}
                    - folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}
+                   - organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}
 
         """
         # Create or coerce a protobuf request object.
@@ -658,6 +661,7 @@ class AuditManagerAsyncClient:
 
                    - projects/{project}/locations/{location}/auditSchedules/{audit_schedule}
                    - folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}
+                   - organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}
 
         """
         # Create or coerce a protobuf request object.
@@ -718,8 +722,8 @@ class AuditManagerAsyncClient:
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> pagers.ListAuditSchedulesAsyncPager:
-        r"""Lists audit schedules in a given project and
-        location.
+        r"""Lists audit schedules in a given location for an
+        organization, folder, or project.
 
         .. code-block:: python
 

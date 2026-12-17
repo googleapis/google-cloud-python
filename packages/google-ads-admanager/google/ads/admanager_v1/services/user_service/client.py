@@ -201,6 +201,23 @@ class UserServiceClient(metaclass=UserServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def team_path(
+        network_code: str,
+        team: str,
+    ) -> str:
+        """Returns a fully-qualified team string."""
+        return "networks/{network_code}/teams/{team}".format(
+            network_code=network_code,
+            team=team,
+        )
+
+    @staticmethod
+    def parse_team_path(path: str) -> Dict[str, str]:
+        """Parses a team path into its component segments."""
+        m = re.match(r"^networks/(?P<network_code>.+?)/teams/(?P<team>.+?)$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def user_path(
         network_code: str,
         user: str,
@@ -1128,7 +1145,8 @@ class UserServiceClient(metaclass=UserServiceClientMeta):
                 should not be set.
             names (MutableSequence[str]):
                 Required. The resource names of the ``User`` objects to
-                activate.
+                activate. Format:
+                ``networks/{network_code}/users/{user_id}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1242,7 +1260,8 @@ class UserServiceClient(metaclass=UserServiceClientMeta):
                 should not be set.
             names (MutableSequence[str]):
                 Required. The resource names of the ``User`` objects to
-                deactivate.
+                deactivate. Format:
+                ``networks/{network_code}/users/{user_id}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this

@@ -14,16 +14,64 @@
 Provides helper logic used across samples
 """
 
+import inspect
+
 from google.api_core import exceptions
 from google.api_core.retry import Retry, if_exception_type
 
-from google.cloud import bigtable
+from google.cloud import bigtable, bigtable_admin_v2
 from google.cloud.bigtable.column_family import ColumnFamily
+from google.cloud.bigtable.data import BigtableDataClient, ReadRowsQuery
 from google.cloud.bigtable_admin_v2.types import ColumnFamily as ColumnFamily_pb
 
 delete_retry = Retry(
     if_exception_type(exceptions.TooManyRequests, exceptions.ServiceUnavailable)
 )
+
+FALLBACK_ZONES = (
+    "us-central1-f",
+    "us-central1-b",
+    "us-central1-c",
+    "us-east1-b",
+    "us-west1-b",
+)
+
+
+def is_zone_stockout(exc):
+    message = str(exc).lower()
+    return "sold out" in message or "not enough servers" in message
+
+
+def run_with_zone_fallback(fn, zones, capsys, *args):
+    if not zones:
+        raise ValueError("zones must be non-empty")
+    last_exc = None
+    for zone in zones:
+        capsys.readouterr()
+        try:
+            fn(*args, location_id=zone)
+            return zone
+        except exceptions.GoogleAPICallError as exc:
+            if not is_zone_stockout(exc):
+                raise
+            last_exc = exc
+    raise last_exc
+
+
+async def run_with_zone_fallback_async(fn, zones, capsys, *args):
+    if not zones:
+        raise ValueError("zones must be non-empty")
+    last_exc = None
+    for zone in zones:
+        capsys.readouterr()
+        try:
+            await fn(*args, location_id=zone)
+            return zone
+        except exceptions.GoogleAPICallError as exc:
+            if not is_zone_stockout(exc):
+                raise
+            last_exc = exc
+    raise last_exc
 
 
 class create_table_cm:
@@ -44,11 +92,12 @@ class create_table_cm:
         return self._table
 
     def __exit__(self, *args):
-        if self._table.exists():
+        admin_client = bigtable_admin_v2.BigtableTableAdminClient()
+        try:
             if self._verbose:
                 print(f"deleting table: {self._table.table_id}")
-            delete_retry(self._table.delete())
-        else:
+            delete_retry(admin_client.delete_table)(name=self._table.name)
+        except exceptions.NotFound:
             if self._verbose:
                 print(f"table {self._table.table_id} not found")
 
@@ -57,12 +106,18 @@ def create_table(project, instance_id, table_id, column_families={}):
     """
     Creates a new table, and blocks until it reaches a ready state
     """
+    admin_client = bigtable_admin_v2.BigtableTableAdminClient()
+    instance_path = admin_client.instance_path(project, instance_id)
+    table_path = admin_client.table_path(project, instance_id, table_id)
+
+    try:
+        admin_client.delete_table(name=table_path)
+    except exceptions.NotFound:
+        pass
+
     client = bigtable.Client(project=project, admin=True)
     instance = client.instance(instance_id)
-
     table = instance.table(table_id)
-    if table.exists():
-        table.delete()
 
     # convert column families to pb if needed
     pb_families = {
@@ -72,22 +127,21 @@ def create_table(project, instance_id, table_id, column_families={}):
         for (id, rule) in column_families.items()
     }
 
-    # create table using gapic layer
-    instance._client.table_admin_client.create_table(
+    admin_client.create_table(
         request={
-            "parent": instance.name,
+            "parent": instance_path,
             "table_id": table_id,
             "table": {"column_families": pb_families},
         }
     )
 
-    wait_for_table(table)
+    wait_for_table(table_path)
 
     return table
 
 
 @Retry(
-    on_error=if_exception_type(
+    predicate=if_exception_type(
         exceptions.PreconditionFailed,
         exceptions.FailedPrecondition,
         exceptions.NotFound,
@@ -101,5 +155,35 @@ def wait_for_table(table):
     Because this method is wrapped with an api_core.Retry decorator, it will
     retry with backoff if the table is not ready
     """
-    if not table.exists():
-        raise exceptions.NotFound
+    if hasattr(table, "exists"):
+        if not table.exists():
+            raise exceptions.NotFound("Table does not exist yet")
+        return
+
+    # Data-client Table / TableAsync instances and raw table_path strings (e.g.
+    # from create_table) do not expose .exists(), so verify via admin + data plane.
+    table_path = table.table_name if hasattr(table, "table_name") else str(table)
+    admin_client = bigtable_admin_v2.BigtableTableAdminClient()
+    admin_client.get_table(
+        request={
+            "name": table_path,
+            "view": bigtable_admin_v2.Table.View.NAME_ONLY,
+        }
+    )
+
+    # Probe the data plane as well: get_table() can succeed while mutations
+    # still return FailedPrecondition ("table ... is still being created").
+    if hasattr(table, "read_rows") and not inspect.iscoroutinefunction(table.read_rows):
+        table.read_rows(ReadRowsQuery(limit=1))
+        return
+
+    parts = table_path.split("/")
+    if (
+        len(parts) == 6
+        and parts[0] == "projects"
+        and parts[2] == "instances"
+        and parts[4] == "tables"
+    ):
+        with BigtableDataClient(project=parts[1]) as data_client:
+            with data_client.get_table(parts[3], parts[5]) as data_table:
+                data_table.read_rows(ReadRowsQuery(limit=1))

@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style
 # license that can be found in the LICENSE file.
 
+import copy
 import datetime
 from typing import Any, Dict, List
 
@@ -336,3 +337,52 @@ def test_to_pandas_gbq(
 
     result = pandas_gbq.schema.to_pandas_gbq(bq_schema)
     assert result == expected
+
+
+def test_remove_policy_tags_includes_nested_fields():
+    schema = {
+        "fields": [
+            {"name": "top", "type": "STRING", "policyTags": {"names": ["tag1"]}},
+            {
+                "name": "outer",
+                "type": "RECORD",
+                "fields": [
+                    {
+                        "name": "inner",
+                        "type": "RECORD",
+                        "fields": [
+                            {
+                                "name": "leaf",
+                                "type": "STRING",
+                                "policyTags": {"names": ["tag2"]},
+                            }
+                        ],
+                    }
+                ],
+            },
+            {"name": "no_subfields", "type": "INTEGER", "fields": None},
+        ]
+    }
+    original = copy.deepcopy(schema)
+
+    result = pandas_gbq.schema.remove_policy_tags(schema)
+
+    assert result == {
+        "fields": [
+            {"name": "top", "type": "STRING"},
+            {
+                "name": "outer",
+                "type": "RECORD",
+                "fields": [
+                    {
+                        "name": "inner",
+                        "type": "RECORD",
+                        "fields": [{"name": "leaf", "type": "STRING"}],
+                    }
+                ],
+            },
+            {"name": "no_subfields", "type": "INTEGER", "fields": None},
+        ]
+    }
+    # The caller's schema is left as it was.
+    assert schema == original

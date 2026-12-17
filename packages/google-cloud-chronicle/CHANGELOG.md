@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-chronicle/#history
 
+## [0.6.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-chronicle-v0.6.4...google-cloud-chronicle-v0.6.5) (2026-12-10)
+
+
+### Features
+
+* **chronicle:** add SearchService and FeaturedContentRuleService ([#19427](https://github.com/googleapis/google-cloud-python/issues/19427)) ([9a5e94e](https://github.com/googleapis/google-cloud-python/commit/9a5e94e7c2ef0b70681ac61a7619ce3dbb6d61b9))
+
 ## [0.6.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-chronicle-v0.6.3...google-cloud-chronicle-v0.6.4) (2026-10-01)
 
 

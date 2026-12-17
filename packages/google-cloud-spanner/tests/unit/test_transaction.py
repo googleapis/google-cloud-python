@@ -142,6 +142,30 @@ class TestTransaction(OpenTelemetryBase):
 
         self.assertFalse(transaction.rolled_back)
 
+    def test_ctor_previous_transaction_id_multiplexed_and_regular(self):
+        database = _Database()
+        cases = [
+            (True, TRANSACTION_ID, TRANSACTION_ID),
+            (True, b"", b""),
+            (True, None, b""),
+            (False, TRANSACTION_ID, b""),
+        ]
+        for is_multiplexed, previous_id, expected_id in cases:
+            with self.subTest(is_multiplexed=is_multiplexed, previous_id=previous_id):
+                session = _Session(database)
+                session.is_multiplexed = is_multiplexed
+                transaction = Transaction(
+                    session=session, _previous_transaction_id=previous_id
+                )
+                options = transaction._build_transaction_options_pb()
+                self.assertEqual(
+                    options.read_write.multiplexed_session_previous_transaction_id,
+                    expected_id,
+                )
+
+        with self.assertRaisesRegex(TypeError, r"positional arguments"):
+            Transaction(_Session(database), None, TRANSACTION_ID)
+
     def test_begin_already_rolled_back(self):
         session = _Session()
         transaction = self._make_one(session)
@@ -225,6 +249,27 @@ class TestTransaction(OpenTelemetryBase):
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
+    def test_rollback_w_grpc_error(self, mock_region):
+        from google.api_core.exceptions import Unknown
+
+        database = _Database()
+        database.spanner_api = self._make_spanner_api()
+        err = Unknown("grpc error")
+        database.spanner_api.rollback.side_effect = err
+        session = _Session(database)
+        transaction = self._make_one(session)
+        transaction._transaction_id = TRANSACTION_ID
+
+        with self.assertRaises(Unknown):
+            transaction.rollback()
+
+        req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+        self.assertEqual(getattr(err, "request_id", None), req_id)
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
     def test_rollback_ok(self, mock_region):
         from google.protobuf.empty_pb2 import Empty
 
@@ -262,6 +307,43 @@ class TestTransaction(OpenTelemetryBase):
                 database, x_goog_spanner_request_id=req_id
             ),
         )
+
+    @mock.patch("google.cloud.spanner_v1._helpers.time.sleep")
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_rollback_w_retry(self, mock_region, mock_sleep):
+        from google.api_core.exceptions import InternalServerError
+        from google.protobuf.empty_pb2 import Empty
+
+        empty_pb = Empty()
+        database = _Database()
+        metadata_calls = []
+
+        def mock_rollback(session=None, transaction_id=None, metadata=None):
+            metadata_calls.append(metadata)
+            if len(metadata_calls) == 1:
+                raise InternalServerError("RST_STREAM")
+            return empty_pb
+
+        api = database.spanner_api = _FauxSpannerAPI()
+        api.rollback = mock_rollback
+
+        session = _Session(database)
+        transaction = self._make_one(session)
+        transaction._transaction_id = TRANSACTION_ID
+
+        transaction.rollback()
+
+        self.assertTrue(transaction.rolled_back)
+        self.assertEqual(len(metadata_calls), 2)
+
+        req_id_1 = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+        req_id_2 = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.2"
+
+        self.assertIn(("x-goog-spanner-request-id", req_id_1), metadata_calls[0])
+        self.assertIn(("x-goog-spanner-request-id", req_id_2), metadata_calls[1])
 
     def test_commit_not_begun(self):
         database = _Database()
@@ -491,6 +573,8 @@ class TestTransaction(OpenTelemetryBase):
             begin_transaction.assert_called_once_with(
                 request=expected_begin_transaction_request,
                 metadata=expected_begin_metadata,
+                retry=None,
+                timeout=None,
             )
 
         # Verify commit API call(s).
@@ -871,7 +955,9 @@ class TestTransaction(OpenTelemetryBase):
         )
 
         expected_attributes = self._build_span_attributes(
-            database, **{"db.statement": DML_QUERY_WITH_PARAM}
+            database,
+            x_goog_spanner_request_id=f"1.{REQ_RAND_PROCESS_ID}.{_Client.NTH_CLIENT.value}.1.1.1",
+            **{"db.statement": DML_QUERY_WITH_PARAM},
         )
         request_tag = (
             request_options.get("request_tag")

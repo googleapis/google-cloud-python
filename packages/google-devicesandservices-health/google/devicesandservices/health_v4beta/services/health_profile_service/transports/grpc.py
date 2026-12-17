@@ -411,6 +411,9 @@ class HealthProfileServiceGrpcTransport(HealthProfileServiceTransport):
 
         Updates the user's settings details.
 
+        Setting enum fields to ``*_UNSPECIFIED`` values is not supported
+        and returns an ``INVALID_ARGUMENT`` error.
+
         Returns:
             Callable[[~.UpdateSettingsRequest],
                     ~.Settings]:
