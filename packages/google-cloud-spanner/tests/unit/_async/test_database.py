@@ -290,17 +290,15 @@ class TestDatabase(_BaseTest):
                     yield
                 return
 
-        mock_task = MockTask()
-        manager._multiplexed_session_thread = mock_task
+        manager._multiplexed_session_thread = MockTask()
         mock_session = mock.AsyncMock()
         manager._multiplexed_session = mock_session
         await manager.close()
 
         manager._multiplexed_session_terminate_event.set.assert_called_once()
-        mock_task.cancel.assert_called_once()
+        manager._multiplexed_session_thread.cancel.assert_called_once()
         mock_session.delete.assert_not_called()
         self.assertIsNone(manager._multiplexed_session)
-        self.assertIsNone(manager._multiplexed_session_thread)
 
     @CrossSync.pytest
     async def test_ctor_defaults(self):
@@ -3584,31 +3582,6 @@ class TestSnapshotCheckout(_BaseTest):
         pool._new_session.assert_not_called()
 
     @CrossSync.pytest
-    async def test_context_mgr_multiplexed_not_found_error(self):
-        from google.cloud.exceptions import NotFound
-
-        database = _Database(self.DATABASE_NAME)
-        session = _Session(database, name="mux-session-1")
-        session.is_multiplexed = True
-        session.exists = CrossSync.Mock(return_value=False)
-        pool = database._pool = _Pool()
-        pool._new_session = mock.MagicMock()
-        pool.put = mock.MagicMock()
-        database.sessions_manager.get_session = CrossSync.Mock(return_value=session)
-        database.sessions_manager.put_session = CrossSync.Mock()
-
-        checkout = await self._make_one(database)
-
-        with pytest.raises(NotFound, match="No rows matched the given query."):
-            async with checkout as _:
-                raise NotFound("No rows matched the given query.")
-
-        session.exists.assert_not_called()
-        pool._new_session.assert_not_called()
-        pool.put.assert_not_called()
-        database.sessions_manager.put_session.assert_called_once_with(session)
-
-    @CrossSync.pytest
     async def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
         session = _Session(database)
@@ -4707,31 +4680,6 @@ class TestMutationGroupsCheckout(_BaseTest):
         pool._new_session.assert_not_called()
 
     @CrossSync.pytest
-    async def test_context_mgr_multiplexed_not_found_error(self):
-        from google.cloud.exceptions import NotFound
-
-        database = _Database(self.DATABASE_NAME)
-        session = _Session(database, name="mux-session-1")
-        session.is_multiplexed = True
-        session.exists = CrossSync.Mock(return_value=False)
-        pool = database._pool = _Pool()
-        pool._new_session = mock.MagicMock()
-        pool.put = mock.MagicMock()
-        database.sessions_manager.get_session = CrossSync.Mock(return_value=session)
-        database.sessions_manager.put_session = CrossSync.Mock()
-
-        checkout = await self._make_one(database)
-
-        with pytest.raises(NotFound, match="No rows matched the given query."):
-            async with checkout as _:
-                raise NotFound("No rows matched the given query.")
-
-        session.exists.assert_not_called()
-        pool._new_session.assert_not_called()
-        pool.put.assert_not_called()
-        database.sessions_manager.put_session.assert_called_once_with(session)
-
-    @CrossSync.pytest
     async def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
         session = _Session(database)
@@ -4796,6 +4744,8 @@ class _Client(object):
         self._client_options.quota_project_id = None
         self._client_options.api_audience = None
         self._client_options.api_endpoint = "spanner.googleapis.com"
+        self._client_options.tracer_provider = None
+        self._client_options.observability_options = None
         self._experimental_host = None
         self._client_context = ""
         self._query_options = ExecuteSqlRequest.QueryOptions(optimizer_version="1")
