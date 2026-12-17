@@ -2028,7 +2028,7 @@ libraries:
           - resource-name-alias=backupdr.googleapis.com/Backup:BackupDRBackup
       default_version: v1
   - name: google-cloud-storage
-    version: 3.18.1
+    version: 3.18.2
     apis:
       - path: google/storage/v2
     python:
@@ -2633,7 +2633,7 @@ libraries:
       metadata_name_override: grpc-iam
       default_version: apiVersion
   - name: pandas-gbq
-    version: 0.35.7
+    version: 0.35.8
     python:
       library_type: INTEGRATION
   - name: proto-plus
