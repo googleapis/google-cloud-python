@@ -26,6 +26,7 @@ threads (matching PEP 249 ``threadsafety = 1``), while each returned
 """
 
 import datetime
+import functools
 import math
 from collections.abc import Mapping, Sequence
 from enum import Enum
@@ -78,7 +79,7 @@ _convert_connection_state_type = create_enum_converter(
 
 
 def _is_valid_statement_timeout(value: Union[int, float]) -> bool:
-    """Return True when ``value`` is a finite non-negative timeout within Spanner bounds."""
+    """Return True when ``value`` is a finite non-negative timeout in seconds within Spanner bounds."""
     if isinstance(value, float):
         return math.isfinite(value) and 0.0 <= value <= _MAX_DURATION_SECONDS
     return 0 <= value <= _MAX_DURATION_SECONDS
@@ -218,12 +219,18 @@ STATEMENT_TIMEOUT: ConnectionProperty[float] = ConnectionProperty(
     name="statement_timeout",
     description=(
         "Timeout in seconds applied to statements executed on this connection "
-        "(0 disables the timeout)."
+        "(0 disables the timeout). Duration strings accept s, ms, us, or ns "
+        "units; in SQL SET statements, unitless integer values (such as 30) "
+        "are interpreted as milliseconds, while startup string values require "
+        "an explicit unit."
     ),
     default_value=0.0,
     value_type=(int, float),
     context=PropertyContext.USER,
     converter=convert_duration_seconds,
+    initial_value_converter=functools.partial(
+        convert_duration_seconds, allow_bare_millis=False
+    ),
     validator=_is_valid_statement_timeout,
 )
 
@@ -406,7 +413,7 @@ def _build_initial_property_value(
 ) -> ConnectionPropertyValue[Any]:
     """Convert and validate one startup value into a :class:`ConnectionPropertyValue`."""
     resolved_value = (
-        connection_property.convert(raw_value)
+        connection_property.convert_initial_value(raw_value)
         if isinstance(raw_value, str) and not isinstance(raw_value, Enum)
         else raw_value
     )
@@ -422,10 +429,12 @@ def extract_initial_values(
 
     Resolves keys case-insensitively against :data:`CONNECTION_PROPERTIES` and
     :data:`DEFAULT_PROPERTY_ALIASES`. Accepts both typed Python values and
-    string values (parsed through each property's converter; string ``"null"``
-    and ``"default"`` are treated as literal values rather than SQL keywords).
-    Hides ``internal`` properties as unknown, rejects ``read_only`` properties,
-    and rejects duplicate entries targeting the same property. Blank or dotted
+    string values, parsing strings through
+    :meth:`ConnectionProperty.convert_initial_value` (which defaults to each
+    property's standard converter unless overridden). String ``"null"`` and
+    ``"default"`` are treated as literal values rather than SQL keywords. Hides
+    ``internal`` properties as unknown, rejects ``read_only`` properties, and
+    rejects duplicate entries targeting the same property. Blank or dotted
     (``extension.name``) keys are treated as malformed identifiers and always
     raise :class:`ProgrammingError`, even when ``ignore_unknown=True``.
 

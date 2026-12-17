@@ -405,6 +405,8 @@ class TestRegistryConverters:
         ("raw_value", "expected"),
         [
             ("0", 0.0),
+            ("30", 0.03),
+            ("1500", 1.5),
             ("0s", 0.0),
             ("1500ms", 1.5),
             ("10s", 10.0),
@@ -423,6 +425,33 @@ class TestRegistryConverters:
             match=r'String value expected for connection property "statement_timeout"\.',
         ):
             STATEMENT_TIMEOUT.convert(10)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("raw_value", "expected"),
+        [
+            ("0s", 0.0),
+            ("0ms", 0.0),
+            ("1500ms", 1.5),
+            ("10s", 10.0),
+        ],
+    )
+    def test_statement_timeout_initial_value_conversion_valid(
+        self, raw_value: str, expected: float
+    ) -> None:
+        assert STATEMENT_TIMEOUT.convert_initial_value(raw_value) == expected
+
+    @pytest.mark.parametrize("raw_value", ["0", "30", "1500"])
+    def test_statement_timeout_initial_value_conversion_rejects_unitless_strings(
+        self, raw_value: str
+    ) -> None:
+        with pytest.raises(
+            ProgrammingError,
+            match=(
+                r"Invalid duration value: .*"
+                r"Expected a non-negative duration with unit s, ms, us, or ns\."
+            ),
+        ):
+            STATEMENT_TIMEOUT.convert_initial_value(raw_value)
 
 
 class TestExtractInitialValues:
@@ -527,7 +556,7 @@ class TestExtractInitialValues:
         assert extracted["statement_tag"].value == "null"
         assert extracted["statement_tag"].has_value is True
 
-    @pytest.mark.parametrize("disabled_timeout", [0, 0.0, "0", "0s"])
+    @pytest.mark.parametrize("disabled_timeout", [0, 0.0, "0s", "0ms"])
     def test_zero_timeouts_extract_with_zero_value(self, disabled_timeout: Any) -> None:
         extracted = extract_initial_values({"timeout": disabled_timeout})
         entry = extracted["statement_timeout"]
@@ -535,6 +564,29 @@ class TestExtractInitialValues:
         assert entry.has_value is True
         assert entry.reset_value == 0.0
         assert entry.has_reset_value is True
+
+    @pytest.mark.parametrize("key", ["timeout", "statement_timeout"])
+    @pytest.mark.parametrize("unitless_timeout", ["0", "30", "1500"])
+    def test_rejects_unitless_timeout_strings(
+        self, key: str, unitless_timeout: str
+    ) -> None:
+        with pytest.raises(
+            ProgrammingError,
+            match=(
+                r"Invalid duration value: .*"
+                r"Expected a non-negative duration with unit s, ms, us, or ns\."
+            ),
+        ):
+            extract_initial_values({key: unitless_timeout})
+
+    @pytest.mark.parametrize("key", ["timeout", "statement_timeout"])
+    def test_accepts_numeric_seconds_and_unit_suffixed_timeout_strings(
+        self, key: str
+    ) -> None:
+        assert extract_initial_values({key: 30})["statement_timeout"].value == 30
+        assert extract_initial_values({key: 30.5})["statement_timeout"].value == 30.5
+        assert extract_initial_values({key: "30s"})["statement_timeout"].value == 30.0
+        assert extract_initial_values({key: "30ms"})["statement_timeout"].value == 0.03
 
     def test_none_for_nullable_properties_creates_explicit_none_entry(self) -> None:
         extracted = extract_initial_values(
@@ -1046,6 +1098,12 @@ class TestCreateInitialConnectionState:
             dialect=DatabaseDialect.GOOGLE_STANDARD_SQL,
             initial_values=extract_initial_values({"timeout": 15.0}),
         )
+
+        state.set_string_value(None, "statement_timeout", "1500", in_transaction=False)
+        assert state.get_value(STATEMENT_TIMEOUT) == 1.5
+
+        state.set_string_value(None, "statement_timeout", "0", in_transaction=False)
+        assert state.get_value(STATEMENT_TIMEOUT) == 0.0
 
         state.set_string_value(None, "timeout", "0s", in_transaction=False)
         timeout_entry = state.get_property_value_by_name(None, "timeout")
