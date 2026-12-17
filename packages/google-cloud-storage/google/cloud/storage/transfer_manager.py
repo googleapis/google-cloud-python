@@ -31,7 +31,7 @@ from google.api_core import exceptions
 
 from google.cloud.storage import Blob, Client
 from google.cloud.storage._media.requests.upload import XMLMPUContainer, XMLMPUPart
-from google.cloud.storage.blob import _get_host_name, _quote
+from google.cloud.storage.blob import _get_host_name, _quote, _validate_blob_name
 from google.cloud.storage.constants import _DEFAULT_TIMEOUT
 from google.cloud.storage.exceptions import DataCorruption, InvalidPathError
 from google.cloud.storage.retry import DEFAULT_RETRY
@@ -1169,6 +1169,7 @@ def upload_chunks_concurrently(
         to configure them.
 
     :raises: :exc:`concurrent.futures.TimeoutError` if deadline is exceeded.
+    :raises: :exc:`ValueError` if the blob name is ``"."`` or ``".."``.
     """
 
     bucket = blob.bucket
@@ -1176,6 +1177,7 @@ def upload_chunks_concurrently(
     transport = blob._get_transport(client)
 
     hostname = _get_host_name(client._connection)
+    _validate_blob_name(blob.name)
     url = "{hostname}/{bucket}/{blob}".format(
         hostname=hostname, bucket=bucket.name, blob=_quote(blob.name)
     )

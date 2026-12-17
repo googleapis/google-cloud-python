@@ -159,6 +159,7 @@ class Blob(_PropertyMixin):
                  unicode object. Blob / object names can contain any sequence
                  of valid unicode characters, of length 1-1024 bytes when
                  UTF-8 encoded, and cannot be ``"."`` or ``".."``.
+                 See https://docs.cloud.google.com/storage/docs/objects#naming.
 
     :raises: :class:`ValueError` if ``name`` is ``"."`` or ``".."`` (or their
              ``bytes`` equivalents).
@@ -388,11 +389,15 @@ class Blob(_PropertyMixin):
 
         :rtype: `string`
         :returns: The public URL for this blob.
+
+        :raises: :class:`ValueError` if a ``/``-separated segment of the blob
+                 name is ``"."`` or ``".."``.
         """
         if self.client:
             endpoint = self.client.api_endpoint
         else:
             endpoint = _get_default_storage_base_url()
+        _validate_url_path_segments(self.name)
         return "{storage_base_url}/{bucket_name}/{quoted_name}".format(
             storage_base_url=endpoint,
             bucket_name=self.bucket.name,
@@ -600,7 +605,8 @@ class Blob(_PropertyMixin):
             hostname, use this value as the scheme.  ``https`` will work only
             when using a CDN.  Defaults to ``"http"``.
 
-        :raises: :exc:`ValueError` when version is invalid or mutually exclusive arguments are used.
+        :raises: :exc:`ValueError` when version is invalid, mutually exclusive arguments are used,
+                 or a ``/``-separated segment of the blob name is ``"."`` or ``".."``.
         :raises: :exc:`TypeError` when expiration is not a valid type.
         :raises: :exc:`AttributeError` if credentials is not an instance
                 of :class:`google.auth.credentials.Signing`.
@@ -626,6 +632,7 @@ class Blob(_PropertyMixin):
             client = self._require_client(client)
             api_access_endpoint = client.api_endpoint
 
+        _validate_url_path_segments(self.name)
         quoted_name = _quote(self.name, safe=b"/~")
 
         # If you are on Google Compute Engine, you can't generate a signed URL
@@ -5199,8 +5206,23 @@ def _validate_blob_name(name):
     :raises: :class:`ValueError` if ``name`` is ``"."`` or ``".."`` (or their
              ``bytes`` equivalents).
     """
-    if name in (".", "..", b".", b".."):
-        raise ValueError("Blob name cannot be '.' or '..'.")
+    if name in ((b".", b"..") if isinstance(name, bytes) else (".", "..")):
+        raise ValueError("Blob name cannot be '.' or '..'")
+
+
+def _validate_url_path_segments(name):
+    """Validate the ``/``-separated segments of a blob name used in a URL path.
+
+    :type name: str or bytes
+    :param name: The name of the blob.
+
+    :raises: :class:`ValueError` if any ``/``-separated segment of ``name`` is
+             ``"."`` or ``".."`` (or their ``bytes`` equivalents).
+    :raises: :class:`TypeError` if ``name`` cannot be converted to ``bytes``.
+    """
+    raw_name = _to_bytes(name, encoding="utf-8")
+    if any(segment in (b".", b"..") for segment in raw_name.split(b"/")):
+        raise ValueError("Blob name cannot contain '.' or '..' path segments.")
 
 
 def _quote(value, safe=b"~"):
