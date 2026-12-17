@@ -1448,7 +1448,7 @@ class BigQueryDialect(DefaultDialect):
     def type_descriptor(self, typeobj):
         typeobj = sqlalchemy.sql.type_api.to_instance(typeobj)
         # An Enum subclass is left as it is, because converting it to BQEnum
-        # would drop its options, such as values_callable.
+        # would drop the methods it overrides and options such as values_callable.
         if (
             isinstance(typeobj, sqlalchemy.sql.sqltypes.Enum)
             and type(typeobj) is not sqlalchemy.sql.sqltypes.Enum
