@@ -1034,3 +1034,152 @@ def test_download_many_to_path_toctou_skip_if_exists_regular_file_race(
             assert f.read() == b"EXISTING-KEEP"
         with open(os.path.join(dest, "good.txt"), "rb") as f:
             assert f.read() == expected_bytes
+
+
+def test_download_many_to_path_toctou_post_open_not_found_cleanup(
+    shared_bucket, file_data, blobs_to_delete
+):
+    from unittest import mock
+
+    from google.cloud.storage.blob import Blob
+
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, ["good.txt"]
+    )
+    blob_names = ["missing.txt", "good.txt"]
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        dest = os.path.join(root_tmp, "dest")
+        outside = os.path.join(root_tmp, "outside")
+        os.makedirs(dest)
+        os.makedirs(outside)
+
+        victim = os.path.join(outside, "victim.txt")
+        with open(victim, "wb") as f:
+            f.write(b"ORIGINAL-OUTSIDE")
+
+        missing_path = os.path.join(dest, "missing.txt")
+        real_prep = Blob._prep_and_do_download
+
+        def swap_before_not_found(self, file_obj, *args, **kwargs):
+            try:
+                return real_prep(self, file_obj, *args, **kwargs)
+            except exceptions.NotFound:
+                # On POSIX, swap the opened path to an outside symlink while
+                # the file handle is still open so cleanup must verify inode
+                # and dir_fd instead of blindly unlinking by path.
+                if os.name != "nt" and self.name == prefix + "missing.txt":
+                    os.unlink(missing_path)
+                    os.symlink(victim, missing_path)
+                raise
+
+        with mock.patch.object(
+            Blob,
+            "_prep_and_do_download",
+            autospec=True,
+            side_effect=swap_before_not_found,
+        ):
+            results = transfer_manager.download_many_to_path(
+                shared_bucket,
+                blob_names,
+                destination_directory=dest,
+                blob_name_prefix=prefix,
+                raise_exception=False,
+                worker_type=transfer_manager.THREAD,
+                deadline=DEADLINE,
+            )
+
+        assert len(results) == 2
+        assert isinstance(results[0], exceptions.NotFound)
+        assert results[1] is None
+        # Outside file must never be deleted during 404 cleanup.
+        with open(victim, "rb") as f:
+            assert f.read() == b"ORIGINAL-OUTSIDE"
+        if os.name != "nt":
+            assert os.path.islink(missing_path)
+        else:
+            assert not os.path.exists(missing_path)
+        with open(os.path.join(dest, "good.txt"), "rb") as f:
+            assert f.read() == expected_bytes
+
+
+def test_download_many_to_path_toctou_post_open_mtime(
+    shared_bucket, file_data, blobs_to_delete
+):
+    from unittest import mock
+
+    from google.cloud.storage.blob import Blob
+
+    blob_names = ["swapped.txt", "good.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    # Read real GCS 'updated' metadata for the uploaded blobs.
+    real_updated = {}
+    for name in blob_names:
+        remote_blob = shared_bucket.get_blob(prefix + name)
+        assert remote_blob is not None and remote_blob.updated is not None
+        real_updated[prefix + name] = remote_blob._properties["updated"]
+    expected_good_mtime = shared_bucket.get_blob(
+        prefix + "good.txt"
+    ).updated.timestamp()
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        dest = os.path.join(root_tmp, "dest")
+        outside = os.path.join(root_tmp, "outside")
+        os.makedirs(dest)
+        os.makedirs(outside)
+
+        victim = os.path.join(outside, "victim.txt")
+        with open(victim, "wb") as f:
+            f.write(b"ORIGINAL-OUTSIDE")
+        old_mtime = 1_000_000_000.0
+        os.utime(victim, (old_mtime, old_mtime))
+
+        swapped_path = os.path.join(dest, "swapped.txt")
+        real_prep = Blob._prep_and_do_download
+
+        def populate_updated_and_swap(self, file_obj, *args, **kwargs):
+            result = real_prep(self, file_obj, *args, **kwargs)
+            if self.name in real_updated:
+                self._properties["updated"] = real_updated[self.name]
+            # On POSIX, swap the path to an outside symlink after write and
+            # before set_mtime() runs so utime must stay pinned to the fd.
+            if os.name != "nt" and self.name == prefix + "swapped.txt":
+                os.unlink(swapped_path)
+                os.symlink(victim, swapped_path)
+            return result
+
+        with mock.patch.object(
+            Blob,
+            "_prep_and_do_download",
+            autospec=True,
+            side_effect=populate_updated_and_swap,
+        ):
+            results = transfer_manager.download_many_to_path(
+                shared_bucket,
+                blob_names,
+                destination_directory=dest,
+                blob_name_prefix=prefix,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+                deadline=DEADLINE,
+            )
+
+        assert results == [None, None]
+        # Outside file's mtime must remain completely untouched.
+        assert os.stat(victim).st_mtime == pytest.approx(old_mtime, abs=2.0)
+        # Normal downloaded file must preserve the real GCS updated timestamp.
+        good_path = os.path.join(dest, "good.txt")
+        assert os.stat(good_path).st_mtime == pytest.approx(
+            expected_good_mtime, abs=2.0
+        )
+        with open(good_path, "rb") as f:
+            assert f.read() == expected_bytes
