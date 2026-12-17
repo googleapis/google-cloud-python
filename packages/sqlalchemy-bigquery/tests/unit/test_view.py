@@ -21,7 +21,10 @@
 from unittest import mock
 
 import pytest
+import sqlalchemy
 from sqlalchemy.exc import NoSuchTableError
+
+from . import fauxdbi
 
 
 def test_view_definition(faux_conn):
@@ -85,3 +88,73 @@ def test_view_definition_missing_view_raises_no_such_table_error(faux_conn):
         faux_conn.dialect.get_view_definition(
             faux_conn, "missing_view", schema="other_dataset"
         )
+
+
+@pytest.mark.parametrize(
+    "url,client_project,expected_ref",
+    [
+        pytest.param(
+            "bigquery:///mydataset?user_supplied_client=true",
+            "client-project",
+            "client-project.mydataset.foo",
+            id="falls_back_to_client_project",
+        ),
+        pytest.param(
+            "bigquery://data-project/mydataset?user_supplied_client=true",
+            "billing-project",
+            "data-project.mydataset.foo",
+            id="prefers_url_project_over_client_project",
+        ),
+    ],
+)
+def test_view_definition_user_supplied_client_project_resolution(
+    faux_conn, url, client_project, expected_ref
+):
+    faux_conn.connection.cursor().execute("create view foo as select 1")
+    custom_client = fauxdbi.FauxClient(project_id=client_project)
+    engine = sqlalchemy.create_engine(url, connect_args={"client": custom_client})
+
+    with (
+        engine.connect() as conn,
+        mock.patch.object(
+            custom_client, "get_table", wraps=custom_client.get_table
+        ) as get_table,
+    ):
+        result = engine.dialect.get_view_definition(conn, "foo")
+
+    assert result == "select 1"
+    assert str(get_table.call_args.args[0]) == expected_ref
+
+
+def test_view_definition_without_default_dataset_raises_locally(faux_conn):
+    faux_conn.dialect.dataset_id = None
+    client = faux_conn.connection._client
+
+    with (
+        mock.patch.object(client, "get_table", wraps=client.get_table) as get_table,
+        pytest.raises(ValueError, match="Could not determine dataset_id"),
+    ):
+        faux_conn.dialect.get_view_definition(faux_conn, "foo")
+
+    get_table.assert_not_called()
+
+
+def test_view_definition_without_project_raises_locally(faux_conn):
+    custom_client = fauxdbi.FauxClient()
+    # FauxClient.__init__ replaces None with "authproj".
+    custom_client.project = None
+    engine = sqlalchemy.create_engine(
+        "bigquery:///mydataset?user_supplied_client=true",
+        connect_args={"client": custom_client},
+    )
+
+    with (
+        engine.connect() as conn,
+        mock.patch.object(
+            custom_client, "get_table", wraps=custom_client.get_table
+        ) as get_table,
+        pytest.raises(ValueError, match="Could not determine project_id"),
+    ):
+        engine.dialect.get_view_definition(conn, "foo")
+
+    get_table.assert_not_called()

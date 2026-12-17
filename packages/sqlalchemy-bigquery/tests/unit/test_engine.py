@@ -49,7 +49,7 @@ def test_engine_no_dataset_no_project(faux_conn):
 
 @pytest.mark.parametrize("arraysize", [0, None])
 def test_set_arraysize_not_set_if_false(faux_conn, metadata, arraysize):
-    engine = sqlalchemy.create_engine("bigquery://", arraysize=arraysize)
+    engine = sqlalchemy.create_engine("bigquery:///mydataset", arraysize=arraysize)
     sqlalchemy.Table("t", metadata, sqlalchemy.Column("c", sqlalchemy.Integer))
     conn = engine.connect()
     metadata.create_all(engine)
@@ -59,7 +59,7 @@ def test_set_arraysize_not_set_if_false(faux_conn, metadata, arraysize):
 
 
 def test_set_arraysize(faux_conn, metadata):
-    engine = sqlalchemy.create_engine("bigquery://", arraysize=42)
+    engine = sqlalchemy.create_engine("bigquery:///mydataset", arraysize=42)
     sqlalchemy.Table("t", metadata, sqlalchemy.Column("c", sqlalchemy.Integer))
     conn = engine.connect()
     metadata.create_all(engine)
