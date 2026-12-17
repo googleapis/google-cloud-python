@@ -63,7 +63,7 @@ extras = {
         # https://github.com/grpc/grpc/pull/15254
         "grpcio >= 1.59.0, < 2.0.0",
         "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
-        "pyarrow >= 10.0.1",
+        "pyarrow >= 17.0.0",
     ],
 }
 
