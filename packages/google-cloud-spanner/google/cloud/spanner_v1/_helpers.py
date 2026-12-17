@@ -28,7 +28,7 @@ import threading
 import time
 import uuid
 from collections.abc import Sequence
-from typing import Any, List, Optional, Tuple
+from typing import Any, Callable, Generic, List, Optional, Tuple, TypeVar, overload
 
 import proto
 from google.api_core import datetime_helpers
@@ -1334,6 +1334,72 @@ class AtomicCounter:
     def reset(self):
         with self.__lock:
             self.__value = 0
+
+
+_LazyValueT = TypeVar("_LazyValueT")
+
+
+class _ThreadSafeLazyProperty(property, Generic[_LazyValueT]):
+    """Thread-safe lazy property backed by a private instance attribute.
+
+    Subclasses :class:`property` so introspection, docs, and read-only
+    descriptor semantics match ``@property``. Reads use a lock-free fast path
+    once ``attribute_name`` is non-``None``, and synchronize cold-start
+    initialization per instance with double-checked locking.
+    """
+
+    def __init__(self, fget: Callable[[Any], _LazyValueT], attribute_name: str) -> None:
+        super().__init__(fget)
+        self._fget = fget
+        self._attribute_name = attribute_name
+        self._lock_attribute_name = f"{attribute_name}_lock"
+
+    @overload
+    def __get__(
+        self, instance: None, owner: Any = None
+    ) -> "_ThreadSafeLazyProperty[_LazyValueT]":
+        pass  # pragma: NO COVER
+
+    @overload
+    def __get__(self, instance: Any, owner: Any = None) -> _LazyValueT:
+        pass  # pragma: NO COVER
+
+    def __get__(self, instance: Any, owner: Any = None) -> Any:
+        if instance is None:
+            return self
+        value = getattr(instance, self._attribute_name, None)
+        if value is not None:
+            return value
+        lock = instance.__dict__.get(self._lock_attribute_name)
+        if lock is None:
+            lock = instance.__dict__.setdefault(
+                self._lock_attribute_name, threading.Lock()
+            )
+        with lock:
+            value = getattr(instance, self._attribute_name, None)
+            if value is not None:
+                return value
+            value = self._fget(instance)
+            setattr(instance, self._attribute_name, value)
+            return value
+
+
+def _lazy_property(
+    attribute_name: str,
+) -> Callable[[Callable[[Any], _LazyValueT]], _ThreadSafeLazyProperty[_LazyValueT]]:
+    """Decorate a method as a thread-safe lazy property backed by ``attribute_name``.
+
+    Intended only for read-only properties (no ``setter``/``deleter``) whose
+    getter returns a non-``None`` value, since ``None`` marks the attribute as
+    uninitialized.
+    """
+
+    def decorator(
+        fget: Callable[[Any], _LazyValueT],
+    ) -> _ThreadSafeLazyProperty[_LazyValueT]:
+        return _ThreadSafeLazyProperty(fget, attribute_name)
+
+    return decorator
 
 
 def _metadata_with_request_id(

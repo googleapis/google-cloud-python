@@ -290,15 +290,17 @@ class TestDatabase(_BaseTest):
                     yield
                 return
 
-        manager._multiplexed_session_thread = MockTask()
+        mock_task = MockTask()
+        manager._multiplexed_session_thread = mock_task
         mock_session = mock.AsyncMock()
         manager._multiplexed_session = mock_session
         await manager.close()
 
         manager._multiplexed_session_terminate_event.set.assert_called_once()
-        manager._multiplexed_session_thread.cancel.assert_called_once()
+        mock_task.cancel.assert_called_once()
         mock_session.delete.assert_not_called()
         self.assertIsNone(manager._multiplexed_session)
+        self.assertIsNone(manager._multiplexed_session_thread)
 
     @CrossSync.pytest
     async def test_ctor_defaults(self):

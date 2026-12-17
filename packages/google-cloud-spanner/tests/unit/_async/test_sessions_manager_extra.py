@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import asyncio
+import threading
 import unittest
 from unittest import mock
 
@@ -121,7 +122,8 @@ class TestSessionsManagerExtra(unittest.IsolatedAsyncioTestCase):
             mock_session.delete.assert_not_called()
 
         # Sync branch of close
-        manager._multiplexed_session_thread = mock.Mock()
+        mock_thread = mock.Mock()
+        manager._multiplexed_session_thread = mock_thread
         mock_session_sync = mock.AsyncMock()
         manager._multiplexed_session = mock_session_sync
         manager._multiplexed_session_terminate_event = mock.Mock()
@@ -130,10 +132,18 @@ class TestSessionsManagerExtra(unittest.IsolatedAsyncioTestCase):
             False,
         ):
             await manager.close()
-            self.assertTrue(manager._multiplexed_session_thread.join.called)
+            mock_thread.join.assert_called_once_with(
+                timeout=DatabaseSessionsManager._MAINTENANCE_THREAD_JOIN_TIMEOUT
+            )
             manager._multiplexed_session_terminate_event.set.assert_called_once()
             self.assertIsNone(manager._multiplexed_session)
+            self.assertIsNone(manager._multiplexed_session_thread)
             mock_session_sync.delete.assert_not_called()
+
+            # Sync branch when invoked from the maintenance thread itself skips join.
+            manager._multiplexed_session_thread = threading.current_thread()
+            await manager.close()
+            self.assertIsNone(manager._multiplexed_session_thread)
 
     async def test_maintain_multiplexed_session_refresh(self):
         # coverage for line 196-202

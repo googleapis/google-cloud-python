@@ -74,6 +74,7 @@ from google.cloud.spanner_v1._async._database_dialect import _DatabaseDialectCac
 from google.cloud.spanner_v1._async.instance import Instance
 from google.cloud.spanner_v1._helpers import (
     AtomicCounter,
+    _lazy_property,
     _merge_query_options,
     _metadata_with_prefix,
     _validate_client_context,
@@ -548,125 +549,119 @@ class Client(ClientWithProject):
         """
         return "projects/" + self.project
 
-    @property
+    @_lazy_property("_instance_admin_api")
     def instance_admin_api(self):
         """Helper for session-related API calls."""
-        if self._instance_admin_api is None:
-            if self._emulator_host is not None:
-                if CrossSync.is_async:
-                    channel = grpc.aio.insecure_channel(self._emulator_host)
-                else:
-                    channel = grpc.insecure_channel(self._emulator_host)
-                transport = InstanceAdminGrpcTransport(channel=channel)
-                self._instance_admin_api = InstanceAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
-                )
-
-            elif self._instance_type == "omni":
-                from google.cloud.spanner_v1._async._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_async,
-                )
-                from google.cloud.spanner_v1._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
-                )
-
-                if CrossSync.is_async:
-                    transport = _create_spanner_omni_transport_async(
-                        InstanceAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                else:
-                    transport = _create_spanner_omni_transport_sync(
-                        InstanceAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                self._instance_admin_api = InstanceAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
-                )
+        if self._emulator_host is not None:
+            if CrossSync.is_async:
+                channel = grpc.aio.insecure_channel(self._emulator_host)
             else:
-                self._instance_admin_api = InstanceAdminClient(
+                channel = grpc.insecure_channel(self._emulator_host)
+            transport = InstanceAdminGrpcTransport(channel=channel)
+            return InstanceAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
+
+        if self._instance_type == "omni":
+            from google.cloud.spanner_v1._async._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_async,
+            )
+            from google.cloud.spanner_v1._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
+            )
+
+            if CrossSync.is_async:
+                transport = _create_spanner_omni_transport_async(
+                    InstanceAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
                     credentials=self.credentials,
-                    client_info=self._client_info,
-                    client_options=self._client_options,
                 )
 
-        return self._instance_admin_api
+            else:
+                transport = _create_spanner_omni_transport_sync(
+                    InstanceAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
+                    credentials=self.credentials,
+                )
 
-    @property
+            return InstanceAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
+
+        return InstanceAdminClient(
+            credentials=self.credentials,
+            client_info=self._client_info,
+            client_options=self._client_options,
+        )
+
+    @_lazy_property("_database_admin_api")
     def database_admin_api(self):
         """Helper for session-related API calls."""
-        if self._database_admin_api is None:
-            if self._emulator_host is not None:
-                if CrossSync.is_async:
-                    channel = grpc.aio.insecure_channel(self._emulator_host)
-                else:
-                    channel = grpc.insecure_channel(self._emulator_host)
-                transport = DatabaseAdminGrpcTransport(channel=channel)
-                self._database_admin_api = DatabaseAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
-                )
+        if self._emulator_host is not None:
+            if CrossSync.is_async:
+                channel = grpc.aio.insecure_channel(self._emulator_host)
+            else:
+                channel = grpc.insecure_channel(self._emulator_host)
+            transport = DatabaseAdminGrpcTransport(channel=channel)
+            return DatabaseAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
 
-            elif self._instance_type == "omni":
-                from google.cloud.spanner_v1._async._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_async,
-                )
-                from google.cloud.spanner_v1._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
-                )
+        if self._instance_type == "omni":
+            from google.cloud.spanner_v1._async._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_async,
+            )
+            from google.cloud.spanner_v1._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
+            )
 
-                if CrossSync.is_async:
-                    transport = _create_spanner_omni_transport_async(
-                        DatabaseAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                else:
-                    transport = _create_spanner_omni_transport_sync(
-                        DatabaseAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                self._database_admin_api = DatabaseAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
+            if CrossSync.is_async:
+                transport = _create_spanner_omni_transport_async(
+                    DatabaseAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
+                    credentials=self.credentials,
                 )
 
             else:
-                self._database_admin_api = DatabaseAdminClient(
+                transport = _create_spanner_omni_transport_sync(
+                    DatabaseAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
                     credentials=self.credentials,
-                    client_info=self._client_info,
-                    client_options=self._client_options,
                 )
-        return self._database_admin_api
+
+            return DatabaseAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
+
+        return DatabaseAdminClient(
+            credentials=self.credentials,
+            client_info=self._client_info,
+            client_options=self._client_options,
+        )
 
     @property
     def route_to_leader_enabled(self):
