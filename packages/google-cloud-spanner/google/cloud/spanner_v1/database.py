@@ -53,6 +53,8 @@ from google.cloud.spanner_v1._database_dialect import (
     _require_remaining_timeout,
 )
 from google.cloud.spanner_v1._helpers import (
+    _CLIENT_ID_COUNTER,
+    AtomicCounter,
     _augment_errors_with_request_id,
     _clone_request_options,
     _lazy_property,
@@ -78,6 +80,7 @@ from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
 )
 from google.cloud.spanner_v1.pool import BurstyPool
 from google.cloud.spanner_v1.request_id_header import (
+    REQ_CHANNEL_ID,
     REQ_ID_HEADER_KEY,
     X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR,
     _CachedPrefixDescriptor,
@@ -166,9 +169,8 @@ class Database(object):
                               statements in 'ddl_statements' above."""
 
     _spanner_api: SpannerClient = None
-    __transport_lock = threading.Lock()
-    __transports_to_channel_id = dict()
-    _channel_id_val = 0
+    NTH_CLIENT = _CLIENT_ID_COUNTER
+    _channel_id_val = REQ_CHANNEL_ID
     _req_id_prefix = _CachedPrefixDescriptor()
 
     def __init__(
@@ -217,7 +219,9 @@ class Database(object):
             self._directed_read_options = None
             self.default_transaction_options = None
         self._proto_descriptors = proto_descriptors
-        self._channel_id = 0
+        self._nth_client_id = Database.NTH_CLIENT.increment()
+        self._nth_request = AtomicCounter(0)
+        self._channel_id = REQ_CHANNEL_ID
         self._dialect_reload_lock = threading.Lock()
         if pool is None:
             pool = BurstyPool(database_role=database_role)
@@ -560,19 +564,11 @@ class Database(object):
         credentials = self._instance._client.credentials
         if isinstance(credentials, google.auth.credentials.Scoped):
             credentials = credentials.with_scopes((SPANNER_DATA_SCOPE,))
-        api = SpannerClient(
+        return SpannerClient(
             credentials=credentials,
             client_info=client_info,
             client_options=client_options,
         )
-        with self.__transport_lock:
-            transport = api.transport
-            channel_id = self.__transports_to_channel_id.get(transport, None)
-            if channel_id is None:
-                channel_id = len(self.__transports_to_channel_id) + 1
-                self.__transports_to_channel_id[transport] = channel_id
-            self._channel_id = channel_id
-        return api
 
     @property
     def _channel_id(self):
@@ -978,15 +974,7 @@ class Database(object):
 
     @property
     def _next_nth_request(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_next_nth_request", 1)
-        return 1
-
-    @property
-    def _nth_client_id(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_nth_client_id", 0)
-        return 0
+        return self._nth_request.increment()
 
     def session(self, labels=None, database_role=None):
         """Factory to create a session for this database.

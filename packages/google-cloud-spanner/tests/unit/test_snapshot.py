@@ -3988,10 +3988,9 @@ def _build_span_attributes(
 def _build_request_id(database: Database, attempt: int) -> str:
     """Builds a request ID for an Spanner Client API request with the given database and attempt number."""
 
-    client = database._instance._client
     return build_request_id(
-        client_id=client._nth_client_id,
+        client_id=database._nth_client_id,
         channel_id=database._channel_id,
-        nth_request=client._nth_request.value,
+        nth_request=database._nth_request.value,
         attempt=attempt,
     )

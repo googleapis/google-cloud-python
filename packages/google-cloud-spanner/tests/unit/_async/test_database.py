@@ -162,6 +162,12 @@ class TestDatabase(_BaseTest):
         database._sessions_manager.close.assert_called_once()
 
     @CrossSync.pytest
+    async def test_default_channel_id_is_one(self):
+        instance = _Instance(self.INSTANCE_NAME)
+        database = await self._make_one(self.DATABASE_ID, instance)
+        self.assertEqual(database._channel_id, 1)
+
+    @CrossSync.pytest
     async def test_req_id_prefix_and_caching(self):
         from google.cloud.spanner_v1.request_id_header import (
             REQ_ID_VERSION,

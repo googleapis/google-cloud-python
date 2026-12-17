@@ -120,44 +120,35 @@ class TestAsyncSpannerThreadSafety(unittest.IsolatedAsyncioTestCase):
 
         database = self._make_database()
         self.assertFalse(hasattr(database, "_dialect_reload_lock"))
+        self.assertEqual(database._channel_id, 1)
 
-        # Before spanner_api initializes, _req_id_prefix is not cached.
+        # Channel ID defaults to 1, so _req_id_prefix is already final and cached.
         initial_prefix = database._req_id_prefix
-        self.assertTrue(initial_prefix.endswith(".0."))
-        self.assertNotIn("_req_id_prefix", database.__dict__)
+        self.assertTrue(initial_prefix.endswith(".1."))
+        self.assertEqual(database.__dict__["_req_id_prefix"], initial_prefix)
 
         seen_api = []
-        mid_init_prefixes = []
+        fake_api = object()
 
-        class _FakeSpannerApi:
-            def __init__(self):
-                self._transport = object()
-
-            @property
-            def transport(self):
-                seen_api.append(database._spanner_api)
-                mid_init_prefixes.append(
-                    (database._req_id_prefix, "_req_id_prefix" in database.__dict__)
-                )
-                return self._transport
+        def _make_api(**_kwargs):
+            seen_api.append(database._spanner_api)
+            return fake_api
 
         with mock.patch.object(
-            async_database_module, "SpannerClient", return_value=_FakeSpannerApi()
+            async_database_module, "SpannerClient", side_effect=_make_api
         ):
             api = database.spanner_api
 
+        self.assertIs(api, fake_api)
         self.assertIs(database._spanner_api, api)
         self.assertEqual(seen_api, [None])
-        self.assertEqual(len(mid_init_prefixes), 1)
-        self.assertTrue(mid_init_prefixes[0][0].endswith(".0."))
-        self.assertFalse(mid_init_prefixes[0][1])
-        self.assertGreater(database._channel_id, 0)
+        self.assertEqual(database._channel_id, 1)
 
         cached_prefix = database._req_id_prefix
-        self.assertTrue(cached_prefix.endswith(f".{database._channel_id}."))
+        self.assertTrue(cached_prefix.endswith(".1."))
         self.assertEqual(database.__dict__["_req_id_prefix"], cached_prefix)
 
-        # Emulator / Omni leaves _channel_id == 0 but still caches after init.
+        # Emulator / Omni also uses _channel_id == 1 and caches the prefix.
         emulator_database = self._make_database()
         emulator_database._instance.emulator_host = "localhost:9010"
         scoped_grpc = SimpleNamespace(aio=SimpleNamespace(insecure_channel=mock.Mock()))
@@ -169,9 +160,9 @@ class TestAsyncSpannerThreadSafety(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             _ = emulator_database.spanner_api
-        self.assertEqual(emulator_database._channel_id, 0)
+        self.assertEqual(emulator_database._channel_id, 1)
         emulator_prefix = emulator_database._req_id_prefix
-        self.assertTrue(emulator_prefix.endswith(".0."))
+        self.assertTrue(emulator_prefix.endswith(".1."))
         self.assertEqual(emulator_database.__dict__["_req_id_prefix"], emulator_prefix)
 
     def test_database_logger_concurrent_init_attaches_single_handler(self):

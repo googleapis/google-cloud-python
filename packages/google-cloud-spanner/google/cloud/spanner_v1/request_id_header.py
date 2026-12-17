@@ -13,16 +13,26 @@
 # limitations under the License.
 
 import os
+import re
 
 REQ_ID_VERSION = 1  # The version of the x-goog-spanner-request-id spec.
 REQ_ID_HEADER_KEY = "x-goog-spanner-request-id"
+# Python clients always report channel 1.
+REQ_CHANNEL_ID = 1
+
+_REQUEST_ID_PATTERN = re.compile(
+    r"^(?P<version>\d+)\.(?P<process>[0-9a-f]{16})\."
+    r"(?P<client>\d+)\.(?P<channel>\d+)\.(?P<request>\d+)\.(?P<attempt>\d+)$",
+    re.ASCII,
+)
 
 
-def generate_rand_uint64():
+def generate_rand_uint64() -> int:
     return int.from_bytes(os.urandom(8), "big")
 
 
-REQ_RAND_PROCESS_ID = generate_rand_uint64()
+# 64-bit random process identifier formatted as 16 lowercase hexadecimal characters.
+REQ_RAND_PROCESS_ID = f"{generate_rand_uint64():016x}"
 _REQ_ID_PROCESS_PREFIX = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}."
 X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR = "x_goog_spanner_request_id"
 
@@ -84,15 +94,23 @@ def build_request_id(client_id, channel_id, nth_request, attempt):
     return f"{_REQ_ID_PROCESS_PREFIX}{client_id}.{channel_id}.{nth_request}.{attempt}"
 
 
-def parse_request_id(request_id_str):
-    version, rand_process_id, client_id, channel_id, nth_request, nth_attempt = map(
-        int, request_id_str.split(".")
-    )
+def parse_request_id(request_id_str: str) -> tuple[int, str, int, int, int, int]:
+    """Parse ``<version>.<process>.<client>.<channel>.<request>.<attempt>``.
+
+    Validates that ``<process>`` is 16 lowercase hexadecimal characters and the
+    remaining five components are non-negative ASCII integers.
+
+    Returns a 6-tuple of ``(version, process_id, client_id, channel_id,
+    nth_request, nth_attempt)``.
+    """
+    match = _REQUEST_ID_PATTERN.fullmatch(request_id_str)
+    if match is None:
+        raise ValueError(f"Invalid request ID format: {request_id_str!r}")
     return (
-        version,
-        rand_process_id,
-        client_id,
-        channel_id,
-        nth_request,
-        nth_attempt,
+        int(match.group("version")),
+        match.group("process"),
+        int(match.group("client")),
+        int(match.group("channel")),
+        int(match.group("request")),
+        int(match.group("attempt")),
     )

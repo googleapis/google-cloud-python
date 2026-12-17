@@ -1336,6 +1336,9 @@ class AtomicCounter:
             self.__value = 0
 
 
+# Shared process-wide client ID counter across both sync and async Spanner databases.
+_CLIENT_ID_COUNTER = AtomicCounter()
+
 _LazyValueT = TypeVar("_LazyValueT")
 
 

@@ -3436,11 +3436,68 @@ class TestRequestIdHelpers(unittest.TestCase):
         self.assertEqual(req_id, expected_id)
         self.assertEqual(meta_tuple, [(REQ_ID_HEADER_KEY, expected_id)])
 
+    def test_req_rand_process_id_is_16_lowercase_hex_chars(self):
+        from google.cloud.spanner_v1.request_id_header import REQ_RAND_PROCESS_ID
+
+        self.assertIsInstance(REQ_RAND_PROCESS_ID, str)
+        self.assertRegex(REQ_RAND_PROCESS_ID, r"^[0-9a-f]{16}$")
+
     def test_parse_request_id(self):
         from google.cloud.spanner_v1.request_id_header import parse_request_id
 
-        parsed = parse_request_id("1.12345.2.3.4.5")
-        self.assertEqual(parsed, (1, 12345, 2, 3, 4, 5))
+        parsed = parse_request_id("1.0123456789abcdef.2.3.4.5")
+        self.assertEqual(parsed, (1, "0123456789abcdef", 2, 3, 4, 5))
+
+    def test_parse_request_id_rejects_wrong_component_count(self):
+        from google.cloud.spanner_v1.request_id_header import parse_request_id
+
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2.3")
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2.3.4.5.6")
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("")
+
+    def test_parse_request_id_rejects_invalid_process_id(self):
+        from google.cloud.spanner_v1.request_id_header import parse_request_id
+
+        # Empty process ID
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1..2.3.4.5")
+        # Too short (not 16 hex chars)
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.12345.2.3.4.5")
+        # Too long (17 hex chars)
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef0.2.3.4.5")
+        # Uppercase hex
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789ABCDEF.2.3.4.5")
+        # Non-hex characters
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdeg.2.3.4.5")
+
+    def test_parse_request_id_rejects_invalid_numeric_components(self):
+        from google.cloud.spanner_v1.request_id_header import parse_request_id
+
+        # Negative number
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.-2.3.4.5")
+        # Leading plus sign
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.+2.3.4.5")
+        # Underscore separator
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2_0.3.4.5")
+        # Whitespace
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef. 2.3.4.5")
+        # Trailing newline
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2.3.4.5\n")
+        # Non-digit characters
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.bad.3.4.5")
 
     def test_with_request_id_metadata_only_span_recording(self):
         from unittest import mock
