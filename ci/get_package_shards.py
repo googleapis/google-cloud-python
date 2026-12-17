@@ -33,6 +33,8 @@ import sys
 CI_INFRASTRUCTURE_DIRS = {
     ".github",
     "ci",
+    "nox-constraints.txt",
+    "nox_core.py",
 }
 
 # Core dependency packages whose changes affect all downstream handwritten packages
