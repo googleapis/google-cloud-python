@@ -1411,3 +1411,63 @@ class TestDbapiInlineBegin(MockServerTestBase):
             self.assertEqual(
                 request.request_options.priority, RequestOptions.Priority.PRIORITY_LOW
             )
+
+    def test_request_tag_and_priority_preserved_across_aborted_fallback_retry(
+        self,
+    ):
+        """One-shot request_tag and request_priority survive fallback Aborted retries."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _aborted_status_with_retry_info(15_000_000),
+        )
+
+        with self._open_connection() as connection:
+            connection.request_priority = RequestOptions.Priority.PRIORITY_LOW
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.request_tag = "retry_tag"
+                    cursor.execute(
+                        "insert into singers (id, name) values (1, 'Some Singer')"
+                    )
+                    self.assertIsNone(cursor.request_tag)
+                    self.assertIsNone(connection.request_priority)
+                    self.assertEqual(cursor.rowcount, 1)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.015)
+        sql_requests = self._requests_of_type(ExecuteSqlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(sql_requests), 2)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+        for request in sql_requests:
+            self.assertEqual(request.request_options.request_tag, "retry_tag")
+            self.assertEqual(
+                request.request_options.priority, RequestOptions.Priority.PRIORITY_LOW
+            )
+
+    def test_executemany_dml_returns_iterable_row_counts(self):
+        """Batch DML returns an iterable result set of row counts in both autocommit modes."""
+        add_update_count("insert into singers (id, name) values (@a0, @a1)", 1)
+
+        for autocommit in (True, False):
+            with self.subTest(autocommit=autocommit):
+                connection = Connection(self.instance, self.database)
+                connection.autocommit = autocommit
+                try:
+                    with connection.cursor() as cursor:
+                        cursor.executemany(
+                            "insert into singers (id, name) values (%s, %s)",
+                            [(1, "Some Singer"), (2, "Another Singer")],
+                        )
+                        self.assertEqual(cursor.rowcount, 2)
+                        self.assertEqual(cursor.fetchall(), [1, 1])
+                    if not autocommit:
+                        connection.commit()
+                finally:
+                    connection.close()

@@ -113,7 +113,7 @@ def run_batch_dml(
             in_retry_mode=cursor._in_retry_mode,
         )
         cursor._batch_dml_rows_count = row_counts
-    many_result_set.add_iter(row_counts)
+    many_result_set.add_iter(iter(row_counts))
     cursor._row_count = sum(max(count, 0) for count in row_counts)
     return many_result_set
 
