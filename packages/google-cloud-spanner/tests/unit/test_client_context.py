@@ -26,6 +26,7 @@ from google.cloud.spanner_v1._helpers import (
 from google.cloud.spanner_v1.types import (
     ExecuteSqlRequest,
     RequestOptions,
+    RollbackRequest,
 )
 
 
@@ -169,15 +170,9 @@ class TestClientContext(unittest.TestCase):
         token = MultiplexedSessionPrecommitToken(seq_num=1)
         response = CommitResponse(precommit_token=token)
 
-        def side_effect(f, **kw):
-            return f()
-
         api.commit.return_value = response
 
-        with mock.patch(
-            "google.cloud.spanner_v1.transaction._retry", side_effect=side_effect
-        ):
-            transaction.commit()
+        transaction.commit()
 
         args, kwargs = api.commit.call_args
         request = kwargs["request"]
@@ -433,8 +428,10 @@ class TestClientContext(unittest.TestCase):
         transaction.rollback()
 
         args, kwargs = api.rollback.call_args
-        self.assertEqual(kwargs["session"], "session-name")
-        self.assertEqual(kwargs["transaction_id"], b"tx-id")
+        self.assertEqual(
+            kwargs["request"],
+            RollbackRequest(session="session-name", transaction_id=b"tx-id"),
+        )
         # Ensure no request_options or client_context passed to rollback
         self.assertNotIn("request_options", kwargs)
 
@@ -674,14 +671,10 @@ class TestClientContext(unittest.TestCase):
         txn_b = Transaction(session, client_context=ctx_b)
         txn_b._transaction_id = b"tx-b"
         txn_b.transaction_tag = "txn-b"
-        with mock.patch(
-            "google.cloud.spanner_v1.transaction._retry",
-            side_effect=lambda f, **kw: f(),
-        ):
-            txn_a.commit(request_options=shared_options)
-            req_a = database.spanner_api.commit.call_args.kwargs["request"]
-            txn_b.commit(request_options=shared_options)
-            req_b = database.spanner_api.commit.call_args.kwargs["request"]
+        txn_a.commit(request_options=shared_options)
+        req_a = database.spanner_api.commit.call_args.kwargs["request"]
+        txn_b.commit(request_options=shared_options)
+        req_b = database.spanner_api.commit.call_args.kwargs["request"]
         self.assertEqual(
             dict(req_a.request_options.client_context.secure_context),
             {"tenant": "A", "only_a": "secret"},

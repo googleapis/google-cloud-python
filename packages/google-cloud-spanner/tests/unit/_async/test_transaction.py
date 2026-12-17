@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 # Copyright 2016 Google LLC All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,12 +11,16 @@ from datetime import timedelta
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import asyncio
+import contextlib
+import time
+from datetime import timedelta
 from typing import Mapping
 
 import mock
 import pytest
 from google.api_core import gapic_v1
-from google.api_core.retry import Retry
+from google.api_core.retry import AsyncRetry, retry_base, retry_unary_async
 
 from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_v1 import (
@@ -328,15 +330,11 @@ class TestTransaction(OpenTelemetryBase):
         )
 
     @mock.patch(
-        "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
-        new_callable=mock.AsyncMock,
-    )
-    @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
     @CrossSync.pytest
-    async def test_rollback_w_retry(self, mock_region, mock_sleep):
+    async def test_rollback_w_retry(self, mock_region):
         from google.api_core.exceptions import InternalServerError
         from google.protobuf.empty_pb2 import Empty
 
@@ -344,7 +342,11 @@ class TestTransaction(OpenTelemetryBase):
         database = _Database()
         metadata_calls = []
 
-        async def mock_rollback(session=None, transaction_id=None, metadata=None):
+        async def mock_rollback(request=None, metadata=None, retry=None, timeout=None):
+            self.assertEqual(request.session, session.name)
+            self.assertEqual(request.transaction_id, TRANSACTION_ID)
+            self.assertIsNone(retry)
+            self.assertIsNone(timeout)
             metadata_calls.append(metadata)
             if len(metadata_calls) == 1:
                 raise InternalServerError("RST_STREAM")
@@ -357,10 +359,17 @@ class TestTransaction(OpenTelemetryBase):
         transaction = self._make_one(session)
         transaction._transaction_id = TRANSACTION_ID
 
-        await transaction.rollback()
+        sleep_mock = mock.AsyncMock()
+        with mock.patch.object(
+            retry_unary_async,
+            "asyncio",
+            _ScopedModuleProxy(asyncio, sleep=sleep_mock),
+        ):
+            await transaction.rollback()
 
         self.assertTrue(transaction.rolled_back)
         self.assertEqual(len(metadata_calls), 2)
+        sleep_mock.assert_called_once()
 
         req_id_1 = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
         req_id_2 = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.2"
@@ -646,6 +655,8 @@ class TestTransaction(OpenTelemetryBase):
         commit.assert_any_call(
             request=expected_commit_request,
             metadata=expected_commit_metadata,
+            retry=None,
+            timeout=None,
         )
 
         if retry_for_precommit_token:
@@ -665,6 +676,8 @@ class TestTransaction(OpenTelemetryBase):
             commit.assert_any_call(
                 request=expected_retry_request,
                 metadata=expected_retry_metadata,
+                retry=None,
+                timeout=None,
             )
 
         if not HAS_OPENTELEMETRY_INSTALLED:
@@ -990,11 +1003,12 @@ class TestTransaction(OpenTelemetryBase):
             request_options=expected_request_options,
             seqno=count,
         )
-        api.execute_sql.assert_called_once_with(
-            request=expected_request,
-            retry=retry,
-            timeout=timeout,
-            metadata=[
+        api.execute_sql.assert_called_once()
+        call_kwargs = api.execute_sql.call_args.kwargs
+        self.assertEqual(call_kwargs["request"], expected_request)
+        self.assertEqual(
+            call_kwargs["metadata"],
+            [
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
                 (
@@ -1003,6 +1017,13 @@ class TestTransaction(OpenTelemetryBase):
                 ),
             ],
         )
+        self.assertIsNone(call_kwargs["retry"])
+        if timeout is gapic_v1.method.DEFAULT or timeout is None or timeout is False:
+            self.assertIsNone(call_kwargs["timeout"])
+        else:
+            self.assertIsInstance(call_kwargs["timeout"], float)
+            self.assertGreater(call_kwargs["timeout"], 0.0)
+            self.assertLessEqual(call_kwargs["timeout"], timeout)
 
         expected_attributes = self._build_span_attributes(
             database,
@@ -1109,7 +1130,9 @@ class TestTransaction(OpenTelemetryBase):
     )
     @CrossSync.pytest
     async def test_execute_update_w_retry_param(self, mock_region):
-        await self._execute_update_helper(retry=Retry(deadline=60))
+        retry_policy = mock.Mock(wraps=AsyncRetry(deadline=60))
+        await self._execute_update_helper(retry=retry_policy)
+        retry_policy.assert_called_once()
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1117,7 +1140,9 @@ class TestTransaction(OpenTelemetryBase):
     )
     @CrossSync.pytest
     async def test_execute_update_w_timeout_and_retry_params(self, mock_region):
-        await self._execute_update_helper(retry=Retry(deadline=60), timeout=2.0)
+        retry_policy = mock.Mock(wraps=AsyncRetry(deadline=60))
+        await self._execute_update_helper(retry=retry_policy, timeout=2.0)
+        retry_policy.assert_called_once()
 
     @CrossSync.pytest
     async def test_execute_update_error(self):
@@ -1347,9 +1372,12 @@ class TestTransaction(OpenTelemetryBase):
             seqno=count,
             request_options=expected_request_options,
         )
-        api.execute_batch_dml.assert_called_once_with(
-            request=expected_request,
-            metadata=[
+        api.execute_batch_dml.assert_called_once()
+        call_kwargs = api.execute_batch_dml.call_args.kwargs
+        self.assertEqual(call_kwargs["request"], expected_request)
+        self.assertEqual(
+            call_kwargs["metadata"],
+            [
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
                 (
@@ -1357,9 +1385,14 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{_Client.NTH_CLIENT.value}.1.1.1",
                 ),
             ],
-            retry=retry,
-            timeout=timeout,
         )
+        self.assertIsNone(call_kwargs["retry"])
+        if timeout is gapic_v1.method.DEFAULT or timeout is None or timeout is False:
+            self.assertIsNone(call_kwargs["timeout"])
+        else:
+            self.assertIsInstance(call_kwargs["timeout"], float)
+            self.assertGreater(call_kwargs["timeout"], 0.0)
+            self.assertLessEqual(call_kwargs["timeout"], timeout)
 
         self.assertEqual(transaction._execute_sql_request_count, count + 1)
         self.assertEqual(transaction._transaction_id, TRANSACTION_ID)
@@ -1507,7 +1540,9 @@ class TestTransaction(OpenTelemetryBase):
     )
     @CrossSync.pytest
     async def test_batch_update_w_retry_param(self, mock_region):
-        await self._batch_update_helper(retry=gapic_v1.method.DEFAULT)
+        retry_policy = mock.Mock(wraps=AsyncRetry(deadline=60))
+        await self._batch_update_helper(retry=retry_policy)
+        retry_policy.assert_called_once()
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1515,7 +1550,9 @@ class TestTransaction(OpenTelemetryBase):
     )
     @CrossSync.pytest
     async def test_batch_update_w_timeout_and_retry_params(self, mock_region):
-        await self._batch_update_helper(retry=gapic_v1.method.DEFAULT, timeout=2.0)
+        retry_policy = mock.Mock(wraps=AsyncRetry(deadline=60))
+        await self._batch_update_helper(retry=retry_policy, timeout=2.0)
+        retry_policy.assert_called_once()
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1552,6 +1589,8 @@ class TestTransaction(OpenTelemetryBase):
                 ("x-goog-spanner-route-to-leader", "true"),
                 ("x-goog-spanner-request-id", self._build_request_id(database)),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1579,6 +1618,205 @@ class TestTransaction(OpenTelemetryBase):
         self.assertTrue(transaction.rolled_back)
         self.assertEqual(len(transaction._mutations), 1)
         self.assertEqual(api._committed, None)
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    @CrossSync.pytest
+    async def test_commit_transient_retry_increments_attempt(self, mock_region):
+        from google.api_core.exceptions import InternalServerError, ServiceUnavailable
+
+        transaction = build_transaction()
+        session = transaction._session
+        database = session._database
+        commit = database.spanner_api.commit
+        commit_response = build_commit_response_pb()
+        commit.side_effect = [
+            ServiceUnavailable("unavailable"),
+            InternalServerError("RST_STREAM"),
+            commit_response,
+        ]
+
+        sleep_mock = mock.AsyncMock()
+        with mock.patch.object(
+            retry_unary_async,
+            "asyncio",
+            _ScopedModuleProxy(asyncio, sleep=sleep_mock),
+        ):
+            await transaction.begin()
+            commit_timestamp = await transaction.commit()
+
+        self.assertEqual(commit_timestamp, commit_response.commit_timestamp)
+        self.assertEqual(commit.call_count, 3)
+        self.assertEqual(sleep_mock.call_count, 2)
+
+        for attempt_number, call_entry in enumerate(commit.call_args_list, start=1):
+            call_kwargs = call_entry.kwargs
+            self.assertIsNone(call_kwargs["retry"])
+            self.assertIsNone(call_kwargs["timeout"])
+            self.assertIn(
+                (
+                    "x-goog-spanner-request-id",
+                    self._build_request_id(
+                        database, nth_request=2, attempt=attempt_number
+                    ),
+                ),
+                call_kwargs["metadata"],
+            )
+
+        if not HAS_OPENTELEMETRY_INSTALLED:
+            return
+
+        commit_spans = [
+            span
+            for span in self.get_finished_spans()
+            if span.name == "CloudSpanner.Transaction.commit"
+        ]
+        self.assertEqual(len(commit_spans), 1)
+        events = [
+            (event.name, dict(event.attributes)) for event in commit_spans[0].events
+        ]
+        self.assertEqual(
+            events,
+            [
+                ("Starting Commit", {}),
+                ("Commit Done", {}),
+            ],
+        )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    @CrossSync.pytest
+    async def test_commit_and_rollback_retry_exhaustion(self, mock_region):
+        from google.api_core.exceptions import (
+            InternalServerError,
+            RetryError,
+            ServiceUnavailable,
+        )
+
+        database = _Database()
+        api = database.spanner_api = self._make_spanner_api()
+        session = _Session(database)
+
+        commit_transaction = self._make_one(session)
+        commit_transaction._transaction_id = TRANSACTION_ID
+        api.commit.side_effect = ServiceUnavailable("unavailable")
+        with (
+            _patch_fake_retry_clock(sleep_step_seconds=61.0) as commit_sleep_mock,
+            self.assertRaisesRegex(
+                RetryError, r"(?:Deadline|Timeout) of 120\.0s exceeded"
+            ) as raised_context,
+        ):
+            await commit_transaction.commit()
+
+        self.assertIsNone(commit_transaction.committed)
+        self.assertEqual(api.commit.call_count, 3)
+        self.assertEqual(commit_sleep_mock.call_count, 2)
+        self.assertEqual(
+            getattr(raised_context.exception.__cause__, "request_id", None),
+            f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.1.1.3",
+        )
+
+        rollback_transaction = self._make_one(session)
+        rollback_transaction._transaction_id = TRANSACTION_ID
+        api.rollback.side_effect = InternalServerError("RST_STREAM")
+        with (
+            _patch_fake_retry_clock(sleep_step_seconds=61.0) as rollback_sleep_mock,
+            self.assertRaisesRegex(
+                RetryError, r"(?:Deadline|Timeout) of 120\.0s exceeded"
+            ) as raised_context,
+        ):
+            await rollback_transaction.rollback()
+
+        self.assertFalse(rollback_transaction.rolled_back)
+        self.assertEqual(api.rollback.call_count, 3)
+        self.assertEqual(rollback_sleep_mock.call_count, 2)
+        self.assertEqual(
+            getattr(raised_context.exception.__cause__, "request_id", None),
+            f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.1.2.3",
+        )
+
+    @CrossSync.pytest
+    async def test_execute_update_already_committed_and_rolled_back(self):
+        database = _Database()
+        api = database.spanner_api = self._make_spanner_api()
+        session = _Session(database)
+
+        committed_transaction = self._make_one(session)
+        committed_transaction._transaction_id = TRANSACTION_ID
+        committed_transaction.committed = object()
+        with self.assertRaisesRegex(ValueError, "Transaction already committed"):
+            await committed_transaction.execute_update(DML_QUERY)
+
+        rolled_back_transaction = self._make_one(session)
+        rolled_back_transaction.rolled_back = True
+        with self.assertRaisesRegex(ValueError, "Transaction already rolled back"):
+            await rolled_back_transaction.execute_update(DML_QUERY)
+        self.assertFalse(rolled_back_transaction._lock.locked())
+        api.execute_sql.assert_not_called()
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    @CrossSync.pytest
+    async def test_execute_update_retry_exhaustion(self, mock_region):
+        from google.api_core.exceptions import InternalServerError, RetryError
+
+        database = _Database()
+        api = database.spanner_api = self._make_spanner_api()
+        session = _Session(database)
+        unbegun_transaction = self._make_one(session)
+        api.execute_sql.side_effect = InternalServerError("RST_STREAM")
+
+        with (
+            _patch_fake_retry_clock(sleep_step_seconds=61.0) as sleep_mock,
+            self.assertRaisesRegex(
+                RetryError, r"(?:Deadline|Timeout) of 120\.0s exceeded"
+            ) as raised_context,
+        ):
+            await unbegun_transaction.execute_update(DML_QUERY)
+
+        self.assertFalse(unbegun_transaction._lock.locked())
+        self.assertEqual(api.execute_sql.call_count, 3)
+        self.assertEqual(sleep_mock.call_count, 2)
+        self.assertEqual(
+            getattr(raised_context.exception.__cause__, "request_id", None),
+            f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.1.1.3",
+        )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    @CrossSync.pytest
+    async def test_batch_update_retry_exhaustion(self, mock_region):
+        from google.api_core.exceptions import InternalServerError, RetryError
+
+        database = _Database()
+        api = database.spanner_api = self._make_spanner_api()
+        session = _Session(database)
+        unbegun_transaction = self._make_one(session)
+        api.execute_batch_dml.side_effect = InternalServerError("RST_STREAM")
+
+        with (
+            _patch_fake_retry_clock(sleep_step_seconds=61.0) as sleep_mock,
+            self.assertRaisesRegex(
+                RetryError, r"(?:Deadline|Timeout) of 120\.0s exceeded"
+            ) as raised_context,
+        ):
+            await unbegun_transaction.batch_update([DML_QUERY])
+
+        self.assertFalse(unbegun_transaction._lock.locked())
+        self.assertEqual(api.execute_batch_dml.call_count, 3)
+        self.assertEqual(sleep_mock.call_count, 2)
+        self.assertEqual(
+            getattr(raised_context.exception.__cause__, "request_id", None),
+            f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.1.1.3",
+        )
 
     @staticmethod
     def _build_span_attributes(
@@ -1621,6 +1859,47 @@ class TestTransaction(OpenTelemetryBase):
             nth_request=nth_request,
             attempt=attempt,
         )
+
+
+class _ScopedModuleProxy:
+    """Module proxy overriding selected attributes without mutating the module."""
+
+    def __init__(self, module, **overrides):
+        self._module = module
+        self._overrides = overrides
+
+    def __getattr__(self, name):
+        if name in self._overrides:
+            return self._overrides[name]
+        return getattr(self._module, name)
+
+
+@contextlib.contextmanager
+def _patch_fake_retry_clock(*, sleep_step_seconds: float):
+    """Patch api_core async retry sleep and monotonic clock locally."""
+    monotonic_now = [100.0]
+
+    def fake_monotonic():
+        return monotonic_now[0]
+
+    async def fake_sleep(_seconds):
+        monotonic_now[0] += sleep_step_seconds
+
+    sleep_mock = mock.AsyncMock(side_effect=fake_sleep)
+    fake_time = _ScopedModuleProxy(time, monotonic=fake_monotonic)
+    with contextlib.ExitStack() as exit_stack:
+        exit_stack.enter_context(
+            mock.patch.object(
+                retry_unary_async,
+                "asyncio",
+                _ScopedModuleProxy(asyncio, sleep=sleep_mock),
+            )
+        )
+        exit_stack.enter_context(
+            mock.patch.object(retry_unary_async, "time", fake_time)
+        )
+        exit_stack.enter_context(mock.patch.object(retry_base, "time", fake_time))
+        yield sleep_mock
 
 
 class _Client(object):
@@ -1737,14 +2016,16 @@ class _FauxSpannerAPI(object):
         self._begun = (session, options, metadata)
         return self._begin_transaction_response
 
-    async def rollback(self, session=None, transaction_id=None, metadata=None):
-        self._rolled_back = (session, transaction_id, metadata)
+    async def rollback(self, request=None, metadata=None, retry=None, timeout=None):
+        self._rolled_back = (request.session, request.transaction_id, metadata)
         return self._rollback_response
 
     async def commit(
         self,
         request=None,
         metadata=None,
+        retry=None,
+        timeout=None,
     ):
         assert not request.single_use_transaction
 
