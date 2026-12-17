@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from enum import Enum
 from typing import (
     TYPE_CHECKING,
@@ -31,8 +32,10 @@ if TYPE_CHECKING:
 
 from google.cloud.firestore_v1._helpers import GeoPoint, decode_value, encode_value
 from google.cloud.firestore_v1.pipeline_types import (
+    DocumentWindowFrame,
     Ordering,
     PipelineDataType,
+    RangeWindowFrame,
     TimeGranularity,
     TimePart,
     TimeUnit,
@@ -2694,6 +2697,52 @@ class WindowFunction(FunctionExpression):
 class AggregateFunction(FunctionExpression):
     """A base class for aggregation functions that operate across multiple inputs."""
 
+    def over(
+        self,
+        frame: DocumentWindowFrame | RangeWindowFrame,
+    ) -> WindowFunction:
+        """Evaluates this aggregate function over a specific window frame.
+
+        .. note::
+            This feature is in preview until the backend feature launches and is
+            subject to change.
+
+        Cannot be combined with a stage-level `frame` on the enclosing
+        `WindowSpec`; the backend rejects stages that set both. Returns a
+        `WindowFunction`, so the result can be used in `add_window_fields()`,
+        not in `aggregate()`, and cannot be chained with another `over()` call.
+
+        Example:
+            >>> from google.cloud.firestore_v1.pipeline_expressions import Field
+            >>> from google.cloud.firestore_v1.pipeline_types import (
+            ...     DocumentWindowFrame,
+            ...     WindowBound,
+            ... )
+            >>> expr = (
+            ...     Field.of("rating")
+            ...     .average()
+            ...     .over(
+            ...         DocumentWindowFrame(
+            ...             preceding=1,
+            ...             following=WindowBound.CURRENT,
+            ...         )
+            ...     )
+            ...     .as_("moving_avg")
+            ... )
+
+        Args:
+            frame: A `DocumentWindowFrame` or `RangeWindowFrame` defining the
+                window frame for this aggregate function.
+
+        Returns:
+            A `WindowFunction` evaluated over the specified window frame.
+        """
+        return WindowFunction(
+            "over",
+            [self, _WindowFrameExpression(frame)],
+            repr_function=lambda _: f"{self!r}.over({frame!r})",
+        )
+
 
 class Selectable(Expression):
     """Base class for expressions that can be selected or aliased in projection stages."""
@@ -2881,6 +2930,16 @@ class _PipelineValueExpression(Expression):
     def _to_pb(self) -> Value:
         pipeline_pb = Pipeline_pb(stages=[s._to_pb() for s in self.pipeline.stages])
         return Value(pipeline_value=pipeline_pb)
+
+
+@dataclass
+class _WindowFrameExpression(Expression):
+    """Internal wrapper to represent a window frame as an expression."""
+
+    frame: DocumentWindowFrame | RangeWindowFrame
+
+    def _to_pb(self) -> Value:
+        return Value(map_value={"fields": self.frame._to_dict()})
 
 
 class Array(FunctionExpression):
