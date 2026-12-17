@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-developer-knowledge/#history
 
+## [0.1.6](https://github.com/googleapis/google-cloud-python/compare/google-developer-knowledge-v0.1.5...google-developer-knowledge-v0.1.6) (2026-12-15)
+
+
+### Features
+
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
 ## [0.1.5](https://github.com/googleapis/google-cloud-python/compare/google-developer-knowledge-v0.1.4...google-developer-knowledge-v0.1.5) (2026-10-15)
 
 

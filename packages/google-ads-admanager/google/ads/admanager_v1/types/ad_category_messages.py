@@ -19,6 +19,8 @@ from typing import MutableMapping, MutableSequence
 
 import proto  # type: ignore
 
+from google.ads.admanager_v1.types import ad_category_enums
+
 __protobuf__ = proto.module(
     package="google.ads.admanager.v1",
     manifest={
@@ -31,15 +33,56 @@ class AdCategory(proto.Message):
     r"""An AdCategory is a read-only classification defined
     canonically by Google.
 
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
     Attributes:
         name (str):
             Identifier. The resource name of the ``AdCategory``. Format:
             ``networks/{network_code}/adCategories/{ad_category_id}``
+        display_name (str):
+            Output only. Display name of the AdCategory.
+
+            This field is a member of `oneof`_ ``_display_name``.
+        parent (str):
+            Output only. The resource name of the ``AdCategory`` parent.
+            Format:
+            ``networks/{network_code}/adCategories/{ad_category_id}``
+
+            This field is a member of `oneof`_ ``_parent``.
+        children (MutableSequence[str]):
+            Output only. The resource names of the ``AdCategory``
+            children. Format:
+            ``networks/{network_code}/adCategories/{ad_category_id}``
+        type_ (google.ads.admanager_v1.types.AdCategoryTypeEnum.AdCategoryType):
+            Output only. The type of the AdCategory.
+
+            This field is a member of `oneof`_ ``_type``.
     """
 
     name: str = proto.Field(
         proto.STRING,
         number=1,
+    )
+    display_name: str = proto.Field(
+        proto.STRING,
+        number=3,
+        optional=True,
+    )
+    parent: str = proto.Field(
+        proto.STRING,
+        number=5,
+        optional=True,
+    )
+    children: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=6,
+    )
+    type_: ad_category_enums.AdCategoryTypeEnum.AdCategoryType = proto.Field(
+        proto.ENUM,
+        number=7,
+        optional=True,
+        enum=ad_category_enums.AdCategoryTypeEnum.AdCategoryType,
     )
 
 

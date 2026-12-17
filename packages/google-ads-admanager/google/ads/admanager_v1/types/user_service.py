@@ -102,7 +102,6 @@ class ListUsersRequest(proto.Message):
             - ``name``
             - ``role``
             - ``serviceAccount``
-            - ``userId``
         order_by (str):
             Optional. Expression to specify sorting
             order. See syntax details at
@@ -313,7 +312,8 @@ class BatchActivateUsersRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``User`` objects to
-            activate.
+            activate. Format:
+            ``networks/{network_code}/users/{user_id}``
     """
 
     parent: str = proto.Field(
@@ -338,7 +338,8 @@ class BatchDeactivateUsersRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``User`` objects to
-            deactivate.
+            deactivate. Format:
+            ``networks/{network_code}/users/{user_id}``
     """
 
     parent: str = proto.Field(

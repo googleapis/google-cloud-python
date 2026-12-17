@@ -1768,6 +1768,7 @@ def test_get_place(request_type, transport: str = "grpc"):
             user_rating_count=1835,
             icon_mask_base_uri="icon_mask_base_uri_value",
             icon_background_color="icon_background_color_value",
+            dark_icon_background_color="dark_icon_background_color_value",
             takeout=True,
             delivery=True,
             dine_in=True,
@@ -1823,6 +1824,7 @@ def test_get_place(request_type, transport: str = "grpc"):
     assert response.user_rating_count == 1835
     assert response.icon_mask_base_uri == "icon_mask_base_uri_value"
     assert response.icon_background_color == "icon_background_color_value"
+    assert response.dark_icon_background_color == "dark_icon_background_color_value"
     assert response.takeout is True
     assert response.delivery is True
     assert response.dine_in is True
@@ -2002,6 +2004,7 @@ async def test_get_place_async(request_type, transport: str = "grpc_asyncio"):
                 user_rating_count=1835,
                 icon_mask_base_uri="icon_mask_base_uri_value",
                 icon_background_color="icon_background_color_value",
+                dark_icon_background_color="dark_icon_background_color_value",
                 takeout=True,
                 delivery=True,
                 dine_in=True,
@@ -2058,6 +2061,7 @@ async def test_get_place_async(request_type, transport: str = "grpc_asyncio"):
     assert response.user_rating_count == 1835
     assert response.icon_mask_base_uri == "icon_mask_base_uri_value"
     assert response.icon_background_color == "icon_background_color_value"
+    assert response.dark_icon_background_color == "dark_icon_background_color_value"
     assert response.takeout is True
     assert response.delivery is True
     assert response.dine_in is True
@@ -3430,6 +3434,7 @@ async def test_get_place_empty_call_grpc_asyncio():
                 user_rating_count=1835,
                 icon_mask_base_uri="icon_mask_base_uri_value",
                 icon_background_color="icon_background_color_value",
+                dark_icon_background_color="dark_icon_background_color_value",
                 takeout=True,
                 delivery=True,
                 dine_in=True,
@@ -3941,6 +3946,7 @@ def test_get_place_rest_call_success(request_type):
             user_rating_count=1835,
             icon_mask_base_uri="icon_mask_base_uri_value",
             icon_background_color="icon_background_color_value",
+            dark_icon_background_color="dark_icon_background_color_value",
             takeout=True,
             delivery=True,
             dine_in=True,
@@ -4001,6 +4007,7 @@ def test_get_place_rest_call_success(request_type):
     assert response.user_rating_count == 1835
     assert response.icon_mask_base_uri == "icon_mask_base_uri_value"
     assert response.icon_background_color == "icon_background_color_value"
+    assert response.dark_icon_background_color == "dark_icon_background_color_value"
     assert response.takeout is True
     assert response.delivery is True
     assert response.dine_in is True

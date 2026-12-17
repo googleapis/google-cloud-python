@@ -9420,6 +9420,7 @@ def test_update_chat_app_config_rest_call_success(request_type):
                 "allowlisted_testing_principals_value1",
                 "allowlisted_testing_principals_value2",
             ],
+            "agentic_config": {"is_agentic": True},
         },
         "error_logging_enabled": True,
         "markup_syntax": 1,
