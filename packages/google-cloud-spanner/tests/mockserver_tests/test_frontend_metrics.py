@@ -141,14 +141,11 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
                     api_endpoint="localhost:" + str(MockServerTestBase.port),
                 ),
             )
-            instance = client.instance("test-instance")
-            database = instance.database(
-                "test-database",
+            database = self.create_database(
+                client=client,
                 pool=FixedSizePool(size=10),
-                enable_interceptors_in_tests=True,
+                interceptors=[MetricsInterceptor()],
             )
-            database._interceptors.append(MetricsInterceptor())
-            database._spanner_api = None  # Force recreation with the new interceptor
 
             with database.snapshot() as snapshot:
                 results = snapshot.execute_sql("select 1")
@@ -201,15 +198,10 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
                         api_endpoint="localhost:" + str(MockServerTestBase.port),
                     ),
                 )
-                instance = client.instance("test-instance")
-                database = instance.database(
-                    "test-database",
+                database = self.create_database(
+                    client=client,
                     pool=FixedSizePool(size=10),
-                    enable_interceptors_in_tests=True,
-                )
-                database._interceptors.append(MetricsInterceptor())
-                database._spanner_api = (
-                    None  # Force recreation with the new interceptor
+                    interceptors=[MetricsInterceptor()],
                 )
 
                 with database.snapshot() as snapshot:
@@ -271,14 +263,11 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
                     api_endpoint="localhost:" + str(MockServerTestBase.port),
                 ),
             )
-            instance = client.instance("test-instance")
-            database = instance.database(
-                "test-database",
+            database = self.create_database(
+                client=client,
                 pool=FixedSizePool(size=10),
-                enable_interceptors_in_tests=True,
+                interceptors=[MetricsInterceptor()],
             )
-            database._interceptors.append(MetricsInterceptor())
-            database._spanner_api = None  # Force recreation with the new interceptor
 
             with database.snapshot() as snapshot:
                 results = snapshot.execute_sql("select 1")
@@ -369,14 +358,11 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
                         api_endpoint="localhost:" + str(MockServerTestBase.port),
                     ),
                 )
-                instance = client.instance("test-instance")
-                database = instance.database(
-                    "test-database",
+                database = self.create_database(
+                    client=client,
                     pool=FixedSizePool(size=10),
-                    enable_interceptors_in_tests=True,
+                    interceptors=[MetricsInterceptor()],
                 )
-                database._interceptors.append(MetricsInterceptor())
-                database._spanner_api = None
 
                 with database.snapshot() as snapshot:
                     results = snapshot.execute_sql("select 1")
@@ -433,14 +419,11 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
                     api_endpoint="localhost:" + str(MockServerTestBase.port),
                 ),
             )
-            instance = client.instance("test-instance")
-            database = instance.database(
-                "test-database",
+            database = self.create_database(
+                client=client,
                 pool=FixedSizePool(size=10),
-                enable_interceptors_in_tests=True,
+                interceptors=[MetricsInterceptor()],
             )
-            database._interceptors.append(MetricsInterceptor())
-            database._spanner_api = None
 
             with database.snapshot() as snapshot:
                 results = snapshot.execute_sql("select 1")
@@ -476,14 +459,11 @@ class TestFrontendMetricsIntegration(MockServerTestBase):
                 dict(tracer_provider=tracer_provider) if tracer_provider else None
             ),
         )
-        instance = client.instance("test-instance")
-        database = instance.database(
-            "test-database",
+        database = self.create_database(
+            client=client,
             pool=FixedSizePool(size=10),
-            enable_interceptors_in_tests=True,
+            interceptors=[MetricsInterceptor()],
         )
-        database._interceptors.append(MetricsInterceptor())
-        database._spanner_api = None
         return client, database
 
     def test_sync_query_happy_path_status_ok_and_spans(self):

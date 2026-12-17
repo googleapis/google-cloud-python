@@ -39,10 +39,11 @@ class ThirdPartyDataDeclaration(proto.Message):
         declaration_type (google.ads.admanager_v1.types.ThirdPartyDataDeclarationTypeEnum.ThirdPartyDataDeclarationType):
             Optional. The declaration about third party
             data usage on the associated entity.
-        third_party_companies (MutableSequence[str]):
-            Optional. A list of ThirdPartyCompanies associated with this
-            entity. Format:
-            "networks/{network_code}/thirdPartyCompanies/{third_party_company}".
+        rich_media_ads_companies (MutableSequence[str]):
+            Optional. A list of
+            [RichMediaAdsCompany][google.ads.admanager.v1.RichMediaAdsCompany]
+            resources associated with this entity. Format:
+            ``networks/{network_code}/richMediaAdsCompanies/{rich_media_ads_company}``
     """
 
     declaration_type: third_party_data_declaration_type_enum.ThirdPartyDataDeclarationTypeEnum.ThirdPartyDataDeclarationType = proto.Field(
@@ -50,9 +51,9 @@ class ThirdPartyDataDeclaration(proto.Message):
         number=1,
         enum=third_party_data_declaration_type_enum.ThirdPartyDataDeclarationTypeEnum.ThirdPartyDataDeclarationType,
     )
-    third_party_companies: MutableSequence[str] = proto.RepeatedField(
+    rich_media_ads_companies: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
-        number=2,
+        number=4,
     )
 
 

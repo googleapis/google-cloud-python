@@ -1361,7 +1361,8 @@ class SiteServiceClient(metaclass=SiteServiceClientMeta):
                 should not be set.
             names (MutableSequence[str]):
                 Required. The resource names of the ``Site`` objects to
-                deactivate.
+                deactivate. Format:
+                ``networks/{network_code}/sites/{site_id}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1478,7 +1479,8 @@ class SiteServiceClient(metaclass=SiteServiceClientMeta):
                 should not be set.
             names (MutableSequence[str]):
                 Required. The resource names of the ``Site`` objects to
-                submit for approval.
+                submit for approval. Format:
+                ``networks/{network_code}/sites/{site_id}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this

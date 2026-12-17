@@ -48,6 +48,18 @@ def check_gce_environment(http_request):
         os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = original_creds
 
 
+def _skip_if_metadata_identity_unsupported(exc):
+    message = str(exc)
+    if (
+        "Status: 404" in message
+        and "please provide a user-specified service account" in message
+    ):
+        pytest.skip(
+            "Compute Engine metadata identity endpoint is not supported in this "
+            "environment (e.g., Cloud Build)."
+        )
+
+
 def test_refresh(http_request, token_info):
     credentials = compute_engine.Credentials()
 
@@ -58,7 +70,17 @@ def test_refresh(http_request, token_info):
 
     info = token_info(credentials.token)
     info_scopes = _helpers.string_to_scopes(info["scope"])
-    assert set(info_scopes) == set(credentials.scopes)
+    # Normalize 'https://www.googleapis.com/auth/userinfo.email' to 'email'
+    # as tokeninfo may return either or both representations.
+    normalized_creds_scopes = {
+        "email" if s == "https://www.googleapis.com/auth/userinfo.email" else s
+        for s in credentials.scopes
+    }
+    normalized_info_scopes = {
+        "email" if s == "https://www.googleapis.com/auth/userinfo.email" else s
+        for s in info_scopes
+    }
+    assert normalized_creds_scopes == normalized_info_scopes
 
 
 def test_default(verify_refresh):
@@ -73,7 +95,11 @@ def test_id_token_from_metadata(http_request):
     credentials = compute_engine.IDTokenCredentials(
         http_request, AUDIENCE, use_metadata_identity_endpoint=True
     )
-    credentials.refresh(http_request)
+    try:
+        credentials.refresh(http_request)
+    except exceptions.RefreshError as exc:
+        _skip_if_metadata_identity_unsupported(exc)
+        raise
 
     _, payload, _, _ = jwt._unverified_decode(credentials.token)
     assert credentials.valid
@@ -82,7 +108,11 @@ def test_id_token_from_metadata(http_request):
 
 
 def test_fetch_id_token(http_request):
-    token = google.oauth2.id_token.fetch_id_token(http_request, AUDIENCE)
+    try:
+        token = google.oauth2.id_token.fetch_id_token(http_request, AUDIENCE)
+    except exceptions.RefreshError as exc:
+        _skip_if_metadata_identity_unsupported(exc)
+        raise
 
     _, payload, _, _ = jwt._unverified_decode(token)
     assert payload["aud"] == AUDIENCE

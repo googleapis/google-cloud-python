@@ -4,6 +4,22 @@
 
 [1]: https://pypi.org/project/google-cloud-auditmanager/#history
 
+## [0.3.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-auditmanager-v0.3.5...google-cloud-auditmanager-v0.3.6) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.3.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-auditmanager-v0.3.4...google-cloud-auditmanager-v0.3.5) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.3.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-auditmanager-v0.3.3...google-cloud-auditmanager-v0.3.4) (2026-11-05)
 
 

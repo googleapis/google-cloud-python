@@ -18,11 +18,10 @@
 """Model a set of read-only queries to a database as a snapshot."""
 
 import functools
-from typing import List, Optional, Union
+from typing import Any, List, Optional, Tuple, Union
 
 from google.api_core import gapic_v1
 from google.api_core.exceptions import (
-    Aborted,
     InternalServerError,
     InvalidArgument,
     ServiceUnavailable,
@@ -41,11 +40,15 @@ from google.cloud.spanner_v1._helpers import (
     _merge_request_options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
-    _retry,
     _SessionWrapper,
     _validate_client_context,
 )
-from google.cloud.spanner_v1._opentelemetry_tracing import add_span_event, trace_call
+from google.cloud.spanner_v1._opentelemetry_tracing import trace_call
+from google.cloud.spanner_v1._retry import (
+    execute_unary_with_retry,
+    resolve_unary_retry,
+    resolve_unary_timeout,
+)
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
@@ -70,6 +73,7 @@ from google.cloud.spanner_v1.types.transaction import (
 )
 
 _TRANSACTION_BEGIN_TIMEOUT_SECONDS = 30.0
+_MAX_BUFFERED_CHUNKS = 512
 
 
 def _restart_on_unavailable(
@@ -84,6 +88,7 @@ def _restart_on_unavailable(
     observability_options=None,
     request_id_manager=None,
     resource_info=None,
+    max_buffer_size: Optional[int] = None,
 ):
     """Restart iteration after :exc:`.ServiceUnavailable`.
 
@@ -98,9 +103,20 @@ def _restart_on_unavailable(
 
     :type transaction_selector: :class:`transaction_pb2.TransactionSelector`
     :param transaction_selector: Transaction selector object to be used in request if transaction is not passed,
-    if both transaction_selector and transaction are passed, then transaction is given priority."""
+    if both transaction_selector and transaction are passed, then transaction is given priority.
+
+    :type max_buffer_size: int
+    :param max_buffer_size:
+        (Optional) Maximum number of ``PartialResultSet`` items to buffer
+        while waiting for a ``resume_token``. Defaults to
+        ``_MAX_BUFFERED_CHUNKS``."""
+    if max_buffer_size is None:
+        max_buffer_size = _MAX_BUFFERED_CHUNKS
+    elif max_buffer_size < 0:
+        raise ValueError("max_buffer_size must be non-negative")
     resume_token: bytes = b""
     item_buffer: List[PartialResultSet] = []
+    safe_to_retry: bool = True
     if transaction is not None:
         transaction_selector = transaction._build_transaction_selector_pb()
     elif transaction_selector is None:
@@ -172,14 +188,19 @@ def _restart_on_unavailable(
                         _drain_stream(iterator)
                         iterator = None
                         break
-                    if item.resume_token:
+                    if item.resume_token and item.resume_token != resume_token:
                         resume_token = item.resume_token
+                        safe_to_retry = True
+                        break
+                    if not safe_to_retry or len(item_buffer) > max_buffer_size:
+                        safe_to_retry = False
                         break
                 else:
                     stream_finished = True
             except (ServiceUnavailable, InternalServerError) as exc:
-                if isinstance(exc, InternalServerError) and (
-                    not _is_retryable_internal_error(exc)
+                if not safe_to_retry or (
+                    isinstance(exc, InternalServerError)
+                    and (not _is_retryable_internal_error(exc))
                 ):
                     raise _augment_error_with_request_id(exc, current_request_id)
                 del item_buffer[:]
@@ -731,25 +752,15 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = 0
-
-            def attempt_tracking_method():
-                nonlocal attempt
-                attempt += 1
-                all_metadata = database.metadata_with_request_id(
-                    nth_request, attempt, metadata, span
-                )
-                return api.partition_read(
-                    request=partition_read_request,
-                    metadata=all_metadata,
-                    retry=retry,
-                    timeout=timeout,
-                )
-
-            response = _retry(
-                attempt_tracking_method,
-                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+            response = self._execute_unary_rpc(
+                database,
+                api,
+                "partition_read",
+                partition_read_request,
+                metadata=metadata,
+                span=span,
+                retry=retry,
+                timeout=timeout,
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -806,25 +817,15 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = 0
-
-            def attempt_tracking_method():
-                nonlocal attempt
-                attempt += 1
-                all_metadata = database.metadata_with_request_id(
-                    nth_request, attempt, metadata, span
-                )
-                return api.partition_query(
-                    request=partition_query_request,
-                    metadata=all_metadata,
-                    retry=retry,
-                    timeout=timeout,
-                )
-
-            response = _retry(
-                attempt_tracking_method,
-                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+            response = self._execute_unary_rpc(
+                database,
+                api,
+                "partition_query",
+                partition_query_request,
+                metadata=metadata,
+                span=span,
+                retry=retry,
+                timeout=timeout,
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -862,6 +863,7 @@ class _SnapshotBase(_SessionWrapper):
             request_options.transaction_tag = transaction_tag
         if request_options:
             begin_request_kwargs["request_options"] = request_options
+        begin_transaction_request = BeginTransactionRequest(**begin_request_kwargs)
         with (
             trace_call(
                 name=f"CloudSpanner.{type(self).__name__}.begin",
@@ -871,43 +873,53 @@ class _SnapshotBase(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = 0
-
-            def wrapped_method():
-                nonlocal attempt
-                attempt += 1
-                begin_transaction_request = BeginTransactionRequest(
-                    **begin_request_kwargs
-                )
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt, metadata, span
-                )
-                with error_augmenter:
-                    return api.begin_transaction(
-                        request=begin_transaction_request, metadata=call_metadata
-                    )
-
-            def before_next_retry(nth_retry, delay_in_seconds):
-                add_span_event(
-                    span=span,
-                    event_name="Transaction Begin Attempt Failed. Retrying",
-                    event_attributes={
-                        "attempt": nth_retry,
-                        "sleep_seconds": delay_in_seconds,
-                    },
-                )
-
-            transaction_pb: Transaction = _retry(
-                wrapped_method,
-                before_next_retry=before_next_retry,
-                allowed_exceptions={
-                    InternalServerError: _is_retryable_internal_error,
-                    Aborted: None,
-                },
+            transaction_pb: Transaction = self._execute_unary_rpc(
+                database,
+                api,
+                "begin_transaction",
+                begin_transaction_request,
+                metadata=metadata,
+                span=span,
             )
         self._update_for_transaction_pb(transaction_pb)
         return self._transaction_id
+
+    def _execute_unary_rpc(
+        self,
+        database: Any,
+        api: Any,
+        method_name: str,
+        request: Any,
+        *,
+        metadata: Optional[List[Tuple[str, str]]],
+        span: Any,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = gapic_v1.method.DEFAULT,
+    ) -> Any:
+        """Execute a unary Spanner RPC with centralized retries and timeouts."""
+        retry_policy = resolve_unary_retry(api, method_name, retry)
+        timeout_policy = resolve_unary_timeout(api, method_name, timeout)
+        rpc_method = getattr(api, method_name)
+
+        def unary_rpc(
+            call_metadata: Optional[List[Tuple[str, str]]],
+            call_timeout: Optional[float],
+        ) -> Any:
+            return rpc_method(
+                request=request,
+                metadata=call_metadata,
+                retry=None,
+                timeout=call_timeout,
+            )
+
+        return execute_unary_with_retry(
+            database,
+            unary_rpc,
+            metadata=metadata,
+            span=span,
+            retry_policy=retry_policy,
+            timeout_policy=timeout_policy,
+        )
 
     def _build_transaction_options_pb(self) -> TransactionOptions:
         """Builds and returns the transaction options for this snapshot."""
@@ -926,7 +938,8 @@ class _SnapshotBase(_SessionWrapper):
         self, result_set_pb: Union[ResultSet, PartialResultSet]
     ) -> None:
         """Updates the snapshot for the given result set."""
-        if result_set_pb.metadata and result_set_pb.metadata.transaction:
+        pb = result_set_pb._pb
+        if pb.HasField("metadata") and pb.metadata.HasField("transaction"):
             self._update_for_transaction_pb(result_set_pb.metadata.transaction)
 
     def _update_for_transaction_pb(self, transaction_pb: Transaction) -> None:
@@ -1012,5 +1025,8 @@ class Snapshot(_SnapshotBase):
     def _update_for_transaction_pb(self, transaction_pb: Transaction) -> None:
         """Updates the snapshot for the given transaction."""
         super(Snapshot, self)._update_for_transaction_pb(transaction_pb)
-        if transaction_pb.read_timestamp is not None:
-            self._transaction_read_timestamp = transaction_pb.read_timestamp
+        if transaction_pb._pb.HasField("read_timestamp"):
+            try:
+                self._transaction_read_timestamp = transaction_pb.read_timestamp
+            except OverflowError:
+                pass

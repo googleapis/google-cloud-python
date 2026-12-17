@@ -738,6 +738,40 @@
         }
       }
     },
+    "FeaturedContentRuleService": {
+      "clients": {
+        "grpc": {
+          "libraryClient": "FeaturedContentRuleServiceClient",
+          "rpcs": {
+            "ListFeaturedContentRules": {
+              "methods": [
+                "list_featured_content_rules"
+              ]
+            }
+          }
+        },
+        "grpc-async": {
+          "libraryClient": "FeaturedContentRuleServiceAsyncClient",
+          "rpcs": {
+            "ListFeaturedContentRules": {
+              "methods": [
+                "list_featured_content_rules"
+              ]
+            }
+          }
+        },
+        "rest": {
+          "libraryClient": "FeaturedContentRuleServiceClient",
+          "rpcs": {
+            "ListFeaturedContentRules": {
+              "methods": [
+                "list_featured_content_rules"
+              ]
+            }
+          }
+        }
+      }
+    },
     "FeedsService": {
       "clients": {
         "grpc": {
@@ -1690,6 +1724,55 @@
             "VerifyRuleText": {
               "methods": [
                 "verify_rule_text"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "SearchService": {
+      "clients": {
+        "grpc": {
+          "libraryClient": "SearchServiceClient",
+          "rpcs": {
+            "ListSearchedResults": {
+              "methods": [
+                "list_searched_results"
+              ]
+            },
+            "Search": {
+              "methods": [
+                "search"
+              ]
+            }
+          }
+        },
+        "grpc-async": {
+          "libraryClient": "SearchServiceAsyncClient",
+          "rpcs": {
+            "ListSearchedResults": {
+              "methods": [
+                "list_searched_results"
+              ]
+            },
+            "Search": {
+              "methods": [
+                "search"
+              ]
+            }
+          }
+        },
+        "rest": {
+          "libraryClient": "SearchServiceClient",
+          "rpcs": {
+            "ListSearchedResults": {
+              "methods": [
+                "list_searched_results"
+              ]
+            },
+            "Search": {
+              "methods": [
+                "search"
               ]
             }
           }

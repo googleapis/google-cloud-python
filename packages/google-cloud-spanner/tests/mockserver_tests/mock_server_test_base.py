@@ -28,6 +28,7 @@ from grpc_status.rpc_status import _Status
 
 import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.type as spanner_type
+from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
 from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import (
     Client,
@@ -38,17 +39,19 @@ from google.cloud.spanner_v1 import (
     Type,
     TypeCode,
 )
+from google.cloud.spanner_v1._async.database import Database as AsyncDatabase
 from google.cloud.spanner_v1._helpers import _make_value_pb
 from google.cloud.spanner_v1.database import Database
 from google.cloud.spanner_v1.instance import Instance
-from google.cloud.spanner_v1.testing.mock_database_admin import DatabaseAdminServicer
-from google.cloud.spanner_v1.testing.mock_spanner import (
+from tests._helpers import is_multiplexed_enabled
+from tests._interceptors import attach_async_interceptors, attach_sync_interceptors
+from tests.mockserver_tests.mock_database_admin import DatabaseAdminServicer
+from tests.mockserver_tests.mock_spanner import (
     MockSpanner,
     PartialResultSetConfig,
     SpannerServicer,
     start_mock_server,
 )
-from tests._helpers import is_multiplexed_enabled
 
 current_service = ContextVar("current_service", default=None)
 
@@ -82,6 +85,10 @@ def invalid_argument_status() -> _Status:
 
 def deadline_exceeded_status() -> _Status:
     return _make_status(code_pb2.DEADLINE_EXCEEDED, "Deadline exceeded.")
+
+
+def resource_exhausted_status() -> _Status:
+    return _make_status(code_pb2.RESOURCE_EXHAUSTED, "Resource exhausted.")
 
 
 def internal_server_error_status(
@@ -164,6 +171,11 @@ def add_select1_result():
     add_single_result("select 1", "c", TypeCode.INT64, [("1",)])
 
 
+def set_database_dialect(dialect: DatabaseDialect) -> None:
+    """Configure the mock server's default database dialect query response."""
+    get_spanner_service().set_database_dialect(dialect)
+
+
 def add_execute_streaming_sql_results(
     sql: str, partial_result_sets: list[result_set.PartialResultSet]
 ):
@@ -196,20 +208,7 @@ def add_multi_column_result(
     chunk_config: PartialResultSetConfig | None = None,
 ) -> None:
     """Register a multi-column ResultSet with optional PartialResultSet chunking config."""
-    fields = [
-        spanner_type.StructType.Field(
-            dict(name=column_name, type=spanner_type.Type(dict(code=type_code)))
-        )
-        for column_name, type_code in columns
-    ]
-    result = result_set.ResultSet(
-        dict(
-            metadata=result_set.ResultSetMetadata(
-                dict(row_type=spanner_type.StructType(dict(fields=fields)))
-            )
-        )
-    )
-    result.rows.extend(rows)
+    result = MockSpanner.build_result_set(columns, rows)
     add_result(sql, result, chunk_config=chunk_config)
 
 
@@ -225,10 +224,7 @@ def add_single_result(
     )
 
 
-# TODO: Construct test Database/transport directly instead of relying on
-# enable_interceptors_in_tests=True.
 class MockServerTestBase(unittest.TestCase):
-    _interceptors = []
     server: grpc.Server = None
     spanner_service: SpannerServicer = None
     database_admin_service: DatabaseAdminServicer = None
@@ -243,6 +239,7 @@ class MockServerTestBase(unittest.TestCase):
         self._client = None
         self._instance = None
         self._database = None
+        self._databases_to_close = []
         self.logger = logging.getLogger("MockServerTestBase")
         self.logger.setLevel(logging.WARN)
 
@@ -266,12 +263,35 @@ class MockServerTestBase(unittest.TestCase):
         self._client = None
         self._instance = None
         self._database = None
+        self._databases_to_close = []
         current_service.set(MockServerTestBase.spanner_service)
 
+    def _close_database_and_transport(self, database):
+        """Close a database's background session tasks and its gRPC transport."""
+        try:
+            database.close()
+        finally:
+            spanner_api = getattr(database, "_spanner_api", None)
+            transport = getattr(spanner_api, "transport", None) if spanner_api else None
+            if transport is not None and hasattr(transport, "close"):
+                transport.close()
+
     def tearDown(self):
-        MockServerTestBase.spanner_service.clear_requests()
-        MockServerTestBase.spanner_service.clear_results()
-        MockServerTestBase.database_admin_service.clear_requests()
+        first_error = None
+        try:
+            for database in reversed(self._databases_to_close):
+                try:
+                    self._close_database_and_transport(database)
+                except Exception as error:
+                    if first_error is None:
+                        first_error = error
+            self._databases_to_close.clear()
+        finally:
+            MockServerTestBase.spanner_service.clear_requests()
+            MockServerTestBase.spanner_service.clear_results()
+            MockServerTestBase.database_admin_service.clear_requests()
+        if first_error is not None:
+            raise first_error
 
     @property
     def client(self) -> Client:
@@ -291,15 +311,41 @@ class MockServerTestBase(unittest.TestCase):
             self._instance = self.client.instance("test-instance")
         return self._instance
 
+    def create_database(
+        self,
+        database_id: str = "test-database",
+        *,
+        client=None,
+        instance=None,
+        pool=None,
+        interceptors=None,
+        logger: logging.Logger | None = None,
+        **kwargs,
+    ) -> Database:
+        """Create, bind, and track a sync Database for automatic teardown."""
+        target_instance = instance or (
+            client.instance("test-instance") if client is not None else self.instance
+        )
+        if pool is None:
+            pool = FixedSizePool(size=10)
+
+        database = Database(
+            database_id,
+            target_instance,
+            pool=pool,
+            logger=logger or self.logger,
+            **kwargs,
+        )
+        self._databases_to_close.append(database)
+        if interceptors:
+            attach_sync_interceptors(database, interceptors)
+        database._pool.bind(database)
+        return database
+
     @property
     def database(self) -> Database:
         if self._database is None:
-            self._database = self.instance.database(
-                "test-database",
-                pool=FixedSizePool(size=10),
-                enable_interceptors_in_tests=True,
-                logger=self.logger,
-            )
+            self._database = self.create_database()
         return self._database
 
     def assert_requests_sequence(
@@ -317,44 +363,6 @@ class MockServerTestBase(unittest.TestCase):
             transaction_type,
             allow_multiple_batch_create=allow_multiple_batch_create,
         )
-
-    def adjust_request_id_sequence(self, expected_segments, requests, transaction_type):
-        """Adjust expected request ID sequence numbers based on actual session creation requests.
-
-        Args:
-            expected_segments: List of expected (method, (sequence_numbers)) tuples
-            requests: List of actual requests from spanner_service.requests
-            transaction_type: TransactionType enum value to check multiplexed session status
-
-        Returns:
-            List of adjusted expected segments with corrected sequence numbers
-        """
-        # Count session creation requests that come before the first non-session request
-        session_requests_before = 0
-        for req in requests:
-            if type(req).__name__ in (
-                "BatchCreateSessionsRequest",
-                "CreateSessionRequest",
-            ):
-                session_requests_before += 1
-            elif type(req).__name__ in ("ExecuteSqlRequest", "BeginTransactionRequest"):
-                break
-
-        # For multiplexed sessions, we expect 2 session requests (BatchCreateSessions + CreateSession)
-        # For non-multiplexed, we expect 1 session request (BatchCreateSessions)
-        mux_enabled = is_multiplexed_enabled(transaction_type)
-        expected_session_requests = 2 if mux_enabled else 1
-        extra_session_requests = session_requests_before - expected_session_requests
-
-        # Adjust sequence numbers based on extra session requests
-        adjusted_segments = []
-        for method, seq_nums in expected_segments:
-            # Adjust the sequence number (5th element in the tuple)
-            adjusted_seq_nums = list(seq_nums)
-            adjusted_seq_nums[4] += extra_session_requests
-            adjusted_segments.append((method, tuple(adjusted_seq_nums)))
-
-        return adjusted_segments
 
 
 def _assert_requests_sequence(
@@ -416,8 +424,6 @@ def _assert_requests_sequence(
     )
 
 
-# TODO: Construct test Database/transport directly instead of relying on
-# enable_interceptors_in_tests=True.
 class AsyncMockServerTestBase(unittest.IsolatedAsyncioTestCase):
     server: grpc.Server = None
     spanner_service: SpannerServicer = None
@@ -531,18 +537,12 @@ class AsyncMockServerTestBase(unittest.IsolatedAsyncioTestCase):
         client=None,
         instance=None,
         pool=None,
-        enable_interceptors_in_tests: bool = False,
         interceptors=None,
         logger: logging.Logger | None = None,
         **kwargs,
-    ):
+    ) -> AsyncDatabase:
         """Create, bind, and track an async Database for automatic teardown."""
         from google.cloud.spanner_v1._async.pool import FixedSizePool
-
-        if interceptors is not None and not enable_interceptors_in_tests:
-            raise ValueError(
-                "enable_interceptors_in_tests must be True when interceptors are provided."
-            )
 
         target_instance = instance or (
             client.instance("test-instance") if client is not None else self.instance
@@ -550,31 +550,19 @@ class AsyncMockServerTestBase(unittest.IsolatedAsyncioTestCase):
         if pool is None:
             pool = FixedSizePool(size=10)
 
-        if interceptors is not None:
-            from google.cloud.spanner_v1._async.testing.database_test import (
-                TestDatabase,
-            )
-
-            database = TestDatabase(
-                database_id,
-                target_instance,
-                pool=pool,
-                logger=logger or self.logger,
-                **kwargs,
-            )
-            database._interceptors.extend(interceptors)
-            bind_result = database._pool.bind(database)
-            if bind_result is not None:
-                await bind_result
-        else:
-            database = await target_instance.database(
-                database_id,
-                pool=pool,
-                enable_interceptors_in_tests=enable_interceptors_in_tests,
-                logger=logger or self.logger,
-                **kwargs,
-            )
+        database = AsyncDatabase(
+            database_id,
+            target_instance,
+            pool=pool,
+            logger=logger or self.logger,
+            **kwargs,
+        )
         self._databases_to_close.append(database)
+        if interceptors:
+            attach_async_interceptors(database, interceptors)
+        bind_result = database._pool.bind(database)
+        if bind_result is not None:
+            await bind_result
         return database
 
     async def get_database(self):

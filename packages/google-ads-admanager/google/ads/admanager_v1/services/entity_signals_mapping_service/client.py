@@ -976,7 +976,6 @@ class EntitySignalsMappingServiceClient(
 
                 # Initialize request argument(s)
                 entity_signals_mapping = admanager_v1.EntitySignalsMapping()
-                entity_signals_mapping.audience_segment_id = 1980
                 entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.CreateEntitySignalsMappingRequest(
@@ -1110,7 +1109,6 @@ class EntitySignalsMappingServiceClient(
 
                 # Initialize request argument(s)
                 entity_signals_mapping = admanager_v1.EntitySignalsMapping()
-                entity_signals_mapping.audience_segment_id = 1980
                 entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.UpdateEntitySignalsMappingRequest(
@@ -1251,7 +1249,6 @@ class EntitySignalsMappingServiceClient(
                 # Initialize request argument(s)
                 requests = admanager_v1.CreateEntitySignalsMappingRequest()
                 requests.parent = "parent_value"
-                requests.entity_signals_mapping.audience_segment_id = 1980
                 requests.entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.BatchCreateEntitySignalsMappingsRequest(
@@ -1395,7 +1392,6 @@ class EntitySignalsMappingServiceClient(
 
                 # Initialize request argument(s)
                 requests = admanager_v1.UpdateEntitySignalsMappingRequest()
-                requests.entity_signals_mapping.audience_segment_id = 1980
                 requests.entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.BatchUpdateEntitySignalsMappingsRequest(

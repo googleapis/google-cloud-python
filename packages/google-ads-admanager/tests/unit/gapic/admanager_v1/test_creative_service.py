@@ -2902,7 +2902,8 @@ def test_create_creative_rest_call_success(request_type):
                     "companion_creatives_value1",
                     "companion_creatives_value2",
                 ],
-            }
+            },
+            "source_url": "source_url_value",
         },
         "audio_redirect_creative": {"vast_info": {}},
         "click_tracking_creative": {"click_tracking_url": "click_tracking_url_value"},
@@ -3052,8 +3053,22 @@ def test_create_creative_rest_call_success(request_type):
         "template_creative": {
             "amp_destination_url": "amp_destination_url_value",
             "locked_orientation": 1,
+            "ssl_scan_result": 1,
+            "ssl_manual_override": 1,
+            "creative_template": "creative_template_value",
+            "native_eligible": True,
             "destination_url": "destination_url_value",
             "destination_url_type": 1,
+            "safe_frame_compatible": True,
+            "creative_template_variable_values": [
+                {
+                    "string_value": "string_value_value",
+                    "long_value": 1068,
+                    "url_value": "url_value_value",
+                    "creative_asset": {},
+                    "unique_name": "unique_name_value",
+                }
+            ],
         },
         "third_party_creative": {
             "snippet": "snippet_value",
@@ -3083,7 +3098,7 @@ def test_create_creative_rest_call_success(request_type):
             "destination_url": "destination_url_value",
             "destination_url_type": 1,
         },
-        "video_creative": {"vast_info": {}},
+        "video_creative": {"vast_info": {}, "source_url": "source_url_value"},
         "video_redirect_creative": {"vast_info": {}},
         "name": "name_value",
         "display_name": "display_name_value",
@@ -3104,9 +3119,9 @@ def test_create_creative_rest_call_success(request_type):
         "size": {},
         "third_party_data_declaration": {
             "declaration_type": 1,
-            "third_party_companies": [
-                "third_party_companies_value1",
-                "third_party_companies_value2",
+            "rich_media_ads_companies": [
+                "rich_media_ads_companies_value1",
+                "rich_media_ads_companies_value2",
             ],
         },
         "third_party_data_declaration_status": 1,
@@ -3384,7 +3399,8 @@ def test_update_creative_rest_call_success(request_type):
                     "companion_creatives_value1",
                     "companion_creatives_value2",
                 ],
-            }
+            },
+            "source_url": "source_url_value",
         },
         "audio_redirect_creative": {"vast_info": {}},
         "click_tracking_creative": {"click_tracking_url": "click_tracking_url_value"},
@@ -3534,8 +3550,22 @@ def test_update_creative_rest_call_success(request_type):
         "template_creative": {
             "amp_destination_url": "amp_destination_url_value",
             "locked_orientation": 1,
+            "ssl_scan_result": 1,
+            "ssl_manual_override": 1,
+            "creative_template": "creative_template_value",
+            "native_eligible": True,
             "destination_url": "destination_url_value",
             "destination_url_type": 1,
+            "safe_frame_compatible": True,
+            "creative_template_variable_values": [
+                {
+                    "string_value": "string_value_value",
+                    "long_value": 1068,
+                    "url_value": "url_value_value",
+                    "creative_asset": {},
+                    "unique_name": "unique_name_value",
+                }
+            ],
         },
         "third_party_creative": {
             "snippet": "snippet_value",
@@ -3565,7 +3595,7 @@ def test_update_creative_rest_call_success(request_type):
             "destination_url": "destination_url_value",
             "destination_url_type": 1,
         },
-        "video_creative": {"vast_info": {}},
+        "video_creative": {"vast_info": {}, "source_url": "source_url_value"},
         "video_redirect_creative": {"vast_info": {}},
         "name": "networks/sample1/creatives/sample2",
         "display_name": "display_name_value",
@@ -3586,9 +3616,9 @@ def test_update_creative_rest_call_success(request_type):
         "size": {},
         "third_party_data_declaration": {
             "declaration_type": 1,
-            "third_party_companies": [
-                "third_party_companies_value1",
-                "third_party_companies_value2",
+            "rich_media_ads_companies": [
+                "rich_media_ads_companies_value1",
+                "rich_media_ads_companies_value2",
             ],
         },
         "third_party_data_declaration_status": 1,
@@ -4893,9 +4923,34 @@ def test_parse_creative_set_path():
     assert expected == actual
 
 
-def test_custom_field_path():
+def test_creative_template_path():
     network_code = "oyster"
-    custom_field = "nudibranch"
+    creative_template = "nudibranch"
+    expected = "networks/{network_code}/creativeTemplates/{creative_template}".format(
+        network_code=network_code,
+        creative_template=creative_template,
+    )
+    actual = CreativeServiceClient.creative_template_path(
+        network_code, creative_template
+    )
+    assert expected == actual
+
+
+def test_parse_creative_template_path():
+    expected = {
+        "network_code": "cuttlefish",
+        "creative_template": "mussel",
+    }
+    path = CreativeServiceClient.creative_template_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = CreativeServiceClient.parse_creative_template_path(path)
+    assert expected == actual
+
+
+def test_custom_field_path():
+    network_code = "winkle"
+    custom_field = "nautilus"
     expected = "networks/{network_code}/customFields/{custom_field}".format(
         network_code=network_code,
         custom_field=custom_field,
@@ -4906,8 +4961,8 @@ def test_custom_field_path():
 
 def test_parse_custom_field_path():
     expected = {
-        "network_code": "cuttlefish",
-        "custom_field": "mussel",
+        "network_code": "scallop",
+        "custom_field": "abalone",
     }
     path = CreativeServiceClient.custom_field_path(**expected)
 
@@ -4917,8 +4972,8 @@ def test_parse_custom_field_path():
 
 
 def test_label_path():
-    network_code = "winkle"
-    label = "nautilus"
+    network_code = "squid"
+    label = "clam"
     expected = "networks/{network_code}/labels/{label}".format(
         network_code=network_code,
         label=label,
@@ -4929,8 +4984,8 @@ def test_label_path():
 
 def test_parse_label_path():
     expected = {
-        "network_code": "scallop",
-        "label": "abalone",
+        "network_code": "whelk",
+        "label": "octopus",
     }
     path = CreativeServiceClient.label_path(**expected)
 
@@ -4940,7 +4995,7 @@ def test_parse_label_path():
 
 
 def test_network_path():
-    network_code = "squid"
+    network_code = "oyster"
     expected = "networks/{network_code}".format(
         network_code=network_code,
     )
@@ -4950,7 +5005,7 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "network_code": "clam",
+        "network_code": "nudibranch",
     }
     path = CreativeServiceClient.network_path(**expected)
 
@@ -4959,35 +5014,35 @@ def test_parse_network_path():
     assert expected == actual
 
 
-def test_third_party_company_path():
-    network_code = "whelk"
-    third_party_company = "octopus"
+def test_rich_media_ads_company_path():
+    network_code = "cuttlefish"
+    rich_media_ads_company = "mussel"
     expected = (
-        "networks/{network_code}/thirdPartyCompanies/{third_party_company}".format(
+        "networks/{network_code}/richMediaAdsCompanies/{rich_media_ads_company}".format(
             network_code=network_code,
-            third_party_company=third_party_company,
+            rich_media_ads_company=rich_media_ads_company,
         )
     )
-    actual = CreativeServiceClient.third_party_company_path(
-        network_code, third_party_company
+    actual = CreativeServiceClient.rich_media_ads_company_path(
+        network_code, rich_media_ads_company
     )
     assert expected == actual
 
 
-def test_parse_third_party_company_path():
+def test_parse_rich_media_ads_company_path():
     expected = {
-        "network_code": "oyster",
-        "third_party_company": "nudibranch",
+        "network_code": "winkle",
+        "rich_media_ads_company": "nautilus",
     }
-    path = CreativeServiceClient.third_party_company_path(**expected)
+    path = CreativeServiceClient.rich_media_ads_company_path(**expected)
 
     # Check that the path construction is reversible.
-    actual = CreativeServiceClient.parse_third_party_company_path(path)
+    actual = CreativeServiceClient.parse_rich_media_ads_company_path(path)
     assert expected == actual
 
 
 def test_common_billing_account_path():
-    billing_account = "cuttlefish"
+    billing_account = "scallop"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -4997,7 +5052,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "mussel",
+        "billing_account": "abalone",
     }
     path = CreativeServiceClient.common_billing_account_path(**expected)
 
@@ -5007,7 +5062,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "winkle"
+    folder = "squid"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -5017,7 +5072,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nautilus",
+        "folder": "clam",
     }
     path = CreativeServiceClient.common_folder_path(**expected)
 
@@ -5027,7 +5082,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "scallop"
+    organization = "whelk"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -5037,7 +5092,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "abalone",
+        "organization": "octopus",
     }
     path = CreativeServiceClient.common_organization_path(**expected)
 
@@ -5047,7 +5102,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "squid"
+    project = "oyster"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -5057,7 +5112,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "clam",
+        "project": "nudibranch",
     }
     path = CreativeServiceClient.common_project_path(**expected)
 
@@ -5067,8 +5122,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "whelk"
-    location = "octopus"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -5079,8 +5134,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = CreativeServiceClient.common_location_path(**expected)
 

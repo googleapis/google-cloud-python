@@ -1936,6 +1936,32 @@ class OracleDatabaseGrpcTransport(OracleDatabaseTransport):
         return self._stubs["create_odb_dns_zone"]
 
     @property
+    def update_odb_dns_zone(
+        self,
+    ) -> Callable[[gco_odb_dns_zone.UpdateOdbDnsZoneRequest], operations_pb2.Operation]:
+        r"""Return a callable for the update odb dns zone method over gRPC.
+
+        Updates the ``labels`` of a single ODB DNS Zone.
+
+        Returns:
+            Callable[[~.UpdateOdbDnsZoneRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_odb_dns_zone" not in self._stubs:
+            self._stubs["update_odb_dns_zone"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbDnsZone",
+                request_serializer=gco_odb_dns_zone.UpdateOdbDnsZoneRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_odb_dns_zone"]
+
+    @property
     def delete_odb_dns_zone(
         self,
     ) -> Callable[[odb_dns_zone.DeleteOdbDnsZoneRequest], operations_pb2.Operation]:

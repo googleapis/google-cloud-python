@@ -24,7 +24,10 @@ from google.cloud.spanner_v1 import (
 )
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.request_id_header import REQ_RAND_PROCESS_ID
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
+from tests._interceptors import (
+    XGoogRequestIDHeaderAsyncInterceptor,
+    XGoogRequestIDHeaderInterceptor,
+)
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
@@ -33,13 +36,14 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_select1_result,
     unavailable_status,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 
 class _RequestIDAssertionsMixin:
     """Shared synchronous assertions for x-goog-spanner-request-id headers."""
 
-    def _get_request_id_segments(self, database):
-        interceptor = database._x_goog_request_id_interceptor
+    def _get_request_id_segments(self):
+        interceptor = self._x_goog_request_id_interceptor
         return interceptor.stream_request_ids, interceptor.unary_request_ids
 
     @staticmethod
@@ -61,9 +65,7 @@ class _RequestIDAssertionsMixin:
         )
         nth_client = database._nth_client_id
         channel_id = database._channel_id
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         filtered_unary_segments = [
             segment
             for segment in got_unary_segments
@@ -105,9 +107,7 @@ class _RequestIDAssertionsMixin:
         )
         client_id = database._nth_client_id
         channel_id = database._channel_id
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         want_unary_segment = (
             "/google.spanner.v1.Spanner/BatchCreateSessions",
             (1, REQ_RAND_PROCESS_ID, client_id, channel_id, 1, 1),
@@ -140,9 +140,7 @@ class _RequestIDAssertionsMixin:
             TransactionType.PARTITIONED,
             allow_multiple_batch_create=True,
         )
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         nth_client = database._nth_client_id
         channel_id = database._channel_id
         filtered_unary_segments = [
@@ -190,9 +188,7 @@ class _RequestIDAssertionsMixin:
         )
         nth_client = database._nth_client_id
         channel_id = database._channel_id
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         expected_batch_create_segment = (
             "/google.spanner.v1.Spanner/BatchCreateSessions",
             (1, REQ_RAND_PROCESS_ID, nth_client, channel_id, 1, 1),
@@ -217,14 +213,20 @@ class _RequestIDAssertionsMixin:
 
 
 class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
-    def tearDown(self):
-        super().tearDown()
-        self.database._x_goog_request_id_interceptor.reset()
+    def setUp(self):
+        super().setUp()
+        self._x_goog_request_id_interceptor = XGoogRequestIDHeaderInterceptor()
+
+    @property
+    def database(self):
+        if self._database is None:
+            self._database = self.create_database(
+                interceptors=[self._x_goog_request_id_interceptor],
+            )
+        return self._database
 
     def test_snapshot_execute_sql(self):
         add_select1_result()
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
         with self.database.snapshot() as snapshot:
             results = snapshot.execute_sql("select 1")
             result_list = []
@@ -280,15 +282,11 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
                 add_error(SpannerServicer.Commit.__name__, aborted_status())
 
         add_select1_result()
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
 
         self.database.run_in_transaction(select_in_txn)
 
     def test_database_execute_partitioned_dml_request_id(self):
         add_select1_result()
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
         _ = self.database.execute_partitioned_dml("select 1")
         self._assert_partitioned_dml_request_ids(
             self.database, self.spanner_service.requests
@@ -298,8 +296,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         add_select1_result()
         add_error(SpannerServicer.BatchCreateSessions.__name__, unavailable_status())
 
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
         with self.database.snapshot() as snapshot:
             results = snapshot.execute_sql("select 1")
             result_list = []
@@ -316,8 +312,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         add_select1_result()
         add_error(SpannerServicer.ExecuteStreamingSql.__name__, unavailable_status())
 
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
         with self.database.snapshot() as snapshot:
             results = snapshot.execute_sql("select 1")
             result_list = []
@@ -334,15 +328,16 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
             allow_multiple_batch_create=True,
         )
 
-    def canonicalize_request_id_headers(self):
-        return self._get_request_id_segments(self.database)
-
 
 class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self._x_goog_request_id_interceptor = XGoogRequestIDHeaderAsyncInterceptor()
+
     async def get_database(self):
         if self._database is None:
             self._database = await self.create_database(
-                enable_interceptors_in_tests=True
+                interceptors=[self._x_goog_request_id_interceptor],
             )
         return self._database
 
@@ -402,9 +397,7 @@ class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBas
         add_select1_result()
         database = await self.get_database()
         await database.run_in_transaction(select_in_transaction)
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         stream_segments = [
             segment
             for segment in got_stream_segments

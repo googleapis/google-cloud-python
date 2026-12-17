@@ -21,15 +21,22 @@ import base64
 import datetime
 import logging
 import os
+import re
 import secrets
 import sys
+from collections.abc import Mapping
 from contextlib import contextmanager
 from hashlib import md5
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
+import google.auth.credentials
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as api_exceptions
+from google.api_core import universe
 from google.auth import environment_vars
+from google.auth import exceptions as auth_exceptions
 from google.cloud.exceptions import NotFound
 
 from google.cloud.storage._opentelemetry_tracing import (
@@ -56,6 +63,9 @@ _API_VERSION_OVERRIDE_ENV_VAR = "API_VERSION_OVERRIDE"
 """This is an experimental configuration variable used for internal testing."""
 
 _DEFAULT_UNIVERSE_DOMAIN = "googleapis.com"
+
+_UNIVERSE_DOMAIN_ENV_VAR = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+"""Environment variable defining the universe domain."""
 
 _STORAGE_HOST_TEMPLATE = "storage.{universe_domain}"
 
@@ -108,6 +118,140 @@ def _get_api_endpoint_override():
     if _get_default_storage_base_url() != _DEFAULT_SCHEME + _TRUE_DEFAULT_STORAGE_HOST:
         return _get_default_storage_base_url()
     return None
+
+
+# TODO(universe-domain): Replace with google.api_core.universe.resolve_client_universe
+# once minimum allowed google-api-core version exceeds 2.44.0.
+# Tracked in b/592414616 and
+# https://github.com/googleapis/google-cloud-python/issues/19297.
+def _resolve_client_universe(
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+) -> str:
+    """Resolve a client's universe domain from ``client_options`` or the environment.
+
+    Follows AIP-4113 precedence: ``client_options.universe_domain``, then
+    ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``, then ``"googleapis.com"``.
+
+    Args:
+        client_options: Optional ``ClientOptions`` instance or mapping passed to
+            ``Client.__init__``. If ``None``, falls back to
+            ``GOOGLE_CLOUD_UNIVERSE_DOMAIN`` and then ``"googleapis.com"``.
+
+    Returns:
+        The resolved universe domain string, without surrounding whitespace.
+
+    Raises:
+        google.api_core.universe.EmptyUniverseError: If the configured universe
+            domain is empty or contains only whitespace.
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+    """
+    if client_options is None:
+        options_universe = None
+    elif isinstance(client_options, Mapping):
+        options_universe = client_options.get("universe_domain")
+    elif isinstance(client_options, client_options_lib.ClientOptions):
+        options_universe = client_options.universe_domain
+    else:
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
+    # Older google-api-core releases return the value with its surrounding
+    # whitespace, so strip it here.
+    return universe.determine_domain(
+        options_universe,
+        os.getenv(_UNIVERSE_DOMAIN_ENV_VAR),
+    ).strip()
+
+
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.auth._helpers.validate_universe_domain once minimum allowed google-auth
+# version exceeds 2.63.1.
+_UNIVERSE_DOMAIN_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+
+
+def _validate_universe_domain(universe_domain: Any) -> None:
+    """Validates that ``universe_domain`` is a valid non-empty domain string.
+
+    The value is not normalized. A value with surrounding whitespace is not
+    valid.
+
+    Args:
+        universe_domain (Any): The universe domain to validate.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: (subclass of ``ValueError``) if
+            ``universe_domain`` is not a non-empty ASCII domain string
+            (dot-separated labels of letters, digits, hyphens, or underscores).
+    """
+    if not isinstance(universe_domain, str) or not _UNIVERSE_DOMAIN_RE.fullmatch(
+        universe_domain
+    ):
+        raise auth_exceptions.InvalidValue(
+            "Universe domain must be a valid non-empty domain string."
+        )
+
+
+def _validate_signing_credentials_universe_domain(client, credentials, api_endpoint):
+    """Checks per-call signing credentials against the client's universe domain.
+
+    The default Storage endpoint of a universe domain accepts a signed URL or
+    POST policy only from an identity in that universe domain. This function
+    raises when the result targets the default endpoint of the client's
+    universe domain and ``credentials`` report a different, non-default
+    universe domain.
+
+    It does nothing when the two cannot be compared:
+
+    - ``credentials`` cannot sign, or do not report a universe domain.
+    - ``credentials`` report the default universe domain. Credentials also
+      report that value when no universe domain was set on them.
+    - ``api_endpoint`` is not the default Storage endpoint of the client's
+      universe domain, for example a custom endpoint or an emulator.
+
+    :type client: :class:`~google.cloud.storage.client.Client`
+    :param client: The client used for the signing call.
+
+    :type credentials: :class:`google.auth.credentials.Signing` or ``NoneType``
+    :param credentials: The credentials passed for a single signing call.
+
+    :type api_endpoint: str
+    :param api_endpoint: The endpoint used in the signed URL or POST policy.
+
+    :raises ValueError: If ``credentials`` report a non-default universe domain
+        that differs from the universe domain of ``client``.
+    """
+    if not isinstance(credentials, google.auth.credentials.Signing):
+        return
+
+    credentials_universe_domain = getattr(credentials, "universe_domain", None)
+    if not isinstance(credentials_universe_domain, str):
+        return
+
+    if credentials_universe_domain == _DEFAULT_UNIVERSE_DOMAIN:
+        return
+
+    client_universe_domain = getattr(client, "universe_domain", None)
+    if not isinstance(client_universe_domain, str):
+        return
+
+    default_api_endpoint = _DEFAULT_SCHEME + _STORAGE_HOST_TEMPLATE.format(
+        universe_domain=client_universe_domain
+    )
+    if api_endpoint != default_api_endpoint:
+        return
+
+    if credentials_universe_domain != client_universe_domain:
+        raise ValueError(
+            "The universe domain of the signing credentials ({cred_ud}) does "
+            "not match the universe domain of the client ({client_ud}). Pass "
+            "credentials from the client's universe domain, or configure the "
+            "client for the universe domain of the credentials.".format(
+                cred_ud=credentials_universe_domain,
+                client_ud=client_universe_domain,
+            )
+        )
 
 
 def _virtual_hosted_style_base_url(url, bucket, trailing_slash=False):

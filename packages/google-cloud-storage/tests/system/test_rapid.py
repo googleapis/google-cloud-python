@@ -637,9 +637,8 @@ def test_mrd_open_with_read_handle_over_cloud_path(event_loop, grpc_client):
             grpc_client, _BUCKET_UNDER_TEST, object_name, read_handle=read_handle
         )
         await new_mrd.open()
-        # persisted_size is set regardless of whether we use read_handle or not
-        # because read_handle won't work in CLOUD_PATH.
-        assert new_mrd.persisted_size == len(_BYTES_TO_UPLOAD)
+        # persisted_size not set when opened with read_handle
+        assert new_mrd.persisted_size is None
         buffer = BytesIO()
         await new_mrd.download_ranges([(0, 0, buffer)])
         await new_mrd.close()
@@ -1059,9 +1058,10 @@ def test_mrd_concurrent_download_out_of_bounds(
     storage_client, blobs_to_delete, event_loop, grpc_client_direct
 ):
     """
-    Test out-of-bounds & edge ranges concurrent with valid requests.
-    Verifies isolation: invalid bounds generate correct exceptions and don't stall the stream
-    for concurrently valid requests.
+    Test an out-of-bounds range concurrent with a valid request.
+    The out-of-bounds read fails with OutOfRange. The stream ends on that
+    error, so a valid read on the same stream either completes first or
+    fails with the same error.
     """
     object_size = 2 * 1024 * 1024  # 2MB
     object_name = f"test_mrd_oob-{uuid.uuid4()}"
@@ -1094,11 +1094,15 @@ def test_mrd_concurrent_download_out_of_bounds(
 
             results = await asyncio.gather(valid_task, oob_task, return_exceptions=True)
 
-            # Verify valid one processed correctly
-            assert valid_buffer.getvalue() == object_data[:100]
-
             # Verify fully OOB request returned Exception
             assert isinstance(results[1], OutOfRange)
+
+            # Verify the valid read. The stream ends on the out-of-range error,
+            # so this read either completed first or failed with the same error.
+            if results[0] is None:
+                assert valid_buffer.getvalue() == object_data[:100]
+            else:
+                assert isinstance(results[0], OutOfRange)
 
         del writer
         gc.collect()

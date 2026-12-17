@@ -154,6 +154,25 @@ class _BaseProvisioningRestTransport(ProvisioningTransport):
             ]
             return http_options
 
+    class _BaseUpdateApiHubInstance:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{api_hub_instance.name=projects/*/locations/*/apiHubInstances/*}",
+                    "body": "api_hub_instance",
+                },
+            ]
+            return http_options
+
     class _BaseGetLocation:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")

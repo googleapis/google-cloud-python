@@ -80,6 +80,11 @@
                 "create_workspace"
               ]
             },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
+              ]
+            },
             "DeleteBranch": {
               "methods": [
                 "delete_branch"
@@ -490,6 +495,11 @@
                 "create_workspace"
               ]
             },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
+              ]
+            },
             "DeleteBranch": {
               "methods": [
                 "delete_branch"
@@ -898,6 +908,11 @@
             "CreateWorkspace": {
               "methods": [
                 "create_workspace"
+              ]
+            },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
               ]
             },
             "DeleteBranch": {

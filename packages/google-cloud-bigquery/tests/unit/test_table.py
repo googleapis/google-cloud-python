@@ -31,6 +31,8 @@ from google.cloud.bigquery.enums import DefaultPandasDTypes
 from google.cloud.bigquery.table import TableReference
 from test_utils.imports import maybe_fail_import
 
+from .helpers import make_credentials
+
 
 def _mock_client():
     from google.cloud.bigquery import client
@@ -3556,7 +3558,6 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("numpy")
         pytest.importorskip("pyarrow")
         pytest.importorskip("google.cloud.bigquery_storage")
-        import google.auth.credentials
         from google.cloud import bigquery_storage
         from google.cloud.bigquery import client as client_module
         from google.cloud.bigquery import schema, version
@@ -3587,7 +3588,7 @@ class TestRowIterator(unittest.TestCase):
         ):
             client = client_module.Client(
                 project="proj",
-                credentials=mock.Mock(spec=google.auth.credentials.Credentials),
+                credentials=make_credentials(),
             )
             row_iterator = mut.RowIterator(
                 client,
@@ -3613,7 +3614,6 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("numpy")
         pytest.importorskip("pyarrow")
         pytest.importorskip("google.cloud.bigquery_storage")
-        import google.auth.credentials
         from google.cloud import bigquery_storage
         from google.cloud.bigquery import client as client_module
         from google.cloud.bigquery import schema, version
@@ -3641,7 +3641,7 @@ class TestRowIterator(unittest.TestCase):
         ):
             client = client_module.Client(
                 project="proj",
-                credentials=mock.Mock(spec=google.auth.credentials.Credentials),
+                credentials=make_credentials(),
             )
             row_iterator = mut.RowIterator(
                 client,
@@ -4937,7 +4937,6 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("numpy")
         pytest.importorskip("pandas")
         pytest.importorskip("google.cloud.bigquery_storage")
-        import google.auth.credentials
         from google.cloud import bigquery_storage
         from google.cloud.bigquery import client as client_module
         from google.cloud.bigquery import schema, version
@@ -4968,7 +4967,7 @@ class TestRowIterator(unittest.TestCase):
         ):
             client = client_module.Client(
                 project="proj",
-                credentials=mock.Mock(spec=google.auth.credentials.Credentials),
+                credentials=make_credentials(),
             )
             row_iterator = mut.RowIterator(
                 client,
@@ -4994,7 +4993,6 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("numpy")
         pytest.importorskip("pandas")
         pytest.importorskip("google.cloud.bigquery_storage")
-        import google.auth.credentials
         from google.cloud import bigquery_storage
         from google.cloud.bigquery import client as client_module
         from google.cloud.bigquery import schema, version
@@ -5022,7 +5020,7 @@ class TestRowIterator(unittest.TestCase):
         ):
             client = client_module.Client(
                 project="proj",
-                credentials=mock.Mock(spec=google.auth.credentials.Credentials),
+                credentials=make_credentials(),
             )
             row_iterator = mut.RowIterator(
                 client,
