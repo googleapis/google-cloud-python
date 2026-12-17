@@ -61,7 +61,7 @@ case ${TEST_TYPE} in
         rm -rf docs/_build
         ;;
     mypy)
-        nox -s mypy-3.14
+        nox -s mypy
         retval=$?
         ;;
     prerelease)
