@@ -2938,7 +2938,6 @@ def test_get_ad_unit_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = ad_unit_messages.AdUnit(
             name="name_value",
-            ad_unit_id=1040,
             parent_ad_unit="parent_ad_unit_value",
             display_name="display_name_value",
             ad_unit_code="ad_unit_code_value",
@@ -2955,6 +2954,7 @@ def test_get_ad_unit_rest_call_success(request_type):
             applied_adsense_enabled=True,
             effective_adsense_enabled=True,
             refresh_rate_type=ad_unit_enums.RefreshRateTypeEnum.RefreshRateType.DISABLED,
+            ctv_application="ctv_application_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -2972,7 +2972,6 @@ def test_get_ad_unit_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, ad_unit_messages.AdUnit)
     assert response.name == "name_value"
-    assert response.ad_unit_id == 1040
     assert response.parent_ad_unit == "parent_ad_unit_value"
     assert response.display_name == "display_name_value"
     assert response.ad_unit_code == "ad_unit_code_value"
@@ -3003,6 +3002,7 @@ def test_get_ad_unit_rest_call_success(request_type):
         response.refresh_rate_type
         == ad_unit_enums.RefreshRateTypeEnum.RefreshRateType.DISABLED
     )
+    assert response.ctv_application == "ctv_application_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -3386,7 +3386,6 @@ def test_create_ad_unit_rest_call_success(request_type):
     request_init = {"parent": "networks/sample1"}
     request_init["ad_unit"] = {
         "name": "name_value",
-        "ad_unit_id": 1040,
         "parent_ad_unit": "parent_ad_unit_value",
         "parent_path": [
             {
@@ -3432,6 +3431,7 @@ def test_create_ad_unit_rest_call_success(request_type):
         "applied_adsense_enabled": True,
         "effective_adsense_enabled": True,
         "refresh_rate_type": 1,
+        "ctv_application": "ctv_application_value",
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -3507,7 +3507,6 @@ def test_create_ad_unit_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = ad_unit_messages.AdUnit(
             name="name_value",
-            ad_unit_id=1040,
             parent_ad_unit="parent_ad_unit_value",
             display_name="display_name_value",
             ad_unit_code="ad_unit_code_value",
@@ -3524,6 +3523,7 @@ def test_create_ad_unit_rest_call_success(request_type):
             applied_adsense_enabled=True,
             effective_adsense_enabled=True,
             refresh_rate_type=ad_unit_enums.RefreshRateTypeEnum.RefreshRateType.DISABLED,
+            ctv_application="ctv_application_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -3541,7 +3541,6 @@ def test_create_ad_unit_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, ad_unit_messages.AdUnit)
     assert response.name == "name_value"
-    assert response.ad_unit_id == 1040
     assert response.parent_ad_unit == "parent_ad_unit_value"
     assert response.display_name == "display_name_value"
     assert response.ad_unit_code == "ad_unit_code_value"
@@ -3572,6 +3571,7 @@ def test_create_ad_unit_rest_call_success(request_type):
         response.refresh_rate_type
         == ad_unit_enums.RefreshRateTypeEnum.RefreshRateType.DISABLED
     )
+    assert response.ctv_application == "ctv_application_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -3680,7 +3680,6 @@ def test_update_ad_unit_rest_call_success(request_type):
     request_init = {"ad_unit": {"name": "networks/sample1/adUnits/sample2"}}
     request_init["ad_unit"] = {
         "name": "networks/sample1/adUnits/sample2",
-        "ad_unit_id": 1040,
         "parent_ad_unit": "parent_ad_unit_value",
         "parent_path": [
             {
@@ -3726,6 +3725,7 @@ def test_update_ad_unit_rest_call_success(request_type):
         "applied_adsense_enabled": True,
         "effective_adsense_enabled": True,
         "refresh_rate_type": 1,
+        "ctv_application": "ctv_application_value",
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -3801,7 +3801,6 @@ def test_update_ad_unit_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = ad_unit_messages.AdUnit(
             name="name_value",
-            ad_unit_id=1040,
             parent_ad_unit="parent_ad_unit_value",
             display_name="display_name_value",
             ad_unit_code="ad_unit_code_value",
@@ -3818,6 +3817,7 @@ def test_update_ad_unit_rest_call_success(request_type):
             applied_adsense_enabled=True,
             effective_adsense_enabled=True,
             refresh_rate_type=ad_unit_enums.RefreshRateTypeEnum.RefreshRateType.DISABLED,
+            ctv_application="ctv_application_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -3835,7 +3835,6 @@ def test_update_ad_unit_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, ad_unit_messages.AdUnit)
     assert response.name == "name_value"
-    assert response.ad_unit_id == 1040
     assert response.parent_ad_unit == "parent_ad_unit_value"
     assert response.display_name == "display_name_value"
     assert response.ad_unit_code == "ad_unit_code_value"
@@ -3866,6 +3865,7 @@ def test_update_ad_unit_rest_call_success(request_type):
         response.refresh_rate_type
         == ad_unit_enums.RefreshRateTypeEnum.RefreshRateType.DISABLED
     )
+    assert response.ctv_application == "ctv_application_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -5164,9 +5164,32 @@ def test_parse_ad_unit_path():
     assert expected == actual
 
 
-def test_label_path():
+def test_application_path():
     network_code = "oyster"
-    label = "nudibranch"
+    application = "nudibranch"
+    expected = "networks/{network_code}/applications/{application}".format(
+        network_code=network_code,
+        application=application,
+    )
+    actual = AdUnitServiceClient.application_path(network_code, application)
+    assert expected == actual
+
+
+def test_parse_application_path():
+    expected = {
+        "network_code": "cuttlefish",
+        "application": "mussel",
+    }
+    path = AdUnitServiceClient.application_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = AdUnitServiceClient.parse_application_path(path)
+    assert expected == actual
+
+
+def test_label_path():
+    network_code = "winkle"
+    label = "nautilus"
     expected = "networks/{network_code}/labels/{label}".format(
         network_code=network_code,
         label=label,
@@ -5177,8 +5200,8 @@ def test_label_path():
 
 def test_parse_label_path():
     expected = {
-        "network_code": "cuttlefish",
-        "label": "mussel",
+        "network_code": "scallop",
+        "label": "abalone",
     }
     path = AdUnitServiceClient.label_path(**expected)
 
@@ -5188,7 +5211,7 @@ def test_parse_label_path():
 
 
 def test_network_path():
-    network_code = "winkle"
+    network_code = "squid"
     expected = "networks/{network_code}".format(
         network_code=network_code,
     )
@@ -5198,7 +5221,7 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "network_code": "nautilus",
+        "network_code": "clam",
     }
     path = AdUnitServiceClient.network_path(**expected)
 
@@ -5208,8 +5231,8 @@ def test_parse_network_path():
 
 
 def test_team_path():
-    network_code = "scallop"
-    team = "abalone"
+    network_code = "whelk"
+    team = "octopus"
     expected = "networks/{network_code}/teams/{team}".format(
         network_code=network_code,
         team=team,
@@ -5220,8 +5243,8 @@ def test_team_path():
 
 def test_parse_team_path():
     expected = {
-        "network_code": "squid",
-        "team": "clam",
+        "network_code": "oyster",
+        "team": "nudibranch",
     }
     path = AdUnitServiceClient.team_path(**expected)
 
@@ -5231,7 +5254,7 @@ def test_parse_team_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "whelk"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -5241,7 +5264,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "octopus",
+        "billing_account": "mussel",
     }
     path = AdUnitServiceClient.common_billing_account_path(**expected)
 
@@ -5251,7 +5274,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "oyster"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -5261,7 +5284,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nudibranch",
+        "folder": "nautilus",
     }
     path = AdUnitServiceClient.common_folder_path(**expected)
 
@@ -5271,7 +5294,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "cuttlefish"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -5281,7 +5304,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "mussel",
+        "organization": "abalone",
     }
     path = AdUnitServiceClient.common_organization_path(**expected)
 
@@ -5291,7 +5314,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "winkle"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -5301,7 +5324,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nautilus",
+        "project": "clam",
     }
     path = AdUnitServiceClient.common_project_path(**expected)
 
@@ -5311,8 +5334,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "scallop"
-    location = "abalone"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -5323,8 +5346,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = AdUnitServiceClient.common_location_path(**expected)
 

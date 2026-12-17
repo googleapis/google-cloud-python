@@ -18,9 +18,12 @@
 # CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 import pickle
+from unittest import mock
 
 import pytest
 import sqlalchemy
+
+from sqlalchemy_bigquery import _helpers
 
 from .conftest import sqlalchemy_2_0_or_higher, sqlalchemy_before_2_0
 
@@ -165,3 +168,134 @@ def test_engine_url_without_credentials_base64_is_unchanged(faux_conn):
     engine = sqlalchemy.create_engine("bigquery://myproject/mydataset?location=US")
 
     assert type(engine.url) is sqlalchemy.engine.URL
+
+
+@pytest.mark.parametrize(
+    "url_query",
+    [
+        pytest.param("credentials_path=/url/key.json", id="url-credentials-path"),
+        pytest.param("credentials_base64=dXJsLWtleQ==", id="url-credentials-base64"),
+        pytest.param(
+            "credentials_path=/url/key.json&credentials_base64=dXJsLWtleQ==",
+            id="url-both-credentials",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("engine_kwargs", "expected_path", "expected_info", "expected_base64"),
+    [
+        pytest.param(
+            {"credentials_path": "/kwarg/key.json"},
+            "/kwarg/key.json",
+            None,
+            None,
+            id="kwarg-credentials-path",
+        ),
+        pytest.param(
+            {"credentials_info": {"type": "service_account"}},
+            None,
+            {"type": "service_account"},
+            None,
+            id="kwarg-credentials-info",
+        ),
+        pytest.param(
+            {"credentials_base64": "a3dhcmcta2V5"},
+            None,
+            None,
+            "a3dhcmcta2V5",
+            id="kwarg-credentials-base64",
+        ),
+    ],
+)
+def test_keyword_credentials_take_precedence_over_url(
+    monkeypatch,
+    url_query,
+    engine_kwargs,
+    expected_path,
+    expected_info,
+    expected_base64,
+):
+    mock_create_client = mock.MagicMock()
+    monkeypatch.setattr(_helpers, "create_bigquery_client", mock_create_client)
+    url = f"bigquery://myproject/mydataset?{url_query}"
+
+    engine = sqlalchemy.create_engine(url, **engine_kwargs)
+
+    mock_create_client.assert_called_once()
+    call_kwargs = mock_create_client.call_args.kwargs
+    assert engine.dialect.credentials_path == expected_path
+    assert engine.dialect.credentials_info == expected_info
+    assert engine.dialect.credentials_base64 == expected_base64
+    assert call_kwargs["credentials_path"] == expected_path
+    assert call_kwargs["credentials_info"] == expected_info
+    assert call_kwargs["credentials_base64"] == expected_base64
+
+
+@pytest.mark.parametrize(
+    ("url_query", "expected_path", "expected_base64"),
+    [
+        pytest.param(
+            "credentials_path=/url/key.json",
+            "/url/key.json",
+            None,
+            id="url-credentials-path",
+        ),
+        pytest.param(
+            "credentials_base64=dXJsLWtleQ==",
+            None,
+            "dXJsLWtleQ==",
+            id="url-credentials-base64",
+        ),
+        pytest.param(
+            "credentials_path=/url/key.json&credentials_base64=dXJsLWtleQ==",
+            "/url/key.json",
+            "dXJsLWtleQ==",
+            id="url-both-credentials",
+        ),
+    ],
+)
+def test_url_credentials_used_when_no_keyword_credentials_provided(
+    monkeypatch, url_query, expected_path, expected_base64
+):
+    mock_create_client = mock.MagicMock()
+    monkeypatch.setattr(_helpers, "create_bigquery_client", mock_create_client)
+    url = f"bigquery://myproject/mydataset?{url_query}"
+
+    engine = sqlalchemy.create_engine(url)
+
+    mock_create_client.assert_called_once()
+    call_kwargs = mock_create_client.call_args.kwargs
+    assert engine.dialect.credentials_path == expected_path
+    assert engine.dialect.credentials_info is None
+    assert engine.dialect.credentials_base64 == expected_base64
+    assert call_kwargs["credentials_path"] == expected_path
+    assert call_kwargs["credentials_info"] is None
+    assert call_kwargs["credentials_base64"] == expected_base64
+
+
+@pytest.mark.parametrize(
+    "engine_kwargs",
+    [
+        pytest.param({"credentials_path": ""}, id="empty-credentials-path"),
+        pytest.param({"credentials_info": {}}, id="empty-credentials-info"),
+        pytest.param({"credentials_base64": ""}, id="empty-credentials-base64"),
+    ],
+)
+def test_url_credentials_used_when_keyword_credentials_are_empty(
+    monkeypatch, engine_kwargs
+):
+    mock_create_client = mock.MagicMock()
+    monkeypatch.setattr(_helpers, "create_bigquery_client", mock_create_client)
+    url = (
+        "bigquery://myproject/mydataset"
+        "?credentials_path=/url/key.json&credentials_base64=dXJsLWtleQ=="
+    )
+
+    engine = sqlalchemy.create_engine(url, **engine_kwargs)
+
+    mock_create_client.assert_called_once()
+    call_kwargs = mock_create_client.call_args.kwargs
+    assert engine.dialect.credentials_path == "/url/key.json"
+    assert engine.dialect.credentials_base64 == "dXJsLWtleQ=="
+    assert call_kwargs["credentials_path"] == "/url/key.json"
+    assert call_kwargs["credentials_base64"] == "dXJsLWtleQ=="

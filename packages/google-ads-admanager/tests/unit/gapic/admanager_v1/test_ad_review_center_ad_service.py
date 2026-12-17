@@ -1015,6 +1015,7 @@ def test_search_ad_review_center_ads_rest_required_fields(
         (
             "adResponseId",
             "adReviewCenterAdId",
+            "adReviewCenterAds",
             "adTypes",
             "advertiserApps",
             "advertiserDisplayNames",
@@ -1026,6 +1027,7 @@ def test_search_ad_review_center_ads_rest_required_fields(
             "newInLastDays",
             "pageSize",
             "pageToken",
+            "programmaticBuyers",
             "publisherDomains",
             "regionCodes",
             "searchText",
@@ -3202,9 +3204,34 @@ def test_parse_ad_review_center_ad_path():
     assert expected == actual
 
 
-def test_web_property_path():
+def test_programmatic_buyer_path():
     network_code = "cuttlefish"
-    web_property = "mussel"
+    programmatic_buyer = "mussel"
+    expected = "networks/{network_code}/programmaticBuyers/{programmatic_buyer}".format(
+        network_code=network_code,
+        programmatic_buyer=programmatic_buyer,
+    )
+    actual = AdReviewCenterAdServiceClient.programmatic_buyer_path(
+        network_code, programmatic_buyer
+    )
+    assert expected == actual
+
+
+def test_parse_programmatic_buyer_path():
+    expected = {
+        "network_code": "winkle",
+        "programmatic_buyer": "nautilus",
+    }
+    path = AdReviewCenterAdServiceClient.programmatic_buyer_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = AdReviewCenterAdServiceClient.parse_programmatic_buyer_path(path)
+    assert expected == actual
+
+
+def test_web_property_path():
+    network_code = "scallop"
+    web_property = "abalone"
     expected = "networks/{network_code}/webProperties/{web_property}".format(
         network_code=network_code,
         web_property=web_property,
@@ -3215,8 +3242,8 @@ def test_web_property_path():
 
 def test_parse_web_property_path():
     expected = {
-        "network_code": "winkle",
-        "web_property": "nautilus",
+        "network_code": "squid",
+        "web_property": "clam",
     }
     path = AdReviewCenterAdServiceClient.web_property_path(**expected)
 
@@ -3226,7 +3253,7 @@ def test_parse_web_property_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "scallop"
+    billing_account = "whelk"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -3236,7 +3263,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "abalone",
+        "billing_account": "octopus",
     }
     path = AdReviewCenterAdServiceClient.common_billing_account_path(**expected)
 
@@ -3246,7 +3273,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "squid"
+    folder = "oyster"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -3256,7 +3283,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "clam",
+        "folder": "nudibranch",
     }
     path = AdReviewCenterAdServiceClient.common_folder_path(**expected)
 
@@ -3266,7 +3293,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "whelk"
+    organization = "cuttlefish"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -3276,7 +3303,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "octopus",
+        "organization": "mussel",
     }
     path = AdReviewCenterAdServiceClient.common_organization_path(**expected)
 
@@ -3286,7 +3313,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "oyster"
+    project = "winkle"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -3296,7 +3323,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nudibranch",
+        "project": "nautilus",
     }
     path = AdReviewCenterAdServiceClient.common_project_path(**expected)
 
@@ -3306,8 +3333,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "cuttlefish"
-    location = "mussel"
+    project = "scallop"
+    location = "abalone"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -3318,8 +3345,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "winkle",
-        "location": "nautilus",
+        "project": "squid",
+        "location": "clam",
     }
     path = AdReviewCenterAdServiceClient.common_location_path(**expected)
 
