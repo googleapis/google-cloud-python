@@ -210,7 +210,7 @@ Connection String Parameters
 
 There are many situations where you can't call ``create_engine`` directly, such as when using tools like `Flask SQLAlchemy <https://flask-sqlalchemy.palletsprojects.com/>`_. For situations like these, or for situations where you want the ``Client`` to have a `default_query_job_config <https://googlecloudplatform.github.io/google-cloud-python/latest/bigquery/generated/google.cloud.bigquery.client.Client.html#google.cloud.bigquery.client.Client>`_, you can pass many arguments in the query of the connection string.
 
-The ``credentials_path``, ``credentials_info``, ``credentials_base64``, ``location``, ``arraysize`` and ``list_tables_page_size`` parameters are used by this library, and the rest are used to create a `QueryJobConfig <https://googlecloudplatform.github.io/google-cloud-python/latest/bigquery/generated/google.cloud.bigquery.job.QueryJobConfig.html#google.cloud.bigquery.job.QueryJobConfig>`_
+The ``credentials_path``, ``credentials_base64``, ``location``, ``arraysize``, ``list_tables_page_size`` and ``user_supplied_client`` parameters are used by this library, and the rest are used to create a `QueryJobConfig <https://googlecloudplatform.github.io/google-cloud-python/latest/bigquery/generated/google.cloud.bigquery.job.QueryJobConfig.html#google.cloud.bigquery.job.QueryJobConfig>`_
 
 Note that if you want to use query strings, it will be more reliable if you use three slashes, so ``'bigquery:///?a=b'`` will work reliably, but ``'bigquery://?a=b'`` might be interpreted as having a "database" of ``?a=b``, depending on the system being used to parse the connection string.
 
@@ -380,3 +380,11 @@ In multiprocessing scenarios, the best
 practice is to create client instances *after* the invocation of
 `os.fork` by `multiprocessing.pool.Pool` or
 `multiprocessing.Process`.
+
+
+Contributing
+------------
+
+See the `Contributing Guide <https://github.com/googleapis/google-cloud-python/blob/main/packages/sqlalchemy-bigquery/CONTRIBUTING.rst>`_
+and the `GitHub-only design documents <https://github.com/googleapis/google-cloud-python/tree/main/packages/sqlalchemy-bigquery/docs/designs>`_
+(hosted on GitHub for contributors).

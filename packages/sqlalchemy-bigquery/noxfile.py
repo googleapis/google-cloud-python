@@ -534,6 +534,9 @@ def docs(session):
         "alabaster",
         "geoalchemy2",
         "shapely",
+        # numpy 2.5+ requires Python >=3.12; pin for package mirrors that omit
+        # data-requires-python on simple index links.
+        "numpy<2.5; python_version < '3.12'",
         "recommonmark",
     )
 
@@ -572,6 +575,9 @@ def docfx(session):
         "alabaster",
         "geoalchemy2",
         "shapely",
+        # numpy 2.5+ requires Python >=3.12; pin for package mirrors that omit
+        # data-requires-python on simple index links.
+        "numpy<2.5; python_version < '3.12'",
         "recommonmark",
     )
 

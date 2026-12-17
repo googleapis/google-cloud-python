@@ -1354,6 +1354,13 @@ class _CredentialsHidingURL(URL):
 
 
 class BigQueryDialect(DefaultDialect):
+    """SQLAlchemy dialect for Google BigQuery.
+
+    Connect through ``sqlalchemy.create_engine()``; direct instantiation is
+    only for offline SQL compilation. See
+    ``docs/designs/engine-and-connection-lifecycle.md`` for details.
+    """
+
     name = "bigquery"
     driver = "bigquery"
     preparer = BigQueryIdentifierPreparer
