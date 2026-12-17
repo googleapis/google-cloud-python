@@ -1411,7 +1411,8 @@ def test_mrd_concurrent_download_out_of_bounds(
     Test an out-of-bounds range concurrent with a valid request.
     The out-of-bounds read fails with OutOfRange. The stream ends on that
     error, so a valid read on the same stream either completes first or
-    fails with the same error.
+    fails with the same error. With multiple streams, the two reads use
+    different streams, and the valid read completes.
     """
     object_size = 2 * 1024 * 1024  # 2MB
     object_name = f"test_mrd_oob-{uuid.uuid4()}"
@@ -1461,6 +1462,8 @@ def test_mrd_concurrent_download_out_of_bounds(
                 assert valid_buffer.getvalue() == object_data[:100]
             else:
                 assert isinstance(results[0], OutOfRange)
+                # Only a shared stream may fail the valid read.
+                assert multi_stream_config is None, results[0]
 
         del writer
         gc.collect()
