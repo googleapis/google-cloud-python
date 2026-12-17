@@ -136,7 +136,8 @@ def get_packages_to_test():
     all packages are returned.
 
     Returns:
-        dict: A dictionary mapping package_name -> list of relative directory paths to be tested.
+        tuple[dict, list[str]]: Mapping of package name to relative directory
+            paths to test, and sorted list of directly changed CORE_PACKAGES.
     """
     build_type = os.environ.get("BUILD_TYPE", "presubmit")
     target_branch = os.environ.get("TARGET_BRANCH", "main")
@@ -145,15 +146,12 @@ def get_packages_to_test():
 
     all_packages = get_packages(handwritten_only=handwritten_only)
 
-    if test_all_packages:
-        return all_packages
-
     if build_type == "presubmit":
         git_diff_arg = f"origin/{target_branch}..."
     elif build_type == "continuous":
         git_diff_arg = "HEAD~1.."
     else:
-        return all_packages
+        return all_packages, []
 
     try:
         res = subprocess.check_output(
@@ -162,7 +160,7 @@ def get_packages_to_test():
         changed_files = res.splitlines()
     except subprocess.CalledProcessError:
         # If change detection fails, fall back to all packages
-        return all_packages
+        return all_packages, []
 
     package_dirs = set(get_package_directories())
     to_test_paths = collections.defaultdict(list)
@@ -179,7 +177,11 @@ def get_packages_to_test():
                 if full_path not in to_test_paths[pkg_name]:
                     to_test_paths[pkg_name].append(full_path)
 
-    has_core_change = any(pkg in CORE_PACKAGES for pkg in to_test_paths)
+    changed_core = sorted(pkg for pkg in to_test_paths if pkg in CORE_PACKAGES)
+    # Return after git diff so changed_core_packages stays populated when unit_test:all_packages is set.
+    if test_all_packages:
+        return all_packages, changed_core
+    has_core_change = bool(changed_core)
 
     # If CI infrastructure or a core dependency was touched, merge all handwritten packages
     if has_ci_change or has_core_change:
@@ -188,7 +190,7 @@ def get_packages_to_test():
                 if path not in to_test_paths[pkg]:
                     to_test_paths[pkg].append(path)
 
-    return dict(to_test_paths)
+    return dict(to_test_paths), changed_core
 
 
 def group_packages(packages_map):
@@ -285,7 +287,7 @@ def group_packages(packages_map):
 
 
 if __name__ == "__main__":
-    packages = get_packages_to_test()
+    packages, changed_core = get_packages_to_test()
     shards = group_packages(packages)
     shards_json = json.dumps(shards)
     print(shards_json)
@@ -300,3 +302,4 @@ if __name__ == "__main__":
         with open(github_output, "a") as f:
             f.write(f"matrix={shards_json}\n")
             f.write(f"packages={packages_str}\n")
+            f.write(f"changed_core_packages={' '.join(changed_core)}\n")
