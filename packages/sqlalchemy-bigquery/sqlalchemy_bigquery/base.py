@@ -1634,6 +1634,19 @@ class BigQueryDialect(DefaultDialect):
         project_id = project_id_from_schema or project_id_from_table or client_project
         dataset_id = dataset_id_from_schema or dataset_id_from_table or self.dataset_id
 
+        if not project_id:
+            raise ValueError(
+                "Could not determine project_id for table_name: {}".format(
+                    provided_table_name
+                )
+            )
+        if not dataset_id:
+            raise ValueError(
+                "Could not determine dataset_id for table_name: {}".format(
+                    provided_table_name
+                )
+            )
+
         table_ref = TableReference.from_string(
             "{}.{}.{}".format(project_id, dataset_id, table_id)
         )
@@ -1645,8 +1658,9 @@ class BigQueryDialect(DefaultDialect):
 
         client = connection.connection._client
 
-        # table_ref = self._table_reference(schema, table_name, client.project)
-        table_ref = self._table_reference(schema, table_name, self.project_id)
+        table_ref = self._table_reference(
+            schema, table_name, self.project_id or client.project
+        )
         try:
             table = client.get_table(table_ref)
         except NotFound:
