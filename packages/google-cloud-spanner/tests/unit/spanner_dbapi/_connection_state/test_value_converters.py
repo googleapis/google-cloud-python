@@ -524,6 +524,41 @@ class TestConvertDurationSeconds:
         ):
             convert_duration_seconds(bad_input)
 
+    @pytest.mark.parametrize(
+        ("raw_value", "expected_seconds"),
+        [
+            ("0s", 0.0),
+            ("0ms", 0.0),
+            ("10s", 10.0),
+            ("  500ms  ", 0.5),
+            ("250us", 0.00025),
+            ("1ns", 1e-9),
+        ],
+    )
+    def test_valid_durations_requiring_unit(
+        self, raw_value: str, expected_seconds: float
+    ) -> None:
+        result = convert_duration_seconds(raw_value, allow_bare_millis=False)
+        assert type(result) is float
+        assert result == expected_seconds
+
+    @pytest.mark.parametrize("raw_value", ["0", "30", "1500", "315576000000"])
+    def test_rejects_bare_numbers_when_unit_required(self, raw_value: str) -> None:
+        with pytest.raises(
+            ProgrammingError,
+            match=(
+                r"Invalid duration value: .*"
+                r"Expected a non-negative duration with unit s, ms, us, or ns\."
+            ),
+        ) as exception_info:
+            convert_duration_seconds(raw_value, allow_bare_millis=False)
+        assert repr(raw_value) in str(exception_info.value)
+
+    @pytest.mark.parametrize("bad_flag", [1, 0, "false", None])
+    def test_rejects_non_bool_allow_bare_millis(self, bad_flag: Any) -> None:
+        with pytest.raises(TypeError, match="allow_bare_millis must be a bool"):
+            convert_duration_seconds("10s", allow_bare_millis=bad_flag)  # type: ignore[arg-type]
+
 
 class TestConvertString:
     @pytest.mark.parametrize("raw_value", ["", "   ", "hello", "tag=1&b=2", "utf8-✓"])
