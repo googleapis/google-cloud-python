@@ -847,15 +847,13 @@ def download_many_to_path(
             continue
 
         resolved_path = str(resolved_path)
-        if (
-            skip_if_exists
-            and not os.path.islink(resolved_path)
-            and os.path.isfile(resolved_path)
-            and Path(os.path.realpath(resolved_path)).is_relative_to(root)
-        ):
-            msg = f"The blob {blob_name} is skipped because destination file already exists"
-            results[i] = UserWarning(msg)
-            continue
+        if skip_if_exists and not os.path.islink(resolved_path):
+            is_existing_file = os.path.isfile(resolved_path)
+            is_within_root = Path(os.path.realpath(resolved_path)).is_relative_to(root)
+            if is_existing_file and is_within_root:
+                msg = f"The blob {blob_name} is skipped because destination file already exists"
+                results[i] = UserWarning(msg)
+                continue
 
         if create_directories:
             if root_id is None and not os.path.lexists(root_str):

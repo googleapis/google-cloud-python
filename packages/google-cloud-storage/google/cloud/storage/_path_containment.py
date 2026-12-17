@@ -117,9 +117,9 @@ class _ContainedPath(str):
 
 def _is_unsafe_reparse_point(st):
     """Return True if ``st`` is a symlink or Windows name-surrogate reparse point."""
-    return stat.S_ISLNK(st.st_mode) or bool(
-        getattr(st, "st_reparse_tag", 0) & _IO_REPARSE_TAG_NAME_SURROGATE
-    )
+    reparse_tag = getattr(st, "st_reparse_tag", 0)
+    is_name_surrogate = bool(reparse_tag & _IO_REPARSE_TAG_NAME_SURROGATE)
+    return stat.S_ISLNK(st.st_mode) or is_name_surrogate
 
 
 def _is_symlink_path(path):
@@ -198,14 +198,11 @@ def _open_root_posix(root, expected_root_id=None):
             raise InvalidPathError(
                 f"Destination root {root_str!r} contains a symbolic link."
             )
-        if (
-            expected_root_id is not None
-            and fst.st_ino != 0
-            and (fst.st_dev, fst.st_ino) != expected_root_id
-        ):
-            raise InvalidPathError(
-                f"Destination root {root_str!r} was replaced after validation."
-            )
+        if expected_root_id is not None and fst.st_ino != 0:
+            if (fst.st_dev, fst.st_ino) != expected_root_id:
+                raise InvalidPathError(
+                    f"Destination root {root_str!r} was replaced after validation."
+                )
     except BaseException:
         os.close(fd)
         raise
@@ -273,14 +270,11 @@ def _verify_fallback_root(root, expected_root_id=None):
         raise InvalidPathError(
             f"Destination root {root_str!r} contains a symbolic link."
         )
-    if (
-        expected_root_id is not None
-        and lst.st_ino != 0
-        and (lst.st_dev, lst.st_ino) != expected_root_id
-    ):
-        raise InvalidPathError(
-            f"Destination root {root_str!r} was replaced after validation."
-        )
+    if expected_root_id is not None and lst.st_ino != 0:
+        if (lst.st_dev, lst.st_ino) != expected_root_id:
+            raise InvalidPathError(
+                f"Destination root {root_str!r} was replaced after validation."
+            )
     return Path(os.path.realpath(root_str))
 
 
@@ -472,15 +466,12 @@ def _open_for_write_posix(
                 raise
             raise InvalidPathError(f"Target {leaf!r} is not a regular file.") from err
         except OSError as err:
-            if (
-                err.errno in (errno.ELOOP, errno.ENXIO)
-                or (
-                    hasattr(errno, "EOPNOTSUPP")
-                    and err.errno == errno.EOPNOTSUPP
-                    and _is_non_regular_at(leaf, parent_fd)
-                )
-                or _is_symlink_at(leaf, parent_fd)
-            ):
+            is_loop_or_nxio = err.errno in (errno.ELOOP, errno.ENXIO)
+            eopnotsupp = getattr(errno, "EOPNOTSUPP", None)
+            is_unsupported = eopnotsupp is not None and err.errno == eopnotsupp
+            is_bad_special = is_unsupported and _is_non_regular_at(leaf, parent_fd)
+            is_symlink = _is_symlink_at(leaf, parent_fd)
+            if is_loop_or_nxio or is_bad_special or is_symlink:
                 raise InvalidPathError(
                     f"Target {leaf!r} is a symbolic link or non-regular file."
                 ) from err
