@@ -716,3 +716,23 @@ class TestParseUtils(unittest.TestCase):
         # Second invocation must be a no-op
         self.assertEqual(ensure_where_clause(with_where), with_where)
         self.assertNotIn("WHERE 1=1 WHERE 1=1", ensure_where_clause(with_where))
+
+    def test_client_side_statement_type_should_record_for_retry(self):
+        non_recorded_on_success = {
+            ClientSideStatementType.BEGIN,
+            ClientSideStatementType.COMMIT,
+            ClientSideStatementType.ROLLBACK,
+        }
+        non_recorded_on_failure = {
+            ClientSideStatementType.COMMIT,
+            ClientSideStatementType.ROLLBACK,
+        }
+        for statement_type in ClientSideStatementType:
+            self.assertEqual(
+                statement_type.should_record_success_for_retry,
+                statement_type not in non_recorded_on_success,
+            )
+            self.assertEqual(
+                statement_type.should_record_failure_for_retry,
+                statement_type not in non_recorded_on_failure,
+            )

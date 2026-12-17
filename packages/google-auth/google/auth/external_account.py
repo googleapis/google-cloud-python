@@ -91,6 +91,7 @@ class Credentials(
     credentials.Scoped,
     credentials.CredentialsWithQuotaProject,
     credentials.CredentialsWithTokenUri,
+    credentials.CredentialsWithUniverseDomain,
     credentials.CredentialsWithRegionalAccessBoundary,
     metaclass=abc.ABCMeta,
 ):
@@ -125,7 +126,7 @@ class Credentials(
         scopes=None,
         default_scopes=None,
         workforce_pool_user_project=None,
-        universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN,
+        universe_domain=None,
         trust_boundary=None,
     ):
         """Instantiates an external account credentials object.
@@ -167,14 +168,15 @@ class Credentials(
         super(Credentials, self).__init__()
         self._audience = audience
         self._subject_token_type = subject_token_type
-        self._universe_domain = universe_domain
+        self._universe_domain = universe_domain or None
+        self._raw_token_url = token_url
         self._token_url = token_url
-        if self._token_url == _DEFAULT_TOKEN_URL:
+        if self._token_url and "{universe_domain}" in self._token_url:
             self._token_url = self._token_url.replace(
-                "{universe_domain}", self._universe_domain
+                "{universe_domain}", self.universe_domain
             )
         self._cloud_resource_manager_url = _CLOUD_RESOURCE_MANAGER.replace(
-            "{universe_domain}", self._universe_domain
+            "{universe_domain}", self.universe_domain
         )
         self._token_info_url = token_info_url
         self._credential_source = credential_source
@@ -366,13 +368,7 @@ class Credentials(
 
     @_helpers.copy_docstring(credentials.Scoped)
     def with_scopes(self, scopes, default_scopes=None):
-        kwargs = self._constructor_args()
-        kwargs.update(scopes=scopes, default_scopes=default_scopes)
-        scoped = self.__class__(**kwargs)
-        scoped._cred_file_path = self._cred_file_path
-        scoped._metrics_options = self._metrics_options
-        self._copy_regional_access_boundary_manager(scoped)
-        return scoped
+        return self._copy_with(scopes=scopes, default_scopes=default_scopes)
 
     @abc.abstractmethod
     def retrieve_subject_token(self, request):
@@ -417,6 +413,23 @@ class Credentials(
         # Scopes are required in order to retrieve a valid access token.
         project_number = self.project_number or self._workforce_pool_user_project
         if project_number and scopes:
+            # Avoid sending tokens minted for non-googleapis.com endpoints
+            # (e.g. another universe domain or custom proxy) to
+            # cloudresourcemanager.googleapis.com.
+            if _helpers.has_default_universe_host(self._cloud_resource_manager_url):
+                if not _helpers.has_default_universe_host(self._token_url):
+                    return None
+                # Impersonation is optional; calling
+                # has_default_universe_host(None) returns False and would block
+                # non-impersonated default-universe credentials.
+                if (
+                    self._service_account_impersonation_url
+                    and not _helpers.has_default_universe_host(
+                        self._service_account_impersonation_url
+                    )
+                ):
+                    return None
+
             headers = {}
             url = "{}{}".format(self._cloud_resource_manager_url, project_number)
             self.before_request(request, "GET", url, headers)
@@ -455,6 +468,9 @@ class Credentials(
                 HTTP requests.
             url (str): The URL of the request.
         """
+        if not _regional_access_boundary_utils.is_regional_access_boundary_lookup_enabled():
+            return
+
         if self._should_initialize_impersonated_credentials():
             with self._impersonation_lock:
                 if self._impersonated_credentials is None:
@@ -580,32 +596,34 @@ class Credentials(
             )
             return None
 
-    def _make_copy(self):
+    def _copy_with(self, **overrides):
         kwargs = self._constructor_args()
+        # Preserve the unformatted token_url template so cloned credentials can
+        # re-format it when with_universe_domain() is called later.
+        kwargs["token_url"] = getattr(self, "_raw_token_url", self._token_url)
+        kwargs.update(overrides)
         new_cred = self.__class__(**kwargs)
         new_cred._cred_file_path = self._cred_file_path
         new_cred._metrics_options = self._metrics_options
         self._copy_regional_access_boundary_manager(new_cred)
         return new_cred
 
+    def _make_copy(self):
+        return self._copy_with()
+
     @_helpers.copy_docstring(credentials.CredentialsWithQuotaProject)
     def with_quota_project(self, quota_project_id):
         # Return copy of instance with the provided quota project ID.
-        cred = self._make_copy()
-        cred._quota_project_id = quota_project_id
-        return cred
+        return self._copy_with(quota_project_id=quota_project_id)
 
     @_helpers.copy_docstring(credentials.CredentialsWithTokenUri)
     def with_token_uri(self, token_uri):
-        cred = self._make_copy()
-        cred._token_url = token_uri
-        return cred
+        return self._copy_with(token_url=token_uri)
 
     @_helpers.copy_docstring(credentials.CredentialsWithUniverseDomain)
     def with_universe_domain(self, universe_domain):
-        cred = self._make_copy()
-        cred._universe_domain = universe_domain
-        return cred
+        _helpers.validate_universe_domain(universe_domain)
+        return self._copy_with(universe_domain=universe_domain)
 
     def _should_initialize_impersonated_credentials(self):
         """Determines if the underlying Service Account credential should be initialized."""
@@ -743,9 +761,7 @@ class Credentials(
             credential_source=info.get("credential_source"),
             quota_project_id=info.get("quota_project_id"),
             workforce_pool_user_project=info.get("workforce_pool_user_project"),
-            universe_domain=info.get(
-                "universe_domain", credentials.DEFAULT_UNIVERSE_DOMAIN
-            ),
+            universe_domain=info.get("universe_domain"),
             trust_boundary=info.get("trust_boundary"),
             **kwargs,
         )

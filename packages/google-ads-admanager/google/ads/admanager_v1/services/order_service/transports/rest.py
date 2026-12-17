@@ -73,14 +73,6 @@ class OrderServiceRestInterceptor:
 
     .. code-block:: python
         class MyCustomOrderServiceInterceptor(OrderServiceRestInterceptor):
-            def pre_batch_approve_and_overbook_orders(self, request, metadata):
-                logging.log(f"Received request: {request}")
-                return request, metadata
-
-            def post_batch_approve_and_overbook_orders(self, response):
-                logging.log(f"Received response: {response}")
-                return response
-
             def pre_batch_approve_orders(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -145,14 +137,6 @@ class OrderServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
-            def pre_batch_resume_and_overbook_orders(self, request, metadata):
-                logging.log(f"Received request: {request}")
-                return request, metadata
-
-            def post_batch_resume_and_overbook_orders(self, response):
-                logging.log(f"Received response: {response}")
-                return response
-
             def pre_batch_resume_orders(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -182,14 +166,6 @@ class OrderServiceRestInterceptor:
                 return request, metadata
 
             def post_batch_submit_orders_for_approval(self, response):
-                logging.log(f"Received response: {response}")
-                return response
-
-            def pre_batch_submit_orders_for_approval_and_overbook(self, request, metadata):
-                logging.log(f"Received request: {request}")
-                return request, metadata
-
-            def post_batch_submit_orders_for_approval_and_overbook(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -238,58 +214,6 @@ class OrderServiceRestInterceptor:
 
 
     """
-
-    def pre_batch_approve_and_overbook_orders(
-        self,
-        request: order_service.BatchApproveAndOverbookOrdersRequest,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        order_service.BatchApproveAndOverbookOrdersRequest,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Pre-rpc interceptor for batch_approve_and_overbook_orders
-
-        Override in a subclass to manipulate the request or metadata
-        before they are sent to the OrderService server.
-        """
-        return request, metadata
-
-    def post_batch_approve_and_overbook_orders(
-        self, response: order_service.BatchApproveAndOverbookOrdersResponse
-    ) -> order_service.BatchApproveAndOverbookOrdersResponse:
-        """Post-rpc interceptor for batch_approve_and_overbook_orders
-
-        DEPRECATED. Please use the `post_batch_approve_and_overbook_orders_with_metadata`
-        interceptor instead.
-
-        Override in a subclass to read or manipulate the response
-        after it is returned by the OrderService server but before
-        it is returned to user code. This `post_batch_approve_and_overbook_orders` interceptor runs
-        before the `post_batch_approve_and_overbook_orders_with_metadata` interceptor.
-        """
-        return response
-
-    def post_batch_approve_and_overbook_orders_with_metadata(
-        self,
-        response: order_service.BatchApproveAndOverbookOrdersResponse,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        order_service.BatchApproveAndOverbookOrdersResponse,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Post-rpc interceptor for batch_approve_and_overbook_orders
-
-        Override in a subclass to read or manipulate the response or metadata after it
-        is returned by the OrderService server but before it is returned to user code.
-
-        We recommend only using this `post_batch_approve_and_overbook_orders_with_metadata`
-        interceptor in new development instead of the `post_batch_approve_and_overbook_orders` interceptor.
-        When both interceptors are used, this `post_batch_approve_and_overbook_orders_with_metadata` interceptor runs after the
-        `post_batch_approve_and_overbook_orders` interceptor. The (possibly modified) response returned by
-        `post_batch_approve_and_overbook_orders` will be passed to
-        `post_batch_approve_and_overbook_orders_with_metadata`.
-        """
-        return response, metadata
 
     def pre_batch_approve_orders(
         self,
@@ -700,58 +624,6 @@ class OrderServiceRestInterceptor:
         """
         return response, metadata
 
-    def pre_batch_resume_and_overbook_orders(
-        self,
-        request: order_service.BatchResumeAndOverbookOrdersRequest,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        order_service.BatchResumeAndOverbookOrdersRequest,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Pre-rpc interceptor for batch_resume_and_overbook_orders
-
-        Override in a subclass to manipulate the request or metadata
-        before they are sent to the OrderService server.
-        """
-        return request, metadata
-
-    def post_batch_resume_and_overbook_orders(
-        self, response: order_service.BatchResumeAndOverbookOrdersResponse
-    ) -> order_service.BatchResumeAndOverbookOrdersResponse:
-        """Post-rpc interceptor for batch_resume_and_overbook_orders
-
-        DEPRECATED. Please use the `post_batch_resume_and_overbook_orders_with_metadata`
-        interceptor instead.
-
-        Override in a subclass to read or manipulate the response
-        after it is returned by the OrderService server but before
-        it is returned to user code. This `post_batch_resume_and_overbook_orders` interceptor runs
-        before the `post_batch_resume_and_overbook_orders_with_metadata` interceptor.
-        """
-        return response
-
-    def post_batch_resume_and_overbook_orders_with_metadata(
-        self,
-        response: order_service.BatchResumeAndOverbookOrdersResponse,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        order_service.BatchResumeAndOverbookOrdersResponse,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Post-rpc interceptor for batch_resume_and_overbook_orders
-
-        Override in a subclass to read or manipulate the response or metadata after it
-        is returned by the OrderService server but before it is returned to user code.
-
-        We recommend only using this `post_batch_resume_and_overbook_orders_with_metadata`
-        interceptor in new development instead of the `post_batch_resume_and_overbook_orders` interceptor.
-        When both interceptors are used, this `post_batch_resume_and_overbook_orders_with_metadata` interceptor runs after the
-        `post_batch_resume_and_overbook_orders` interceptor. The (possibly modified) response returned by
-        `post_batch_resume_and_overbook_orders` will be passed to
-        `post_batch_resume_and_overbook_orders_with_metadata`.
-        """
-        return response, metadata
-
     def pre_batch_resume_orders(
         self,
         request: order_service.BatchResumeOrdersRequest,
@@ -955,58 +827,6 @@ class OrderServiceRestInterceptor:
         `post_batch_submit_orders_for_approval` interceptor. The (possibly modified) response returned by
         `post_batch_submit_orders_for_approval` will be passed to
         `post_batch_submit_orders_for_approval_with_metadata`.
-        """
-        return response, metadata
-
-    def pre_batch_submit_orders_for_approval_and_overbook(
-        self,
-        request: order_service.BatchSubmitOrdersForApprovalAndOverbookRequest,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        order_service.BatchSubmitOrdersForApprovalAndOverbookRequest,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Pre-rpc interceptor for batch_submit_orders_for_approval_and_overbook
-
-        Override in a subclass to manipulate the request or metadata
-        before they are sent to the OrderService server.
-        """
-        return request, metadata
-
-    def post_batch_submit_orders_for_approval_and_overbook(
-        self, response: order_service.BatchSubmitOrdersForApprovalAndOverbookResponse
-    ) -> order_service.BatchSubmitOrdersForApprovalAndOverbookResponse:
-        """Post-rpc interceptor for batch_submit_orders_for_approval_and_overbook
-
-        DEPRECATED. Please use the `post_batch_submit_orders_for_approval_and_overbook_with_metadata`
-        interceptor instead.
-
-        Override in a subclass to read or manipulate the response
-        after it is returned by the OrderService server but before
-        it is returned to user code. This `post_batch_submit_orders_for_approval_and_overbook` interceptor runs
-        before the `post_batch_submit_orders_for_approval_and_overbook_with_metadata` interceptor.
-        """
-        return response
-
-    def post_batch_submit_orders_for_approval_and_overbook_with_metadata(
-        self,
-        response: order_service.BatchSubmitOrdersForApprovalAndOverbookResponse,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        order_service.BatchSubmitOrdersForApprovalAndOverbookResponse,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Post-rpc interceptor for batch_submit_orders_for_approval_and_overbook
-
-        Override in a subclass to read or manipulate the response or metadata after it
-        is returned by the OrderService server but before it is returned to user code.
-
-        We recommend only using this `post_batch_submit_orders_for_approval_and_overbook_with_metadata`
-        interceptor in new development instead of the `post_batch_submit_orders_for_approval_and_overbook` interceptor.
-        When both interceptors are used, this `post_batch_submit_orders_for_approval_and_overbook_with_metadata` interceptor runs after the
-        `post_batch_submit_orders_for_approval_and_overbook` interceptor. The (possibly modified) response returned by
-        `post_batch_submit_orders_for_approval_and_overbook` will be passed to
-        `post_batch_submit_orders_for_approval_and_overbook_with_metadata`.
         """
         return response, metadata
 
@@ -1400,166 +1220,6 @@ class OrderServiceRestTransport(_BaseOrderServiceRestTransport):
             self._session.configure_mtls_channel(client_cert_source_for_mtls)
         self._interceptor = interceptor or OrderServiceRestInterceptor()
         self._prep_wrapped_messages(client_info)
-
-    class _BatchApproveAndOverbookOrders(
-        _BaseOrderServiceRestTransport._BaseBatchApproveAndOverbookOrders,
-        OrderServiceRestStub,
-    ):
-        def __hash__(self):
-            return hash("OrderServiceRestTransport.BatchApproveAndOverbookOrders")
-
-        @staticmethod
-        def _get_response(
-            host,
-            metadata,
-            query_params,
-            session,
-            timeout,
-            transcoded_request,
-            body=None,
-        ):
-            uri = transcoded_request["uri"]
-            method = transcoded_request["method"]
-            headers = dict(metadata)
-            headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
-                headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
-
-        def __call__(
-            self,
-            request: order_service.BatchApproveAndOverbookOrdersRequest,
-            *,
-            retry: OptionalRetry = gapic_v1.method.DEFAULT,
-            timeout: Optional[float] = None,
-            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-        ) -> order_service.BatchApproveAndOverbookOrdersResponse:
-            r"""Call the batch approve and
-            overbook orders method over HTTP.
-
-                Args:
-                    request (~.order_service.BatchApproveAndOverbookOrdersRequest):
-                        The request object. Request message for ``BatchApproveAndOverbookOrders``
-                    method.
-                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                        should be retried.
-                    timeout (float): The timeout for this request.
-                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                        sent along with the request as metadata. Normally, each value must be of type `str`,
-                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                        be of type `bytes`.
-
-                Returns:
-                    ~.order_service.BatchApproveAndOverbookOrdersResponse:
-                        Response object for ``BatchApproveAndOverbookOrders``
-                    method.
-
-            """
-
-            http_options = _BaseOrderServiceRestTransport._BaseBatchApproveAndOverbookOrders._get_http_options()
-            request, metadata = self._interceptor.pre_batch_approve_and_overbook_orders(
-                request, metadata
-            )
-            transcoded_request, body, query_params = transcode_request(
-                http_options,
-                request,
-                required_fields_default_values=getattr(
-                    _BaseOrderServiceRestTransport._BaseBatchApproveAndOverbookOrders,
-                    "_BaseBatchApproveAndOverbookOrders__REQUIRED_FIELDS_DEFAULT_VALUES",
-                    None,
-                ),
-                rest_numeric_enums=True,
-            )
-
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                request_url = "{host}{uri}".format(
-                    host=self._host, uri=transcoded_request["uri"]
-                )
-                method = transcoded_request["method"]
-                try:
-                    request_payload = type(request).to_json(request)
-                except:
-                    request_payload = None
-                http_request = {
-                    "payload": request_payload,
-                    "requestMethod": method,
-                    "requestUrl": request_url,
-                    "headers": dict(metadata),
-                }
-                _LOGGER.debug(
-                    f"Sending request for google.ads.admanager_v1.OrderServiceClient.BatchApproveAndOverbookOrders",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.OrderService",
-                        "rpcName": "BatchApproveAndOverbookOrders",
-                        "httpRequest": http_request,
-                        "metadata": http_request["headers"],
-                    },
-                )
-
-            # Send the request
-            response = (
-                OrderServiceRestTransport._BatchApproveAndOverbookOrders._get_response(
-                    self._host,
-                    metadata,
-                    query_params,
-                    self._session,
-                    timeout,
-                    transcoded_request,
-                    body,
-                )
-            )
-
-            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
-            # subclass.
-            if response.status_code >= 400:
-                raise core_exceptions.from_http_response(response)
-
-            # Return the response
-            resp = order_service.BatchApproveAndOverbookOrdersResponse()
-            pb_resp = order_service.BatchApproveAndOverbookOrdersResponse.pb(resp)
-
-            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
-            resp = self._interceptor.post_batch_approve_and_overbook_orders(resp)
-            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
-            resp, _ = (
-                self._interceptor.post_batch_approve_and_overbook_orders_with_metadata(
-                    resp, response_metadata
-                )
-            )
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                try:
-                    response_payload = (
-                        order_service.BatchApproveAndOverbookOrdersResponse.to_json(
-                            response
-                        )
-                    )
-                except:
-                    response_payload = None
-                http_response = {
-                    "payload": response_payload,
-                    "headers": dict(response.headers),
-                    "status": response.status_code,
-                }
-                _LOGGER.debug(
-                    "Received response for google.ads.admanager_v1.OrderServiceClient.batch_approve_and_overbook_orders",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.OrderService",
-                        "rpcName": "BatchApproveAndOverbookOrders",
-                        "metadata": http_response["headers"],
-                        "httpResponse": http_response,
-                    },
-                )
-            return resp
 
     class _BatchApproveOrders(
         _BaseOrderServiceRestTransport._BaseBatchApproveOrders, OrderServiceRestStub
@@ -2789,166 +2449,6 @@ class OrderServiceRestTransport(_BaseOrderServiceRestTransport):
                 )
             return resp
 
-    class _BatchResumeAndOverbookOrders(
-        _BaseOrderServiceRestTransport._BaseBatchResumeAndOverbookOrders,
-        OrderServiceRestStub,
-    ):
-        def __hash__(self):
-            return hash("OrderServiceRestTransport.BatchResumeAndOverbookOrders")
-
-        @staticmethod
-        def _get_response(
-            host,
-            metadata,
-            query_params,
-            session,
-            timeout,
-            transcoded_request,
-            body=None,
-        ):
-            uri = transcoded_request["uri"]
-            method = transcoded_request["method"]
-            headers = dict(metadata)
-            headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
-                headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
-
-        def __call__(
-            self,
-            request: order_service.BatchResumeAndOverbookOrdersRequest,
-            *,
-            retry: OptionalRetry = gapic_v1.method.DEFAULT,
-            timeout: Optional[float] = None,
-            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-        ) -> order_service.BatchResumeAndOverbookOrdersResponse:
-            r"""Call the batch resume and overbook
-            orders method over HTTP.
-
-                Args:
-                    request (~.order_service.BatchResumeAndOverbookOrdersRequest):
-                        The request object. Request message for ``BatchResumeAndOverbookOrders``
-                    method.
-                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                        should be retried.
-                    timeout (float): The timeout for this request.
-                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                        sent along with the request as metadata. Normally, each value must be of type `str`,
-                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                        be of type `bytes`.
-
-                Returns:
-                    ~.order_service.BatchResumeAndOverbookOrdersResponse:
-                        Response object for ``BatchResumeAndOverbookOrders``
-                    method.
-
-            """
-
-            http_options = _BaseOrderServiceRestTransport._BaseBatchResumeAndOverbookOrders._get_http_options()
-            request, metadata = self._interceptor.pre_batch_resume_and_overbook_orders(
-                request, metadata
-            )
-            transcoded_request, body, query_params = transcode_request(
-                http_options,
-                request,
-                required_fields_default_values=getattr(
-                    _BaseOrderServiceRestTransport._BaseBatchResumeAndOverbookOrders,
-                    "_BaseBatchResumeAndOverbookOrders__REQUIRED_FIELDS_DEFAULT_VALUES",
-                    None,
-                ),
-                rest_numeric_enums=True,
-            )
-
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                request_url = "{host}{uri}".format(
-                    host=self._host, uri=transcoded_request["uri"]
-                )
-                method = transcoded_request["method"]
-                try:
-                    request_payload = type(request).to_json(request)
-                except:
-                    request_payload = None
-                http_request = {
-                    "payload": request_payload,
-                    "requestMethod": method,
-                    "requestUrl": request_url,
-                    "headers": dict(metadata),
-                }
-                _LOGGER.debug(
-                    f"Sending request for google.ads.admanager_v1.OrderServiceClient.BatchResumeAndOverbookOrders",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.OrderService",
-                        "rpcName": "BatchResumeAndOverbookOrders",
-                        "httpRequest": http_request,
-                        "metadata": http_request["headers"],
-                    },
-                )
-
-            # Send the request
-            response = (
-                OrderServiceRestTransport._BatchResumeAndOverbookOrders._get_response(
-                    self._host,
-                    metadata,
-                    query_params,
-                    self._session,
-                    timeout,
-                    transcoded_request,
-                    body,
-                )
-            )
-
-            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
-            # subclass.
-            if response.status_code >= 400:
-                raise core_exceptions.from_http_response(response)
-
-            # Return the response
-            resp = order_service.BatchResumeAndOverbookOrdersResponse()
-            pb_resp = order_service.BatchResumeAndOverbookOrdersResponse.pb(resp)
-
-            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
-            resp = self._interceptor.post_batch_resume_and_overbook_orders(resp)
-            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
-            resp, _ = (
-                self._interceptor.post_batch_resume_and_overbook_orders_with_metadata(
-                    resp, response_metadata
-                )
-            )
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                try:
-                    response_payload = (
-                        order_service.BatchResumeAndOverbookOrdersResponse.to_json(
-                            response
-                        )
-                    )
-                except:
-                    response_payload = None
-                http_response = {
-                    "payload": response_payload,
-                    "headers": dict(response.headers),
-                    "status": response.status_code,
-                }
-                _LOGGER.debug(
-                    "Received response for google.ads.admanager_v1.OrderServiceClient.batch_resume_and_overbook_orders",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.OrderService",
-                        "rpcName": "BatchResumeAndOverbookOrders",
-                        "metadata": http_response["headers"],
-                        "httpResponse": http_response,
-                    },
-                )
-            return resp
-
     class _BatchResumeOrders(
         _BaseOrderServiceRestTransport._BaseBatchResumeOrders, OrderServiceRestStub
     ):
@@ -3569,170 +3069,6 @@ class OrderServiceRestTransport(_BaseOrderServiceRestTransport):
                     extra={
                         "serviceName": "google.ads.admanager.v1.OrderService",
                         "rpcName": "BatchSubmitOrdersForApproval",
-                        "metadata": http_response["headers"],
-                        "httpResponse": http_response,
-                    },
-                )
-            return resp
-
-    class _BatchSubmitOrdersForApprovalAndOverbook(
-        _BaseOrderServiceRestTransport._BaseBatchSubmitOrdersForApprovalAndOverbook,
-        OrderServiceRestStub,
-    ):
-        def __hash__(self):
-            return hash(
-                "OrderServiceRestTransport.BatchSubmitOrdersForApprovalAndOverbook"
-            )
-
-        @staticmethod
-        def _get_response(
-            host,
-            metadata,
-            query_params,
-            session,
-            timeout,
-            transcoded_request,
-            body=None,
-        ):
-            uri = transcoded_request["uri"]
-            method = transcoded_request["method"]
-            headers = dict(metadata)
-            headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
-                headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
-
-        def __call__(
-            self,
-            request: order_service.BatchSubmitOrdersForApprovalAndOverbookRequest,
-            *,
-            retry: OptionalRetry = gapic_v1.method.DEFAULT,
-            timeout: Optional[float] = None,
-            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-        ) -> order_service.BatchSubmitOrdersForApprovalAndOverbookResponse:
-            r"""Call the batch submit orders for
-            approval and overbook method over HTTP.
-
-                Args:
-                    request (~.order_service.BatchSubmitOrdersForApprovalAndOverbookRequest):
-                        The request object. Request message for
-                    ``BatchSubmitOrdersForApprovalAndOverbook`` method.
-                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                        should be retried.
-                    timeout (float): The timeout for this request.
-                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                        sent along with the request as metadata. Normally, each value must be of type `str`,
-                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                        be of type `bytes`.
-
-                Returns:
-                    ~.order_service.BatchSubmitOrdersForApprovalAndOverbookResponse:
-                        Response object for
-                    ``BatchSubmitOrdersForApprovalAndOverbook`` method.
-
-            """
-
-            http_options = _BaseOrderServiceRestTransport._BaseBatchSubmitOrdersForApprovalAndOverbook._get_http_options()
-            request, metadata = (
-                self._interceptor.pre_batch_submit_orders_for_approval_and_overbook(
-                    request, metadata
-                )
-            )
-            transcoded_request, body, query_params = transcode_request(
-                http_options,
-                request,
-                required_fields_default_values=getattr(
-                    _BaseOrderServiceRestTransport._BaseBatchSubmitOrdersForApprovalAndOverbook,
-                    "_BaseBatchSubmitOrdersForApprovalAndOverbook__REQUIRED_FIELDS_DEFAULT_VALUES",
-                    None,
-                ),
-                rest_numeric_enums=True,
-            )
-
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                request_url = "{host}{uri}".format(
-                    host=self._host, uri=transcoded_request["uri"]
-                )
-                method = transcoded_request["method"]
-                try:
-                    request_payload = type(request).to_json(request)
-                except:
-                    request_payload = None
-                http_request = {
-                    "payload": request_payload,
-                    "requestMethod": method,
-                    "requestUrl": request_url,
-                    "headers": dict(metadata),
-                }
-                _LOGGER.debug(
-                    f"Sending request for google.ads.admanager_v1.OrderServiceClient.BatchSubmitOrdersForApprovalAndOverbook",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.OrderService",
-                        "rpcName": "BatchSubmitOrdersForApprovalAndOverbook",
-                        "httpRequest": http_request,
-                        "metadata": http_request["headers"],
-                    },
-                )
-
-            # Send the request
-            response = OrderServiceRestTransport._BatchSubmitOrdersForApprovalAndOverbook._get_response(
-                self._host,
-                metadata,
-                query_params,
-                self._session,
-                timeout,
-                transcoded_request,
-                body,
-            )
-
-            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
-            # subclass.
-            if response.status_code >= 400:
-                raise core_exceptions.from_http_response(response)
-
-            # Return the response
-            resp = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse()
-            pb_resp = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse.pb(
-                resp
-            )
-
-            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
-            resp = self._interceptor.post_batch_submit_orders_for_approval_and_overbook(
-                resp
-            )
-            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
-            resp, _ = (
-                self._interceptor.post_batch_submit_orders_for_approval_and_overbook_with_metadata(
-                    resp, response_metadata
-                )
-            )
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                try:
-                    response_payload = order_service.BatchSubmitOrdersForApprovalAndOverbookResponse.to_json(
-                        response
-                    )
-                except:
-                    response_payload = None
-                http_response = {
-                    "payload": response_payload,
-                    "headers": dict(response.headers),
-                    "status": response.status_code,
-                }
-                _LOGGER.debug(
-                    "Received response for google.ads.admanager_v1.OrderServiceClient.batch_submit_orders_for_approval_and_overbook",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.OrderService",
-                        "rpcName": "BatchSubmitOrdersForApprovalAndOverbook",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -4498,19 +3834,6 @@ class OrderServiceRestTransport(_BaseOrderServiceRestTransport):
             return resp
 
     @property
-    def batch_approve_and_overbook_orders(
-        self,
-    ) -> Callable[
-        [order_service.BatchApproveAndOverbookOrdersRequest],
-        order_service.BatchApproveAndOverbookOrdersResponse,
-    ]:
-        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
-        # In C++ this would require a dynamic_cast
-        return self._BatchApproveAndOverbookOrders(
-            self._session, self._host, self._interceptor
-        )  # type: ignore
-
-    @property
     def batch_approve_orders(
         self,
     ) -> Callable[
@@ -4602,19 +3925,6 @@ class OrderServiceRestTransport(_BaseOrderServiceRestTransport):
         return self._BatchPauseOrders(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
-    def batch_resume_and_overbook_orders(
-        self,
-    ) -> Callable[
-        [order_service.BatchResumeAndOverbookOrdersRequest],
-        order_service.BatchResumeAndOverbookOrdersResponse,
-    ]:
-        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
-        # In C++ this would require a dynamic_cast
-        return self._BatchResumeAndOverbookOrders(
-            self._session, self._host, self._interceptor
-        )  # type: ignore
-
-    @property
     def batch_resume_orders(
         self,
     ) -> Callable[
@@ -4659,19 +3969,6 @@ class OrderServiceRestTransport(_BaseOrderServiceRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchSubmitOrdersForApproval(
-            self._session, self._host, self._interceptor
-        )  # type: ignore
-
-    @property
-    def batch_submit_orders_for_approval_and_overbook(
-        self,
-    ) -> Callable[
-        [order_service.BatchSubmitOrdersForApprovalAndOverbookRequest],
-        order_service.BatchSubmitOrdersForApprovalAndOverbookResponse,
-    ]:
-        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
-        # In C++ this would require a dynamic_cast
-        return self._BatchSubmitOrdersForApprovalAndOverbook(
             self._session, self._host, self._interceptor
         )  # type: ignore
 

@@ -3,7 +3,8 @@ Services for Google Ads Admanager v1 API
 .. toctree::
     :maxdepth: 2
 
-    ad_break_service
+    ad_category_service
+    ad_product_service
     ad_review_center_ad_service
     ad_rule_service
     ad_spot_service
@@ -12,6 +13,7 @@ Services for Google Ads Admanager v1 API
     audience_segment_category_service
     audience_segment_service
     bandwidth_group_service
+    bidder_service
     break_template_service
     browser_language_service
     browser_service
@@ -39,6 +41,8 @@ Services for Google Ads Admanager v1 API
     device_category_service
     device_manufacturer_service
     entity_signals_mapping_service
+    exchange_advertiser_service
+    exchange_brand_service
     forecast_adjustment_service
     forecast_service
     geo_target_service
@@ -59,9 +63,11 @@ Services for Google Ads Admanager v1 API
     order_service
     partner_service
     placement_service
+    pricing_rule_service
     private_auction_deal_service
     private_auction_service
     programmatic_buyer_service
+    proposal_line_item_service
     proposal_service
     report_service
     rich_media_ads_company_service

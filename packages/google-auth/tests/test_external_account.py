@@ -20,8 +20,19 @@ from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers, exceptions, external_account, transport
-from google.auth.credentials import DEFAULT_UNIVERSE_DOMAIN, TokenState
+from google.auth import (
+    _helpers,
+    environment_vars,
+    exceptions,
+    external_account,
+    transport,
+)
+from google.auth.credentials import (
+    DEFAULT_UNIVERSE_DOMAIN,
+    CredentialsWithUniverseDomain,
+    TokenState,
+)
+from tests import conftest
 
 IMPERSONATE_ACCESS_TOKEN_REQUEST_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version> auth-request-type/at cred-type/imp"
 LANG_LIBRARY_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version>"
@@ -423,6 +434,16 @@ class TestCredentials(object):
         creds_with_new_token_uri = credentials.with_token_uri(new_token_uri)
 
         assert creds_with_new_token_uri._token_url == new_token_uri
+        assert (
+            creds_with_new_token_uri._sts_client._token_exchange_endpoint
+            == new_token_uri
+        )
+
+        request = self.make_mock_request(
+            status=http_client.OK, data=self.SUCCESS_RESPONSE.copy()
+        )
+        creds_with_new_token_uri.refresh(request)
+        assert request.call_args[1]["url"] == new_token_uri
 
     def test_with_token_uri_workforce_pool(self):
         credentials = self.make_workforce_pool_credentials(
@@ -521,27 +542,166 @@ class TestCredentials(object):
         credentials = self.make_credentials()
         assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
 
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url=external_account._DEFAULT_TOKEN_URL,
+            credential_source=self.CREDENTIAL_SOURCE,
+            universe_domain=None,
+        )
+        assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert credentials._token_url == "https://sts.googleapis.com/v1/token"
+        assert (
+            credentials._cloud_resource_manager_url
+            == "https://cloudresourcemanager.googleapis.com/v1/projects/"
+        )
+
     def test_with_universe_domain(self):
         credentials = self.make_credentials()
+        assert isinstance(credentials, CredentialsWithUniverseDomain)
+
         new_credentials = credentials.with_universe_domain("dummy_universe.com")
         assert new_credentials.universe_domain == "dummy_universe.com"
+        assert (
+            new_credentials._cloud_resource_manager_url
+            == "https://cloudresourcemanager.dummy_universe.com/v1/projects/"
+        )
 
-    def test_copy_regional_access_boundary_manager_state_and_config(self):
+    def test_with_universe_domain_rebuilds_template_token_url_and_refreshes(self):
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url=external_account._DEFAULT_TOKEN_URL,
+            credential_source=self.CREDENTIAL_SOURCE,
+        )
+        assert credentials._token_url == "https://sts.googleapis.com/v1/token"
+        assert (
+            credentials._sts_client._token_exchange_endpoint
+            == "https://sts.googleapis.com/v1/token"
+        )
+
+        # Cloning via with_scopes and with_quota_project preserves _raw_token_url.
+        scoped = credentials.with_scopes(self.SCOPES).with_quota_project("project-foo")
+        assert scoped.info["token_url"] == "https://sts.googleapis.com/v1/token"
+
+        custom = scoped.with_universe_domain("example.com")
+        assert custom.universe_domain == "example.com"
+        assert custom._token_url == "https://sts.example.com/v1/token"
+        assert (
+            custom._sts_client._token_exchange_endpoint
+            == "https://sts.example.com/v1/token"
+        )
+        assert (
+            custom._cloud_resource_manager_url
+            == "https://cloudresourcemanager.example.com/v1/projects/"
+        )
+        assert custom.info["token_url"] == "https://sts.example.com/v1/token"
+
+        request = self.make_mock_request(
+            status=http_client.OK, data=self.SUCCESS_RESPONSE.copy()
+        )
+        custom.refresh(request)
+        assert request.call_args[1]["url"] == "https://sts.example.com/v1/token"
+
+    def test_with_universe_domain_chained_reformats_template_token_url(self):
+        # Chaining with_universe_domain re-formats from _raw_token_url each time.
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url=external_account._DEFAULT_TOKEN_URL,
+            credential_source=self.CREDENTIAL_SOURCE,
+        )
+        other = credentials.with_universe_domain("example.com").with_universe_domain(
+            "other.example.com"
+        )
+        assert other._token_url == "https://sts.other.example.com/v1/token"
+        assert (
+            other._sts_client._token_exchange_endpoint
+            == "https://sts.other.example.com/v1/token"
+        )
+        assert (
+            other._cloud_resource_manager_url
+            == "https://cloudresourcemanager.other.example.com/v1/projects/"
+        )
+
+    def test_with_universe_domain_rebuilds_custom_template_token_url(self):
+        # Verify custom {universe_domain} templates (not just _DEFAULT_TOKEN_URL)
+        # are formatted and re-formatted when switching universes.
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url="https://custom-sts.{universe_domain}/v1/token",
+            credential_source=self.CREDENTIAL_SOURCE,
+        )
+        assert credentials._token_url == "https://custom-sts.googleapis.com/v1/token"
+
+        custom = credentials.with_universe_domain("example.com")
+        assert custom._token_url == "https://custom-sts.example.com/v1/token"
+        assert (
+            custom._sts_client._token_exchange_endpoint
+            == "https://custom-sts.example.com/v1/token"
+        )
+
+    @pytest.mark.parametrize("bad_universe", conftest.INVALID_UNIVERSE_DOMAINS)
+    def test_with_universe_domain_invalid(self, bad_universe):
         credentials = self.make_credentials()
-        credentials._rab_manager._data = mock.sentinel.rab_data
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match=conftest.INVALID_UNIVERSE_DOMAIN_MATCH,
+        ):
+            credentials.with_universe_domain(bad_universe)
+
+    @pytest.mark.parametrize(
+        "clone_fn",
+        [
+            pytest.param(
+                lambda creds, scopes: creds.with_quota_project("project-foo"),
+                id="with_quota_project",
+            ),
+            pytest.param(
+                lambda creds, scopes: creds.with_scopes(scopes),
+                id="with_scopes",
+            ),
+            pytest.param(
+                lambda creds, scopes: creds.with_universe_domain(
+                    DEFAULT_UNIVERSE_DOMAIN
+                ),
+                id="with_universe_domain_default",
+            ),
+            pytest.param(
+                lambda creds, scopes: creds.with_universe_domain("GoogleApis.Com"),
+                id="with_universe_domain_mixed_case",
+            ),
+        ],
+    )
+    def test_copy_regional_access_boundary_manager_preserves_state_in_default_universe(
+        self, clone_fn
+    ):
+        credentials = self.make_credentials()
+        rab_data = conftest.make_regional_access_boundary_data()
+        credentials._rab_manager._data = rab_data
         credentials._rab_manager._use_blocking_regional_access_boundary_lookup = True
 
-        new_credentials = credentials.with_universe_domain("dummy_universe.com")
+        cloned = clone_fn(credentials, self.SCOPES)
 
-        # Verify references to boundary data are shared
-        assert new_credentials._rab_manager._data == mock.sentinel.rab_data
-        # Verify blocking config flag is preserved
+        assert cloned._rab_manager._data == rab_data
+        assert cloned._rab_manager._use_blocking_regional_access_boundary_lookup is True
+        assert cloned._rab_manager is not credentials._rab_manager
+
+    def test_with_universe_domain_resets_rab_state_for_non_default_universe(self):
+        credentials = self.make_credentials()
+        credentials._rab_manager._data = conftest.make_regional_access_boundary_data()
+        credentials._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+        non_default = credentials.with_universe_domain("dummy_universe.com")
+
+        assert non_default._rab_manager is not credentials._rab_manager
+        assert non_default._rab_manager._data.encoded_locations is None
+        assert non_default._rab_manager._data.expiry is None
         assert (
-            new_credentials._rab_manager._use_blocking_regional_access_boundary_lookup
-            is True
+            non_default._rab_manager._use_blocking_regional_access_boundary_lookup
+            is False
         )
-        # Verify target manager object is not replaced
-        assert new_credentials._rab_manager is not credentials._rab_manager
 
     def test_info_workforce_pool(self):
         credentials = self.make_workforce_pool_credentials(
@@ -555,7 +715,6 @@ class TestCredentials(object):
             "token_url": self.TOKEN_URL,
             "credential_source": self.CREDENTIAL_SOURCE.copy(),
             "workforce_pool_user_project": self.WORKFORCE_POOL_USER_PROJECT,
-            "universe_domain": DEFAULT_UNIVERSE_DOMAIN,
         }
 
     def test_info_with_full_options(self):
@@ -1029,7 +1188,11 @@ class TestCredentials(object):
             is credentials._impersonated_credentials._rab_manager
         )
 
-    def test_cached_token_initializes_impersonated_credentials(self):
+    def test_cached_token_initializes_impersonated_credentials(self, monkeypatch):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
         # Initialize credentials with impersonation.
         credentials = self.make_credentials(
             service_account_impersonation_url=self.SERVICE_ACCOUNT_IMPERSONATION_URL,
@@ -1059,6 +1222,27 @@ class TestCredentials(object):
 
             # Verify delegation occurred.
             mock_rab_refresh.assert_called_once_with(request, "https://example.com")
+
+    def test_cached_token_skips_impersonated_init_when_rab_disabled(self, monkeypatch):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "false",
+        )
+        credentials = self.make_credentials(
+            service_account_impersonation_url=self.SERVICE_ACCOUNT_IMPERSONATION_URL,
+            scopes=self.SCOPES,
+        )
+        credentials.token = "CACHED_SA_TOKEN"
+        credentials.expiry = _helpers.utcnow() + datetime.timedelta(seconds=3600)
+
+        request = self.make_mock_request(status=http_client.OK, data={})
+        headers = {}
+        credentials.before_request(request, "GET", "https://example.com", headers)
+
+        assert credentials._impersonated_credentials is None
+        assert headers["authorization"] == "Bearer CACHED_SA_TOKEN"
+        assert "x-allowed-locations" not in headers
+        request.assert_not_called()
 
     @mock.patch(
         "google.auth.metrics.token_request_access_token_impersonate",
@@ -2288,6 +2472,141 @@ class TestCredentials(object):
         )
         assert crm_request_kwargs["url"] == expected_url
 
+    @pytest.mark.parametrize(
+        "token_url,impersonation_url",
+        [
+            pytest.param(
+                "https://sts.example.com/v1/token",
+                None,
+                id="non_default_token_url",
+            ),
+            pytest.param(
+                "https://sts.googleapis.com/v1/token",
+                "https://iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/sa@p.iam.gserviceaccount.com:generateAccessToken",
+                id="non_default_impersonation_url",
+            ),
+            pytest.param(
+                "https://sts.googleapis.com.evil.com/v1/token",
+                None,
+                id="spoofed_host_suffix",
+            ),
+            pytest.param(
+                "https://evilgoogleapis.com/v1/token",
+                None,
+                id="missing_subdomain_dot",
+            ),
+            pytest.param(None, None, id="missing_token_url"),
+            pytest.param("https://[invalid/v1/token", None, id="malformed_token_url"),
+            pytest.param(
+                "https://evil.com\\@sts.googleapis.com/v1/token",
+                None,
+                id="userinfo_in_token_url",
+            ),
+            pytest.param(
+                "https://sts.googleapis.com#evil.com",
+                None,
+                id="fragment_in_token_url",
+            ),
+            pytest.param(
+                "https://.googleapis.com/v1/token",
+                None,
+                id="empty_label_token_url",
+            ),
+        ],
+    )
+    def test_get_project_id_skips_non_default_universe_endpoints(
+        self, token_url, impersonation_url
+    ):
+        request = mock.create_autospec(transport.Request)
+        info = {
+            "type": "external_account",
+            "audience": self.AUDIENCE,
+            "subject_token_type": self.SUBJECT_TOKEN_TYPE,
+            "token_url": token_url,
+            "credential_source": self.CREDENTIAL_SOURCE,
+        }
+        if impersonation_url is not None:
+            info["service_account_impersonation_url"] = impersonation_url
+        credentials = CredentialsImpl.from_info(info, scopes=self.SCOPES)
+
+        project_id = credentials.get_project_id(request)
+
+        assert project_id is None
+        request.assert_not_called()
+
+    def test_get_project_id_uses_updated_crm_url_after_with_universe_domain(self):
+        request = self.make_mock_request(
+            status=http_client.OK,
+            data=self.SUCCESS_RESPONSE.copy(),
+            cloud_resource_manager_status=http_client.OK,
+            cloud_resource_manager_data=self.CLOUD_RESOURCE_MANAGER_SUCCESS_RESPONSE,
+        )
+        credentials = CredentialsImpl.from_info(
+            {
+                "type": "external_account",
+                "audience": self.AUDIENCE,
+                "subject_token_type": self.SUBJECT_TOKEN_TYPE,
+                "token_url": "https://sts.example.com/v1/token",
+                "credential_source": self.CREDENTIAL_SOURCE,
+            },
+            scopes=self.SCOPES,
+        ).with_universe_domain("example.com")
+
+        project_id = credentials.get_project_id(request)
+
+        assert project_id == self.PROJECT_ID
+        crm_request_kwargs = request.call_args_list[-1][1]
+        assert crm_request_kwargs[
+            "url"
+        ] == "https://cloudresourcemanager.example.com/v1/projects/{}".format(
+            self.PROJECT_NUMBER
+        )
+
+    def test_get_project_id_skips_default_crm_url_for_non_default_token_url_after_with_universe_domain(
+        self,
+    ):
+        request = mock.create_autospec(transport.Request)
+        credentials = CredentialsImpl.from_info(
+            {
+                "type": "external_account",
+                "audience": self.AUDIENCE,
+                "subject_token_type": self.SUBJECT_TOKEN_TYPE,
+                "token_url": "https://sts.example.com/v1/token",
+                "credential_source": self.CREDENTIAL_SOURCE,
+            },
+            scopes=self.SCOPES,
+        ).with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+
+        project_id = credentials.get_project_id(request)
+
+        assert project_id is None
+        request.assert_not_called()
+
+    def test_get_project_id_allows_default_universe_token_url_when_universe_omitted(
+        self,
+    ):
+        request = self.make_mock_request(
+            status=http_client.OK,
+            data=self.SUCCESS_RESPONSE.copy(),
+            cloud_resource_manager_status=http_client.OK,
+            cloud_resource_manager_data=self.CLOUD_RESOURCE_MANAGER_SUCCESS_RESPONSE,
+        )
+        credentials = CredentialsImpl.from_info(
+            {
+                "type": "external_account",
+                "audience": self.AUDIENCE,
+                "subject_token_type": self.SUBJECT_TOKEN_TYPE,
+                "token_url": self.TOKEN_URL,
+                "credential_source": self.CREDENTIAL_SOURCE,
+            },
+            scopes=self.SCOPES,
+        )
+
+        project_id = credentials.get_project_id(request)
+
+        assert project_id == self.PROJECT_ID
+
     def test_refresh_with_existing_impersonated_credentials(self):
         credentials = self.make_credentials(
             service_account_impersonation_url=self.SERVICE_ACCOUNT_IMPERSONATION_URL
@@ -2300,8 +2619,12 @@ class TestCredentials(object):
         credentials._impersonated_credentials.refresh.assert_called_once_with(request)
 
     def test_regional_access_boundary_refresh_delegates_to_impersonated_credentials(
-        self,
+        self, monkeypatch
     ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
         credentials = self.make_credentials(
             service_account_impersonation_url=self.SERVICE_ACCOUNT_IMPERSONATION_URL
         )
@@ -2434,6 +2757,57 @@ class TestCredentials(object):
 
         assert init_mock.call_count == 1
         assert creds._impersonated_credentials == mock_impersonated
+
+    def test_rab_lookup_requires_explicit_default_universe_domain(self, monkeypatch):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        info = {
+            "type": "external_account",
+            "audience": self.AUDIENCE,
+            "subject_token_type": self.SUBJECT_TOKEN_TYPE,
+            "token_url": self.TOKEN_URL,
+            "credential_source": self.CREDENTIAL_SOURCE,
+            "service_account_impersonation_url": self.SERVICE_ACCOUNT_IMPERSONATION_URL,
+        }
+        omitted_creds = CredentialsImpl.from_info(info, scopes=self.SCOPES)
+
+        assert omitted_creds.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert omitted_creds._is_regional_access_boundary_lookup_required() is False
+        assert "universe_domain" not in omitted_creds.info
+        assert (
+            CredentialsImpl.from_info(
+                omitted_creds.info, scopes=self.SCOPES
+            )._is_regional_access_boundary_lookup_required()
+            is False
+        )
+        assert (
+            omitted_creds.with_scopes(
+                self.SCOPES
+            )._is_regional_access_boundary_lookup_required()
+            is False
+        )
+        assert (
+            omitted_creds._initialize_impersonated_credentials()._is_regional_access_boundary_lookup_required()
+            is False
+        )
+
+        explicit_info = info.copy()
+        explicit_info["universe_domain"] = DEFAULT_UNIVERSE_DOMAIN
+        explicit_creds = CredentialsImpl.from_info(explicit_info, scopes=self.SCOPES)
+        assert explicit_creds._is_regional_access_boundary_lookup_required() is True
+        assert explicit_creds.info["universe_domain"] == DEFAULT_UNIVERSE_DOMAIN
+        assert (
+            CredentialsImpl.from_info(
+                explicit_creds.info, scopes=self.SCOPES
+            )._is_regional_access_boundary_lookup_required()
+            is True
+        )
+        assert (
+            explicit_creds._initialize_impersonated_credentials()._is_regional_access_boundary_lookup_required()
+            is True
+        )
 
 
 def test_supplier_context():

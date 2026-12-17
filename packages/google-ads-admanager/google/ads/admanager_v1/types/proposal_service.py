@@ -486,7 +486,7 @@ class BatchRequestBuyerAcceptProposalsRequest(proto.Message):
             Required. The resource names of the Proposals to request
             buyer accept. Format:
             ``networks/{network_code}/proposals/{proposal_id}``
-        overbooking_allowed (bool):
+        allow_overbook (bool):
             Optional. Whether to allow overbooking when
             requesting buyer acceptance.
     """
@@ -499,7 +499,7 @@ class BatchRequestBuyerAcceptProposalsRequest(proto.Message):
         proto.STRING,
         number=2,
     )
-    overbooking_allowed: bool = proto.Field(
+    allow_overbook: bool = proto.Field(
         proto.BOOL,
         number=3,
     )
@@ -519,7 +519,7 @@ class BatchReserveProposalsRequest(proto.Message):
         names (MutableSequence[str]):
             Required. The resource names of the Proposals to reserve.
             Format: ``networks/{network_code}/proposals/{proposal_id}``
-        overbooking_allowed (bool):
+        allow_overbook (bool):
             Optional. Whether to allow overbooking when
             reserving inventory.
     """
@@ -532,7 +532,7 @@ class BatchReserveProposalsRequest(proto.Message):
         proto.STRING,
         number=2,
     )
-    overbooking_allowed: bool = proto.Field(
+    allow_overbook: bool = proto.Field(
         proto.BOOL,
         number=3,
     )

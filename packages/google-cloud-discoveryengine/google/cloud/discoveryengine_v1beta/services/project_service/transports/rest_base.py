@@ -103,6 +103,11 @@ class _BaseProjectServiceRestTransport(ProjectServiceTransport):
                     "uri": "/v1beta/{name=projects/*}:provision",
                     "body": "*",
                 },
+                {
+                    "method": "post",
+                    "uri": "/v1beta/{name=projects/*/locations/*}:provision",
+                    "body": "*",
+                },
             ]
             return http_options
 

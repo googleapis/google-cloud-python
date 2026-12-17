@@ -37,6 +37,7 @@ from google.cloud.storage._helpers import (
     _PropertyMixin,
     _scalar_property,
     _validate_name,
+    _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
 )
 from google.cloud.storage._signing import generate_signed_url_v2, generate_signed_url_v4
@@ -50,12 +51,15 @@ from google.cloud.storage.constants import (
     DURABLE_REDUCED_AVAILABILITY_LEGACY_STORAGE_CLASS,
     ENFORCEMENT_MODE_FULLY_RESTRICTED,
     ENFORCEMENT_MODE_NOT_RESTRICTED,
+    LR_STANDARD_ENTERPRISE_STORAGE_CLASS,
     MULTI_REGION_LOCATION_TYPE,
     MULTI_REGIONAL_LEGACY_STORAGE_CLASS,
     NEARLINE_STORAGE_CLASS,
     PUBLIC_ACCESS_PREVENTION_INHERITED,
     REGION_LOCATION_TYPE,
     REGIONAL_LEGACY_STORAGE_CLASS,
+    STANDARD_ENTERPRISE_STORAGE_CLASS,
+    STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
     STANDARD_STORAGE_CLASS,
 )
 from google.cloud.storage.ip_filter import IPFilter
@@ -650,6 +654,9 @@ class Bucket(_PropertyMixin):
 
     STORAGE_CLASSES = (
         STANDARD_STORAGE_CLASS,
+        STANDARD_ENTERPRISE_STORAGE_CLASS,
+        STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
+        LR_STANDARD_ENTERPRISE_STORAGE_CLASS,
         NEARLINE_STORAGE_CLASS,
         COLDLINE_STORAGE_CLASS,
         ARCHIVE_STORAGE_CLASS,
@@ -3081,6 +3088,9 @@ class Bucket(_PropertyMixin):
             :attr:`~google.cloud.storage.constants.COLDLINE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.ARCHIVE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.STANDARD_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.STANDARD_ENTERPRISE_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.MULTI_REGIONAL_LEGACY_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.REGIONAL_LEGACY_STORAGE_CLASS`,
             or
@@ -3102,6 +3112,9 @@ class Bucket(_PropertyMixin):
             :attr:`~google.cloud.storage.constants.COLDLINE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.ARCHIVE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.STANDARD_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.STANDARD_ENTERPRISE_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS`,
+            :attr:`~google.cloud.storage.constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.MULTI_REGIONAL_LEGACY_STORAGE_CLASS`,
             :attr:`~google.cloud.storage.constants.REGIONAL_LEGACY_STORAGE_CLASS`,
             or
@@ -3853,6 +3866,13 @@ class Bucket(_PropertyMixin):
             a signed URL from GCE, you can use a standard service account from a
             JSON file rather than a GCE service account.
 
+        .. warning::
+
+            The legacy V2 signing process isn't considered secure and lacks the
+            security protections of V4 signing. For stronger security, use the
+            [V4 signing process](https://cloud.google.com/storage/docs/access-control/signed-urls)
+            instead and migrate any existing V2 signed URL workflows to V4.
+
         If you have a bucket that you want to allow access to for a set
         amount of time, you can use this method to generate a URL that
         is only valid within a certain time period.
@@ -3901,7 +3921,10 @@ class Bucket(_PropertyMixin):
 
         :type version: str
         :param version: (Optional) The version of signed credential to create.
-                        Must be one of 'v2' | 'v4'.
+                        Must be one of ``'v2'`` | ``'v4'``.
+                        Defaults to ``'v2'`` (the legacy V2 signing process,
+                        which isn't considered secure; see the warning above
+                        and use ``'v4'`` instead).
 
         :type virtual_hosted_style: bool
         :param virtual_hosted_style:
@@ -3923,6 +3946,10 @@ class Bucket(_PropertyMixin):
             Defaults to ``"http"``.
 
         :raises: :exc:`ValueError` when version is invalid or mutually exclusive arguments are used.
+        :raises: :exc:`ValueError` when ``credentials`` sign the URL, report a
+                non-default universe domain that differs from the universe
+                domain of the client, and the URL uses the default endpoint of
+                the client's universe domain.
         :raises: :exc:`TypeError` when expiration is not a valid type.
         :raises: :exc:`AttributeError` if credentials is not an instance
                 of :class:`google.auth.credentials.Signing`.
@@ -3947,6 +3974,12 @@ class Bucket(_PropertyMixin):
         if api_access_endpoint is None:
             client = self._require_client(client)
             api_access_endpoint = client.api_endpoint
+
+        # A bucket-bound hostname replaces the endpoint in the signed URL.
+        if not bucket_bound_hostname:
+            _validate_signing_credentials_universe_domain(
+                self._require_client(client), credentials, api_access_endpoint
+            )
 
         # If you are on Google Compute Engine, you can't generate a signed URL
         # using GCE service account.

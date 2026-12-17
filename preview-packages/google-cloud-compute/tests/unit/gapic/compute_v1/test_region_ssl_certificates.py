@@ -1559,6 +1559,9 @@ def test_fetch_encryption_key_rest_required_fields(
     jsonified_request["project"] = "project_value"
     jsonified_request["region"] = "region_value"
 
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("name",))
+
     # verify required fields with non-default values are left alone
     assert "project" in jsonified_request
     assert jsonified_request["project"] == "project_value"

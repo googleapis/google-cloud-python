@@ -191,23 +191,6 @@ class _BaseLineItemServiceRestTransport(LineItemServiceTransport):
             ]
             return http_options
 
-    class _BaseBatchReserveAndOverbookLineItems:
-        def __hash__(self):  # pragma: NO COVER
-            return NotImplementedError("__hash__ must be implemented.")
-
-        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
-
-        @staticmethod
-        def _get_http_options():
-            http_options: List[Dict[str, str]] = [
-                {
-                    "method": "post",
-                    "uri": "/v1/{parent=networks/*}/lineItems:batchReserveAndOverbook",
-                    "body": "*",
-                },
-            ]
-            return http_options
-
     class _BaseBatchReserveLineItems:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -220,23 +203,6 @@ class _BaseLineItemServiceRestTransport(LineItemServiceTransport):
                 {
                     "method": "post",
                     "uri": "/v1/{parent=networks/*}/lineItems:batchReserve",
-                    "body": "*",
-                },
-            ]
-            return http_options
-
-    class _BaseBatchResumeAndOverbookLineItems:
-        def __hash__(self):  # pragma: NO COVER
-            return NotImplementedError("__hash__ must be implemented.")
-
-        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
-
-        @staticmethod
-        def _get_http_options():
-            http_options: List[Dict[str, str]] = [
-                {
-                    "method": "post",
-                    "uri": "/v1/{parent=networks/*}/lineItems:batchResumeAndOverbook",
                     "body": "*",
                 },
             ]

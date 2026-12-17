@@ -31,10 +31,14 @@ from google.cloud.agentregistry_v1 import gapic_version as package_version
 from google.cloud.agentregistry_v1.types import (
     agent,
     agentregistry_service,
+    ai_application,
     binding,
     endpoint,
+    finding,
     mcp_server,
     service,
+    skill,
+    skill_encryption_spec,
 )
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
@@ -366,6 +370,288 @@ class AgentRegistryTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.create_skill: gapic_v1.method.wrap_method(
+                self.create_skill,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_skill: gapic_v1.method.wrap_method(
+                self.get_skill,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.update_skill: gapic_v1.method.wrap_method(
+                self.update_skill,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.delete_skill: gapic_v1.method.wrap_method(
+                self.delete_skill,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_skills: gapic_v1.method.wrap_method(
+                self.list_skills,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.search_skills: gapic_v1.method.wrap_method(
+                self.search_skills,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_skill_revision: gapic_v1.method.wrap_method(
+                self.create_skill_revision,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_skill_revision: gapic_v1.method.wrap_method(
+                self.get_skill_revision,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.delete_skill_revision: gapic_v1.method.wrap_method(
+                self.delete_skill_revision,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_skill_revisions: gapic_v1.method.wrap_method(
+                self.list_skill_revisions,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_publisher: gapic_v1.method.wrap_method(
+                self.get_publisher,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_publishers: gapic_v1.method.wrap_method(
+                self.list_publishers,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application: gapic_v1.method.wrap_method(
+                self.get_ai_application,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_applications: gapic_v1.method.wrap_method(
+                self.list_ai_applications,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application_agent: gapic_v1.method.wrap_method(
+                self.get_ai_application_agent,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_application_agents: gapic_v1.method.wrap_method(
+                self.list_ai_application_agents,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application_mcp_server: gapic_v1.method.wrap_method(
+                self.get_ai_application_mcp_server,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_application_mcp_servers: gapic_v1.method.wrap_method(
+                self.list_ai_application_mcp_servers,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_finding: gapic_v1.method.wrap_method(
+                self.get_finding,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_findings: gapic_v1.method.wrap_method(
+                self.list_findings,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_ai_application_endpoint: gapic_v1.method.wrap_method(
+                self.get_ai_application_endpoint,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_ai_application_endpoints: gapic_v1.method.wrap_method(
+                self.list_ai_application_endpoints,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_skill_encryption_spec: gapic_v1.method.wrap_method(
+                self.get_skill_encryption_spec,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.update_skill_encryption_spec: gapic_v1.method.wrap_method(
+                self.update_skill_encryption_spec,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
             self.get_location: gapic_v1.method.wrap_method(
                 self.get_location,
                 default_timeout=None,
@@ -604,6 +890,252 @@ class AgentRegistryTransport(abc.ABC):
             agentregistry_service.FetchAvailableBindingsResponse,
             Awaitable[agentregistry_service.FetchAvailableBindingsResponse],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_skill(
+        self,
+    ) -> Callable[
+        [agentregistry_service.CreateSkillRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_skill(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetSkillRequest],
+        Union[skill.Skill, Awaitable[skill.Skill]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_skill(
+        self,
+    ) -> Callable[
+        [agentregistry_service.UpdateSkillRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_skill(
+        self,
+    ) -> Callable[
+        [agentregistry_service.DeleteSkillRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_skills(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListSkillsRequest],
+        Union[
+            agentregistry_service.ListSkillsResponse,
+            Awaitable[agentregistry_service.ListSkillsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_skills(
+        self,
+    ) -> Callable[
+        [agentregistry_service.SearchSkillsRequest],
+        Union[
+            agentregistry_service.SearchSkillsResponse,
+            Awaitable[agentregistry_service.SearchSkillsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.CreateSkillRevisionRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetSkillRevisionRequest],
+        Union[skill.SkillRevision, Awaitable[skill.SkillRevision]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_skill_revision(
+        self,
+    ) -> Callable[
+        [agentregistry_service.DeleteSkillRevisionRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_skill_revisions(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListSkillRevisionsRequest],
+        Union[
+            agentregistry_service.ListSkillRevisionsResponse,
+            Awaitable[agentregistry_service.ListSkillRevisionsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_publisher(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetPublisherRequest],
+        Union[skill.Publisher, Awaitable[skill.Publisher]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_publishers(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListPublishersRequest],
+        Union[
+            agentregistry_service.ListPublishersResponse,
+            Awaitable[agentregistry_service.ListPublishersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_ai_application(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationRequest],
+        Union[ai_application.AiApplication, Awaitable[ai_application.AiApplication]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_ai_applications(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationsRequest],
+        Union[
+            agentregistry_service.ListAiApplicationsResponse,
+            Awaitable[agentregistry_service.ListAiApplicationsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_ai_application_agent(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationAgentRequest],
+        Union[agent.Agent, Awaitable[agent.Agent]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_ai_application_agents(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationAgentsRequest],
+        Union[
+            agentregistry_service.ListAiApplicationAgentsResponse,
+            Awaitable[agentregistry_service.ListAiApplicationAgentsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_ai_application_mcp_server(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationMcpServerRequest],
+        Union[mcp_server.McpServer, Awaitable[mcp_server.McpServer]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_ai_application_mcp_servers(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationMcpServersRequest],
+        Union[
+            agentregistry_service.ListAiApplicationMcpServersResponse,
+            Awaitable[agentregistry_service.ListAiApplicationMcpServersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_finding(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetFindingRequest],
+        Union[finding.Finding, Awaitable[finding.Finding]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_findings(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListFindingsRequest],
+        Union[
+            agentregistry_service.ListFindingsResponse,
+            Awaitable[agentregistry_service.ListFindingsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_ai_application_endpoint(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetAiApplicationEndpointRequest],
+        Union[endpoint.Endpoint, Awaitable[endpoint.Endpoint]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_ai_application_endpoints(
+        self,
+    ) -> Callable[
+        [agentregistry_service.ListAiApplicationEndpointsRequest],
+        Union[
+            agentregistry_service.ListAiApplicationEndpointsResponse,
+            Awaitable[agentregistry_service.ListAiApplicationEndpointsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_skill_encryption_spec(
+        self,
+    ) -> Callable[
+        [agentregistry_service.GetSkillEncryptionSpecRequest],
+        Union[
+            skill_encryption_spec.SkillEncryptionSpec,
+            Awaitable[skill_encryption_spec.SkillEncryptionSpec],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_skill_encryption_spec(
+        self,
+    ) -> Callable[
+        [agentregistry_service.UpdateSkillEncryptionSpecRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
 

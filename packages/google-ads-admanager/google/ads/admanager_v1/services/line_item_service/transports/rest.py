@@ -118,27 +118,11 @@ class LineItemServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
-            def pre_batch_reserve_and_overbook_line_items(self, request, metadata):
-                logging.log(f"Received request: {request}")
-                return request, metadata
-
-            def post_batch_reserve_and_overbook_line_items(self, response):
-                logging.log(f"Received response: {response}")
-                return response
-
             def pre_batch_reserve_line_items(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_batch_reserve_line_items(self, response):
-                logging.log(f"Received response: {response}")
-                return response
-
-            def pre_batch_resume_and_overbook_line_items(self, request, metadata):
-                logging.log(f"Received request: {request}")
-                return request, metadata
-
-            def post_batch_resume_and_overbook_line_items(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -479,58 +463,6 @@ class LineItemServiceRestInterceptor:
         """
         return response, metadata
 
-    def pre_batch_reserve_and_overbook_line_items(
-        self,
-        request: line_item_service.BatchReserveAndOverbookLineItemsRequest,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        line_item_service.BatchReserveAndOverbookLineItemsRequest,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Pre-rpc interceptor for batch_reserve_and_overbook_line_items
-
-        Override in a subclass to manipulate the request or metadata
-        before they are sent to the LineItemService server.
-        """
-        return request, metadata
-
-    def post_batch_reserve_and_overbook_line_items(
-        self, response: line_item_service.BatchReserveAndOverbookLineItemsResponse
-    ) -> line_item_service.BatchReserveAndOverbookLineItemsResponse:
-        """Post-rpc interceptor for batch_reserve_and_overbook_line_items
-
-        DEPRECATED. Please use the `post_batch_reserve_and_overbook_line_items_with_metadata`
-        interceptor instead.
-
-        Override in a subclass to read or manipulate the response
-        after it is returned by the LineItemService server but before
-        it is returned to user code. This `post_batch_reserve_and_overbook_line_items` interceptor runs
-        before the `post_batch_reserve_and_overbook_line_items_with_metadata` interceptor.
-        """
-        return response
-
-    def post_batch_reserve_and_overbook_line_items_with_metadata(
-        self,
-        response: line_item_service.BatchReserveAndOverbookLineItemsResponse,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        line_item_service.BatchReserveAndOverbookLineItemsResponse,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Post-rpc interceptor for batch_reserve_and_overbook_line_items
-
-        Override in a subclass to read or manipulate the response or metadata after it
-        is returned by the LineItemService server but before it is returned to user code.
-
-        We recommend only using this `post_batch_reserve_and_overbook_line_items_with_metadata`
-        interceptor in new development instead of the `post_batch_reserve_and_overbook_line_items` interceptor.
-        When both interceptors are used, this `post_batch_reserve_and_overbook_line_items_with_metadata` interceptor runs after the
-        `post_batch_reserve_and_overbook_line_items` interceptor. The (possibly modified) response returned by
-        `post_batch_reserve_and_overbook_line_items` will be passed to
-        `post_batch_reserve_and_overbook_line_items_with_metadata`.
-        """
-        return response, metadata
-
     def pre_batch_reserve_line_items(
         self,
         request: line_item_service.BatchReserveLineItemsRequest,
@@ -580,58 +512,6 @@ class LineItemServiceRestInterceptor:
         `post_batch_reserve_line_items` interceptor. The (possibly modified) response returned by
         `post_batch_reserve_line_items` will be passed to
         `post_batch_reserve_line_items_with_metadata`.
-        """
-        return response, metadata
-
-    def pre_batch_resume_and_overbook_line_items(
-        self,
-        request: line_item_service.BatchResumeAndOverbookLineItemsRequest,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        line_item_service.BatchResumeAndOverbookLineItemsRequest,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Pre-rpc interceptor for batch_resume_and_overbook_line_items
-
-        Override in a subclass to manipulate the request or metadata
-        before they are sent to the LineItemService server.
-        """
-        return request, metadata
-
-    def post_batch_resume_and_overbook_line_items(
-        self, response: line_item_service.BatchResumeAndOverbookLineItemsResponse
-    ) -> line_item_service.BatchResumeAndOverbookLineItemsResponse:
-        """Post-rpc interceptor for batch_resume_and_overbook_line_items
-
-        DEPRECATED. Please use the `post_batch_resume_and_overbook_line_items_with_metadata`
-        interceptor instead.
-
-        Override in a subclass to read or manipulate the response
-        after it is returned by the LineItemService server but before
-        it is returned to user code. This `post_batch_resume_and_overbook_line_items` interceptor runs
-        before the `post_batch_resume_and_overbook_line_items_with_metadata` interceptor.
-        """
-        return response
-
-    def post_batch_resume_and_overbook_line_items_with_metadata(
-        self,
-        response: line_item_service.BatchResumeAndOverbookLineItemsResponse,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[
-        line_item_service.BatchResumeAndOverbookLineItemsResponse,
-        Sequence[Tuple[str, Union[str, bytes]]],
-    ]:
-        """Post-rpc interceptor for batch_resume_and_overbook_line_items
-
-        Override in a subclass to read or manipulate the response or metadata after it
-        is returned by the LineItemService server but before it is returned to user code.
-
-        We recommend only using this `post_batch_resume_and_overbook_line_items_with_metadata`
-        interceptor in new development instead of the `post_batch_resume_and_overbook_line_items` interceptor.
-        When both interceptors are used, this `post_batch_resume_and_overbook_line_items_with_metadata` interceptor runs after the
-        `post_batch_resume_and_overbook_line_items` interceptor. The (possibly modified) response returned by
-        `post_batch_resume_and_overbook_line_items` will be passed to
-        `post_batch_resume_and_overbook_line_items_with_metadata`.
         """
         return response, metadata
 
@@ -1999,166 +1879,6 @@ class LineItemServiceRestTransport(_BaseLineItemServiceRestTransport):
                 )
             return resp
 
-    class _BatchReserveAndOverbookLineItems(
-        _BaseLineItemServiceRestTransport._BaseBatchReserveAndOverbookLineItems,
-        LineItemServiceRestStub,
-    ):
-        def __hash__(self):
-            return hash("LineItemServiceRestTransport.BatchReserveAndOverbookLineItems")
-
-        @staticmethod
-        def _get_response(
-            host,
-            metadata,
-            query_params,
-            session,
-            timeout,
-            transcoded_request,
-            body=None,
-        ):
-            uri = transcoded_request["uri"]
-            method = transcoded_request["method"]
-            headers = dict(metadata)
-            headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
-                headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
-
-        def __call__(
-            self,
-            request: line_item_service.BatchReserveAndOverbookLineItemsRequest,
-            *,
-            retry: OptionalRetry = gapic_v1.method.DEFAULT,
-            timeout: Optional[float] = None,
-            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-        ) -> line_item_service.BatchReserveAndOverbookLineItemsResponse:
-            r"""Call the batch reserve and
-            overbook line items method over HTTP.
-
-                Args:
-                    request (~.line_item_service.BatchReserveAndOverbookLineItemsRequest):
-                        The request object. Request object for ``BatchReserveAndOverbookLineItems``
-                    method.
-                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                        should be retried.
-                    timeout (float): The timeout for this request.
-                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                        sent along with the request as metadata. Normally, each value must be of type `str`,
-                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                        be of type `bytes`.
-
-                Returns:
-                    ~.line_item_service.BatchReserveAndOverbookLineItemsResponse:
-                        Response object for ``BatchReserveAndOverbookLineItems``
-                    method.
-
-            """
-
-            http_options = _BaseLineItemServiceRestTransport._BaseBatchReserveAndOverbookLineItems._get_http_options()
-            request, metadata = (
-                self._interceptor.pre_batch_reserve_and_overbook_line_items(
-                    request, metadata
-                )
-            )
-            transcoded_request, body, query_params = transcode_request(
-                http_options,
-                request,
-                required_fields_default_values=getattr(
-                    _BaseLineItemServiceRestTransport._BaseBatchReserveAndOverbookLineItems,
-                    "_BaseBatchReserveAndOverbookLineItems__REQUIRED_FIELDS_DEFAULT_VALUES",
-                    None,
-                ),
-                rest_numeric_enums=True,
-            )
-
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                request_url = "{host}{uri}".format(
-                    host=self._host, uri=transcoded_request["uri"]
-                )
-                method = transcoded_request["method"]
-                try:
-                    request_payload = type(request).to_json(request)
-                except:
-                    request_payload = None
-                http_request = {
-                    "payload": request_payload,
-                    "requestMethod": method,
-                    "requestUrl": request_url,
-                    "headers": dict(metadata),
-                }
-                _LOGGER.debug(
-                    f"Sending request for google.ads.admanager_v1.LineItemServiceClient.BatchReserveAndOverbookLineItems",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.LineItemService",
-                        "rpcName": "BatchReserveAndOverbookLineItems",
-                        "httpRequest": http_request,
-                        "metadata": http_request["headers"],
-                    },
-                )
-
-            # Send the request
-            response = LineItemServiceRestTransport._BatchReserveAndOverbookLineItems._get_response(
-                self._host,
-                metadata,
-                query_params,
-                self._session,
-                timeout,
-                transcoded_request,
-                body,
-            )
-
-            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
-            # subclass.
-            if response.status_code >= 400:
-                raise core_exceptions.from_http_response(response)
-
-            # Return the response
-            resp = line_item_service.BatchReserveAndOverbookLineItemsResponse()
-            pb_resp = line_item_service.BatchReserveAndOverbookLineItemsResponse.pb(
-                resp
-            )
-
-            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
-            resp = self._interceptor.post_batch_reserve_and_overbook_line_items(resp)
-            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
-            resp, _ = (
-                self._interceptor.post_batch_reserve_and_overbook_line_items_with_metadata(
-                    resp, response_metadata
-                )
-            )
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                try:
-                    response_payload = line_item_service.BatchReserveAndOverbookLineItemsResponse.to_json(
-                        response
-                    )
-                except:
-                    response_payload = None
-                http_response = {
-                    "payload": response_payload,
-                    "headers": dict(response.headers),
-                    "status": response.status_code,
-                }
-                _LOGGER.debug(
-                    "Received response for google.ads.admanager_v1.LineItemServiceClient.batch_reserve_and_overbook_line_items",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.LineItemService",
-                        "rpcName": "BatchReserveAndOverbookLineItems",
-                        "metadata": http_response["headers"],
-                        "httpResponse": http_response,
-                    },
-                )
-            return resp
-
     class _BatchReserveLineItems(
         _BaseLineItemServiceRestTransport._BaseBatchReserveLineItems,
         LineItemServiceRestStub,
@@ -2307,164 +2027,6 @@ class LineItemServiceRestTransport(_BaseLineItemServiceRestTransport):
                     extra={
                         "serviceName": "google.ads.admanager.v1.LineItemService",
                         "rpcName": "BatchReserveLineItems",
-                        "metadata": http_response["headers"],
-                        "httpResponse": http_response,
-                    },
-                )
-            return resp
-
-    class _BatchResumeAndOverbookLineItems(
-        _BaseLineItemServiceRestTransport._BaseBatchResumeAndOverbookLineItems,
-        LineItemServiceRestStub,
-    ):
-        def __hash__(self):
-            return hash("LineItemServiceRestTransport.BatchResumeAndOverbookLineItems")
-
-        @staticmethod
-        def _get_response(
-            host,
-            metadata,
-            query_params,
-            session,
-            timeout,
-            transcoded_request,
-            body=None,
-        ):
-            uri = transcoded_request["uri"]
-            method = transcoded_request["method"]
-            headers = dict(metadata)
-            headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
-                headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
-
-        def __call__(
-            self,
-            request: line_item_service.BatchResumeAndOverbookLineItemsRequest,
-            *,
-            retry: OptionalRetry = gapic_v1.method.DEFAULT,
-            timeout: Optional[float] = None,
-            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-        ) -> line_item_service.BatchResumeAndOverbookLineItemsResponse:
-            r"""Call the batch resume and overbook
-            line items method over HTTP.
-
-                Args:
-                    request (~.line_item_service.BatchResumeAndOverbookLineItemsRequest):
-                        The request object. Request object for ``BatchResumeAndOverbookLineItems``
-                    method.
-                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                        should be retried.
-                    timeout (float): The timeout for this request.
-                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                        sent along with the request as metadata. Normally, each value must be of type `str`,
-                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                        be of type `bytes`.
-
-                Returns:
-                    ~.line_item_service.BatchResumeAndOverbookLineItemsResponse:
-                        Response object for ``BatchResumeAndOverbookLineItems``
-                    method.
-
-            """
-
-            http_options = _BaseLineItemServiceRestTransport._BaseBatchResumeAndOverbookLineItems._get_http_options()
-            request, metadata = (
-                self._interceptor.pre_batch_resume_and_overbook_line_items(
-                    request, metadata
-                )
-            )
-            transcoded_request, body, query_params = transcode_request(
-                http_options,
-                request,
-                required_fields_default_values=getattr(
-                    _BaseLineItemServiceRestTransport._BaseBatchResumeAndOverbookLineItems,
-                    "_BaseBatchResumeAndOverbookLineItems__REQUIRED_FIELDS_DEFAULT_VALUES",
-                    None,
-                ),
-                rest_numeric_enums=True,
-            )
-
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                request_url = "{host}{uri}".format(
-                    host=self._host, uri=transcoded_request["uri"]
-                )
-                method = transcoded_request["method"]
-                try:
-                    request_payload = type(request).to_json(request)
-                except:
-                    request_payload = None
-                http_request = {
-                    "payload": request_payload,
-                    "requestMethod": method,
-                    "requestUrl": request_url,
-                    "headers": dict(metadata),
-                }
-                _LOGGER.debug(
-                    f"Sending request for google.ads.admanager_v1.LineItemServiceClient.BatchResumeAndOverbookLineItems",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.LineItemService",
-                        "rpcName": "BatchResumeAndOverbookLineItems",
-                        "httpRequest": http_request,
-                        "metadata": http_request["headers"],
-                    },
-                )
-
-            # Send the request
-            response = LineItemServiceRestTransport._BatchResumeAndOverbookLineItems._get_response(
-                self._host,
-                metadata,
-                query_params,
-                self._session,
-                timeout,
-                transcoded_request,
-                body,
-            )
-
-            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
-            # subclass.
-            if response.status_code >= 400:
-                raise core_exceptions.from_http_response(response)
-
-            # Return the response
-            resp = line_item_service.BatchResumeAndOverbookLineItemsResponse()
-            pb_resp = line_item_service.BatchResumeAndOverbookLineItemsResponse.pb(resp)
-
-            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
-            resp = self._interceptor.post_batch_resume_and_overbook_line_items(resp)
-            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
-            resp, _ = (
-                self._interceptor.post_batch_resume_and_overbook_line_items_with_metadata(
-                    resp, response_metadata
-                )
-            )
-            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
-                logging.DEBUG
-            ):  # pragma: NO COVER
-                try:
-                    response_payload = line_item_service.BatchResumeAndOverbookLineItemsResponse.to_json(
-                        response
-                    )
-                except:
-                    response_payload = None
-                http_response = {
-                    "payload": response_payload,
-                    "headers": dict(response.headers),
-                    "status": response.status_code,
-                }
-                _LOGGER.debug(
-                    "Received response for google.ads.admanager_v1.LineItemServiceClient.batch_resume_and_overbook_line_items",
-                    extra={
-                        "serviceName": "google.ads.admanager.v1.LineItemService",
-                        "rpcName": "BatchResumeAndOverbookLineItems",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -3592,19 +3154,6 @@ class LineItemServiceRestTransport(_BaseLineItemServiceRestTransport):
         return self._BatchReleaseLineItems(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
-    def batch_reserve_and_overbook_line_items(
-        self,
-    ) -> Callable[
-        [line_item_service.BatchReserveAndOverbookLineItemsRequest],
-        line_item_service.BatchReserveAndOverbookLineItemsResponse,
-    ]:
-        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
-        # In C++ this would require a dynamic_cast
-        return self._BatchReserveAndOverbookLineItems(
-            self._session, self._host, self._interceptor
-        )  # type: ignore
-
-    @property
     def batch_reserve_line_items(
         self,
     ) -> Callable[
@@ -3614,19 +3163,6 @@ class LineItemServiceRestTransport(_BaseLineItemServiceRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchReserveLineItems(self._session, self._host, self._interceptor)  # type: ignore
-
-    @property
-    def batch_resume_and_overbook_line_items(
-        self,
-    ) -> Callable[
-        [line_item_service.BatchResumeAndOverbookLineItemsRequest],
-        line_item_service.BatchResumeAndOverbookLineItemsResponse,
-    ]:
-        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
-        # In C++ this would require a dynamic_cast
-        return self._BatchResumeAndOverbookLineItems(
-            self._session, self._host, self._interceptor
-        )  # type: ignore
 
     @property
     def batch_resume_line_items(

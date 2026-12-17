@@ -85,12 +85,14 @@ class AbstractSessionPool(object):
     :param database_role: (Optional) user-assigned database_role for the session."""
 
     _database = None
+    _explicit_database_role = None
 
     def __init__(self, labels=None, database_role=None):
         if labels is None:
             labels = {}
         self._labels = labels
         self._database_role = database_role
+        self._explicit_database_role = database_role
 
     @property
     def _resource_info(self):
