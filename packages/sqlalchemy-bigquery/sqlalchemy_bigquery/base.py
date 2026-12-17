@@ -1301,9 +1301,7 @@ class BQClassTaggedStr(sqlalchemy.sql.type_api.TypeEngine):
 
     @staticmethod
     def process_literal_as_class_tagged_str(value):
-        return (
-            f"{value.__class__.__name__.upper()} {process_string_literal(str(value))}"
-        )
+        return f"{value.__class__.__name__.upper()} {repr(str(value))}"
 
     def literal_processor(self, dialect):
         return self.process_literal_as_class_tagged_str

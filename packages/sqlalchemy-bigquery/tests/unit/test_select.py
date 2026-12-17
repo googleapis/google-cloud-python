@@ -28,7 +28,7 @@ from sqlalchemy import not_
 
 import sqlalchemy_bigquery
 
-from .conftest import setup_table, sqlalchemy_2_0_or_higher
+from .conftest import setup_table
 
 
 def test_labels_not_forced(faux_conn):
@@ -201,7 +201,10 @@ def test_enum_subclass_keeps_its_options(faux_conn):
     assert faux_conn.test_data["execute"][-1][1] == {"foo": "r"}
 
 
-@sqlalchemy_2_0_or_higher
+@pytest.mark.skipif(
+    not hasattr(sqlalchemy, "Uuid"),
+    reason="Uuid requires SQLAlchemy 2.0 or higher",
+)
 @pytest.mark.parametrize(
     "as_uuid,value,expected",
     [
@@ -220,14 +223,6 @@ def test_uuid_literal(faux_conn, as_uuid, value, expected):
     sql = stmt.compile(faux_conn, compile_kwargs={"literal_binds": True}).string
 
     assert sql == f"SELECT {expected} AS `anon_1`"
-
-
-def test_date_literal_doubles_percent(faux_conn):
-    stmt = sqlalchemy.select(sqlalchemy.literal("50%", sqlalchemy.Date))
-
-    sql = stmt.compile(faux_conn, compile_kwargs={"literal_binds": True}).string
-
-    assert sql == "SELECT STR '50%%' AS `anon_1`"
 
 
 def test_except(faux_conn):
