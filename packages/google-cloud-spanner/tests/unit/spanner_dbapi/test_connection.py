@@ -83,6 +83,9 @@ class TestConnection(unittest.TestCase):
     )
 
     def setUp(self):
+        from google.cloud.spanner_dbapi import close_client_cache
+
+        self.addCleanup(close_client_cache)
         self._under_test = self._make_connection()
 
     def _get_client_info(self):
@@ -610,30 +613,53 @@ class TestConnection(unittest.TestCase):
         )
 
         self.assertFalse(connection.is_closed)
+        self.assertFalse(connection._own_pool)
 
-        connection.close()
+        with mock.patch.object(
+            connection.database._sessions_manager._pool, "clear"
+        ) as mock_pool_clear:
+            connection.close()
+        mock_pool_clear.assert_not_called()
 
         self.assertTrue(connection.is_closed)
 
-        with self.assertRaises(InterfaceError):
+        with self.assertRaisesRegex(InterfaceError, "Connection is already closed"):
             connection.cursor()
 
+        # Closing an already-closed connection is a no-op.
+        connection.close()
+
+        transaction_connection = connect(
+            "test-instance",
+            "test-database",
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": "none"},
+        )
         mock_transaction = mock.MagicMock()
-        connection._transaction = mock_transaction
-        connection._spanner_transaction_started = True
+        transaction_connection._transaction = mock_transaction
+        transaction_connection._spanner_transaction_started = True
 
         mock_rollback = mock.MagicMock()
         mock_transaction.rollback = mock_rollback
 
-        connection.close()
+        transaction_connection.close()
 
         mock_rollback.assert_called_once_with()
+        self.assertTrue(transaction_connection.is_closed)
 
-        connection._transaction = mock.MagicMock()
-        connection._own_pool = False
-        connection.close()
-
-        self.assertTrue(connection.is_closed)
+        uncached_connection = connect(
+            "test-instance",
+            "test-database",
+            client=self._under_test.spanner_client,
+        )
+        self.assertTrue(uncached_connection._own_pool)
+        with mock.patch.object(
+            uncached_connection.database._sessions_manager._pool, "clear"
+        ) as mock_uncached_clear:
+            uncached_connection.close()
+        mock_uncached_clear.assert_called_once_with()
+        self.assertTrue(uncached_connection.is_closed)
 
     @mock.patch.object(warnings, "warn")
     def test_commit_with_spanner_transaction_not_started(self, mock_warn):

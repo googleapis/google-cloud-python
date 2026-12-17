@@ -28,6 +28,7 @@ from google.ads.admanager_v1.types import (
     forecasting_enums,
     goal_enums,
     line_item_messages,
+    proposal_line_item_messages,
 )
 from google.ads.admanager_v1.types import targeting as gaa_targeting
 
@@ -303,7 +304,8 @@ class DeliveryForecastOptions(proto.Message):
 
 
 class DeliveryForecastResult(proto.Message):
-    r"""The forecast of delivery for a list of [ProposalLineItem][] or
+    r"""The forecast of delivery for a list of
+    [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem] or
     [LineItem][google.ads.admanager.v1.LineItem] objects to be reserved
     at the same time.
 
@@ -727,7 +729,8 @@ class GrpDemographicBreakdown(proto.Message):
 
 
 class LineItemDeliveryForecast(proto.Message):
-    r"""The forecasted delivery of a [ProposalLineItem][] or
+    r"""The forecasted delivery of a
+    [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem] or
     [LineItem][google.ads.admanager.v1.LineItem].
 
 
@@ -865,15 +868,25 @@ class ExistingLineItemList(proto.Message):
 
 class ForecastingLineItem(proto.Message):
     r"""A [LineItem][google.ads.admanager.v1.LineItem] or
-    [ProposalLineItem][] to be forecasted along with an optional
-    override advertiser.
+    [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem] to be
+    forecasted along with an optional override advertiser.
 
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
 
     .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
     Attributes:
         line_item (google.ads.admanager_v1.types.LineItem):
             Optional. The [LineItem][google.ads.admanager.v1.LineItem]
+            to be forecasted.
+
+            This field is a member of `oneof`_ ``line_item_entry``.
+        proposal_line_item (google.ads.admanager_v1.types.ProposalLineItem):
+            Optional. The
+            [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem]
             to be forecasted.
 
             This field is a member of `oneof`_ ``line_item_entry``.
@@ -889,6 +902,12 @@ class ForecastingLineItem(proto.Message):
         number=1,
         oneof="line_item_entry",
         message=line_item_messages.LineItem,
+    )
+    proposal_line_item: proposal_line_item_messages.ProposalLineItem = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="line_item_entry",
+        message=proposal_line_item_messages.ProposalLineItem,
     )
     advertiser: str = proto.Field(
         proto.STRING,

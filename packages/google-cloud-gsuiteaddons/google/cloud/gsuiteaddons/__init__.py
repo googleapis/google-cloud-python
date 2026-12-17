@@ -26,6 +26,7 @@ from google.cloud.gsuiteaddons_v1.services.g_suite_add_ons.client import (
 )
 from google.cloud.gsuiteaddons_v1.types.gsuiteaddons import (
     AddOns,
+    AgenticConfig,
     AppCommand,
     AppsScriptEndpointConfig,
     AppsScriptPerEventEndpointConfig,
@@ -58,6 +59,7 @@ __all__ = (
     "GSuiteAddOnsClient",
     "GSuiteAddOnsAsyncClient",
     "AddOns",
+    "AgenticConfig",
     "AppCommand",
     "AppsScriptEndpointConfig",
     "AppsScriptPerEventEndpointConfig",

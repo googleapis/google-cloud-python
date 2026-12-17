@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/pandas-gbq/#history
 
+## [0.35.8](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.7...pandas-gbq-v0.35.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** check jupyter plugin via importlib.metadata ([#19540](https://github.com/googleapis/google-cloud-python/issues/19540)) ([74a4555](https://github.com/googleapis/google-cloud-python/commit/74a45551a9d8092c22261d14d16678ea167fa9e7))
+* **pandas-gbq:** harden parse_table_id validation ([#19560](https://github.com/googleapis/google-cloud-python/issues/19560)) ([861ba28](https://github.com/googleapis/google-cloud-python/commit/861ba28d64dab721f616242e829191c38f179b02))
+* **pandas-gbq:** increase minimum version of pyarrow to 14.0.1 ([#19562](https://github.com/googleapis/google-cloud-python/issues/19562)) ([2f6042d](https://github.com/googleapis/google-cloud-python/commit/2f6042d1c4555a95592546ce0f71c9c6ff8c30c3))
+* **pandas-gbq:** preserve useLegacySql when merging configuration ([#19564](https://github.com/googleapis/google-cloud-python/issues/19564)) ([f5383f6](https://github.com/googleapis/google-cloud-python/commit/f5383f6ce73b72628040bf20f7916fbb074b9b04))
+* **pandas-gbq:** reuse the provided bigquery_client instead of building new clients ([#19153](https://github.com/googleapis/google-cloud-python/issues/19153)) ([cfd5aa1](https://github.com/googleapis/google-cloud-python/commit/cfd5aa10f71019f954efb25f44a7e668e491ac77))
+* **pandas-gbq:** validate target_mb and replace assert in biglake met… ([#19559](https://github.com/googleapis/google-cloud-python/issues/19559)) ([e1c9e50](https://github.com/googleapis/google-cloud-python/commit/e1c9e506b9cd29a822abb7ba47499db71fe1cc8d))
+
 ## [0.35.7](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.6...pandas-gbq-v0.35.7) (2026-12-14)
 
 

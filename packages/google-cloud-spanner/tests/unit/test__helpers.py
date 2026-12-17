@@ -14,6 +14,7 @@
 
 
 import datetime
+import threading
 import unittest
 import uuid
 from datetime import timezone
@@ -3555,6 +3556,37 @@ class TestRequestIdHelpers(unittest.TestCase):
         self.assertEqual(db._req_id_prefix, expected)
         self.assertEqual(db.__dict__["_req_id_prefix"], expected)
 
+    def test_cached_prefix_descriptor_respects_spanner_api_init(self):
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+            _CachedPrefixDescriptor,
+        )
+
+        class DummyDB:
+            _nth_client_id = 5
+            _channel_id = 0
+            _spanner_api = None
+            _req_id_prefix = _CachedPrefixDescriptor()
+
+        # Before spanner_api initializes, channel_id == 0 is not cached.
+        db = DummyDB()
+        expected_zero = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.0."
+        self.assertEqual(db._req_id_prefix, expected_zero)
+        self.assertNotIn("_req_id_prefix", db.__dict__)
+
+        # Once spanner_api initializes (e.g., Omni/emulator), channel_id == 0 is cached.
+        db._spanner_api = object()
+        self.assertEqual(db._req_id_prefix, expected_zero)
+        self.assertEqual(db.__dict__["_req_id_prefix"], expected_zero)
+
+        # Non-zero channel_id caches even before _spanner_api is published.
+        mid_init_db = DummyDB()
+        mid_init_db._channel_id = 7
+        expected_seven = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.7."
+        self.assertEqual(mid_init_db._req_id_prefix, expected_seven)
+        self.assertEqual(mid_init_db.__dict__["_req_id_prefix"], expected_seven)
+
 
 class _StubRpcError(grpc.RpcError):
     def __init__(self, status):
@@ -3965,3 +3997,171 @@ class TestRetryDelayHelpers:
                 )
 
         sleep_mock.assert_not_called()
+
+
+class Test_lazy_property(unittest.TestCase):
+    def _make_holder_class(self):
+        from google.cloud.spanner_v1._helpers import _lazy_property
+
+        class _Holder:
+            def __init__(self, *, fail_once=False, started=None, release=None):
+                self._value = None
+                self._fail_once = fail_once
+                self._started = started
+                self._release = release
+                self.attempts = 0
+
+            @_lazy_property("_value")
+            def value(self):
+                """Lazily created value."""
+                self.attempts += 1
+                if self._started is not None:
+                    self._started.set()
+                if self._release is not None:
+                    assert self._release.wait(timeout=5.0)
+                if self._fail_once and self.attempts == 1:
+                    raise RuntimeError("transient init failure")
+                return object()
+
+        return _Holder
+
+    def test_descriptor_metadata_and_read_only(self):
+        from google.cloud.spanner_v1._helpers import _ThreadSafeLazyProperty
+
+        holder_class = self._make_holder_class()
+        self.assertIsInstance(holder_class.value, property)
+        self.assertIsInstance(holder_class.value, _ThreadSafeLazyProperty)
+        self.assertEqual(holder_class.value.__doc__, "Lazily created value.")
+
+        holder = holder_class()
+        with self.assertRaisesRegex(AttributeError, r"set|setter"):
+            holder.value = object()
+        with self.assertRaisesRegex(AttributeError, r"delete|deleter"):
+            del holder.value
+
+    def test_prepopulated_reset_and_falsy_values(self):
+        from google.cloud.spanner_v1._helpers import _lazy_property
+
+        holder_class = self._make_holder_class()
+        holder = holder_class()
+        preset = object()
+        holder._value = preset
+        self.assertIs(holder.value, preset)
+        self.assertEqual(holder.attempts, 0)
+        self.assertNotIn("_value_lock", holder.__dict__)
+
+        # Resetting backing attribute to None triggers re-initialization.
+        holder._value = None
+        reinitialized = holder.value
+        self.assertIsNot(reinitialized, preset)
+        self.assertEqual(holder.attempts, 1)
+        self.assertIs(holder.value, reinitialized)
+
+        # Falsy non-None return values are cached without re-invoking fget.
+        for falsy_value in (0, "", False, []):
+            calls = []
+
+            class _FalsyHolder:
+                _cached = None
+
+                @_lazy_property("_cached")
+                def cached(self):
+                    calls.append(1)
+                    return falsy_value
+
+            falsy_holder = _FalsyHolder()
+            self.assertEqual(falsy_holder.cached, falsy_value)
+            self.assertEqual(falsy_holder.cached, falsy_value)
+            self.assertEqual(len(calls), 1)
+
+    def test_concurrent_cold_start_setdefault_and_isolation(self):
+        from tests._concurrency import run_concurrent_threads, start_worker
+
+        holder_class = self._make_holder_class()
+
+        # Multiple threads contend on a brand-new holder without pre-seeding
+        # _value_lock, exercising concurrent dict.setdefault lock creation.
+        cold_holder = holder_class()
+        values = run_concurrent_threads(4, lambda _index: cold_holder.value)
+        self.assertEqual(cold_holder.attempts, 1)
+        self.assertIn("_value_lock", cold_holder.__dict__)
+        self.assertTrue(all(value is values[0] for value in values))
+
+        # A blocked holder does not prevent a distinct instance from initializing.
+        started, release = threading.Event(), threading.Event()
+        blocked_holder = holder_class(started=started, release=release)
+        blocked_thread, blocked_outcome = start_worker(lambda: blocked_holder.value)
+        self.assertTrue(started.wait(timeout=5.0))
+
+        isolated_holder = holder_class()
+        isolated_value = isolated_holder.value
+        self.assertEqual(isolated_holder.attempts, 1)
+        self.assertIs(isolated_holder.value, isolated_value)
+
+        release.set()
+        blocked_thread.join(timeout=5.0)
+        self.assertFalse(blocked_thread.is_alive())
+        self.assertNotIn("error", blocked_outcome)
+        self.assertIs(blocked_holder.value, blocked_outcome["value"])
+        self.assertIsNot(blocked_holder.value, isolated_value)
+
+    def test_waiter_reuses_published_value_under_lock(self):
+        from tests._concurrency import SignalingLock, start_worker
+
+        holder_class = self._make_holder_class()
+        started, release, waiter_entering = (
+            threading.Event(),
+            threading.Event(),
+            threading.Event(),
+        )
+        holder = holder_class(started=started, release=release)
+        signaling_lock = SignalingLock(waiter_entering)
+        holder._value_lock = signaling_lock
+
+        first_thread, first_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(started.wait(timeout=5.0))
+        second_thread, second_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(waiter_entering.wait(timeout=5.0))
+
+        release.set()
+        for thread in (first_thread, second_thread):
+            thread.join(timeout=5.0)
+            self.assertFalse(thread.is_alive())
+
+        self.assertNotIn("error", first_outcome)
+        self.assertNotIn("error", second_outcome)
+        self.assertIs(first_outcome["value"], second_outcome["value"])
+        self.assertIs(holder.value, first_outcome["value"])
+        self.assertEqual(signaling_lock.enter_count, 2)
+        self.assertEqual(holder.attempts, 1)
+
+    def test_waiter_recovers_after_initializer_error(self):
+        from tests._concurrency import SignalingLock, start_worker
+
+        holder_class = self._make_holder_class()
+        started, release, waiter_entering = (
+            threading.Event(),
+            threading.Event(),
+            threading.Event(),
+        )
+        holder = holder_class(fail_once=True, started=started, release=release)
+        signaling_lock = SignalingLock(waiter_entering)
+        holder._value_lock = signaling_lock
+
+        first_thread, first_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(started.wait(timeout=5.0))
+        second_thread, second_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(waiter_entering.wait(timeout=5.0))
+
+        release.set()
+        for thread in (first_thread, second_thread):
+            thread.join(timeout=5.0)
+            self.assertFalse(thread.is_alive())
+
+        self.assertIsInstance(first_outcome.get("error"), RuntimeError)
+        self.assertEqual(str(first_outcome["error"]), "transient init failure")
+        self.assertNotIn("value", first_outcome)
+        self.assertNotIn("error", second_outcome)
+        self.assertIs(holder.value, second_outcome["value"])
+        self.assertEqual(signaling_lock.enter_count, 2)
+        self.assertEqual(holder.attempts, 2)

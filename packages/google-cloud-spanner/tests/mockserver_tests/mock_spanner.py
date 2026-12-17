@@ -439,6 +439,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def CreateSession(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.__create_session(request.database, request.session)
 
     def BatchCreateSessions(self, request, context):
@@ -463,6 +464,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def GetSession(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return spanner.Session()
 
     def ListSessions(self, request, context):
@@ -691,6 +693,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def BatchWrite(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         for result in [spanner.BatchWriteResponse(), spanner.BatchWriteResponse()]:
             yield result
 

@@ -2492,6 +2492,7 @@ def test_get_slate_rest_call_success(request_type):
             display_name="display_name_value",
             status=live_stream_event_enums.SlateStatusEnum.SlateStatus.ACTIVE,
             transcode_status=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED,
+            hevc_transcode_status=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED,
             video_source_url="video_source_url_value",
         )
 
@@ -2514,6 +2515,10 @@ def test_get_slate_rest_call_success(request_type):
     assert response.status == live_stream_event_enums.SlateStatusEnum.SlateStatus.ACTIVE
     assert (
         response.transcode_status
+        == video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED
+    )
+    assert (
+        response.hevc_transcode_status
         == video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED
     )
     assert response.video_source_url == "video_source_url_value"
@@ -2756,6 +2761,7 @@ def test_create_slate_rest_call_success(request_type):
         "display_name": "display_name_value",
         "status": 1,
         "transcode_status": 1,
+        "hevc_transcode_status": 1,
         "video_source_url": "video_source_url_value",
         "update_time": {"seconds": 751, "nanos": 543},
     }
@@ -2836,6 +2842,7 @@ def test_create_slate_rest_call_success(request_type):
             display_name="display_name_value",
             status=live_stream_event_enums.SlateStatusEnum.SlateStatus.ACTIVE,
             transcode_status=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED,
+            hevc_transcode_status=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED,
             video_source_url="video_source_url_value",
         )
 
@@ -2858,6 +2865,10 @@ def test_create_slate_rest_call_success(request_type):
     assert response.status == live_stream_event_enums.SlateStatusEnum.SlateStatus.ACTIVE
     assert (
         response.transcode_status
+        == video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED
+    )
+    assert (
+        response.hevc_transcode_status
         == video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED
     )
     assert response.video_source_url == "video_source_url_value"
@@ -3103,6 +3114,7 @@ def test_update_slate_rest_call_success(request_type):
         "display_name": "display_name_value",
         "status": 1,
         "transcode_status": 1,
+        "hevc_transcode_status": 1,
         "video_source_url": "video_source_url_value",
         "update_time": {"seconds": 751, "nanos": 543},
     }
@@ -3183,6 +3195,7 @@ def test_update_slate_rest_call_success(request_type):
             display_name="display_name_value",
             status=live_stream_event_enums.SlateStatusEnum.SlateStatus.ACTIVE,
             transcode_status=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED,
+            hevc_transcode_status=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED,
             video_source_url="video_source_url_value",
         )
 
@@ -3205,6 +3218,10 @@ def test_update_slate_rest_call_success(request_type):
     assert response.status == live_stream_event_enums.SlateStatusEnum.SlateStatus.ACTIVE
     assert (
         response.transcode_status
+        == video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED
+    )
+    assert (
+        response.hevc_transcode_status
         == video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus.COMPLETED
     )
     assert response.video_source_url == "video_source_url_value"
