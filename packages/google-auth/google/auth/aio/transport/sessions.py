@@ -317,6 +317,27 @@ class AsyncAuthorizedSession:
         self._refresh_lock: Optional[asyncio.Lock] = None
         self._refresh_counter = 0
 
+    def _raise_if_mtls_disabled(self, use_client_cert):
+        """Raises if client certificates are disabled on an mTLS session.
+
+        Args:
+            use_client_cert (bool): Whether client certificates are enabled.
+
+        Raises:
+            google.auth.exceptions.MutualTLSChannelError: If mTLS is already
+                configured on this session and client certificates are now
+                disabled.
+        """
+        if not use_client_cert and self._is_mtls:
+            # The mTLS transport is still in use. Returning silently would
+            # leave the session sending the old client certificate, and
+            # replacing the transport while other requests may be using it is
+            # not safe.
+            raise exceptions.MutualTLSChannelError(
+                "mTLS cannot be disabled on an existing AsyncAuthorizedSession; "
+                "create a new session instead."
+            )
+
     async def configure_mtls_channel(self, client_cert_callback=None):
         """Configure the client certificate and key for SSL connection.
 
@@ -340,16 +361,22 @@ class AsyncAuthorizedSession:
 
         Raises:
             google.auth.exceptions.MutualTLSChannelError: If mutual TLS channel
-                creation failed for any reason.
+                creation failed for any reason, or if mutual TLS was previously
+                configured on this session and client certificates have since
+                been disabled. The existing session state remains unmodified
+                if client certificates have been disabled.
         """
         if self._mtls_init_task is None:
-            self._client_cert_callback = client_cert_callback
 
             async def _do_configure():
                 # Run the blocking check in an executor
                 use_client_cert = await mtls._run_in_executor(
                     google.auth.transport._mtls_helper.check_use_client_cert
                 )
+                # Check before storing the callback so that the session is
+                # left unmodified if this raises.
+                self._raise_if_mtls_disabled(use_client_cert)
+                self._client_cert_callback = client_cert_callback
                 if not use_client_cert:
                     return
 
@@ -408,6 +435,15 @@ class AsyncAuthorizedSession:
                     raise new_exc from caught_exc
 
             self._mtls_init_task = asyncio.create_task(_do_configure())
+        else:
+            # The existing task is reused below without running the full check
+            # again. Callers may call this method before every request, so
+            # only check the environment variables here, which needs no disk
+            # I/O.
+            self._raise_if_mtls_disabled(
+                google.auth.transport._mtls_helper._check_use_client_cert_env()
+                is not False
+            )
 
         try:
             return await self._mtls_init_task

@@ -579,11 +579,22 @@ class AuthorizedSession(requests.Session):
 
         Raises:
             google.auth.exceptions.MutualTLSChannelError: If mutual TLS channel
-                creation failed for any reason. The existing session state (such
-                as adapter mounts) remains unmodified if this error is raised.
+                creation failed for any reason, or if mutual TLS was previously
+                configured on this session and client certificates have since
+                been disabled. The existing session state (such as adapter
+                mounts) remains unmodified if this error is raised.
         """
         use_client_cert = google.auth.transport._mtls_helper.check_use_client_cert()
         if not use_client_cert:
+            if self._is_mtls:
+                # The mTLS adapters are still mounted. Returning silently would
+                # leave the session sending the old client certificate, and
+                # unmounting the adapters while other threads may be using
+                # them is not safe.
+                raise exceptions.MutualTLSChannelError(
+                    "mTLS cannot be disabled on an existing AuthorizedSession; "
+                    "create a new session instead."
+                )
             return
 
         try:

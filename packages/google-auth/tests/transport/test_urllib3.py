@@ -903,6 +903,75 @@ class TestAuthorizedHttp(object):
         assert not authed_http._is_mtls
         assert isinstance(authed_http.http, urllib3.PoolManager)
 
+    @mock.patch("google.auth.transport.urllib3._make_mutual_tls_http", autospec=True)
+    def test_configure_mtls_channel_subsequent_client_cert_disabled(
+        self, mock_make_mutual_tls_http
+    ):
+        callback = mock.Mock()
+        callback.return_value = (pytest.public_cert_bytes, pytest.private_key_bytes)
+
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(
+            credentials=mock.Mock()
+        )
+
+        with mock.patch.dict(
+            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+        ):
+            is_mtls = authed_http.configure_mtls_channel(callback)
+
+        assert is_mtls
+        assert authed_http._is_mtls
+        mtls_http = authed_http.http
+
+        # Client certificates are disabled after mTLS was configured.
+        with mock.patch.dict(
+            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "false"}
+        ):
+            with pytest.raises(exceptions.MutualTLSChannelError):
+                authed_http.configure_mtls_channel()
+
+        # The channel state is left unmodified.
+        assert authed_http._is_mtls
+        assert authed_http.http is mtls_http
+        assert authed_http._request.http is mtls_http
+        assert authed_http._cached_cert == pytest.public_cert_bytes
+
+    def test_cert_rotation_raises_when_client_cert_disabled(self):
+        credentials = mock.Mock(wraps=CredentialsStub())
+        http = HttpStub([ResponseStub(status=http_client.UNAUTHORIZED)])
+
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(
+            credentials, http=http
+        )
+
+        authed_http._cached_cert = CERT_MOCK_VAL
+        authed_http._is_mtls = True
+
+        with open(os.path.join(pytest.data_dir, "other_cert.pem"), "rb") as fh:
+            new_cert = fh.read()
+
+        # The certificate has been rotated, but client certificates are now
+        # disabled.
+        with mock.patch.object(
+            google.auth.transport._mtls_helper,
+            "call_client_cert_callback",
+            return_value=(new_cert, pytest.private_key_bytes),
+        ):
+            with mock.patch.dict(
+                os.environ,
+                {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "false"},
+            ):
+                with pytest.raises(exceptions.MutualTLSChannelError) as excinfo:
+                    authed_http.urlopen("GET", "http://example.mtls.googleapis.com")
+
+        assert isinstance(excinfo.value.__cause__, exceptions.MutualTLSChannelError)
+        assert not credentials.refresh.called
+
+        # The channel state is left unmodified.
+        assert authed_http._is_mtls
+        assert authed_http.http is http
+        assert authed_http._cached_cert == CERT_MOCK_VAL
+
     def test_reauth_lock_acquired_on_unauthorized(self):
         credentials = mock.Mock(spec=google.auth.credentials.Credentials)
         http_obj = google.auth.transport.urllib3.AuthorizedHttp(credentials)
