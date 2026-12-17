@@ -1212,6 +1212,9 @@ class RoutingParameter:
     path_template: str
 
     def _split_into_segments(self, path_template):
+        # AIP-4222: a single trailing "/" may be present and must be ignored.
+        if path_template.endswith("/"):
+            path_template = path_template[:-1]
         segments = path_template.split("/")
         named_segment_ids = [i for i, x in enumerate(segments) if "{" in x or "}" in x]
         # bar/{foo}/baz, bar/{foo=one/two/three}/baz.
