@@ -57,8 +57,6 @@ UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
     "3.11": [
         "bqstorage",
-        "bigframes",
-        "geopandas",
     ],
     "3.12": [
         "bqstorage",
