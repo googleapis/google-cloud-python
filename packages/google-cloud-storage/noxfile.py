@@ -31,7 +31,6 @@ if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
 ALL_PYTHON = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -39,9 +38,12 @@ ALL_PYTHON = [
     "3.15",
 ]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+LOWEST_PYTHON = ALL_PYTHON[0]
+
+DEFAULT_PYTHON_VERSION = "3.15"
 
 PREVIEW_PYTHON_VERSION = "3.15"
+
 
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -57,7 +59,7 @@ MYPY_CONFIG_FILE = next(
 
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt"
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt"
     )
 else:
     LOWER_BOUND_CONSTRAINTS_FILE = CURRENT_DIRECTORY / "constraints.txt"
@@ -108,7 +110,7 @@ nox.options.sessions = [
 nox.options.error_on_missing_interpreters = True
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Run the type checker."""
 
@@ -179,7 +181,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -189,7 +191,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -209,7 +211,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -232,7 +234,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -241,7 +243,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -511,22 +513,20 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -546,22 +546,20 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "gcp-sphinx-docfx-yaml",
+        "gcp-sphinx-docfx-yaml>=3.5.0",
         "alabaster",
         "recommonmark",
     )
@@ -702,7 +700,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

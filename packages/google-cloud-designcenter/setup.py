@@ -54,6 +54,8 @@ dependencies = [
     "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
     "proto-plus >= 1.26.1, <2.0.0",
     "protobuf >= 6.33.5, < 8.0.0",
+    "google-cloud-apphub >= 0.5.2, <1.0.0",
+    "google-cloud-config >= 0.7.2, <1.0.0",
     "grpc-google-iam-v1 >= 0.14.2, <1.0.0",
 ]
 extras = {}
@@ -86,7 +88,6 @@ setuptools.setup(
         "License :: OSI Approved :: Apache Software License",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
@@ -97,7 +98,7 @@ setuptools.setup(
     ],
     platforms="Posix; MacOS X; Windows",
     packages=packages,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     install_requires=dependencies,
     extras_require=extras,
     include_package_data=True,

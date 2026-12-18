@@ -1423,6 +1423,7 @@ class BigQueryDialect(DefaultDialect):
         self.dataset_id = None
         self.list_tables_page_size = list_tables_page_size
         self.client_options = client_options
+        self._user_supplied_client = False
 
     @classmethod
     def dbapi(cls):
@@ -1497,6 +1498,7 @@ class BigQueryDialect(DefaultDialect):
         self.dataset_id = dataset_id
         self.billing_project_id = self.billing_project_id or self.project_id
 
+        self._user_supplied_client = user_supplied_client
         if user_supplied_client:
             # The user is expected to supply a client with
             # create_engine('...', connect_args={'client': bq_client})
@@ -1516,6 +1518,14 @@ class BigQueryDialect(DefaultDialect):
         self.billing_project_id = self.billing_project_id or client.project
         client.default_query_job_config = self.create_job_config(provided_job_config)
         return ([], {"client": client})
+
+    def connect(self, *cargs: Any, **cparams: Any) -> Any:
+        if self._user_supplied_client and cparams.get("client") is None:
+            raise ValueError(
+                "user_supplied_client=True requires passing a BigQuery client "
+                "via connect_args={'client': ...}."
+            )
+        return super().connect(*cargs, **cparams)
 
     @classmethod
     def engine_created(cls, engine):
@@ -1624,6 +1634,19 @@ class BigQueryDialect(DefaultDialect):
         project_id = project_id_from_schema or project_id_from_table or client_project
         dataset_id = dataset_id_from_schema or dataset_id_from_table or self.dataset_id
 
+        if not project_id:
+            raise ValueError(
+                "Could not determine project_id for table_name: {}".format(
+                    provided_table_name
+                )
+            )
+        if not dataset_id:
+            raise ValueError(
+                "Could not determine dataset_id for table_name: {}".format(
+                    provided_table_name
+                )
+            )
+
         table_ref = TableReference.from_string(
             "{}.{}.{}".format(project_id, dataset_id, table_id)
         )
@@ -1635,8 +1658,9 @@ class BigQueryDialect(DefaultDialect):
 
         client = connection.connection._client
 
-        # table_ref = self._table_reference(schema, table_name, client.project)
-        table_ref = self._table_reference(schema, table_name, self.project_id)
+        table_ref = self._table_reference(
+            schema, table_name, self.project_id or client.project
+        )
         try:
             table = client.get_table(table_ref)
         except NotFound:
@@ -1712,13 +1736,8 @@ class BigQueryDialect(DefaultDialect):
         pass
 
     def get_view_definition(self, connection, view_name, schema=None, **kw):
-        if isinstance(connection, Engine):
-            connection = connection.connect()
-        client = connection.connection._client
-        if self.dataset_id:
-            view_name = f"{self.dataset_id}.{view_name}"
-        view = client.get_table(view_name)
-        return view.view_query
+        table = self._get_table(connection, view_name, schema)
+        return table.view_query
 
 
 _BaseTryCast = getattr(elements, "TryCast", elements.Cast)
