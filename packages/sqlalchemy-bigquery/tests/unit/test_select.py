@@ -175,7 +175,7 @@ class Color(enum.Enum):
 
 
 @pytest.mark.parametrize(
-    "type_,value,expected",
+    ("type_", "value", "expected"),
     [
         (sqlalchemy.Enum("a", "b"), r"50%\' #", r'''"50%%\\' #"'''),
         (sqlalchemy.Enum(Color), Color.RED, "'RED'"),
@@ -206,7 +206,7 @@ def test_enum_subclass_keeps_its_options(faux_conn):
     reason="Uuid requires SQLAlchemy 2.0 or higher",
 )
 @pytest.mark.parametrize(
-    "as_uuid,value,expected",
+    ("as_uuid", "value", "expected"),
     [
         (False, r"1-2%\' #", r'''"12%%\\' #"'''),
         (

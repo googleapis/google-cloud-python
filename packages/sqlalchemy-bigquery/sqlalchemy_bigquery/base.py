@@ -1449,6 +1449,7 @@ class BigQueryDialect(DefaultDialect):
         typeobj = sqlalchemy.sql.type_api.to_instance(typeobj)
         # An Enum subclass is left as it is, because converting it to BQEnum
         # would drop the methods it overrides and options such as values_callable.
+        # As a result, its literals keep SQLAlchemy's default ANSI quoting.
         if (
             isinstance(typeobj, sqlalchemy.sql.sqltypes.Enum)
             and type(typeobj) is not sqlalchemy.sql.sqltypes.Enum
