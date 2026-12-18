@@ -1189,3 +1189,80 @@ def test_download_many_to_path_toctou_post_open_mtime(
         )
         with open(good_path, "rb") as f:
             assert f.read() == expected_bytes
+
+
+def test_download_many_to_path_regular_file_dir_collision_error_types(
+    shared_bucket, file_data, blobs_to_delete
+):
+    blob_names = ["q1.csv", "reports/q1.csv", "reports/2026/q1.csv"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        # 1. Destination directory itself is a regular file (create_directories=True)
+        # -> FileExistsError (matches os.makedirs on main).
+        file_root = os.path.join(root_tmp, "notes.txt")
+        with open(file_root, "wb") as f:
+            f.write(b"NOT-A-DIR")
+
+        with pytest.raises(FileExistsError):
+            transfer_manager.download_many_to_path(
+                shared_bucket,
+                ["q1.csv"],
+                destination_directory=file_root,
+                blob_name_prefix=prefix,
+                create_directories=True,
+                worker_type=transfer_manager.THREAD,
+                deadline=DEADLINE,
+            )
+        with open(file_root, "rb") as f:
+            assert f.read() == b"NOT-A-DIR"
+
+        # 2. Immediate parent folder is a regular file (create_directories=True)
+        # -> FileExistsError (matches os.makedirs on main).
+        dest = os.path.join(root_tmp, "downloads")
+        os.makedirs(dest)
+        blocker = os.path.join(dest, "reports")
+        with open(blocker, "wb") as f:
+            f.write(b"NOT-A-DIR")
+
+        with pytest.raises(FileExistsError):
+            transfer_manager.download_many_to_path(
+                shared_bucket,
+                ["reports/q1.csv"],
+                destination_directory=dest,
+                blob_name_prefix=prefix,
+                create_directories=True,
+                worker_type=transfer_manager.THREAD,
+                deadline=DEADLINE,
+            )
+
+        # 3. Earlier intermediate folder is a regular file (create_directories=True)
+        # -> NotADirectoryError (matches os.makedirs on main).
+        with pytest.raises(NotADirectoryError):
+            transfer_manager.download_many_to_path(
+                shared_bucket,
+                ["reports/2026/q1.csv"],
+                destination_directory=dest,
+                blob_name_prefix=prefix,
+                create_directories=True,
+                worker_type=transfer_manager.THREAD,
+                deadline=DEADLINE,
+            )
+
+        # 4. create_directories=False preserves NotADirectoryError.
+        results = transfer_manager.download_many_to_path(
+            shared_bucket,
+            ["reports/q1.csv"],
+            destination_directory=dest,
+            blob_name_prefix=prefix,
+            create_directories=False,
+            raise_exception=False,
+            worker_type=transfer_manager.THREAD,
+            deadline=DEADLINE,
+        )
+        assert len(results) == 1
+        assert isinstance(results[0], NotADirectoryError)
+        with open(blocker, "rb") as f:
+            assert f.read() == b"NOT-A-DIR"
