@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -787,6 +788,45 @@ class ForecastServiceClient(metaclass=ForecastServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def proposal_path(
+        network_code: str,
+        proposal: str,
+    ) -> str:
+        """Returns a fully-qualified proposal string."""
+        return "networks/{network_code}/proposals/{proposal}".format(
+            network_code=network_code,
+            proposal=proposal,
+        )
+
+    @staticmethod
+    def parse_proposal_path(path: str) -> Dict[str, str]:
+        """Parses a proposal path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/proposals/(?P<proposal>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def proposal_line_item_path(
+        network_code: str,
+        proposal_line_item: str,
+    ) -> str:
+        """Returns a fully-qualified proposal_line_item string."""
+        return "networks/{network_code}/proposalLineItems/{proposal_line_item}".format(
+            network_code=network_code,
+            proposal_line_item=proposal_line_item,
+        )
+
+    @staticmethod
+    def parse_proposal_line_item_path(path: str) -> Dict[str, str]:
+        """Parses a proposal_line_item path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/proposalLineItems/(?P<proposal_line_item>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def taxonomy_category_path(
         network_code: str,
         taxonomy_category: str,
@@ -1171,18 +1211,36 @@ class ForecastServiceClient(metaclass=ForecastServiceClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., ForecastServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1218,7 +1276,8 @@ class ForecastServiceClient(metaclass=ForecastServiceClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> forecast_service.RunAvailabilityForecastResponse:
-        r"""Gets the availability forecast for a [ProposalLineItem][] or
+        r"""Gets the availability forecast for a
+        [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem] or
         [LineItem][google.ads.admanager.v1.LineItem]. An availability
         forecast reports the maximum number of available units that the
         line item can book, and the total number of units matching the

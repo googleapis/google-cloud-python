@@ -211,9 +211,11 @@ replacements:
       "googleapis-common-protos",
               "google-api-core",
               "google-auth",
+              "grpc-google-iam-v1",
     after: |
       "googleapis-common-protos",
               "google-api-core",
               "google-auth",
               "google-cloud-core",
+              "grpc-google-iam-v1",
     count: 2

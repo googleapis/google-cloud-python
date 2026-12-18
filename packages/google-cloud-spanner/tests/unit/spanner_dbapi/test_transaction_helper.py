@@ -18,6 +18,8 @@ import grpc
 from google.api_core.exceptions import (
     Aborted,
     InternalServerError,
+    InvalidArgument,
+    PermissionDenied,
     Unknown,
     from_grpc_error,
 )
@@ -51,7 +53,7 @@ from google.cloud.spanner_v1 import (
     Type,
     TypeCode,
 )
-from google.cloud.spanner_v1._helpers import _make_value_pb
+from google.cloud.spanner_v1._helpers import _MAX_RETRY_DELAY_SECS, _make_value_pb
 from google.cloud.spanner_v1.exceptions import wrap_with_request_id
 from google.cloud.spanner_v1.streamed import StreamedResultSet
 from tests._builders import build_connection
@@ -71,6 +73,7 @@ class TestTransactionHelper(unittest.TestCase):
     @mock.patch("google.cloud.spanner_dbapi.cursor.Cursor")
     @mock.patch("google.cloud.spanner_dbapi.connection.Connection")
     def setUp(self, mock_connection, mock_cursor):
+        mock_connection._reset_for_retry.return_value = None
         self._under_test = TransactionRetryHelper(mock_connection)
         self._mock_cursor = mock_cursor
 
@@ -1393,3 +1396,260 @@ class TestTransactionHelper(unittest.TestCase):
         self.assertEqual(attempt_2_iterator.close_count, 0)
         self.assertIs(checksum_iterator.iterator, attempt_2_iterator)
         self.assertEqual(list(checksum_iterator), [(2,)])
+
+    def test_retry_transaction_skips_sleep_when_default_retry_delay_is_zero(self):
+        with mock.patch(
+            "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+        ) as sleep_mock:
+            self._under_test.retry_transaction(
+                default_retry_delay=0.0,
+                aborted_exception=Aborted("plain abort"),
+            )
+        sleep_mock.assert_not_called()
+
+    def test_retry_transaction_caps_oversized_default_retry_delay(self):
+        with mock.patch(
+            "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+        ) as sleep_mock:
+            self._under_test.retry_transaction(
+                default_retry_delay=999.0,
+                aborted_exception=Aborted("plain abort"),
+            )
+        sleep_mock.assert_called_once_with(_MAX_RETRY_DELAY_SECS)
+
+    def test_retry_transaction_validates_default_retry_delay_upfront(self):
+        for aborted_exception in (None, Aborted("initial abort")):
+            with self.subTest(has_aborted=aborted_exception is not None):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "default_retry_delay must be a non-negative finite number",
+                ):
+                    self._under_test.retry_transaction(
+                        default_retry_delay=-1.0,
+                        aborted_exception=aborted_exception,
+                    )
+                self._under_test._connection._reset_for_retry.assert_not_called()
+                self._under_test._connection._mark_transaction_aborted.assert_not_called()
+                self._under_test._connection._rollback_uncommitted_transaction.assert_not_called()
+
+    def test_has_recorded_cursor_tracks_registered_cursors(self):
+        self._under_test._connection._client_transaction_started = True
+        self.assertFalse(self._under_test.has_recorded_cursor(self._mock_cursor))
+        self._under_test.add_execute_statement_for_retry(
+            self._mock_cursor, SQL, ARGS, None, False
+        )
+        self.assertTrue(self._under_test.has_recorded_cursor(self._mock_cursor))
+        self._under_test.reset()
+        self.assertFalse(self._under_test.has_recorded_cursor(self._mock_cursor))
+
+    def test_run_with_retry_returns_operation_result_on_success(self):
+        result = self._under_test.run_with_retry(lambda: "ok")
+        self.assertEqual(result, "ok")
+
+    def test_run_with_retry_retries_on_aborted(self):
+        aborted_error = Aborted("aborted")
+        operation = mock.Mock(side_effect=[aborted_error, "ok"])
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            result = self._under_test.run_with_retry(operation)
+
+        self.assertEqual(result, "ok")
+        retry_mock.assert_called_once_with(aborted_exception=aborted_error)
+        self.assertEqual(operation.call_count, 2)
+
+    def test_run_with_retry_reraises_aborted_in_retry_mode(self):
+        aborted_error = Aborted("aborted during replay")
+        operation = mock.Mock(side_effect=aborted_error)
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaises(Aborted) as raised:
+                self._under_test.run_with_retry(operation, in_retry_mode=True)
+
+        self.assertIs(raised.exception, aborted_error)
+        retry_mock.assert_not_called()
+
+    def test_run_with_retry_inline_begin_fallback_succeeds_on_retry(self):
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+
+        def reset_and_begin():
+            transaction._transaction_id = b"tx-1"
+
+        transaction._reset_and_begin.side_effect = reset_and_begin
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(
+            side_effect=[InvalidArgument("inline begin failed"), "ok"]
+        )
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            result = self._under_test.run_with_retry(operation)
+
+        self.assertEqual(result, "ok")
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        self.assertEqual(operation.call_count, 2)
+
+    def test_run_with_retry_inline_begin_fallback_propagates_retry_non_aborted_error(
+        self,
+    ):
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+
+        def reset_and_begin():
+            transaction._transaction_id = b"tx-1"
+
+        transaction._reset_and_begin.side_effect = reset_and_begin
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        second_error = InvalidArgument("still invalid")
+        operation = mock.Mock(
+            side_effect=[InvalidArgument("inline begin failed"), second_error]
+        )
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaisesRegex(InvalidArgument, "still invalid") as raised:
+                self._under_test.run_with_retry(operation)
+
+        self.assertIs(raised.exception, second_error)
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        self.assertEqual(operation.call_count, 2)
+
+    def test_run_with_retry_inline_begin_fallback_aborted_retries_and_resets_guard(
+        self,
+    ):
+        aborted_error = Aborted("begin aborted")
+        first_transaction = mock.Mock()
+        first_transaction._transaction_id = None
+        first_transaction._reset_and_begin.side_effect = aborted_error
+
+        second_transaction = mock.Mock()
+        second_transaction._transaction_id = None
+
+        def begin_second():
+            second_transaction._transaction_id = b"tx-2"
+
+        second_transaction._reset_and_begin.side_effect = begin_second
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = first_transaction
+
+        def retry_side_effect(*, aborted_exception=None):
+            self.assertIs(aborted_exception, aborted_error)
+            self._under_test._connection._transaction = second_transaction
+
+        def operation():
+            if self._under_test._connection._transaction._transaction_id is None:
+                raise InvalidArgument("inline begin failed")
+            return "ok"
+
+        with mock.patch.object(
+            self._under_test, "retry_transaction", side_effect=retry_side_effect
+        ) as retry_mock:
+            result = self._under_test.run_with_retry(operation)
+
+        self.assertEqual(result, "ok")
+        first_transaction._reset_and_begin.assert_called_once_with()
+        second_transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_called_once_with(aborted_exception=aborted_error)
+
+    def test_run_with_retry_inline_begin_fallback_aborted_reraises_in_retry_mode(self):
+        aborted_error = Aborted("begin aborted during replay")
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+        transaction._reset_and_begin.side_effect = aborted_error
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("inline begin failed"))
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaises(Aborted) as raised:
+                self._under_test.run_with_retry(operation, in_retry_mode=True)
+
+        self.assertIs(raised.exception, aborted_error)
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_inline_begin_fallback_non_aborted_error_propagates_once(
+        self,
+    ):
+        permission_error = PermissionDenied("begin denied")
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+        transaction._reset_and_begin.side_effect = permission_error
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("inline begin failed"))
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaises(PermissionDenied) as raised:
+                self._under_test.run_with_retry(operation)
+
+        self.assertIs(raised.exception, permission_error)
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_inline_begin_fallback_reraises_when_transaction_id_missing(
+        self,
+    ):
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("invalid SQL"))
+
+        with self.assertRaisesRegex(InvalidArgument, "invalid SQL"):
+            self._under_test.run_with_retry(operation)
+
+        transaction._reset_and_begin.assert_called_once_with()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_skips_inline_begin_fallback_when_transaction_id_present(
+        self,
+    ):
+        transaction = mock.Mock()
+        transaction._transaction_id = b"tx-1"
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("invalid SQL"))
+
+        with self.assertRaisesRegex(InvalidArgument, "invalid SQL"):
+            self._under_test.run_with_retry(operation)
+
+        transaction._reset_and_begin.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_skips_inline_begin_fallback_when_transaction_not_started(
+        self,
+    ):
+        stale_transaction = mock.Mock()
+        stale_transaction._transaction_id = None
+        self._under_test._connection._spanner_transaction_started = False
+        self._under_test._connection._transaction = stale_transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("operation failed"))
+
+        with self.assertRaisesRegex(InvalidArgument, "operation failed"):
+            self._under_test.run_with_retry(operation)
+
+        stale_transaction._reset_and_begin.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_skips_inline_begin_fallback_when_transaction_missing(self):
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = None
+
+        operation = mock.Mock(side_effect=InvalidArgument("operation failed"))
+
+        with self.assertRaisesRegex(InvalidArgument, "operation failed"):
+            self._under_test.run_with_retry(operation)
+
+        operation.assert_called_once_with()

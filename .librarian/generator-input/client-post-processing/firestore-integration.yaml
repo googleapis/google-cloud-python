@@ -92,15 +92,19 @@ replacements:
       )
       from google.cloud.firestore_v1.pipeline_source import PipelineSource
       from google.cloud.firestore_v1.pipeline_types import (
+          DocumentWindowFrame,
           FindNearestOptions,
           Ordering,
           PipelineDataType,
+          RangeWindowFrame,
           SampleOptions,
           SearchOptions,
           TimeGranularity,
           TimePart,
           TimeUnit,
           UnnestOptions,
+          WindowBound,
+          WindowSpec,
       )
       from google.cloud.firestore_v1.query import CollectionGroup, Query
       from google.cloud.firestore_v1.query_profile import (
@@ -198,6 +202,7 @@ replacements:
           "DocumentReference",
           "DocumentSnapshot",
           "DocumentTransform",
+          "DocumentWindowFrame",
           "ExistsOption",
           "ExplainOptions",
           "FieldFilter",
@@ -217,6 +222,7 @@ replacements:
           "PipelineSource",
           "PipelineStream",
           "Query",
+          "RangeWindowFrame",
           "ReadAfterWriteError",
           "SERVER_TIMESTAMP",
           "SampleOptions",
@@ -230,6 +236,8 @@ replacements:
           "types",
           "UnnestOptions",
           "Watch",
+          "WindowBound",
+          "WindowSpec",
           "WriteBatch",
           "WriteOption",
       ]
@@ -278,6 +286,7 @@ replacements:
           DocumentReference,
           DocumentSnapshot,
           DocumentTransform,
+          DocumentWindowFrame,
           ExistsOption,
           ExplainOptions,
           FieldFilter,
@@ -297,6 +306,7 @@ replacements:
           PipelineSource,
           PipelineStream,
           Query,
+          RangeWindowFrame,
           ReadAfterWriteError,
           SampleOptions,
           SearchOptions,
@@ -307,6 +317,8 @@ replacements:
           Transaction,
           UnnestOptions,
           Watch,
+          WindowBound,
+          WindowSpec,
           WriteBatch,
           WriteOption,
           async_transactional,
@@ -345,6 +357,7 @@ replacements:
           "DocumentReference",
           "DocumentSnapshot",
           "DocumentTransform",
+          "DocumentWindowFrame",
           "ExistsOption",
           "ExplainOptions",
           "FieldFilter",
@@ -364,6 +377,7 @@ replacements:
           "PipelineSource",
           "PipelineStream",
           "Query",
+          "RangeWindowFrame",
           "ReadAfterWriteError",
           "SERVER_TIMESTAMP",
           "SampleOptions",
@@ -377,6 +391,8 @@ replacements:
           "types",
           "UnnestOptions",
           "Watch",
+          "WindowBound",
+          "WindowSpec",
           "WriteBatch",
           "WriteOption",
       ]
@@ -537,7 +553,7 @@ replacements:
     before: |
       # Error if a python version is missing
       nox.options.error_on_missing_interpreters = True\n\n
-      \@nox.session\(python=ALL_PYTHON\)
+      \@nox.session\(python=DEFAULT_PYTHON_VERSION\)
       def mypy\(session\):
     after: |
       # Error if a python version is missing
@@ -591,7 +607,7 @@ replacements:
           finally:
               # Stop Emulator
               os.killpg(os.getpgid(p.pid), signal.SIGKILL)\n\n
-      @nox.session(python=ALL_PYTHON)
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def mypy(session):
     count: 1
   - paths: [
@@ -601,7 +617,6 @@ replacements:
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List\[str\] = \[\]
     after: |
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
-          "aiounittest",
           "six",
           "freezegun",
       ]
@@ -784,7 +799,7 @@ replacements:
         firestore_v1/types
     count: 1
   - paths: [
-      "packages/google-cloud-firestore/testing/constraints-3.10.txt",
+      "packages/google-cloud-firestore/testing/constraints-3.11.txt",
     ]
     before: |
       google-auth==2.14.1
@@ -825,9 +840,11 @@ replacements:
       "googleapis-common-protos",
               "google-api-core",
               "google-auth",
+              "grpc-google-iam-v1",
     after: |
       "googleapis-common-protos",
               "google-api-core",
               "google-auth",
               "google-cloud-core",
+              "grpc-google-iam-v1",
     count: 2

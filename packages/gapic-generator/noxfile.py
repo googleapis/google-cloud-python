@@ -14,7 +14,7 @@
 
 # Helpful notes for local usage:
 #   unset PYENV_VERSION
-#   pyenv local 3.14.1 3.13.10 3.12.11 3.11.4 3.10.12
+#   pyenv local 3.14.1 3.13.10 3.12.11 3.11.4
 #   PIP_INDEX_URL=https://pypi.org/simple nox
 
 from __future__ import absolute_import
@@ -23,6 +23,7 @@ import os
 import shutil
 import sys
 import tempfile
+import textwrap
 import typing
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -34,7 +35,7 @@ import nox  # type: ignore
 nox.options.error_on_missing_interpreters = True
 
 
-showcase_version = os.environ.get("SHOWCASE_VERSION", "0.44.2")
+showcase_version = os.environ.get("SHOWCASE_VERSION", "0.45.0")
 ADS_TEMPLATES = path.join(path.dirname(__file__), "gapic", "ads-templates")
 CURRENT_DIRECTORY = Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -56,8 +57,8 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
+DEFAULT_PYTHON_VERSION = "3.15"
 ALL_PYTHON = (
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -280,13 +281,6 @@ def showcase_library(
 
     # Install grpcio-tools for protoc and pypandoc-binary for bundled pandoc
     session.install("grpcio-tools", PYPANDOC_BINARY_VERSION)
-
-    # TODO(https://github.com/googleapis/gapic-generator-python/issues/2473):
-    # Warnings emitted from google-api-core starting in 2.28
-    # appear to cause issues when running protoc.
-    # The specific failure is `Plugin output is unparseable`
-    if session.python == "3.10":
-        session.install("google-api-core<2.28")
 
     # Install a client library for Showcase.
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -583,6 +577,36 @@ def showcase_pqc(
             env=env,
         )
 
+        # OpenSSL reads OPENSSL_CONF once at library initialization, so run the
+        # ML-KEM-1024 (0x0202) REST opt-in test in a separate pytest invocation.
+        with tempfile.TemporaryDirectory(prefix="pqc_openssl_") as tmp_dir:
+            openssl_conf = Path(tmp_dir) / "openssl_mlkem1024.cnf"
+            openssl_conf.write_text(
+                textwrap.dedent(
+                    """\
+                    openssl_conf = openssl_init
+
+                    [openssl_init]
+                    ssl_conf = ssl_module
+
+                    [ssl_module]
+                    system_default = tls_system_default
+
+                    [tls_system_default]
+                    Groups = MLKEM1024
+                    """
+                ),
+                encoding="utf-8",
+            )
+            opt_in_env = {**(env or {}), "OPENSSL_CONF": str(openssl_conf)}
+            session.run(
+                "py.test",
+                "--quiet",
+                "--tls",
+                "tests/system/test_pqc.py::test_pqc_rest_mlkem1024_opt_in",
+                env=opt_in_env,
+            )
+
 
 def run_showcase_unit_tests(
     session,
@@ -801,7 +825,7 @@ def snippetgen(session):
     session.run("py.test", "-vv", "tests/snippetgen")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this generator."""
 
@@ -817,7 +841,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "sphinx-rtd-theme",
     )
 
@@ -837,7 +861,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -883,13 +907,13 @@ def docfx(session):
     )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Perform typecheck analysis."""
     # Pin to click==8.1.3 to workaround https://github.com/pallets/click/issues/2558
     session.install(
         "mypy",
-        "types-protobuf<=3.19.7",
+        "types-protobuf",
         "types-PyYAML",
         "types-dataclasses",
         "click==8.1.3",
@@ -955,7 +979,7 @@ def lint_setup_py(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def blacken(session):
     """Run ruff format.
 

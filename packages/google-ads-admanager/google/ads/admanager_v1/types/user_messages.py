@@ -19,6 +19,8 @@ from typing import MutableMapping, MutableSequence
 
 import proto  # type: ignore
 
+from google.ads.admanager_v1.types import team_enums
+
 __protobuf__ = proto.module(
     package="google.ads.admanager.v1",
     manifest={
@@ -36,10 +38,6 @@ class User(proto.Message):
         name (str):
             Identifier. The resource name of the User. Format:
             ``networks/{network_code}/users/{user_id}``
-        user_id (int):
-            Output only. Deprecated: ``User`` ID.
-
-            This field is a member of `oneof`_ ``_user_id``.
         display_name (str):
             Required. The name of the User. It has a
             maximum length of 128 characters.
@@ -84,16 +82,47 @@ class User(proto.Message):
             times returned in API responses.
 
             This field is a member of `oneof`_ ``_orders_ui_local_time_zone``.
+        team_associations (MutableSequence[google.ads.admanager_v1.types.User.TeamAssociation]):
+            Optional. The teams that the User is
+            associated with.
     """
+
+    class TeamAssociation(proto.Message):
+        r"""Represents a User's association with a Team.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            team (str):
+                Required. The resource name of the Team that the User is
+                associated with. Format:
+                "networks/{network_code}/teams/{team}".
+
+                This field is a member of `oneof`_ ``_team``.
+            overridden_team_access_type (google.ads.admanager_v1.types.TeamAccessTypeEnum.TeamAccessType):
+                Optional. The overridden team access type for
+                the User.
+
+                This field is a member of `oneof`_ ``_overridden_team_access_type``.
+        """
+
+        team: str = proto.Field(
+            proto.STRING,
+            number=1,
+            optional=True,
+        )
+        overridden_team_access_type: team_enums.TeamAccessTypeEnum.TeamAccessType = (
+            proto.Field(
+                proto.ENUM,
+                number=2,
+                optional=True,
+                enum=team_enums.TeamAccessTypeEnum.TeamAccessType,
+            )
+        )
 
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    user_id: int = proto.Field(
-        proto.INT64,
-        number=10,
-        optional=True,
     )
     display_name: str = proto.Field(
         proto.STRING,
@@ -129,6 +158,11 @@ class User(proto.Message):
         proto.STRING,
         number=9,
         optional=True,
+    )
+    team_associations: MutableSequence[TeamAssociation] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=30,
+        message=TeamAssociation,
     )
 
 

@@ -1,6 +1,8 @@
+import asyncio
 import datetime
 import threading
 from datetime import timezone
+from types import SimpleNamespace
 
 import google.api_core.gapic_v1.method
 import grpc
@@ -27,11 +29,13 @@ from google.cloud.spanner_v1 import (
 )
 from google.cloud.spanner_v1 import Session as SessionRequestProto
 from google.cloud.spanner_v1 import Transaction as TransactionPB
+from google.cloud.spanner_v1._async import _helpers as async_helpers
 from google.cloud.spanner_v1._async.batch import Batch
 from google.cloud.spanner_v1._async.database import Database
 from google.cloud.spanner_v1._async.snapshot import Snapshot
 from google.cloud.spanner_v1._async.transaction import Transaction
 from google.cloud.spanner_v1._helpers import (
+    _MAX_RETRY_DELAY_SECS,
     AtomicCounter,
     _delay_until_retry,
     _metadata_with_request_id,
@@ -1387,6 +1391,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1438,6 +1444,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1489,6 +1497,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.5.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1541,6 +1551,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -1557,6 +1569,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1608,6 +1622,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         api.commit.assert_called_once_with(
@@ -1624,6 +1640,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1677,6 +1695,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -1693,6 +1713,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1714,6 +1736,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -1725,6 +1749,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1794,6 +1820,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -1810,6 +1838,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1831,6 +1861,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -1842,6 +1874,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1908,6 +1942,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -1924,6 +1960,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2000,6 +2038,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2016,6 +2056,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2037,34 +2079,37 @@ class TestSession(OpenTelemetryBase):
             txn.insert(TABLE_NAME, COLUMNS, VALUES)
 
         main_thread = threading.current_thread()
-        _results = [1] * 100
+        current_time = 1.0
 
-        # retry several times to check backoff
-        def _time():
-            if threading.current_thread() is main_thread:
-                return _results.pop(0)
-            return 1.0
+        def fake_time():
+            return current_time if threading.current_thread() is main_thread else 1.0
+
+        async def fake_sleep(seconds):
+            nonlocal current_time
+            current_time += seconds
 
         with (
-            mock.patch("google.cloud.spanner_v1._async._helpers.time.time", _time),
+            mock.patch("google.cloud.spanner_v1._async._helpers.time.time", fake_time),
             mock.patch(
                 "google.cloud.spanner_v1._helpers.random.random", return_value=0
             ),
             mock.patch(
                 "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
-                new_callable=mock.AsyncMock,
+                side_effect=fake_sleep,
             ) as sleep_mock,
         ):
             # Exception has request_id attribute added
             with pytest.raises(Aborted) as context:
-                await session.run_in_transaction(unit_of_work, timeout_secs=8)
+                await session.run_in_transaction(unit_of_work, timeout_secs=0.06)
             self.assertTrue(hasattr(context.value, "request_id"))
 
         # unpacking call args into list
         call_args = [call_[0][0] for call_ in sleep_mock.call_args_list]
-        call_args = list(map(int, call_args))
-        assert call_args == [2, 4, 8]
-        assert sleep_mock.call_count == 3
+        self.assertEqual(len(call_args), 3)
+        self.assertAlmostEqual(call_args[0], 0.01)
+        self.assertAlmostEqual(call_args[1], 0.013)
+        self.assertAlmostEqual(call_args[2], 0.0169)
+        self.assertEqual(sleep_mock.call_count, 3)
 
         self.assertEqual(len(called_with), 4)
         for txn, args, kw in called_with:
@@ -2091,6 +2136,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -2107,6 +2154,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -2123,6 +2172,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.5.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -2139,6 +2190,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.7.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -2160,6 +2213,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2171,6 +2226,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2182,6 +2239,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.6.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2193,9 +2252,159 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.8.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_w_abort_w_structured_retry_info(self):
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        now_pb = _datetime_to_pb_timestamp(now)
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        aborted = Aborted("aborted with details", details=[retry_info])
+        response = CommitResponse(commit_timestamp=now_pb)
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.commit.side_effect = [aborted, response]
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        async def unit_of_work(transaction):
+            transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+            return "ok"
+
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+            new_callable=mock.AsyncMock,
+        ) as sleep_mock:
+            result = await session.run_in_transaction(unit_of_work)
+
+        self.assertEqual(result, "ok")
+        sleep_mock.assert_called_once_with(0.25)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_tracing_computes_delay_once(self):
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        now_pb = _datetime_to_pb_timestamp(now)
+        aborted = _make_rpc_error(Aborted, trailing_metadata=[])
+        response = CommitResponse(commit_timestamp=now_pb)
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.commit.side_effect = [aborted, response]
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        mock_span = mock.Mock()
+        mock_span.is_recording.return_value = True
+
+        async def unit_of_work(transaction):
+            transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+            return "ok"
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async.session.get_current_span",
+                return_value=mock_span,
+            ),
+            mock.patch(
+                "google.cloud.spanner_v1._helpers.random.random",
+                side_effect=[0.2, 0.9],
+            ) as random_mock,
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+                new_callable=mock.AsyncMock,
+            ) as sleep_mock,
+        ):
+            result = await session.run_in_transaction(unit_of_work)
+
+        self.assertEqual(result, "ok")
+        self.assertEqual(random_mock.call_count, 1)
+        expected_delay = 0.02 * (0.5 + 0.5 * 0.2)
+        sleep_mock.assert_called_once()
+        self.assertAlmostEqual(sleep_mock.call_args[0][0], expected_delay)
+        commit_abort_events = [
+            call.args[1]
+            for call in mock_span.add_event.call_args_list
+            if call.args[0] == "Transaction was aborted during commit, retrying"
+        ]
+        self.assertEqual(len(commit_abort_events), 1)
+        self.assertAlmostEqual(commit_abort_events[0]["delay_seconds"], expected_delay)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_tracing_caps_span_delay_seconds_and_sleep(self):
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        now_pb = _datetime_to_pb_timestamp(now)
+        retry_info = RetryInfo(retry_delay=Duration(seconds=60, nanos=0))
+        aborted = Aborted("oversized server retry delay", details=[retry_info])
+        response = CommitResponse(commit_timestamp=now_pb)
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.commit.side_effect = [aborted, response]
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        mock_span = mock.Mock()
+        mock_span.is_recording.return_value = True
+        sleep_mock = mock.AsyncMock()
+        scoped_asyncio = SimpleNamespace(
+            sleep=sleep_mock,
+            iscoroutine=asyncio.iscoroutine,
+            CancelledError=asyncio.CancelledError,
+            create_task=asyncio.create_task,
+        )
+
+        async def unit_of_work(transaction):
+            transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+            return "ok"
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async.session.get_current_span",
+                return_value=mock_span,
+            ),
+            mock.patch.object(async_helpers, "asyncio", scoped_asyncio),
+        ):
+            result = await session.run_in_transaction(unit_of_work, timeout_secs=120)
+
+        self.assertEqual(result, "ok")
+        sleep_mock.assert_awaited_once_with(_MAX_RETRY_DELAY_SECS)
+        commit_abort_events = [
+            call.args[1]
+            for call in mock_span.add_event.call_args_list
+            if call.args[0] == "Transaction was aborted during commit, retrying"
+        ]
+        self.assertEqual(len(commit_abort_events), 1)
+        self.assertEqual(commit_abort_events[0]["delay_seconds"], _MAX_RETRY_DELAY_SECS)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_rejects_invalid_default_retry_delay_up_front(
+        self,
+    ):
+        gax_api = self._make_spanner_api()
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+        unit_of_work = mock.AsyncMock()
+
+        with self.assertRaisesRegex(
+            ValueError, "default_retry_delay must be a non-negative finite number"
+        ):
+            await session.run_in_transaction(unit_of_work, default_retry_delay=-1.0)
+
+        unit_of_work.assert_not_awaited()
+        gax_api.begin_transaction.assert_not_called()
 
     @CrossSync.pytest
     async def test_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
@@ -2314,6 +2523,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2331,6 +2542,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         database.logger.info.assert_called_once_with(
             "CommitStats: mutation_count: 4\n", extra={"commit_stats": commit_stats}
@@ -2379,6 +2592,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2396,6 +2611,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         database.logger.info.assert_not_called()
 
@@ -2449,6 +2666,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2466,6 +2685,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2516,6 +2737,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         request = CommitRequest(
             session=self.SESSION_NAME,
@@ -2532,6 +2755,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2607,6 +2832,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=BeginTransactionRequest(
@@ -2624,6 +2851,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -2645,6 +2874,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2656,6 +2887,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -2693,6 +2926,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2730,6 +2965,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2773,6 +3010,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2809,6 +3048,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2847,6 +3088,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2891,6 +3134,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2933,6 +3178,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2975,6 +3222,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -3022,6 +3271,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest

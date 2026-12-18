@@ -15,6 +15,7 @@
 #
 from .gsuiteaddons import (
     AddOns,
+    AgenticConfig,
     AppCommand,
     AppsScriptEndpointConfig,
     AppsScriptPerEventEndpointConfig,
@@ -45,6 +46,7 @@ from .gsuiteaddons import (
 
 __all__ = (
     "AddOns",
+    "AgenticConfig",
     "AppCommand",
     "AppsScriptEndpointConfig",
     "AppsScriptPerEventEndpointConfig",

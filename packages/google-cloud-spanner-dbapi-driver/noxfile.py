@@ -33,7 +33,6 @@ if os.path.isdir("samples"):
 
 
 ALL_PYTHON = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -41,8 +40,8 @@ ALL_PYTHON = [
     "3.15",
 ]
 
-DEFAULT_PYTHON_VERSION = "3.14"
-DOCS_PYTHON_VERSION = "3.10"
+DEFAULT_PYTHON_VERSION = "3.15"
+DOCS_PYTHON_VERSION = DEFAULT_PYTHON_VERSION
 
 PREVIEW_PYTHON_VERSION = "3.15"
 
@@ -376,7 +375,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
