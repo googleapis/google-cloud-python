@@ -1015,13 +1015,23 @@ def test_fallback_open_remaining_race_branches(tmp_path, monkeypatch):
 
     # 5. Post-open lstat raises FileNotFoundError -> InvalidPathError.
     real_open = os.open
+    real_lstat = os.lstat
+    opened = {"done": False}
 
-    def open_and_unlink(path, flags, mode=0o777):
+    def mark_opened(path, flags, mode=0o777):
         fd = real_open(path, flags, mode)
-        os.unlink(path)
+        opened["done"] = True
         return fd
 
-    with mock.patch.object(os, "open", side_effect=open_and_unlink):
+    def missing_after_open(path):
+        if opened["done"] and str(path).endswith("unlinked.txt"):
+            raise FileNotFoundError(errno.ENOENT, "unlinked", str(path))
+        return real_lstat(path)
+
+    with (
+        mock.patch.object(os, "open", side_effect=mark_opened),
+        mock.patch.object(os, "lstat", side_effect=missing_after_open),
+    ):
         with pytest.raises(InvalidPathError):
             pc.open_for_write_within(str(root), str(root / "unlinked.txt"))
 
