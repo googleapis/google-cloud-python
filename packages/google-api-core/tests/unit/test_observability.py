@@ -3925,3 +3925,132 @@ def test_trace_context_http_logging_fails_open_on_internal_errors(monkeypatch):
 
     assert mock_log.call_count == 2
     assert mock_log.call_args.kwargs["client_options"] is options
+
+
+_URL_PLACEHOLDER = _observability._URL_PLACEHOLDER
+
+
+@pytest.mark.parametrize(
+    ("raw_url", "expected_url"),
+    [
+        ("", ""),
+        ("https://example.com:8443/v1/echo", "https://example.com:8443/v1/echo"),
+        (
+            "https://example.com/v1/items?alt=json&pageSize=10&flag",
+            "https://example.com/v1/items?alt=json&pageSize=10&flag",
+        ),
+        (
+            "https://alice:val@example.com:8443/v1/echo",
+            f"https://{_URL_PLACEHOLDER}:{_URL_PLACEHOLDER}@example.com:8443/v1/echo",
+        ),
+        (
+            "https://alice@example.com/v1/echo",
+            f"https://{_URL_PLACEHOLDER}@example.com/v1/echo",
+        ),
+        (
+            "https://alice:v@l@[::1]:8443/v1/echo",
+            f"https://{_URL_PLACEHOLDER}:{_URL_PLACEHOLDER}@[::1]:8443/v1/echo",
+        ),
+        (
+            "https://api.example.com/v1/items?alt=json&key=val1&pageSize=10",
+            f"https://api.example.com/v1/items?alt=json&key={_URL_PLACEHOLDER}&pageSize=10",
+        ),
+        (
+            "https://storage.googleapis.com/b/o?X-Goog-Signature=val1&X-Goog-Credential=acct%40proj&upload_id=id123&alt=media",
+            f"https://storage.googleapis.com/b/o?X-Goog-Signature={_URL_PLACEHOLDER}&X-Goog-Credential={_URL_PLACEHOLDER}&upload_id={_URL_PLACEHOLDER}&alt=media",
+        ),
+        (
+            "https://example.com/v1/items?access_token=val1&sig=val2&X-Amz-Security-Token=val3&%6bey=val4",
+            f"https://example.com/v1/items?access_token={_URL_PLACEHOLDER}&sig={_URL_PLACEHOLDER}&X-Amz-Security-Token={_URL_PLACEHOLDER}&%6bey={_URL_PLACEHOLDER}",
+        ),
+        (
+            "https://example.com/v1/items#access_token=val1&other=1",
+            f"https://example.com/v1/items#access_token={_URL_PLACEHOLDER}&other=1",
+        ),
+        (
+            "https://alice:val@[invalid-ipv6/v1?key=val1",
+            _URL_PLACEHOLDER,
+        ),
+    ],
+)
+def test_normalize_url(raw_url, expected_url):
+    """Verifies _normalize_url formats userinfo, query/fragment params, and malformed URLs."""
+    assert _URL_PLACEHOLDER == "REDACTED"
+    assert _observability._normalize_url(raw_url) == expected_url
+
+
+def test_build_http_span_attributes_normalizes_url_full():
+    """Verifies _build_http_span_attributes formats userinfo and query parameters in url.full."""
+    raw_url = (
+        "https://alice:val@storage.googleapis.com:8443/upload/b/o"
+        "?uploadType=resumable&upload_id=id123&X-Goog-Signature=val1&key=val2"
+    )
+    expected_url = (
+        f"https://{_URL_PLACEHOLDER}:{_URL_PLACEHOLDER}@storage.googleapis.com:8443/upload/b/o"
+        f"?uploadType=resumable&upload_id={_URL_PLACEHOLDER}&X-Goog-Signature={_URL_PLACEHOLDER}&key={_URL_PLACEHOLDER}"
+    )
+    _, attrs, _ = _observability._TraceContext._build_http_span_attributes(
+        method="POST", url=raw_url, url_template="/upload/b/o"
+    )
+    assert attrs["url.full"] == expected_url
+    assert attrs["server.address"] == "storage.googleapis.com"
+    assert attrs["server.port"] == 8443
+
+
+def test_log_transport_attempt_and_extra_normalize_http_urls(
+    monkeypatch, mock_service_logger
+):
+    """Verifies HTTP attempt logs format userinfo and query params in message and extra."""
+    monkeypatch.setenv("GOOGLE_SDK_EXPERIMENTAL_PYTHON_TRACING_ENABLED", "false")
+    raw_url = (
+        "https://alice:val@api.example.com/v1/echo"
+        "?access_token=val1&X-Amz-Security-Token=val2&alt=json"
+    )
+    expected_url = (
+        f"https://{_URL_PLACEHOLDER}:{_URL_PLACEHOLDER}@api.example.com/v1/echo"
+        f"?access_token={_URL_PLACEHOLDER}&X-Amz-Security-Token={_URL_PLACEHOLDER}&alt=json"
+    )
+
+    _observability.log_transport_attempt(
+        target=raw_url,
+        status_code=503,
+        kind="http",
+        http_method="POST",
+        service_logger=mock_service_logger,
+    )
+
+    mock_service_logger.debug.assert_called_once()
+    call_args = mock_service_logger.debug.call_args
+    assert call_args.args[1] == expected_url
+    extra = call_args.kwargs["extra"]
+    assert extra["url.full"] == expected_url
+    assert extra["httpRequest"]["requestUrl"] == expected_url
+    assert extra["json_fields"]["url.full"] == expected_url
+    assert extra["json_fields"]["httpRequest"]["requestUrl"] == expected_url
+
+    # Direct _build_attempt_log_extra call also formats raw HTTP target and handles None
+    extra_direct, _ = _observability._build_attempt_log_extra(
+        span=None,
+        target=raw_url,
+        status_code=500,
+        norm_status="500",
+        rpc_system="http",
+        http_method="GET",
+        exc=None,
+        status_message=None,
+    )
+    assert extra_direct["url.full"] == expected_url
+    assert extra_direct["httpRequest"]["requestUrl"] == expected_url
+
+    extra_none, _ = _observability._build_attempt_log_extra(
+        span=None,
+        target=None,
+        status_code=500,
+        norm_status="500",
+        rpc_system="http",
+        http_method="GET",
+        exc=None,
+        status_message=None,
+    )
+    assert extra_none["url.full"] is None
+    assert extra_none["httpRequest"]["requestUrl"] is None
