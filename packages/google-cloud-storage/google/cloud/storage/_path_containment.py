@@ -278,11 +278,28 @@ def _verify_fallback_root(root, expected_root_id=None):
     return Path(os.path.realpath(root_str))
 
 
-def _walk_fallback(root, parts, *, create=False, expected_root_id=None):
+def _walk_fallback(
+    root,
+    parts,
+    *,
+    create=False,
+    expected_root_id=None,
+    file_exists_on_final=False,
+):
     """Component-by-component directory walk for Windows/fallback platforms."""
-    root_real = _verify_fallback_root(root, expected_root_id=expected_root_id)
+    try:
+        root_real = _verify_fallback_root(root, expected_root_id=expected_root_id)
+    except NotADirectoryError as err:
+        if file_exists_on_final and not parts:
+            # Done to keep the return error type the same as os.makedirs(..., exist_ok=True)
+            # and not introduce a breaking change.
+            raise FileExistsError(
+                errno.EEXIST, os.strerror(errno.EEXIST), str(root)
+            ) from err
+        raise
     cur = Path(root)
-    for part in parts:
+    last_idx = len(parts) - 1
+    for idx, part in enumerate(parts):
         cur = cur / part
         try:
             st = os.lstat(cur)
@@ -299,6 +316,10 @@ def _walk_fallback(root, parts, *, create=False, expected_root_id=None):
                 f"Path component {part!r} is a symbolic link or reparse point."
             )
         if not stat.S_ISDIR(st.st_mode):
+            if file_exists_on_final and idx == last_idx:
+                # Done to keep the return error type the same as os.makedirs(..., exist_ok=True)
+                # and not introduce a breaking change.
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(cur))
             raise NotADirectoryError(
                 errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(cur)
             )
@@ -418,11 +439,37 @@ def makedirs_within(root, directory, *, expected_root_id=None):
     """Create ``directory`` beneath ``root`` without following symlinks/junctions."""
     parts = _relative_parts(root, directory)
     if SAFE_OPEN_SUPPORTED:
+        if not parts:
+            try:
+                root_fd = _open_root_posix(root, expected_root_id=expected_root_id)
+            except NotADirectoryError as err:
+                # Done to keep the return error type the same as
+                # os.makedirs(..., exist_ok=True) and not introduce a breaking change.
+                raise FileExistsError(
+                    errno.EEXIST, os.strerror(errno.EEXIST), str(directory)
+                ) from err
+            os.close(root_fd)
+            return
+
         root_fd = _open_root_posix(root, expected_root_id=expected_root_id)
-        final_fd = _walk_posix(root_fd, parts, create=True)
+        parent_fd = _walk_posix(root_fd, parts[:-1], create=True)
+        try:
+            final_fd = _walk_posix(parent_fd, parts[-1:], create=True)
+        except NotADirectoryError as err:
+            # Done to keep the return error type the same as
+            # os.makedirs(..., exist_ok=True) and not introduce a breaking change.
+            raise FileExistsError(
+                errno.EEXIST, os.strerror(errno.EEXIST), str(directory)
+            ) from err
         os.close(final_fd)
     else:
-        _walk_fallback(root, parts, create=True, expected_root_id=expected_root_id)
+        _walk_fallback(
+            root,
+            parts,
+            create=True,
+            expected_root_id=expected_root_id,
+            file_exists_on_final=True,
+        )
 
 
 def _open_for_write_posix(

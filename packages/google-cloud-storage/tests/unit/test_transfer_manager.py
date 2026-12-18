@@ -2132,3 +2132,54 @@ def test_download_to_contained_path_edge_cases(tmp_path):
         transfer_manager._download_to_contained_path(blob_non_numeric, target) is None
     )
     assert (dest / "a.txt").read_bytes() == b"DATA"
+
+
+def test_download_many_to_path_regular_file_dir_collision_error_types(tmp_path):
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"DATA"))
+
+    # 1. Destination directory itself is a regular file (create_directories=True) -> FileExistsError.
+    file_root = tmp_path / "notes.txt"
+    file_root.write_bytes(b"not a dir")
+    with pytest.raises(FileExistsError):
+        transfer_manager.download_many_to_path(
+            bucket,
+            ["q1.csv"],
+            destination_directory=str(file_root),
+            create_directories=True,
+            worker_type=transfer_manager.THREAD,
+        )
+
+    # 2. Immediate parent folder is a regular file (create_directories=True) -> FileExistsError.
+    dest = tmp_path / "downloads"
+    dest.mkdir()
+    (dest / "reports").write_bytes(b"not a dir")
+    with pytest.raises(FileExistsError):
+        transfer_manager.download_many_to_path(
+            bucket,
+            ["reports/q1.csv"],
+            destination_directory=str(dest),
+            create_directories=True,
+            worker_type=transfer_manager.THREAD,
+        )
+
+    # 3. Middle parent folder is a regular file (create_directories=True) -> NotADirectoryError.
+    with pytest.raises(NotADirectoryError):
+        transfer_manager.download_many_to_path(
+            bucket,
+            ["reports/2026/q1.csv"],
+            destination_directory=str(dest),
+            create_directories=True,
+            worker_type=transfer_manager.THREAD,
+        )
+
+    # 4. create_directories=False preserves NotADirectoryError.
+    results = transfer_manager.download_many_to_path(
+        bucket,
+        ["reports/q1.csv"],
+        destination_directory=str(dest),
+        create_directories=False,
+        raise_exception=False,
+        worker_type=transfer_manager.THREAD,
+    )
+    assert len(results) == 1
+    assert isinstance(results[0], NotADirectoryError)

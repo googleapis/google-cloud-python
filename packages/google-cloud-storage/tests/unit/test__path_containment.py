@@ -1019,3 +1019,30 @@ def test_fallback_open_remaining_race_branches(tmp_path, monkeypatch):
     with mock.patch.object(os.path, "realpath", side_effect=escaping_leaf_realpath):
         with pytest.raises(InvalidPathError):
             pc.open_for_write_within(str(root), str(root / "escaped_leaf.txt"))
+
+
+def test_makedirs_within_regular_file_error_types(tmp_path, containment_mode):
+    # 1. Valid root with parts == () succeeds cleanly.
+    root = tmp_path / "dest"
+    root.mkdir()
+    pc.makedirs_within(str(root), str(root))
+
+    # 2. Destination root itself is a regular file (parts == ()) -> FileExistsError.
+    file_root = tmp_path / "notes.txt"
+    file_root.write_bytes(b"not a dir")
+    with pytest.raises(FileExistsError):
+        pc.makedirs_within(str(file_root), str(file_root))
+
+    # 3. Destination root is a regular file with nested subdir -> NotADirectoryError.
+    with pytest.raises(NotADirectoryError):
+        pc.makedirs_within(str(file_root), str(file_root / "sub"))
+
+    # 4. Final directory component is a regular file -> FileExistsError.
+    blocker = root / "reports"
+    blocker.write_bytes(b"not a dir")
+    with pytest.raises(FileExistsError):
+        pc.makedirs_within(str(root), str(blocker))
+
+    # 5. Earlier intermediate component is a regular file -> NotADirectoryError.
+    with pytest.raises(NotADirectoryError):
+        pc.makedirs_within(str(root), str(blocker / "2026"))
