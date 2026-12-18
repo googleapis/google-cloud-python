@@ -587,6 +587,7 @@ class TestSessionsMtls:
         ):
             os.environ.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
             os.environ.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
+            session._mtls_env_snapshot = sessions._get_mtls_env_snapshot()
             mock_check.return_value = (b"new_cert", b"new_key", b"old_fp", b"new_fp")
 
             with pytest.raises(exceptions.MutualTLSChannelError) as excinfo:
