@@ -14,6 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import typing
 
 import mock
@@ -344,10 +345,7 @@ class TestAsyncBundle(_CollectionQueryMixin):
 
         return async_collection.AsyncCollectionReference
 
-    def test_async_query(self):
-        # Create an async query, but this test does not need to be
-        # marked as async by pytest because `bundle.add_named_query()`
-        # seemlessly handles accepting async iterables.
+    def _assert_async_query_bundled(self):
         from google.cloud.firestore_bundle import FirestoreBundle
 
         async_query = self._bundled_query_helper()
@@ -366,6 +364,38 @@ class TestAsyncBundle(_CollectionQueryMixin):
             ]
             is not None
         )
+
+    def test_async_query(self):
+        # Create an async query, but this test does not need to be
+        # marked as async by pytest because `bundle.add_named_query()`
+        # seemlessly handles accepting async iterables.
+        self._assert_async_query_bundled()
+
+    def test_async_query_with_existing_event_loop(self):
+        try:
+            previous_loop = asyncio.get_event_loop()
+        except RuntimeError:
+            previous_loop = None
+
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            self._assert_async_query_bundled()
+        finally:
+            asyncio.set_event_loop(previous_loop)
+            loop.close()
+
+    def test_async_query_without_event_loop(self):
+        try:
+            previous_loop = asyncio.get_event_loop()
+        except RuntimeError:
+            previous_loop = None
+
+        asyncio.set_event_loop(None)
+        try:
+            self._assert_async_query_bundled()
+        finally:
+            asyncio.set_event_loop(previous_loop)
 
 
 class TestBundleBuilder(_CollectionQueryMixin):
