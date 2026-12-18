@@ -194,8 +194,8 @@ class NonSeekableBytesIO(io.BytesIO):
 
 def test_async_session_initialization_defaults() -> None:
     """Validates default attribute values of an uninitiated async session."""
-    session = AsyncResumableUploadSession(upload_url="https://api.example.com/start")
-    assert session.upload_url == "https://api.example.com/start"
+    session = AsyncResumableUploadSession(upload_url="https://upload.example.com/start")
+    assert session.upload_url == "https://upload.example.com/start"
     assert session.chunk_size == common.DEFAULT_CHUNK_SIZE
     assert session.response is None
     assert session.bytes_uploaded == 0
@@ -253,7 +253,7 @@ async def test_async_upload_direct_execution() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=async_transport,
     )
@@ -291,7 +291,7 @@ async def test_async_upload_uses_session_request_body() -> None:
     """Verifies the constructor request_body is sent with the start request by default."""
     async_transport = _make_single_chunk_async_transport()
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
         request_body='{"name": "from-init"}',
     )
@@ -318,7 +318,7 @@ async def test_async_upload_request_body_argument_overrides_session_default(
     """Verifies an explicit per-call request_body (even empty) overrides the constructor default."""
     async_transport = _make_single_chunk_async_transport()
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
         request_body='{"name": "from-init"}',
     )
@@ -334,7 +334,7 @@ async def test_async_upload_request_body_positional_override() -> None:
     """Verifies request_body remains the second positional parameter of upload()."""
     async_transport = _make_single_chunk_async_transport()
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
         request_body='{"name": "from-init"}',
     )
@@ -350,7 +350,7 @@ async def test_async_upload_request_body_defaults_to_empty() -> None:
     """Verifies the start request carries an empty payload when no request_body is configured."""
     async_transport = _make_single_chunk_async_transport()
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
     )
 
@@ -385,7 +385,7 @@ async def test_async_upload_multi_chunk_operation_handle() -> None:
     async_transport = DummyAsyncSession([start_resp, chunk1_resp, chunk2_resp])
     config = ResumableUploadConfig(chunk_size=4)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         response_type=DummyResponse,
         transport=async_transport,
@@ -444,7 +444,7 @@ async def test_async_upload_progress_tracking() -> None:
     async_transport = DummyAsyncSession([start_resp, chunk1_resp, chunk2_resp])
     config = ResumableUploadConfig(chunk_size=4)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         response_type=DummyResponse,
         transport=async_transport,
@@ -494,7 +494,7 @@ async def test_async_stream_types_async_iterable() -> None:
         yield b"def"
 
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=async_transport,
     )
@@ -523,7 +523,7 @@ async def test_async_stream_types_binary_io() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=async_transport,
     )
@@ -553,7 +553,7 @@ async def test_async_stream_types_sync_iterable() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=async_transport,
     )
@@ -733,7 +733,7 @@ async def test_async_server_cancelled_raises_error() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
     )
 
@@ -766,7 +766,7 @@ async def test_async_retry_transient_http_errors() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_503, chunk_success])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=async_transport,
     )
@@ -793,7 +793,7 @@ async def test_async_non_retryable_error_raises() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_404])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
     )
 
@@ -836,7 +836,7 @@ async def test_async_recoverable_status_code_triggers_recovery() -> None:
         [start_resp, chunk_precondition_failed, query_resp, chunk_success]
     )
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=async_transport,
     )
@@ -880,7 +880,7 @@ async def test_async_missing_status_header_triggers_recovery() -> None:
         [start_resp, chunk_missing_hdr, query_resp, chunk_success]
     )
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=async_transport,
     )
@@ -919,7 +919,7 @@ async def test_async_stall_timeout_raises_transfer_stalled_error(
     # Expect 100 bytes/sec, timeout 1 second
     config = ResumableUploadConfig(stall_minimum_rate=100, stall_timeout=1.0)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=async_transport,
     )
@@ -937,7 +937,7 @@ async def test_async_stall_timeout_raises_transfer_stalled_error(
     # Two such chunks accumulate aggregate_lag = 0.4s (< 1.0s stall_timeout),
     # so the transfer does not stall prematurely.
     session3 = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
     )
     session3._update_stall_control(100, 1.2)
@@ -956,7 +956,7 @@ async def test_async_stall_timeout_raises_transfer_stalled_error(
     with pytest.raises(TransferStalledError, match="Upload stalled"):
         session3._update_stall_control(100, 1.6)
     session_no_stall = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=ResumableUploadConfig(stall_minimum_rate=0, stall_timeout=0),
     )
     assert session_no_stall._compute_chunk_timeout(
@@ -1006,7 +1006,7 @@ async def test_async_multi_chunk_small_lag_does_not_false_stall(
         stall_timeout=10.0,
     )
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=AdvancingClockAsyncSession(),
         response_type=DummyResponse,
@@ -1034,7 +1034,7 @@ async def test_async_deadline_exceeded() -> None:
     )
     config = ResumableUploadConfig(deadline=past_deadline)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=async_transport,
     )
@@ -1067,7 +1067,7 @@ async def test_async_response_type_proto_message() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=EchoResponse,
         transport=async_transport,
     )
@@ -1096,7 +1096,7 @@ async def test_async_response_type_protobuf_message() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=empty_pb2.Empty,
         transport=async_transport,
     )
@@ -1131,7 +1131,7 @@ async def test_async_response_type_callable() -> None:
         return raw.decode("utf-8").upper()
 
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=custom_parser,
         transport=async_transport,
     )
@@ -1159,7 +1159,7 @@ async def test_async_response_type_raw_bytes() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
     )
 
@@ -1186,7 +1186,7 @@ async def test_async_operation_error_propagation_in_progress() -> None:
 
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
     )
 
@@ -1204,7 +1204,7 @@ def test_async_upload_rejects_invalid_stream_types(invalid_stream: Any) -> None:
     """Verifies that str, dict, and non-stream objects raise TypeError synchronously on upload()."""
     async_transport = DummyAsyncSession([])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
     )
     with pytest.raises(TypeError, match="Unsupported stream type"):
@@ -1259,7 +1259,7 @@ def test_async_deadline_handling_and_start_timeout() -> None:
     past = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=10)
     config = ResumableUploadConfig(deadline=past)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
     )
     with pytest.raises(exceptions.DeadlineExceeded):
@@ -1269,7 +1269,7 @@ def test_async_deadline_handling_and_start_timeout() -> None:
     future_naive = datetime.datetime.now() + datetime.timedelta(hours=1)
     config2 = ResumableUploadConfig(deadline=future_naive)
     session2 = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config2,
     )
     rem = session2._get_deadline_remaining()
@@ -1282,7 +1282,7 @@ def test_async_deadline_handling_and_start_timeout() -> None:
 async def test_async_retry_branches() -> None:
     """Verifies retry predicate and policy resolution branches in upload_async."""
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
     )
 
     pred_start = session._get_retry_predicate(is_start=True)
@@ -1334,7 +1334,7 @@ async def test_async_retry_branches() -> None:
         predicate=lambda exc: isinstance(exc, CustomApiError),
     )
     session_unary = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         start_retry=custom_unary,
     )
     resolved_unary = session_unary._get_async_retry()
@@ -1420,7 +1420,7 @@ async def test_async_retry_branches() -> None:
 def test_async_transport_missing_errors() -> None:
     """Verifies ValueError when transport is missing from upload, resume, and cancel."""
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
     )
     with pytest.raises(
         ValueError, match="or AsyncAuthorizedSession transport must be provided"
@@ -1458,7 +1458,7 @@ async def test_async_cancel_missing_transport_and_error() -> None:
 async def test_async_prepare_async_reader_types() -> None:
     """Verifies async reader preparation for native async reader, tell error, and iterables."""
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
     )
 
     class AsyncReader(AsyncIterable[bytes]):  # Inherit to satisfy mypy
@@ -1495,7 +1495,7 @@ async def test_async_initiate_and_recover_failures() -> None:
     err_resp = DummyAsyncResponse(status=400, headers={}, body=b"Bad Request")
     sess_transport = DummyAsyncSession([err_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=sess_transport,
     )
     with pytest.raises(exceptions.BadRequest):
@@ -1565,7 +1565,7 @@ async def test_async_upload_with_timeout_and_deadline() -> None:
     sess_transport = DummyAsyncSession([start_resp, resp])
 
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=sess_transport,
     )
@@ -1622,7 +1622,7 @@ async def test_async_transmit_chunk_timeout_errors() -> None:
                 return TimeoutContext()
 
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=TimeoutAsyncSession(),
     )
@@ -1638,7 +1638,7 @@ async def test_async_transmit_chunk_timeout_errors() -> None:
     config2 = ResumableUploadConfig(deadline=future_deadline)
 
     session2 = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config2,
         transport=TimeoutAsyncSession(),
     )
@@ -1691,7 +1691,7 @@ async def test_async_transmit_chunk_timeout_errors() -> None:
                 return ErrorContext()
 
     session3 = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=ConnectionErrorAsyncSession(),
     )
@@ -1730,7 +1730,7 @@ async def test_async_upload_multiple_chunks_async_iterable() -> None:
 
     config = ResumableUploadConfig(chunk_size=3)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=sess_transport,
     )
@@ -1743,7 +1743,7 @@ async def test_async_upload_multiple_chunks_async_iterable() -> None:
 @pytest.mark.asyncio
 async def test_async_prepare_async_reader_additional_branches() -> None:
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
     )
 
     # Inherit from concrete io.BytesIO so mypy recognizes these test streams as
@@ -1814,7 +1814,7 @@ async def test_async_upload_empty_stream() -> None:
     )
     async_transport = DummyAsyncSession([start_resp, chunk_resp])
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=async_transport,
     )
     res = await session.upload(stream=b"")
@@ -1839,7 +1839,7 @@ async def test_async_upload_no_stall_config() -> None:
     sess_transport = DummyAsyncSession([start_resp, resp])
 
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=sess_transport,
     )
@@ -1895,7 +1895,7 @@ async def test_async_transmit_chunk_timeout_errors_no_stall() -> None:
                 return TimeoutContext()
 
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=TimeoutAsyncSession(),
     )
@@ -1913,7 +1913,7 @@ async def test_async_transmit_chunk_timeout_errors_no_stall() -> None:
     )
 
     session2 = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config2,
         transport=TimeoutAsyncSession(),
     )
@@ -1984,7 +1984,7 @@ async def test_async_per_attempt_timeout_retries_before_stall_timeout(
         stall_timeout=120.0,
     )
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=transport,
     )
@@ -2165,7 +2165,7 @@ async def test_async_partial_chunk_recovery_does_not_prematurely_finalize() -> N
         chunk_size=4,
     )
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=transport,
     )
@@ -2200,7 +2200,7 @@ async def test_async_upload_progress_cancellation() -> None:
             return HangingCtx()
 
     session_cancel = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=HangingTransport(),
     )
     op_cancel = session_cancel.upload(stream=b"data")
@@ -2239,7 +2239,7 @@ async def test_async_upload_progress_base_exception() -> None:
             return BaseExceptionCtx()
 
     session_base_exc = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=BaseExceptionTransport(),
     )
     op_base_exc = session_base_exc.upload(stream=b"data")
@@ -2267,7 +2267,7 @@ async def test_async_upload_progress_repeated_iteration_after_completion() -> No
         body=b"{}",
     )
     session_ok = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=DummyAsyncSession([start_resp, final_resp]),
     )
     op_ok = session_ok.upload(stream=b"data")
@@ -2306,7 +2306,7 @@ async def test_async_upload_partial_progress_iteration_then_await() -> None:
     # Configure a 2-chunk upload (8 bytes total with 4-byte chunk_size), which yields
     # 3 progress notifications in total: STARTED, UPLOADING (after chunk 1), and FINALIZED (after chunk 2).
     session_partial = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=ResumableUploadConfig(chunk_size=4),
         response_type=DummyResponse,
         transport=DummyAsyncSession([start_partial, chunk1_partial, chunk2_partial]),
@@ -2350,7 +2350,9 @@ async def test_async_method_override_arguments() -> None:
     )
 
     # 1. initiate with content_type override
-    session1 = AsyncResumableUploadSession(upload_url="https://api.example.com/start")
+    session1 = AsyncResumableUploadSession(
+        upload_url="https://upload.example.com/start"
+    )
     await session1._initiate(
         transport=DummyAsyncSession([start_resp]), content_type="text/plain"
     )
@@ -2358,7 +2360,7 @@ async def test_async_method_override_arguments() -> None:
 
     # 2. upload with content_type override
     session2 = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=DummyAsyncSession([start_resp, chunk_resp]),
     )
     await session2.upload(
@@ -2387,7 +2389,7 @@ async def test_async_method_override_arguments() -> None:
 
 def test_async_retry_predicate_includes_asyncio_timeout_error() -> None:
     """Verifies that asyncio.TimeoutError is treated as retryable by _get_retry_predicate."""
-    session = AsyncResumableUploadSession(upload_url="https://api.example.com/start")
+    session = AsyncResumableUploadSession(upload_url="https://upload.example.com/start")
     predicate = session._get_retry_predicate()
     assert predicate(asyncio.TimeoutError()) is True
 
@@ -2458,7 +2460,7 @@ async def test_async_authorized_session_upload() -> None:
     ]
     transport, auth_request = _authorized_session(*responses)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=ResumableUploadConfig(chunk_size=4),
         transport=transport,
         response_type=DummyResponse,
@@ -2474,7 +2476,7 @@ async def test_async_authorized_session_upload() -> None:
     assert _adapter_commands(auth_request) == ["start", "upload", "upload, finalize"]
     assert [c.args[2] for c in auth_request.call_args_list] == [b"", b"0123", b"45"]
     assert [c.args[0] for c in auth_request.call_args_list] == [
-        "https://api.example.com/start",
+        "https://upload.example.com/start",
         "https://upload.example.com/123",
         "https://upload.example.com/123",
     ]
@@ -2503,7 +2505,7 @@ async def test_async_authorized_session_server_error_not_retried_internally() ->
     response = _auth_response(503, body=b"Service Unavailable")
     transport, auth_request = _authorized_session(response)
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=transport,
         start_retry=google.api_core.retry.AsyncRetry(predicate=lambda exc: False),
     )
@@ -2534,7 +2536,7 @@ async def test_async_authorized_session_timeout_raises_transfer_stalled(
         _auth_response(200, START_HEADERS), chunk_outcome
     )
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start", transport=transport
+        upload_url="https://upload.example.com/start", transport=transport
     )
     no_retry = google.api_core.retry.AsyncStreamingRetry(
         predicate=lambda e: False, timeout=0.001
@@ -2563,7 +2565,7 @@ async def test_async_authorized_session_transport_error_recovers() -> None:
         _auth_response(200, {"X-Goog-Upload-Status": "final"}, b'{"name": "f"}'),
     )
     session = AsyncResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=transport,
         response_type=DummyResponse,
     )
@@ -2585,9 +2587,41 @@ async def test_async_authorized_session_transport_error_recovers() -> None:
 
 def test_async_retry_predicate_includes_google_auth_errors() -> None:
     """Verifies google-auth transport errors are retryable, unlike its other errors."""
-    session = AsyncResumableUploadSession(upload_url="https://api.example.com/start")
+    session = AsyncResumableUploadSession(upload_url="https://upload.example.com/start")
     for is_start in (True, False):
         predicate = session._get_retry_predicate(is_start=is_start)
         assert predicate(auth_exceptions.TransportError()) is True
         assert predicate(auth_exceptions.ResponseError()) is True
         assert predicate(auth_exceptions.RefreshError()) is False
+
+
+@pytest.mark.asyncio
+async def test_async_upload_with_allowed_upload_hosts() -> None:
+    """Verifies async cross-host X-Goog-Upload-URL succeeds when allowlisted."""
+    transport, _ = _authorized_session(
+        _auth_response(200, START_HEADERS),
+        _auth_response(200, {"X-Goog-Upload-Status": "final"}, b"ok"),
+    )
+    config = ResumableUploadConfig(allowed_upload_hosts=["upload.example.com"])
+    session = AsyncResumableUploadSession(
+        upload_url="https://api.example.com/start",
+        config=config,
+        transport=transport,
+    )
+    assert await session.upload(stream=b"hello") == b"ok"
+    assert session.upload_url == "https://upload.example.com/123"
+
+
+def test_async_resume_rejects_disallowed_upload_url() -> None:
+    """Verifies async resume() rejects cross-origin upload URLs not in allowlist."""
+    transport, auth_request = _authorized_session()
+    session = AsyncResumableUploadSession(
+        upload_url="https://api.example.com/start",
+        transport=transport,
+    )
+    with pytest.raises(ValueError, match="does not match initial endpoint"):
+        session.resume(
+            upload_url="https://other.example.com/session",
+            stream=b"data",
+        )
+    auth_request.assert_not_awaited()

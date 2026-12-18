@@ -133,7 +133,7 @@ def test_exception_hierarchy():
 
 
 def test_protocol_state_start_request():
-    state = upload_state._ProtocolState(upload_url="https://api.example.com/start")
+    state = upload_state._ProtocolState(upload_url="https://upload.example.com/start")
     method, url, headers, payload = state.build_start_request(
         body='{"name": "test"}',
         headers=[("X-Custom", "val")],
@@ -142,7 +142,7 @@ def test_protocol_state_start_request():
     )
 
     assert method == "POST"
-    assert url == "https://api.example.com/start"
+    assert url == "https://upload.example.com/start"
     assert headers["X-Goog-Upload-Protocol"] == "resumable"
     assert headers["X-Goog-Upload-Command"] == "start"
     assert headers["X-Goog-Upload-Header-Content-Type"] == "text/plain"
@@ -152,7 +152,7 @@ def test_protocol_state_start_request():
 
 
 def test_protocol_state_process_start_response():
-    state = upload_state._ProtocolState(upload_url="https://api.example.com/start")
+    state = upload_state._ProtocolState(upload_url="https://upload.example.com/start")
     headers = {
         "X-Goog-Upload-Status": "active",
         "X-Goog-Upload-URL": "https://upload.example.com/resumable-id",
@@ -165,14 +165,14 @@ def test_protocol_state_process_start_response():
 
 
 def test_protocol_state_start_response_missing_status():
-    state = upload_state._ProtocolState(upload_url="https://api.example.com/start")
+    state = upload_state._ProtocolState(upload_url="https://upload.example.com/start")
     headers = {"X-Goog-Upload-URL": "https://upload.example.com/resumable-id"}
     with pytest.raises(MissingStatusHeaderError):
         state.process_start_response(200, headers)
 
 
 def test_protocol_state_start_response_missing_url():
-    state = upload_state._ProtocolState(upload_url="https://api.example.com/start")
+    state = upload_state._ProtocolState(upload_url="https://upload.example.com/start")
     headers = {"X-Goog-Upload-Status": "active"}
     with pytest.raises(ValueError, match="Server did not return"):
         state.process_start_response(200, headers)
@@ -304,7 +304,7 @@ def test_sync_upload_direct_execution():
     session_transport.request.side_effect = [start_resp, chunk_resp]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
         response_type=DummyResponse,
     )
@@ -348,7 +348,7 @@ def test_sync_upload_iterative_progress():
 
     config = ResumableUploadConfig(chunk_size=4)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=session_transport,
         response_type=DummyResponse,
@@ -392,7 +392,7 @@ def test_sync_upload_uses_session_request_body():
     # request when upload() is called without an explicit request_body.
     session_transport = _make_single_chunk_sync_transport()
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
         request_body='{"name": "from-init"}',
     )
@@ -407,7 +407,7 @@ def test_sync_upload_uses_session_request_body():
 def test_sync_iter_upload_uses_session_request_body():
     session_transport = _make_single_chunk_sync_transport()
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
         request_body=b'{"name": "from-init-bytes"}',
     )
@@ -433,7 +433,7 @@ def test_sync_upload_request_body_argument_overrides_session_default(
     # precedence over the request_body supplied to the constructor.
     session_transport = _make_single_chunk_sync_transport()
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
         request_body='{"name": "from-init"}',
     )
@@ -449,7 +449,7 @@ def test_sync_upload_request_body_positional_override():
     # pass it positionally are not broken by the constructor default.
     session_transport = _make_single_chunk_sync_transport()
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
         request_body='{"name": "from-init"}',
     )
@@ -465,7 +465,7 @@ def test_sync_upload_request_body_defaults_to_empty():
     # request carries an empty payload.
     session_transport = _make_single_chunk_sync_transport()
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
     )
 
@@ -595,7 +595,7 @@ def test_sync_recoverable_status_code_triggers_offset_recovery():
     ]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=DummyResponse,
         transport=session_transport,
     )
@@ -628,7 +628,7 @@ def test_sync_exceptions_carry_upload_url_and_chunk_size():
     session_transport.request.side_effect = [start_resp, err403_resp]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
     )
 
@@ -694,7 +694,7 @@ def test_sync_stall_timeout(monkeypatch):
         stall_timeout=0.1,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=session_transport,
     )
@@ -756,7 +756,7 @@ def test_sync_multi_chunk_small_lag_does_not_false_stall(monkeypatch):
         stall_timeout=10.0,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=session_transport,
         response_type=DummyResponse,
@@ -799,7 +799,7 @@ def test_sync_response_type_proto_message():
     session_transport.request.side_effect = [start_resp, chunk_resp]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=EchoResponse,
         transport=session_transport,
     )
@@ -827,7 +827,7 @@ def test_sync_response_type_protobuf_message():
     session_transport.request.side_effect = [start_resp, chunk_resp]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=empty_pb2.Empty,
         transport=session_transport,
     )
@@ -854,7 +854,7 @@ def test_sync_response_type_callable():
     session_transport.request.side_effect = [start_resp, chunk_resp]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=lambda c: c.decode("utf-8").upper(),
         transport=session_transport,
     )
@@ -881,7 +881,7 @@ def test_sync_response_type_raw_response():
     session_transport.request.side_effect = [start_resp, chunk_resp]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         response_type=None,
         transport=session_transport,
     )
@@ -892,7 +892,7 @@ def test_sync_response_type_raw_response():
 def test_sync_retry_predicate_allows_timeout_with_stall_control():
     config = ResumableUploadConfig(stall_minimum_rate=1024, stall_timeout=1.0)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
     )
     predicate = session._get_retry_predicate()
@@ -903,7 +903,7 @@ def test_sync_retry_predicate_allows_timeout_with_stall_control():
 def test_sync_upload_rejects_invalid_stream_types(invalid_stream):
     session_transport = mock.create_autospec(requests.Session, instance=True)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         transport=session_transport,
     )
     with pytest.raises(TypeError, match="Unsupported stream type"):
@@ -911,9 +911,11 @@ def test_sync_upload_rejects_invalid_stream_types(invalid_stream):
 
 
 def test_upload_state_properties():
-    state = upload_state._ProtocolState("https://api.example.com/init", chunk_size=500)
-    assert state.initial_url == "https://api.example.com/init"
-    assert state.upload_url == "https://api.example.com/init"
+    state = upload_state._ProtocolState(
+        "https://upload.example.com/init", chunk_size=500
+    )
+    assert state.initial_url == "https://upload.example.com/init"
+    assert state.upload_url == "https://upload.example.com/init"
     assert state.bytes_uploaded == 0
     assert state.total_bytes is None
     assert state.finished is False
@@ -932,12 +934,12 @@ def test_upload_state_start_errors():
     ):
         empty_state.build_start_request()
 
-    state = upload_state._ProtocolState("https://api.example.com/init")
+    state = upload_state._ProtocolState("https://upload.example.com/init")
     with pytest.raises(ValueError, match="Start command failed with status 500"):
         state.process_start_response(500, {})
     assert state.invalid is True
 
-    state2 = upload_state._ProtocolState("https://api.example.com/init")
+    state2 = upload_state._ProtocolState("https://upload.example.com/init")
     with pytest.raises(ValueError, match="Server did not return"):
         state2.process_start_response(200, {"X-Goog-Upload-Status": "active"})
     assert state2.invalid is True
@@ -964,12 +966,12 @@ def test_upload_state_chunk_and_query_errors():
     assert state.invalid is True
 
     # process_query_response with final status
-    state3 = upload_state._ProtocolState("https://api.example.com/init")
+    state3 = upload_state._ProtocolState("https://upload.example.com/init")
     state3.process_query_response(200, {"X-Goog-Upload-Status": "final"})
     assert state3.finished is True
 
     # process_query_response with cancelled status
-    state4 = upload_state._ProtocolState("https://api.example.com/init")
+    state4 = upload_state._ProtocolState("https://upload.example.com/init")
     with pytest.raises(UploadCancelledError):
         state4.process_query_response(200, {"X-Goog-Upload-Status": "cancelled"})
     assert state4.invalid is True
@@ -978,11 +980,11 @@ def test_upload_state_chunk_and_query_errors():
 def test_sync_upload_session_properties_and_enrichment():
     session_transport = mock.create_autospec(requests.Session, instance=True)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=session_transport,
     )
     assert session._get_transport(None) is session_transport
-    assert session._state.upload_url == "https://api.example.com/init"
+    assert session._state.upload_url == "https://upload.example.com/init"
     assert session.bytes_uploaded == 0
     assert session._state.total_bytes is None
     assert session.finished is False
@@ -994,7 +996,7 @@ def test_sync_upload_session_properties_and_enrichment():
 
 
 def test_sync_upload_session_transport_missing():
-    session = ResumableUploadSession(upload_url="https://api.example.com/init")
+    session = ResumableUploadSession(upload_url="https://upload.example.com/init")
     with pytest.raises(
         ValueError, match="A requests.Session transport must be provided"
     ):
@@ -1010,7 +1012,7 @@ def test_sync_deadline_handling():
     past = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=10)
     config = ResumableUploadConfig(deadline=past)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
     )
     with pytest.raises(exceptions.DeadlineExceeded):
@@ -1019,7 +1021,7 @@ def test_sync_deadline_handling():
     future_naive = datetime.datetime.now() + datetime.timedelta(hours=1)
     config2 = ResumableUploadConfig(deadline=future_naive)
     session2 = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config2,
     )
     rem = session2._get_deadline_remaining()
@@ -1028,7 +1030,7 @@ def test_sync_deadline_handling():
 
 def test_sync_retry_predicate_branches():
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
     )
     pred_transfer = session._get_retry_predicate(is_start=False)
     pred_start = session._get_retry_predicate(is_start=True)
@@ -1056,7 +1058,7 @@ def test_sync_retry_predicate_branches():
 def test_sync_reposition_stream_errors():
     session_transport = mock.create_autospec(requests.Session, instance=True)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=session_transport,
     )
 
@@ -1075,7 +1077,7 @@ def test_sync_reposition_stream_errors():
 def test_sync_prepare_stream_seekable_and_iterable():
     session_transport = mock.create_autospec(requests.Session, instance=True)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=session_transport,
     )
 
@@ -1161,7 +1163,7 @@ def test_sync_resume_chunk_size_override():
     session_transport.request.side_effect = [query_resp, chunk_resp]
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=session_transport,
     )
     session.resume(
@@ -1174,9 +1176,9 @@ def test_sync_resume_chunk_size_override():
 
 def test_sync_on_progress_and_capture():
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
     )
-    session._state._upload_url = "https://api.example.com/init"
+    session._state._upload_url = "https://upload.example.com/init"
     progress_queue = []
     session._notify_progress(
         common.ProgressState.UPLOADING, progress_queue=progress_queue
@@ -1189,7 +1191,7 @@ def test_sync_naive_deadline_tz():
     naive = datetime.datetime.now() + datetime.timedelta(hours=1)
     config = ResumableUploadConfig(deadline=naive)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
     )
     rem = session._get_deadline_remaining()
@@ -1211,7 +1213,7 @@ def test_sync_get_retry_start_and_override():
         predicate=lambda exc: isinstance(exc, CustomApiError),
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         start_retry=custom_start_retry,
     )
     resolved_start = session._get_retry()
@@ -1293,7 +1295,7 @@ def test_sync_stall_control_with_deadline():
         stall_timeout=10.0,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
     )
     # 512 bytes / 1024 B/s -> expected_sec = 0.5s.
@@ -1310,7 +1312,7 @@ def test_sync_stall_control_with_deadline():
 
     # When stall control is disabled, timeout_override is returned as-is.
     session_no_stall = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=ResumableUploadConfig(stall_minimum_rate=0, stall_timeout=0),
     )
     assert session_no_stall._compute_chunk_timeout(
@@ -1325,7 +1327,7 @@ def test_sync_stall_control_with_deadline():
         + datetime.timedelta(seconds=5),
     )
     session2 = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config2,
     )
     t2 = session2._compute_chunk_timeout(512)
@@ -1340,7 +1342,7 @@ def test_sync_stall_control_with_deadline():
         - datetime.timedelta(seconds=5),
     )
     session3 = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config3,
     )
     with pytest.raises(exceptions.DeadlineExceeded):
@@ -1353,10 +1355,10 @@ def test_sync_stall_control_with_deadline():
         stall_timeout=10.0,
     )
     session4 = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config4,
     )
-    session4._state._upload_url = "https://api.example.com/init"
+    session4._state._upload_url = "https://upload.example.com/init"
     with pytest.raises(exceptions.TransferStalledError):
         session4._update_stall_control(512, 15.0)
 
@@ -1366,10 +1368,10 @@ def test_sync_stall_control_with_deadline():
     # so even across two such chunks (aggregate_lag = 1.0s < 10.0s) the transfer
     # does not stall.
     session5 = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config4,
     )
-    session5._state._upload_url = "https://api.example.com/init"
+    session5._state._upload_url = "https://upload.example.com/init"
     session5._update_stall_control(10240, 10.5)
     assert session5._aggregate_lag == pytest.approx(0.5)
     session5._update_stall_control(10240, 10.5)
@@ -1383,7 +1385,7 @@ def test_sync_stall_control_with_deadline():
 def test_sync_update_stall_control_disabled():
     config = ResumableUploadConfig(stall_minimum_rate=0, stall_timeout=10.0)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
     )
     session._update_stall_control(512, 5.0)
@@ -1392,7 +1394,7 @@ def test_sync_update_stall_control_disabled():
     # Ensure that _aggregate_lag resets to 0.0 when transfer rate exceeds minimum rate.
     active_config = ResumableUploadConfig(stall_minimum_rate=1024, stall_timeout=10.0)
     active_session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=active_config,
     )
     active_session._aggregate_lag = 0.5
@@ -1407,11 +1409,11 @@ def test_sync_initiate_failure():
     resp.status_code = 400
     resp.headers = {}
     resp.json.return_value = {"error": {"message": "Init Failed"}}
-    resp.request = mock.Mock(method="POST", url="https://api.example.com/init")
+    resp.request = mock.Mock(method="POST", url="https://upload.example.com/init")
     transport.request.return_value = resp
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=transport,
     )
     with pytest.raises(exceptions.GoogleAPICallError):
@@ -1428,7 +1430,7 @@ def test_sync_transmit_empty_stream():
     transport.request.return_value = resp
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=transport,
     )
     stream = io.BytesIO(b"")
@@ -1446,7 +1448,7 @@ def test_sync_transmit_chunk_timeout_with_stall_control_active(monkeypatch):
         stall_timeout=10.0,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
         transport=transport,
     )
@@ -1469,7 +1471,7 @@ def test_sync_transmit_chunk_timeout_with_stall_control_active(monkeypatch):
         + datetime.timedelta(seconds=5),
     )
     session_dl = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config_dl,
         transport=transport,
     )
@@ -1520,7 +1522,7 @@ def test_sync_per_attempt_timeout_retries_before_stall_timeout(monkeypatch):
         stall_timeout=120.0,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/start",
+        upload_url="https://upload.example.com/start",
         config=config,
         transport=transport,
     )
@@ -1545,7 +1547,7 @@ def test_sync_transmit_chunk_timeout_outer_exception():
         stall_minimum_rate=0,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
         transport=transport,
     )
@@ -1567,7 +1569,7 @@ def test_sync_transmit_chunk_timeout_outer_exception():
         + datetime.timedelta(seconds=5),
     )
     session_dl = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config_dl,
         transport=transport,
     )
@@ -1588,7 +1590,7 @@ def test_sync_transmit_chunk_timeout_outer_exception():
         "Connection dropped"
     )
     session_conn = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
         transport=transport_conn,
     )
@@ -1614,7 +1616,7 @@ def test_sync_recover_failure():
     transport.request.return_value = resp
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=transport,
     )
     session._state._upload_url = "https://upload.example.com/resumable-123"
@@ -1625,7 +1627,7 @@ def test_sync_recover_failure():
 def test_sync_transmit_all_chunks_completed_without_response():
     transport = mock.create_autospec(requests.Session, instance=True)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=transport,
     )
     session._state._finished = True
@@ -1645,7 +1647,9 @@ def test_sync_iter_resume_errors():
         ValueError, match="A data stream or payload must be provided to resume"
     ):
         list(
-            session.iter_resume(upload_url="https://api.example.com/init", stream=None)
+            session.iter_resume(
+                upload_url="https://upload.example.com/init", stream=None
+            )
         )
 
 
@@ -1727,7 +1731,7 @@ def test_sync_notify_progress_no_upload_url():
 
 def test_sync_should_retry_request_exception_not_retryable():
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=mock.sentinel.transport,
     )
     should_retry = session._get_retry_predicate()
@@ -1761,7 +1765,7 @@ class SeekableNoTellStream:
 
 def test_sync_rewind_stream_no_seekable_attr():
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=mock.sentinel.transport,
     )
     stream = NoSeekableButSeekStream()
@@ -1784,7 +1788,7 @@ def test_sync_recover_buffered_chunk_out_of_bounds():
 
 def test_sync_prepare_stream_edge_cases():
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         transport=mock.sentinel.transport,
     )
 
@@ -1830,7 +1834,7 @@ def test_sync_transmit_all_chunks_captured_empty():
     session_transport.request.return_value = chunk_resp
 
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
     )
     session._state._upload_url = "https://upload.example.com/resumable-123"
 
@@ -1872,7 +1876,7 @@ def test_sync_upload_multiple_chunks():
 
     config = ResumableUploadConfig(chunk_size=5)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
     )
 
@@ -1890,7 +1894,7 @@ def test_sync_format_response_payload_unsupported_type():
 
 
 def test_sync_prepare_stream_explicit_size():
-    session = ResumableUploadSession(upload_url="https://api.example.com/init")
+    session = ResumableUploadSession(upload_url="https://upload.example.com/init")
 
     # 1. bytes with explicit size
     _, computed_size = session._prepare_stream(b"abcd", size=4)
@@ -1908,7 +1912,7 @@ def test_sync_prepare_stream_explicit_size():
 def test_state_process_chunk_response_unknown_status():
     from google.api_core.resumable_transfer.upload_state import _ProtocolState
 
-    state = _ProtocolState(upload_url="https://api.example.com/init")
+    state = _ProtocolState(upload_url="https://upload.example.com/init")
     state.process_chunk_response(200, {"X-Goog-Upload-Status": "unknown"}, 100)
     assert state.bytes_uploaded == 0
     assert not state.finished
@@ -1993,7 +1997,7 @@ def test_sync_partial_chunk_recovery_does_not_prematurely_finalize():
     )
     config = ResumableUploadConfig(chunk_size=4)
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         config=config,
     )
 
@@ -2043,7 +2047,7 @@ def test_sync_streaming_retry_and_recovery_final():
         initial=0.001,
     )
     session = ResumableUploadSession(
-        upload_url="https://api.example.com/init",
+        upload_url="https://upload.example.com/init",
         response_type=DummyResponse,
     )
     resolved_streaming = session._get_streaming_retry(retry_override=streaming_retry)
@@ -2071,7 +2075,7 @@ def test_sync_method_override_arguments() -> None:
     )
     transport1 = mock.Mock(spec=requests.Session)
     transport1.request.return_value = start_resp
-    session1 = ResumableUploadSession(upload_url="https://api.example.com/start")
+    session1 = ResumableUploadSession(upload_url="https://upload.example.com/start")
     session1._initiate(transport=transport1, content_type="text/plain")
     assert session1._content_type == "text/plain"
 
@@ -2084,7 +2088,7 @@ def test_sync_method_override_arguments() -> None:
     )
     transport2 = mock.Mock(spec=requests.Session)
     transport2.request.side_effect = [start_resp, chunk_resp]
-    session2 = ResumableUploadSession(upload_url="https://api.example.com/start")
+    session2 = ResumableUploadSession(upload_url="https://upload.example.com/start")
     session2.upload(
         stream=b"data",
         transport=transport2,
@@ -2110,3 +2114,252 @@ def test_sync_method_override_arguments() -> None:
         stream=b"data",
         transport=transport3,
     )
+
+
+@pytest.mark.parametrize(
+    ("entry", "exc_match"),
+    [
+        ("", "Invalid allowed_upload_hosts entry"),
+        ("upload.example.com ", "Invalid allowed_upload_hosts entry"),
+        ("upload.example.com\n", "Invalid allowed_upload_hosts entry"),
+        ("https://upload.example.com", "must be 'host' or 'host:port'"),
+        ("upload.example.com/path", "must be 'host' or 'host:port'"),
+        ("upload.example.com?q=1", "must be 'host' or 'host:port'"),
+        ("upload.example.com#frag", "must be 'host' or 'host:port'"),
+        ("user@upload.example.com", "must be 'host' or 'host:port'"),
+        ("upload.example.com:99999", "Invalid allowed_upload_hosts entry"),
+        ("[invalid-ipv6", "Invalid allowed_upload_hosts entry"),
+        (":8080", "Invalid allowed_upload_hosts entry"),
+    ],
+)
+def test_resumable_upload_config_invalid_allowed_upload_hosts(entry, exc_match):
+    with pytest.raises(ValueError, match=exc_match):
+        ResumableUploadConfig(allowed_upload_hosts=[entry])
+
+
+@pytest.mark.parametrize("bad_hosts", ["upload.example.com", b"upload.example.com"])
+def test_allowed_upload_hosts_rejects_single_string_or_bytes(bad_hosts):
+    with pytest.raises(TypeError, match="must be a sequence of strings"):
+        ResumableUploadConfig(allowed_upload_hosts=bad_hosts)
+    with pytest.raises(TypeError, match="must be a sequence of strings"):
+        upload_state._ProtocolState(
+            upload_url="https://api.example.com/start",
+            allowed_upload_hosts=bad_hosts,
+        )
+
+
+@pytest.mark.parametrize(
+    ("initial_url", "returned_url", "allowed_hosts", "exc_match"),
+    [
+        (
+            "https://api.example.com/start",
+            "https://api.example.com/session\r\nX-Extra: 1",
+            None,
+            "invalid whitespace or control characters",
+        ),
+        (
+            "https://api.example.com/start",
+            "https://[invalid-ipv6/session",
+            None,
+            "Malformed upload URL",
+        ),
+        (
+            "https://api.example.com/start",
+            "ftp://api.example.com/session",
+            None,
+            "Invalid upload URL scheme",
+        ),
+        (
+            "https://api.example.com/start",
+            "file:///tmp/example",
+            None,
+            "Invalid upload URL scheme",
+        ),
+        (
+            "https://api.example.com/start",
+            "https:api.example.com/session",
+            None,
+            "Invalid upload URL scheme",
+        ),
+        (
+            "https://api.example.com/start",
+            "//api.example.com/session",
+            None,
+            "Invalid upload URL scheme",
+        ),
+        (
+            "https://api.example.com/start",
+            "https://user:pass@api.example.com/session",
+            None,
+            "must not contain userinfo",
+        ),
+        (
+            "https://api.example.com/start",
+            "https://api.example.com@other.example.com/session",
+            None,
+            "must not contain userinfo",
+        ),
+        (
+            "https://api.example.com/start",
+            "https://api.example.com:99999/session",
+            None,
+            "Invalid port in upload URL",
+        ),
+        (
+            "https://api.example.com/start",
+            "https:///session",
+            None,
+            "non-empty hostname",
+        ),
+        (
+            "https://api.example.com/start",
+            "http://api.example.com/session",
+            None,
+            "cannot downgrade scheme",
+        ),
+        (
+            "https://api.example.com/start",
+            "http://upload.example.com/session",
+            ["upload.example.com"],
+            "cannot downgrade scheme",
+        ),
+        (
+            "https://api.example.com/start",
+            "https://other.example.com/session",
+            None,
+            "does not match initial endpoint",
+        ),
+        (
+            "https://api.example.com/start",
+            "https://api.example.com:8443/session",
+            None,
+            "does not match initial endpoint",
+        ),
+        (
+            "https://api.example.com/start",
+            "https://upload.example.com:8443/session",
+            ["upload.example.com"],
+            "does not match initial endpoint",
+        ),
+        (
+            None,
+            "https://other.example.com/session",
+            ["upload.example.com"],
+            "is not in allowed_upload_hosts",
+        ),
+    ],
+)
+def test_protocol_state_rejects_invalid_upload_url(
+    initial_url, returned_url, allowed_hosts, exc_match
+):
+    state = upload_state._ProtocolState(
+        upload_url=initial_url, allowed_upload_hosts=allowed_hosts
+    )
+    state._upload_url = None
+    headers = {
+        "X-Goog-Upload-Status": "active",
+        "X-Goog-Upload-URL": returned_url,
+    }
+    with pytest.raises(ValueError, match=exc_match):
+        state.process_start_response(200, headers)
+    assert state.invalid is True
+    assert state.upload_url is None
+
+
+@pytest.mark.parametrize(
+    ("initial_url", "returned_url", "allowed_hosts"),
+    [
+        (
+            "https://api.example.com/start",
+            "HTTPS://API.EXAMPLE.COM:443/session",
+            None,
+        ),
+        (
+            "http://localhost:8080/start",
+            "http://localhost:8080/session",
+            None,
+        ),
+        (
+            "http://localhost/start",
+            "http://localhost:80/session",
+            None,
+        ),
+        (
+            "https://api.example.com/start",
+            "https://upload.example.com/session",
+            ["upload.example.com"],
+        ),
+        (
+            "https://api.example.com/start",
+            "https://upload.example.com:8443/session",
+            ["other.example.com", "upload.example.com:8443"],
+        ),
+        (
+            None,
+            "https://upload.example.com/session",
+            None,
+        ),
+        (
+            None,
+            "https://upload.example.com/session",
+            ["upload.example.com"],
+        ),
+    ],
+)
+def test_protocol_state_accepts_valid_upload_url(
+    initial_url, returned_url, allowed_hosts
+):
+    state = upload_state._ProtocolState(
+        upload_url=initial_url, allowed_upload_hosts=allowed_hosts
+    )
+    headers = {
+        "X-Goog-Upload-Status": "active",
+        "X-Goog-Upload-URL": returned_url,
+    }
+    assert state.process_start_response(200, headers) == returned_url
+    assert state.upload_url == returned_url
+    assert state.invalid is False
+
+
+def test_sync_upload_with_allowed_upload_hosts():
+    """Verifies cross-host X-Goog-Upload-URL succeeds when explicitly allowlisted."""
+    transport = mock.create_autospec(requests.Session, instance=True)
+    start_resp = mock.Mock(
+        ok=True,
+        status_code=200,
+        headers={
+            "X-Goog-Upload-Status": "active",
+            "X-Goog-Upload-URL": "https://upload.example.com/session-1",
+        },
+    )
+    chunk_resp = mock.Mock(
+        ok=True,
+        status_code=200,
+        headers={"X-Goog-Upload-Status": "final"},
+        content=b"ok",
+    )
+    transport.request.side_effect = [start_resp, chunk_resp]
+
+    config = ResumableUploadConfig(allowed_upload_hosts=["upload.example.com"])
+    session = ResumableUploadSession(
+        upload_url="https://api.example.com/start",
+        config=config,
+        transport=transport,
+    )
+    assert session.upload(stream=b"hello") == b"ok"
+    assert session.upload_url == "https://upload.example.com/session-1"
+
+
+def test_sync_resume_rejects_disallowed_upload_url():
+    """Verifies resume() rejects invalid or cross-origin upload URLs."""
+    transport = mock.create_autospec(requests.Session, instance=True)
+    session = ResumableUploadSession(
+        upload_url="https://api.example.com/start",
+        transport=transport,
+    )
+    with pytest.raises(ValueError, match="does not match initial endpoint"):
+        session.resume(
+            upload_url="https://other.example.com/session",
+            stream=b"data",
+        )
+    transport.request.assert_not_called()

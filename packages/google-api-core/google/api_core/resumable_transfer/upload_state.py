@@ -15,12 +15,49 @@
 """Sans-I/O Resumable Upload protocol state machine."""
 
 import logging
+import urllib.parse
 from typing import Dict, Mapping, Optional, Sequence, Tuple, Union
 
 from google.api_core import exceptions
 from google.api_core.resumable_transfer import common
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _default_port(scheme: str) -> int:
+    """Returns the default port for an HTTP or HTTPS scheme."""
+    return 443 if scheme == "https" else 80
+
+
+def _parse_http_url(url: str) -> Tuple[str, str, int]:
+    """Parses and validates an HTTP(S) URL into ``(scheme, hostname, port)``."""
+    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in url):
+        raise ValueError(
+            "Upload URL contains invalid whitespace or control characters."
+        )
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError as exc:
+        raise ValueError(f"Malformed upload URL: {exc}") from exc
+
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https") or not url[len(parsed.scheme) :].startswith(
+        "://"
+    ):
+        raise ValueError(
+            f"Invalid upload URL scheme {parsed.scheme!r}; expected 'http' or 'https'."
+        )
+    if "@" in parsed.netloc:
+        raise ValueError("Upload URL must not contain userinfo.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"Invalid port in upload URL: {exc}") from exc
+
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("Upload URL must include a non-empty hostname.")
+    return scheme, hostname.lower(), port if port is not None else _default_port(scheme)
 
 
 class _ProtocolState(object):
@@ -30,6 +67,7 @@ class _ProtocolState(object):
         self,
         upload_url: Optional[str] = None,
         chunk_size: int = common.DEFAULT_CHUNK_SIZE,
+        allowed_upload_hosts: Optional[Sequence[str]] = None,
     ) -> None:
         """Initializes the protocol state machine.
 
@@ -38,15 +76,56 @@ class _ProtocolState(object):
                 upload (stored statically as ``initial_url``), or an existing
                 session URL when resuming.
             chunk_size: Desired chunk size in bytes.
+            allowed_upload_hosts: Optional sequence of allowed upload hosts
+                (``"host"`` or ``"host:port"``) permitted for server-returned
+                upload session URLs.
         """
         self._initial_url = upload_url or ""
         self._chunk_size = chunk_size
+        self._allowed_upload_hosts: Tuple[Tuple[str, Optional[int]], ...] = (
+            common._parse_allowed_hosts(allowed_upload_hosts)
+        )
         self._upload_url: Optional[str] = upload_url
         self._chunk_granularity: Optional[int] = None
         self._bytes_uploaded = 0
         self._total_bytes: Optional[int] = None
         self._finished = False
         self._invalid = False
+
+    def _is_allowed_upload_host(self, scheme: str, host: str, port: int) -> bool:
+        """Returns True if ``(host, port)`` matches an allowlisted upload host."""
+        for allowed_host, allowed_port in self._allowed_upload_hosts:
+            expected_port = (
+                allowed_port if allowed_port is not None else _default_port(scheme)
+            )
+            if host == allowed_host and port == expected_port:
+                return True
+        return False
+
+    def _validate_upload_url(self, upload_url: str) -> None:
+        """Validates an upload session URL scheme, host, and origin."""
+        scheme, host, port = _parse_http_url(upload_url)
+        if self._initial_url:
+            init_scheme, init_host, init_port = _parse_http_url(self._initial_url)
+            if init_scheme == "https" and scheme != "https":
+                raise ValueError(
+                    "Upload URL cannot downgrade scheme from 'https' to 'http'."
+                )
+            if (host, port) != (
+                init_host,
+                init_port,
+            ) and not self._is_allowed_upload_host(scheme, host, port):
+                raise ValueError(
+                    f"Upload URL origin '{host}:{port}' does not match initial "
+                    f"endpoint '{init_host}:{init_port}' and is not in "
+                    "allowed_upload_hosts."
+                )
+        elif self._allowed_upload_hosts and not self._is_allowed_upload_host(
+            scheme, host, port
+        ):
+            raise ValueError(
+                f"Upload URL origin '{host}:{port}' is not in allowed_upload_hosts."
+            )
 
     @property
     def initial_url(self) -> str:
@@ -180,6 +259,12 @@ class _ProtocolState(object):
         if not upload_url:
             self._invalid = True
             raise ValueError(f"Server did not return {common.HEADER_URL} header")
+
+        try:
+            self._validate_upload_url(upload_url)
+        except ValueError:
+            self._invalid = True
+            raise
 
         self._upload_url = upload_url
         granularity = headers_lower.get(common.HEADER_CHUNK_GRANULARITY.lower())
