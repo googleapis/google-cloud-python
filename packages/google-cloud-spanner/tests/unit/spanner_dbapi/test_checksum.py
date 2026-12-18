@@ -463,6 +463,27 @@ class _CloseableIterator:
         self.close_count += 1
 
 
+class _CloseableErrorIterator(_CloseableIterator):
+    def __init__(self, rows, error):
+        super().__init__(rows)
+        self._error = error
+
+    def __next__(self):
+        try:
+            return super().__next__()
+        except StopIteration:
+            raise self._error
+
+
+def _traceback_depth(exc):
+    depth = 0
+    traceback = exc.__traceback__
+    while traceback is not None:
+        depth += 1
+        traceback = traceback.tb_next
+    return depth
+
+
 class TestChecksumIterator(unittest.TestCase):
     def test_none_iterator_raises(self):
         with self.assertRaisesRegex(ValueError, "iterator must not be None"):
@@ -520,20 +541,58 @@ class TestChecksumIterator(unittest.TestCase):
 
     def test_aborted_with_retry_callback_resumes(self):
         retry_callback = mock.Mock()
+        aborted_error = Aborted("abort")
 
-        def on_retry():
+        def on_retry(exception):
+            self.assertIs(exception, aborted_error)
             checksum_iterator.retry(iter([(1,), (2,), (3,)]))
 
         retry_callback.side_effect = on_retry
         checksum_iterator = ChecksumIterator(
-            _iter_with_error([(1,)], Aborted("abort")),
+            _iter_with_error([(1,)], aborted_error),
             retry_callback=retry_callback,
         )
 
         self.assertEqual(list(checksum_iterator), [(1,), (2,), (3,)])
-        self.assertEqual(retry_callback.call_count, 1)
+        retry_callback.assert_called_once_with(aborted_error)
         self.assertEqual(checksum_iterator.next_count, 4)
         self.assertTrue(checksum_iterator.eof_reached)
+
+    def test_detach_retry_disables_retry_callback(self):
+        retry_callback = mock.Mock()
+        aborted_error = Aborted("stale abort")
+        checksum_iterator = ChecksumIterator(
+            _iter_with_error([(1,)], aborted_error),
+            retry_callback=retry_callback,
+        )
+
+        self.assertEqual(next(checksum_iterator), (1,))
+        checksum_iterator.detach_retry()
+
+        with self.assertRaises(Aborted) as raised:
+            next(checksum_iterator)
+
+        self.assertIs(raised.exception, aborted_error)
+        retry_callback.assert_not_called()
+        self.assertEqual(checksum_iterator.next_count, 1)
+        self.assertIsNone(checksum_iterator.error)
+
+    def test_aborted_reraises_when_retry_callback_does_not_swap_iterator(self):
+        retry_callback = mock.Mock()
+        aborted_error = Aborted("unswapped abort")
+        checksum_iterator = ChecksumIterator(
+            _iter_with_error([(1,)], aborted_error),
+            retry_callback=retry_callback,
+        )
+
+        self.assertEqual(next(checksum_iterator), (1,))
+        with self.assertRaises(Aborted) as raised:
+            next(checksum_iterator)
+
+        self.assertIs(raised.exception, aborted_error)
+        retry_callback.assert_called_once_with(aborted_error)
+        self.assertEqual(checksum_iterator.next_count, 1)
+        self.assertIsNone(checksum_iterator.error)
 
     def test_aborted_with_failing_retry_callback_propagates_retry_aborted(self):
         retry_callback = mock.Mock(side_effect=RetryAborted(RETRY_ABORTED_ERROR))
@@ -621,13 +680,15 @@ class TestChecksumIterator(unittest.TestCase):
         self.assertIs(checksum_iterator.iterator, old_iterator)
 
     def test_retry_eof_verification(self):
-        checksum_iterator = ChecksumIterator(iter([(1,), (2,)]))
+        original_iterator = iter([(1,), (2,)])
+        checksum_iterator = ChecksumIterator(original_iterator)
         self.assertEqual(list(checksum_iterator), [(1,), (2,)])
 
-        # Exact match succeeds.
-        new_iterator = iter([(1,), (2,)])
+        # Exact match succeeds and closes the unneeded replacement iterator.
+        new_iterator = _CloseableIterator([(1,), (2,)])
         checksum_iterator.retry(new_iterator)
-        self.assertIs(checksum_iterator.iterator, new_iterator)
+        self.assertIs(checksum_iterator.iterator, original_iterator)
+        self.assertEqual(new_iterator.close_count, 1)
 
         # Concurrent insert past EOF fails.
         with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
@@ -655,20 +716,23 @@ class TestChecksumIterator(unittest.TestCase):
             checksum_iterator.retry(iter([(1,)]))
 
     def test_retry_mid_stream_error_matching(self):
-        checksum_iterator = ChecksumIterator(
-            _iter_with_error([(1,), (2,)], InternalServerError("mid-stream err"))
+        original_iterator = _iter_with_error(
+            [(1,), (2,)], InternalServerError("mid-stream err")
         )
+        checksum_iterator = ChecksumIterator(original_iterator)
         self.assertEqual(next(checksum_iterator), (1,))
         self.assertEqual(next(checksum_iterator), (2,))
         with self.assertRaisesRegex(InternalServerError, "mid-stream err"):
             next(checksum_iterator)
 
-        # Same prefix and matching gRPC status code + message at error_index succeeds.
+        # Same prefix and matching gRPC status code + message at error_index
+        # succeeds and closes the unneeded replacement iterator.
         new_iterator = _iter_with_error(
             [(1,), (2,)], InternalServerError("mid-stream err")
         )
         checksum_iterator.retry(new_iterator)
-        self.assertIs(checksum_iterator.iterator, new_iterator)
+        self.assertIs(checksum_iterator.iterator, original_iterator)
+        self.assertIsNone(new_iterator.gi_frame)
 
         # Different prefix row fails.
         with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
@@ -786,7 +850,7 @@ class TestChecksumIterator(unittest.TestCase):
         self.assertEqual(next(checksum_iterator), (1,))
 
         with self.assertLogs(
-            "google.cloud.spanner_dbapi.checksum", level="WARNING"
+            "google.cloud.spanner_dbapi.utils", level="WARNING"
         ) as captured_logs:
             with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
                 checksum_iterator.retry(FailingCloseIterator([(99,)]))
@@ -796,14 +860,14 @@ class TestChecksumIterator(unittest.TestCase):
         )
 
         with self.assertLogs(
-            "google.cloud.spanner_dbapi.checksum", level="WARNING"
+            "google.cloud.spanner_dbapi.utils", level="WARNING"
         ) as close_logs:
             checksum_iterator.close()
 
         self.assertIn("Failed to close iterator: close failure", close_logs.output[0])
 
     def test_next_raises_if_closed_during_retry_callback(self):
-        def close_during_retry():
+        def close_during_retry(_aborted_exception):
             checksum_iterator.close()
 
         checksum_iterator = ChecksumIterator(
@@ -841,11 +905,11 @@ class TestChecksumIterator(unittest.TestCase):
             next(error_iterator)
 
     def test_next_multiple_aborted_retries_during_consumption(self):
-        attempts = [0]
+        seen_aborts = []
 
-        def retry_callback():
-            attempts[0] += 1
-            if attempts[0] == 1:
+        def retry_callback(aborted_exception):
+            seen_aborts.append(aborted_exception.message)
+            if len(seen_aborts) == 1:
                 checksum_iterator.retry(
                     _iter_with_error([(1,), (2,), (3,)], Aborted("abort-2"))
                 )
@@ -858,4 +922,282 @@ class TestChecksumIterator(unittest.TestCase):
         )
 
         self.assertEqual(list(checksum_iterator), [(1,), (2,), (3,), (4,)])
-        self.assertEqual(attempts[0], 2)
+        self.assertEqual(seen_aborts, ["abort-1", "abort-2"])
+
+    def test_aborted_without_callback_sticks_on_subsequent_next(self):
+        aborted_without_callback = Aborted("abort without callback")
+        iterator_without_callback = ChecksumIterator(
+            _iter_with_error([(1,)], aborted_without_callback)
+        )
+        self.assertEqual(next(iterator_without_callback), (1,))
+        for _ in range(2):
+            with self.assertRaises(Aborted) as raised:
+                next(iterator_without_callback)
+            self.assertIs(raised.exception, aborted_without_callback)
+        self.assertFalse(iterator_without_callback.eof_reached)
+
+    def test_aborted_failing_callback_sticks_on_subsequent_next(self):
+        retry_aborted = RetryAborted(RETRY_ABORTED_ERROR)
+        iterator_with_failing_callback = ChecksumIterator(
+            _iter_with_error([(1,)], Aborted("abort")),
+            retry_callback=mock.Mock(side_effect=retry_aborted),
+        )
+        self.assertEqual(next(iterator_with_failing_callback), (1,))
+        for _ in range(2):
+            with self.assertRaises(RetryAborted) as raised:
+                next(iterator_with_failing_callback)
+            self.assertIs(raised.exception, retry_aborted)
+
+    def test_aborted_unswapped_callback_sticks_on_subsequent_next(self):
+        unswapped_abort = Aborted("unswapped")
+        iterator_with_unswapped_callback = ChecksumIterator(
+            _iter_with_error([(1,)], unswapped_abort),
+            retry_callback=mock.Mock(),
+        )
+        self.assertEqual(next(iterator_with_unswapped_callback), (1,))
+        for _ in range(2):
+            with self.assertRaises(Aborted) as raised:
+                next(iterator_with_unswapped_callback)
+            self.assertIs(raised.exception, unswapped_abort)
+
+    def test_aborted_callback_marking_aborted_and_raising_sticks_marked_error(self):
+        retry_aborted = RetryAborted(RETRY_ABORTED_ERROR)
+        marked_error = OperationalError("Transaction already aborted")
+        marked_iterator = None
+
+        def _mark_and_fail(_aborted):
+            marked_iterator.mark_aborted(marked_error)
+            raise retry_aborted
+
+        marked_iterator = ChecksumIterator(
+            _iter_with_error([(1,)], Aborted("abort")),
+            retry_callback=_mark_and_fail,
+        )
+        self.assertEqual(next(marked_iterator), (1,))
+        with self.assertRaises(RetryAborted) as raised:
+            next(marked_iterator)
+        self.assertIs(raised.exception, retry_aborted)
+        with self.assertRaises(OperationalError) as raised:
+            next(marked_iterator)
+        self.assertIs(raised.exception, marked_error)
+
+    def test_aborted_callback_marking_aborted_without_raising_raises_marked_error(self):
+        marked_error = OperationalError("Transaction already aborted")
+        silent_mark_iterator = None
+
+        def _mark_without_raising(_aborted):
+            silent_mark_iterator.mark_aborted(marked_error)
+
+        silent_mark_iterator = ChecksumIterator(
+            _iter_with_error([(1,)], Aborted("abort")),
+            retry_callback=_mark_without_raising,
+        )
+        self.assertEqual(next(silent_mark_iterator), (1,))
+        with self.assertRaises(OperationalError) as raised:
+            next(silent_mark_iterator)
+        self.assertIs(raised.exception, marked_error)
+
+    def test_mark_aborted_closes_iterator_and_blocks_buffered_rows(self):
+        terminal_error = OperationalError("Transaction already aborted")
+        retry_callback = mock.Mock()
+        underlying = _CloseableIterator([(1,), (2,), (3,)])
+        buffered_iterator = ChecksumIterator(underlying, retry_callback=retry_callback)
+
+        self.assertEqual(next(buffered_iterator), (1,))
+        buffered_iterator.mark_aborted(terminal_error)
+        self.assertEqual(underlying.close_count, 1)
+        with self.assertRaises(OperationalError) as raised:
+            next(buffered_iterator)
+        self.assertIs(raised.exception, terminal_error)
+        retry_callback.assert_not_called()
+
+    def test_close_after_mark_aborted_raises_interface_error(self):
+        terminal_error = OperationalError("Transaction already aborted")
+        checksum_iterator = ChecksumIterator(iter([(1,), (2,)]))
+        checksum_iterator.mark_aborted(terminal_error)
+        checksum_iterator.close()
+
+        with self.assertRaisesRegex(InterfaceError, "already closed"):
+            next(checksum_iterator)
+
+    def test_mark_aborted_overrides_eof(self):
+        terminal_error = OperationalError("Transaction already aborted")
+        eof_iterator = ChecksumIterator(iter([(1,)]))
+        self.assertEqual(list(eof_iterator), [(1,)])
+        eof_iterator.mark_aborted(terminal_error)
+
+        with self.assertRaises(OperationalError) as raised:
+            next(eof_iterator)
+        self.assertIs(raised.exception, terminal_error)
+
+    def test_mark_aborted_overrides_recorded_error(self):
+        terminal_error = OperationalError("Transaction already aborted")
+        error_iterator = ChecksumIterator(
+            _iter_with_error([(1,)], InternalServerError("mid-stream boom"))
+        )
+        self.assertEqual(next(error_iterator), (1,))
+        with self.assertRaisesRegex(InternalServerError, "mid-stream boom"):
+            next(error_iterator)
+        error_iterator.mark_aborted(terminal_error)
+
+        with self.assertRaises(OperationalError) as raised:
+            next(error_iterator)
+        self.assertIs(raised.exception, terminal_error)
+
+    def test_retry_closes_new_iterator_on_extra_row_past_eof(self):
+        eof_checksum = ChecksumIterator(iter([(1,)]))
+        self.assertEqual(list(eof_checksum), [(1,)])
+        extra_row_iterator = _CloseableIterator([(1,), (2,)])
+
+        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+            eof_checksum.retry(extra_row_iterator)
+        self.assertEqual(extra_row_iterator.close_count, 1)
+
+    def test_retry_closes_new_iterator_on_unexpected_early_eof(self):
+        prefix_checksum = ChecksumIterator(iter([(1,), (2,)]))
+        self.assertEqual(next(prefix_checksum), (1,))
+        self.assertEqual(next(prefix_checksum), (2,))
+        short_iterator = _CloseableIterator([(1,)])
+
+        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+            prefix_checksum.retry(short_iterator)
+        self.assertEqual(short_iterator.close_count, 1)
+
+    def test_retry_closes_new_iterator_on_prefix_error(self):
+        prefix_checksum = ChecksumIterator(iter([(1,), (2,)]))
+        self.assertEqual(next(prefix_checksum), (1,))
+        self.assertEqual(next(prefix_checksum), (2,))
+        error_during_prefix = _CloseableErrorIterator(
+            [(1,)], InternalServerError("replay boom")
+        )
+
+        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+            prefix_checksum.retry(error_during_prefix)
+        self.assertEqual(error_during_prefix.close_count, 1)
+
+    def test_retry_closes_new_iterator_on_prefix_aborted(self):
+        prefix_checksum = ChecksumIterator(iter([(1,), (2,)]))
+        self.assertEqual(next(prefix_checksum), (1,))
+        self.assertEqual(next(prefix_checksum), (2,))
+        aborted_during_prefix = _CloseableErrorIterator([(1,)], Aborted("prefix abort"))
+
+        with self.assertRaisesRegex(Aborted, "prefix abort"):
+            prefix_checksum.retry(aborted_during_prefix)
+        self.assertEqual(aborted_during_prefix.close_count, 1)
+
+    def test_retry_closes_new_iterator_on_eof_aborted(self):
+        eof_checksum = ChecksumIterator(iter([(1,)]))
+        self.assertEqual(list(eof_checksum), [(1,)])
+        aborted_at_eof = _CloseableErrorIterator([(1,)], Aborted("eof abort"))
+
+        with self.assertRaisesRegex(Aborted, "eof abort"):
+            eof_checksum.retry(aborted_at_eof)
+        self.assertEqual(aborted_at_eof.close_count, 1)
+
+    def test_repeated_recorded_error_does_not_grow_traceback(self):
+        error_iterator = ChecksumIterator(
+            _iter_with_error([(1,)], InternalServerError("mid-stream boom"))
+        )
+        self.assertEqual(next(error_iterator), (1,))
+        depths = []
+        for _ in range(5):
+            try:
+                next(error_iterator)
+                self.fail("Expected InternalServerError")
+            except InternalServerError as exc:
+                depths.append(_traceback_depth(exc))
+        # All subsequent re-raises must have the same bounded depth (no growth).
+        self.assertGreater(depths[1], 0)
+        self.assertEqual(len(set(depths[1:])), 1)
+        self.assertLessEqual(depths[-1], depths[0])
+
+    def test_repeated_shared_terminal_error_does_not_grow_traceback(self):
+        shared_error = OperationalError("Transaction already aborted")
+        iter_a = ChecksumIterator(iter([(1,)]))
+        iter_b = ChecksumIterator(iter([(2,)]))
+        iter_a.mark_aborted(shared_error)
+        iter_b.mark_aborted(shared_error)
+        terminal_depths = []
+        for iterator in (iter_a, iter_b, iter_a, iter_b, iter_a):
+            try:
+                next(iterator)
+                self.fail("Expected OperationalError")
+            except OperationalError as exc:
+                terminal_depths.append(_traceback_depth(exc))
+        self.assertGreater(terminal_depths[0], 0)
+        self.assertEqual(len(set(terminal_depths)), 1)
+
+    def test_spanner_types_checksum_retry_parity(self):
+        import datetime
+        from decimal import Decimal
+
+        from google.cloud.spanner_v1 import JsonObject
+
+        row_non_null = (
+            True,
+            42,
+            3.14,
+            Decimal("12.34"),
+            "hello",
+            b"bytes-1",
+            datetime.date(2025, 1, 2),
+            datetime.datetime(2025, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc),
+            JsonObject({"color": "red", "count": 1}),
+            [True, None, False],
+            [1, None, 2],
+            ["a", None, "b"],
+            [Decimal("1.0"), None, Decimal("2.5")],
+        )
+        row_different = (
+            False,
+            99,
+            6.28,
+            Decimal("56.78"),
+            "world",
+            b"bytes-2",
+            datetime.date(2025, 6, 7),
+            datetime.datetime(2025, 6, 7, 8, 9, 10, tzinfo=datetime.timezone.utc),
+            JsonObject({"color": "blue", "count": 2}),
+            [False, None, True],
+            [3, None, 4],
+            ["c", None, "d"],
+            [Decimal("3.0"), None, Decimal("4.5")],
+        )
+        row_all_null = tuple(None for _ in row_non_null)
+
+        checksum_iterator = ChecksumIterator(iter([row_non_null, row_all_null]))
+        self.assertEqual(next(checksum_iterator), row_non_null)
+        self.assertEqual(next(checksum_iterator), row_all_null)
+
+        # Identical rows succeed.
+        checksum_iterator.retry(iter([row_non_null, row_all_null]))
+
+        # Swapped row order fails.
+        with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+            checksum_iterator.retry(iter([row_all_null, row_non_null]))
+
+        for index in range(len(row_non_null)):
+            with self.subTest(column_index=index):
+                # Non-null -> different non-null.
+                modified_non_null = list(row_non_null)
+                modified_non_null[index] = row_different[index]
+                with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                    checksum_iterator.retry(
+                        iter([tuple(modified_non_null), row_all_null])
+                    )
+
+                # Non-null -> None.
+                modified_to_null = list(row_non_null)
+                modified_to_null[index] = None
+                with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                    checksum_iterator.retry(
+                        iter([tuple(modified_to_null), row_all_null])
+                    )
+
+                # None -> non-null.
+                modified_from_null = list(row_all_null)
+                modified_from_null[index] = row_non_null[index]
+                with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                    checksum_iterator.retry(
+                        iter([row_non_null, tuple(modified_from_null)])
+                    )
