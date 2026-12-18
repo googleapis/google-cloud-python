@@ -933,6 +933,7 @@ replacements:
               "grpcio-status",
               "google-api-core",
               "google-auth",
+              "google-cloud-core",
               "proto-plus",
               "google-cloud-testutils",
               # dependencies of google-cloud-testutils"
@@ -981,6 +982,21 @@ replacements:
       )
       def core_deps_from_source(session, protobuf_implementation):
           """Run all tests with core dependencies installed from source,
+    count: 1
+  - paths: [
+      packages/google-cloud-bigtable/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "grpc-google-iam-v1",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+              "grpc-google-iam-v1",
     count: 1
   - paths: [packages/google-cloud-bigtable/docs/conf.py]
     before: 'language = None'
