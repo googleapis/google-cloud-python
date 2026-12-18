@@ -211,6 +211,27 @@ def test_load_chunks_keeps_policy_tags(mock_bigquery_client, api_method):
     assert sent_field["policyTags"] == {"names": ["tag1", "tag2"]}
 
 
+@pytest.mark.parametrize("write_disposition", ["WRITE_TRUNCATE", "WRITE_EMPTY"])
+def test_load_csv_appends_chunks_after_the_first(write_disposition):
+    df = pandas.DataFrame({"col1": [1, 2, 3, 4]})
+    dispositions = []
+
+    def load_chunk(chunk, job_config):
+        dispositions.append(job_config.write_disposition)
+
+    _ = list(
+        load.core.load_csv(
+            df,
+            write_disposition,
+            chunksize=2,
+            bq_schema=None,
+            load_chunk=load_chunk,
+        )
+    )
+
+    assert dispositions == [write_disposition, "WRITE_APPEND"]
+
+
 def test_load_chunks_with_invalid_api_method():
     with pytest.raises(ValueError, match="Got unexpected api_method:"):
         load.load_chunks(None, None, None, None, api_method="not_a_thing")
