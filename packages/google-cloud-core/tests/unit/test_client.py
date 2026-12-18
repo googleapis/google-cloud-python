@@ -198,8 +198,8 @@ class TestClient(unittest.TestCase):
         ) as AuthorizedSession:
             session = AuthorizedSession.return_value
             # What another thread would find while mTLS is being configured.
-            session.configure_mtls_channel.side_effect = lambda _: seen.append(
-                client._http_internal
+            session.configure_mtls_channel.side_effect = (
+                lambda *args, **kwargs: seen.append(client._http_internal)
             )
 
             self.assertIs(client._http, session)
