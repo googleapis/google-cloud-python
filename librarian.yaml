@@ -24,8 +24,8 @@ tools:
       version: 23.7.0
       package: black[jupyter]==23.7.0
     - name: gapic-generator
-      version: 78ff458d055a6104a385dc96990773f02a138f7d
-      package: gapic-generator@git+https://github.com/googleapis/google-cloud-python.git@78ff458d055a6104a385dc96990773f02a138f7d#subdirectory=packages/gapic-generator
+      version: f48b86cb612e10db08bf0fe284e2ac37c58cb2ac
+      package: gapic-generator@git+https://github.com/googleapis/google-cloud-python.git@f48b86cb612e10db08bf0fe284e2ac37c58cb2ac#subdirectory=packages/gapic-generator
     - name: isort
       version: 5.11.0
     - name: nox

@@ -441,31 +441,20 @@ class Cursor(object):
         self._parsed_statement = _ensure_where_clause(self._parsed_statement)
         statement = self._parsed_statement.statement
         if self.connection._client_transaction_started:
-            while True:
-                try:
-                    self._result_set = self.connection.run_statement(
-                        statement, self.request_options, self.timeout
-                    )
-                    self._itr = PeekIterator(self._result_set)
-                    return
-                except Aborted as exception:
-                    # We are raising it so it could be handled in transaction_helper.py and is retried
-                    if self._in_retry_mode:
-                        raise
-                    else:
-                        self.transaction_helper.retry_transaction(
-                            aborted_exception=exception
-                        )
-                except Exception as ex:
-                    # In case of inline-begin failure, the transaction isn't started.
-                    # We immediately retry with an explicit BeginTransaction.
-                    transaction = getattr(self.connection, "_transaction", None)
-                    if transaction and not transaction._transaction_id:
-                        transaction._reset_and_begin()
+            # Capture one-shot cursor/connection request options once so tags
+            # and priorities survive inline-begin fallback and Aborted retries.
+            request_options = self.request_options
 
-                        # Let the existing retry loop handle the retry of the statement
-                        continue
-                    raise ex
+            def _run_statement():
+                result_set = self.connection.run_statement(
+                    statement, request_options, self.timeout
+                )
+                return result_set, PeekIterator(result_set)
+
+            self._result_set, self._itr = self.transaction_helper.run_with_retry(
+                _run_statement,
+                in_retry_mode=self._in_retry_mode,
+            )
         else:
             self.connection.database.run_in_transaction(
                 self._do_execute_update_in_autocommit,

@@ -114,10 +114,12 @@ class GbqConnector:
         if self.project_id is None:
             raise ValueError("Could not determine project ID and one was not supplied.")
 
-        # Cache the credentials if they haven't been set yet.
-        if context.credentials is None:
+        # Cache the credentials and project if they haven't been set yet. After
+        # reauth, replace both, so that later calls don't go back to the old
+        # account or its project.
+        if reauth or context.credentials is None:
             context.credentials = self.credentials
-        if context.project is None:
+        if reauth or context.project is None:
             context.project = self.project_id
 
         self.client = _get_client(
@@ -192,16 +194,13 @@ class GbqConnector:
     ):
         from google.cloud import bigquery
 
-        job_config_dict = {
-            "query": {
-                "useLegacySql": self.dialect == "legacy"
-                # 'allowLargeResults', 'createDisposition',
-                # 'preserveNulls', destinationTable, useQueryCache
-            }
-        }
+        job_config_dict: dict = {}
         config = kwargs.get("configuration")
         if config is not None:
             job_config_dict.update(config)
+        query_config = dict(job_config_dict.get("query") or {})
+        query_config.setdefault("useLegacySql", self.dialect == "legacy")
+        job_config_dict["query"] = query_config
 
         timeout_ms = job_config_dict.get("jobTimeoutMs") or job_config_dict[
             "query"
@@ -259,7 +258,7 @@ class GbqConnector:
     ):
         return pandas_gbq.core.read.download_results(
             rows_iter,
-            bqclient=self.get_client(),
+            bqclient=self.client,
             progress_bar_type=progress_bar_type,
             warn_on_large_results=True,
             max_results=max_results,

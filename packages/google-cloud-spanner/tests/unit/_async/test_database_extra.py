@@ -236,12 +236,11 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         self.instance._client.observability_options = None
         self.assertEqual(db.observability_options["db_name"], db.name)
 
-        # Test _next_nth_request when instance/client are None
+        # Test _next_nth_request and _nth_client_id do not depend on instance/client
         db._instance = None
         self.assertEqual(db._next_nth_request, 1)
-
-        # Test _nth_client_id when instance/client are None
-        self.assertEqual(db._nth_client_id, 0)
+        self.assertEqual(db._next_nth_request, 2)
+        self.assertGreaterEqual(db._nth_client_id, 1)
 
     async def test_batch_snapshot_coverage(self):
         db = Database("db", self.instance)
@@ -337,6 +336,7 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         mock_session = mock.AsyncMock()
         mock_session.session_id = "s1"
         mock_session.name = "projects/p/instances/i/databases/db/sessions/s1"
+        mock_session.is_multiplexed = False
         mock_session.exists.return_value = False
 
         new_session = mock.AsyncMock()
@@ -364,6 +364,7 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         mock_session = mock.AsyncMock()
         mock_session.session_id = "s1"
         mock_session.name = "projects/p/instances/i/databases/db/sessions/s1"
+        mock_session.is_multiplexed = False
         mock_session.exists.return_value = False
 
         new_session = mock.AsyncMock()

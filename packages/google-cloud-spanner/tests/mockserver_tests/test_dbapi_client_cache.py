@@ -16,11 +16,13 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import os
 import tempfile
 import threading
+import weakref
 from unittest import mock
 
 from google.api_core.client_options import ClientOptions
@@ -28,6 +30,7 @@ from google.auth.credentials import AnonymousCredentials
 from google.oauth2 import service_account
 
 from google.cloud.spanner_dbapi import close_client_cache, connect
+from google.cloud.spanner_dbapi._client_cache import _DEFAULT_CLIENT_CACHE
 from google.cloud.spanner_v1 import (
     BatchCreateSessionsRequest,
     CommitRequest,
@@ -190,7 +193,7 @@ class TestDbapiClientCache(MockServerTestBase):
             self.assertEqual(cursor.fetchall(), [(1,)])
 
         close_client_cache()
-        with self.assertRaisesRegex(ValueError, "closed channel"):
+        with self.assertRaisesRegex(RuntimeError, "Database has been closed."):
             with connection.cursor() as cursor:
                 cursor.execute("select 1")
         connection.close()
@@ -534,7 +537,9 @@ class TestDbapiClientCache(MockServerTestBase):
         )
         try:
             self.assertFalse(pool_connection_1._own_pool)
+            self.assertFalse(pool_connection_1._own_client)
             self.assertTrue(logger_connection_1._own_pool)
+            self.assertTrue(logger_connection_1._own_client)
             self.assertIsNot(
                 pool_connection_1.spanner_client, pool_connection_2.spanner_client
             )
@@ -549,6 +554,20 @@ class TestDbapiClientCache(MockServerTestBase):
             )
             self.assertIsNot(logger_connection_1.database, logger_connection_2.database)
             self.assertEqual(len(self._requests(BatchCreateSessionsRequest)), 2)
+
+            with logger_connection_1.cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+            logger_thread = logger_connection_1.database._sessions_manager._multiplexed_session_thread
+            self.assertTrue(logger_thread.is_alive())
+            with mock.patch.object(
+                logger_connection_1.database._spanner_api._transport,
+                "close",
+                wraps=logger_connection_1.database._spanner_api._transport.close,
+            ) as logger_transport_close_spy:
+                logger_connection_1.close()
+            self.assertFalse(logger_thread.is_alive())
+            logger_transport_close_spy.assert_called_once_with()
         finally:
             cached_connection.close()
             for uncached_connection in (
@@ -557,19 +576,15 @@ class TestDbapiClientCache(MockServerTestBase):
                 logger_connection_1,
                 logger_connection_2,
             ):
-                uncached_connection.close()
+                if not uncached_connection.is_closed:
+                    uncached_connection.close()
             custom_pool_1.clear()
             custom_pool_2.clear()
-            for uncached_connection in (
-                pool_connection_1,
-                pool_connection_2,
-                logger_connection_1,
-                logger_connection_2,
-            ):
-                self._close_database_and_transport(uncached_connection.database)
+            for pool_connection in (pool_connection_1, pool_connection_2):
+                self._close_database_and_transport(pool_connection.database)
 
         # 3. Disabled multiplexed sessions (via real env vars) bypass cache and
-        #    preserve _own_pool clearing.
+        #    clear _own_pool before closing owned transport resources.
         self.spanner_service.clear_requests()
         with mock.patch.dict(
             os.environ,
@@ -588,13 +603,21 @@ class TestDbapiClientCache(MockServerTestBase):
             )
             try:
                 self.assertTrue(legacy_connection._own_pool)
+                self.assertTrue(legacy_connection._own_client)
                 with legacy_connection.cursor() as cursor:
                     cursor.execute("select 1")
                     self.assertEqual(cursor.fetchall(), [(1,)])
                 legacy_connection.commit()
-                legacy_connection.close()
+                with mock.patch.object(
+                    legacy_connection.database._spanner_api._transport,
+                    "close",
+                    wraps=legacy_connection.database._spanner_api._transport.close,
+                ) as legacy_transport_close_spy:
+                    legacy_connection.close()
+                legacy_transport_close_spy.assert_called_once_with()
             finally:
-                self._close_database_and_transport(legacy_connection.database)
+                if not legacy_connection.is_closed:
+                    legacy_connection.close()
 
         self.assertEqual(len(self._requests(CreateSessionRequest)), 1)
         self.assertEqual(len(self._requests(DeleteSessionRequest)), 1)
@@ -623,3 +646,395 @@ class TestDbapiClientCache(MockServerTestBase):
             finally:
                 connection_1.close()
                 connection_2.close()
+
+    def test_checkout_eviction_closes_idle_database_resources(self):
+        now = {"value": 100.0}
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        with mock.patch.object(_DEFAULT_CLIENT_CACHE, "_clock", lambda: now["value"]):
+            connection_a = connect("test-instance", "database-a", **common)
+            with connection_a.cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+            database_a = connection_a.database
+            client_1 = connection_a.spanner_client
+            maintenance_thread_a = (
+                database_a._sessions_manager._multiplexed_session_thread
+            )
+            self.assertIsNotNone(maintenance_thread_a)
+            self.assertTrue(maintenance_thread_a.is_alive())
+            connection_a.close()
+
+            # Advance past the 300s idle timeout and open database-b on the same
+            # client: database-a is evicted while client_1 stays warm.
+            now["value"] = 400.0
+            with mock.patch.object(
+                database_a._spanner_api._transport,
+                "close",
+                wraps=database_a._spanner_api._transport.close,
+            ) as transport_a_close_spy:
+                connection_b = connect("test-instance", "database-b", **common)
+            connection_a_reconnected = None
+            try:
+                self.assertIs(connection_b.spanner_client, client_1)
+                self.assertFalse(maintenance_thread_a.is_alive())
+                transport_a_close_spy.assert_called_once_with()
+                with connection_b.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+
+                # Reconnecting to database-a creates a fresh database and session
+                # on the wire while still reusing client_1.
+                sessions_before_reconnect = len(self._requests(CreateSessionRequest))
+                connection_a_reconnected = connect(
+                    "test-instance", "database-a", **common
+                )
+                self.assertIs(connection_a_reconnected.spanner_client, client_1)
+                self.assertIsNot(connection_a_reconnected.database, database_a)
+                with connection_a_reconnected.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+                self.assertEqual(
+                    len(self._requests(CreateSessionRequest)),
+                    sessions_before_reconnect + 1,
+                )
+            finally:
+                connection_b.close()
+                if connection_a_reconnected is not None:
+                    connection_a_reconnected.close()
+
+    def test_checkout_eviction_closes_idle_client_resources(self):
+        now = {"value": 100.0}
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        with mock.patch.object(_DEFAULT_CLIENT_CACHE, "_clock", lambda: now["value"]):
+            connection_1 = connect("test-instance", "database-a", **common)
+            with connection_1.cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+            database_1 = connection_1.database
+            client_1 = connection_1.spanner_client
+            maintenance_thread_1 = (
+                database_1._sessions_manager._multiplexed_session_thread
+            )
+            self.assertIsNotNone(maintenance_thread_1)
+            self.assertTrue(maintenance_thread_1.is_alive())
+            connection_1.close()
+
+            # Advance past the 300s idle timeout and open a different project:
+            # client_1 and database_1 are evicted and torn down together.
+            now["value"] = 400.0
+            with mock.patch.object(
+                database_1._spanner_api._transport,
+                "close",
+                wraps=database_1._spanner_api._transport.close,
+            ) as transport_1_close_spy:
+                connection_other = connect(
+                    "test-instance",
+                    "database-b",
+                    **{**common, "project": "other-project"},
+                )
+            try:
+                self.assertIsNot(connection_other.spanner_client, client_1)
+                self.assertFalse(maintenance_thread_1.is_alive())
+                transport_1_close_spy.assert_called_once_with()
+                with connection_other.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+            finally:
+                connection_other.close()
+
+    def test_gc_collected_unclosed_connection_becomes_evictable_on_checkout(self):
+        now = {"value": 100.0}
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        def open_and_query_without_closing():
+            leaked_connection = connect("test-instance", "database-leaked", **common)
+            with leaked_connection.cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+            database = leaked_connection.database
+            thread = database._sessions_manager._multiplexed_session_thread
+            return database, thread, weakref.ref(leaked_connection)
+
+        with mock.patch.object(_DEFAULT_CLIENT_CACHE, "_clock", lambda: now["value"]):
+            leaked_database, leaked_thread, leaked_ref = (
+                open_and_query_without_closing()
+            )
+            self.assertIsNotNone(leaked_thread)
+            self.assertTrue(leaked_thread.is_alive())
+
+            # Trigger GC after the unclosed connection and its cursor leave
+            # scope; weakref.finalize marks the entry idle at t=100.0.
+            gc.collect()
+            self.assertIsNone(leaked_ref())
+
+            now["value"] = 400.0
+            with mock.patch.object(
+                leaked_database._spanner_api._transport,
+                "close",
+                wraps=leaked_database._spanner_api._transport.close,
+            ) as leaked_transport_close_spy:
+                next_connection = connect("test-instance", "database-fresh", **common)
+            try:
+                self.assertFalse(leaked_thread.is_alive())
+                leaked_transport_close_spy.assert_called_once_with()
+                with next_connection.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+            finally:
+                next_connection.close()
+
+    def test_cache_cap_overflow_falls_back_to_uncached_connection(self):
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        with (
+            mock.patch.object(_DEFAULT_CLIENT_CACHE, "_max_clients", 1),
+            mock.patch.object(_DEFAULT_CLIENT_CACHE, "_max_databases", 1),
+        ):
+            cached_connection = connect("test-instance", "database-a", **common)
+            overflow_db_connection = connect("test-instance", "database-b", **common)
+            overflow_client_connection = connect(
+                "test-instance",
+                "database-c",
+                **{**common, "project": "other-project"},
+            )
+            try:
+                self.assertFalse(cached_connection._own_pool)
+                self.assertFalse(cached_connection._own_client)
+                self.assertTrue(overflow_db_connection._own_pool)
+                self.assertTrue(overflow_db_connection._own_client)
+                self.assertTrue(overflow_client_connection._own_pool)
+                self.assertTrue(overflow_client_connection._own_client)
+                self.assertIsNot(
+                    cached_connection.spanner_client,
+                    overflow_db_connection.spanner_client,
+                )
+                for current_connection in (
+                    cached_connection,
+                    overflow_db_connection,
+                    overflow_client_connection,
+                ):
+                    with current_connection.cursor() as cursor:
+                        cursor.execute("select 1")
+                        self.assertEqual(cursor.fetchall(), [(1,)])
+
+                cached_thread = cached_connection.database._sessions_manager._multiplexed_session_thread
+                overflow_db_thread = overflow_db_connection.database._sessions_manager._multiplexed_session_thread
+                overflow_client_thread = overflow_client_connection.database._sessions_manager._multiplexed_session_thread
+                self.assertTrue(cached_thread.is_alive())
+                self.assertTrue(overflow_db_thread.is_alive())
+                self.assertTrue(overflow_client_thread.is_alive())
+
+                with (
+                    mock.patch.object(
+                        overflow_db_connection.database._spanner_api._transport,
+                        "close",
+                        wraps=overflow_db_connection.database._spanner_api._transport.close,
+                    ) as overflow_db_transport_spy,
+                    mock.patch.object(
+                        overflow_client_connection.database._spanner_api._transport,
+                        "close",
+                        wraps=overflow_client_connection.database._spanner_api._transport.close,
+                    ) as overflow_client_transport_spy,
+                ):
+                    overflow_db_connection.close()
+                    overflow_client_connection.close()
+
+                self.assertFalse(overflow_db_thread.is_alive())
+                self.assertFalse(overflow_client_thread.is_alive())
+                overflow_db_transport_spy.assert_called_once_with()
+                overflow_client_transport_spy.assert_called_once_with()
+            finally:
+                cached_connection.close()
+                if not overflow_db_connection.is_closed:
+                    overflow_db_connection.close()
+                if not overflow_client_connection.is_closed:
+                    overflow_client_connection.close()
+
+    def test_same_config_reconnect_past_idle_timeout_reuses_session_and_dialect(self):
+        now = {"value": 100.0}
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        with mock.patch.object(_DEFAULT_CLIENT_CACHE, "_clock", lambda: now["value"]):
+            connection_1 = connect("test-instance", "test-database", **common)
+            with connection_1.cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+            connection_1.database.get_database_dialect()
+            client_1 = connection_1.spanner_client
+            database_1 = connection_1.database
+            connection_1.close()
+
+            # Reconnecting to the same configuration past the 300s idle timeout
+            # reuses the warm client, database, multiplexed session, and dialect.
+            now["value"] = 500.0
+            connection_2 = connect("test-instance", "test-database", **common)
+            try:
+                self.assertIs(connection_2.spanner_client, client_1)
+                self.assertIs(connection_2.database, database_1)
+                with connection_2.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+                connection_2.database.get_database_dialect()
+                self.assertEqual(len(self._requests(CreateSessionRequest)), 1)
+                self.assertEqual(len(self._dialect_requests()), 1)
+            finally:
+                connection_2.close()
+
+    def test_active_connection_stays_usable_past_idle_timeout_during_other_checkouts(
+        self,
+    ):
+        now = {"value": 100.0}
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        with mock.patch.object(_DEFAULT_CLIENT_CACHE, "_clock", lambda: now["value"]):
+            active_connection = connect("test-instance", "database-active", **common)
+            idle_connection = connect(
+                "test-instance",
+                "database-idle",
+                **{**common, "project": "idle-project"},
+            )
+            other_connection = None
+            try:
+                with active_connection.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+                with idle_connection.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+
+                active_thread = active_connection.database._sessions_manager._multiplexed_session_thread
+                idle_thread = idle_connection.database._sessions_manager._multiplexed_session_thread
+                idle_connection.close()
+
+                now["value"] = 500.0
+                other_connection = connect(
+                    "test-instance",
+                    "database-other",
+                    **{**common, "project": "other-project"},
+                )
+                self.assertFalse(idle_thread.is_alive())
+                self.assertTrue(active_thread.is_alive())
+                with active_connection.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+            finally:
+                active_connection.close()
+                if other_connection is not None:
+                    other_connection.close()
+
+    def test_checkout_eviction_closes_database_admin_transport_after_ddl(self):
+        now = {"value": 100.0}
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        with mock.patch.object(_DEFAULT_CLIENT_CACHE, "_clock", lambda: now["value"]):
+            connection_ddl = connect("test-instance", "database-ddl", **common)
+            connection_ddl.autocommit = True
+            with connection_ddl.cursor() as cursor:
+                cursor.execute(
+                    "CREATE TABLE Singers (SingerId INT64 NOT NULL) PRIMARY KEY (SingerId)"
+                )
+            self.assertEqual(len(self.database_admin_service.requests), 1)
+            client_ddl = connection_ddl.spanner_client
+            self.assertIsNotNone(client_ddl._database_admin_api)
+            connection_ddl.close()
+
+            now["value"] = 400.0
+            with mock.patch.object(
+                client_ddl._database_admin_api._transport,
+                "close",
+                wraps=client_ddl._database_admin_api._transport.close,
+            ) as admin_transport_close_spy:
+                connection_other = connect(
+                    "test-instance",
+                    "database-other",
+                    **{**common, "project": "other-project"},
+                )
+            try:
+                admin_transport_close_spy.assert_called_once_with()
+            finally:
+                connection_other.close()
+
+    def test_cache_cap_evicts_expired_idle_entry_and_caches_new_connection(self):
+        now = {"value": 100.0}
+        common = dict(
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": self._endpoint()},
+        )
+
+        with (
+            mock.patch.object(_DEFAULT_CLIENT_CACHE, "_clock", lambda: now["value"]),
+            mock.patch.object(_DEFAULT_CLIENT_CACHE, "_max_clients", 1),
+            mock.patch.object(_DEFAULT_CLIENT_CACHE, "_max_databases", 1),
+        ):
+            connection_old = connect("test-instance", "database-old", **common)
+            with connection_old.cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+            database_old = connection_old.database
+            thread_old = database_old._sessions_manager._multiplexed_session_thread
+            self.assertTrue(thread_old.is_alive())
+            connection_old.close()
+
+            # Once the sole cached slot expires, a new config evicts it and is cached.
+            now["value"] = 400.0
+            with mock.patch.object(
+                database_old._spanner_api._transport,
+                "close",
+                wraps=database_old._spanner_api._transport.close,
+            ) as transport_old_close_spy:
+                connection_new_1 = connect(
+                    "test-instance",
+                    "database-new",
+                    **{**common, "project": "new-project"},
+                )
+            connection_new_2 = connect(
+                "test-instance",
+                "database-new",
+                **{**common, "project": "new-project"},
+            )
+            try:
+                self.assertFalse(thread_old.is_alive())
+                transport_old_close_spy.assert_called_once_with()
+                self.assertFalse(connection_new_1._own_pool)
+                self.assertFalse(connection_new_1._own_client)
+                self.assertIs(
+                    connection_new_1.spanner_client, connection_new_2.spanner_client
+                )
+                self.assertIs(connection_new_1.database, connection_new_2.database)
+                with connection_new_2.cursor() as cursor:
+                    cursor.execute("select 1")
+                    self.assertEqual(cursor.fetchall(), [(1,)])
+            finally:
+                connection_new_1.close()
+                connection_new_2.close()

@@ -17,16 +17,13 @@
 
 """Spanner read-write transaction support."""
 
-import functools
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from google.api_core import gapic_v1
-from google.api_core.exceptions import InternalServerError
 from google.protobuf.struct_pb2 import Struct
 
 from google.cloud.spanner_v1._helpers import (
-    _is_retryable_internal_error,
     _make_value_pb,
     _merge_client_context,
     _merge_query_options,
@@ -34,7 +31,6 @@ from google.cloud.spanner_v1._helpers import (
     _merge_Transaction_Options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
-    _retry,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import add_span_event, trace_call
 from google.cloud.spanner_v1.batch import _BatchBase
@@ -49,6 +45,7 @@ from google.cloud.spanner_v1.types.spanner import (
     ExecuteBatchDmlResponse,
     ExecuteSqlRequest,
     RequestOptions,
+    RollbackRequest,
 )
 from google.cloud.spanner_v1.types.transaction import TransactionOptions
 
@@ -118,15 +115,38 @@ class Transaction(_SnapshotBase, _BatchBase):
         )
 
     def _execute_request(
-        self, method, request, metadata, trace_name=None, attributes=None
-    ):
-        """Helper method to execute request after fetching transaction selector.
+        self,
+        method_name: str,
+        request: Any,
+        metadata: Optional[List[Tuple[str, str]]],
+        trace_name: Optional[str] = None,
+        attributes: Optional[Dict[str, Any]] = None,
+        *,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = gapic_v1.method.DEFAULT,
+    ) -> Any:
+        """Execute a unary request on this transaction with centralized retries.
 
-        :type method: callable
-        :param method: function returning iterator
+        :type method_name: str
+        :param method_name: Name of the unary RPC method on ``database.spanner_api``.
 
         :type request: proto
-        :param request: request proto to call the method with
+        :param request: Request protobuf message to pass to the RPC method.
+
+        :type metadata: Optional[List[Tuple[str, str]]]
+        :param metadata: Base gRPC metadata pairs for the request.
+
+        :type trace_name: Optional[str]
+        :param trace_name: (Optional) OpenTelemetry span name.
+
+        :type attributes: Optional[Dict[str, Any]]
+        :param attributes: (Optional) OpenTelemetry span attributes.
+
+        :type retry: :class:`~google.api_core.retry.Retry`
+        :param retry: (Optional) The retry settings for this request.
+
+        :type timeout: float
+        :param timeout: (Optional) The timeout for this request.
 
         :raises: ValueError: if the transaction is not ready to update."""
         if self.committed is not None:
@@ -134,26 +154,28 @@ class Transaction(_SnapshotBase, _BatchBase):
         if self.rolled_back:
             raise ValueError("Transaction already rolled back.")
         session = self._session
-        transaction = self._build_transaction_selector_pb()
-        request.transaction = transaction
+        database = session._database
+        api = database.spanner_api
         with (
             trace_call(
                 trace_name,
                 session,
                 attributes,
-                observability_options=getattr(
-                    session._database, "observability_options", None
-                ),
+                observability_options=getattr(database, "observability_options", None),
                 metadata=metadata,
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            method = functools.partial(method, request=request, span=span)
-            response = _retry(
-                method,
-                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+            return self._execute_unary_rpc(
+                database,
+                api,
+                method_name,
+                request,
+                metadata=metadata,
+                span=span,
+                retry=retry,
+                timeout=timeout,
             )
-        return response
 
     def rollback(self) -> None:
         """Roll back a transaction on the database.
@@ -174,6 +196,9 @@ class Transaction(_SnapshotBase, _BatchBase):
                         database._route_to_leader_enabled
                     )
                 )
+            rollback_request = RollbackRequest(
+                session=session.name, transaction_id=self._transaction_id
+            )
             observability_options = getattr(database, "observability_options", None)
             with (
                 trace_call(
@@ -184,27 +209,13 @@ class Transaction(_SnapshotBase, _BatchBase):
                 ) as span,
                 MetricsCapture(self._resource_info),
             ):
-                attempt = 0
-                nth_request = database._next_nth_request
-
-                def wrapped_method():
-                    nonlocal attempt
-                    attempt += 1
-                    call_metadata, error_augmenter = database.with_error_augmentation(
-                        nth_request, attempt, metadata, span
-                    )
-                    with error_augmenter:
-                        return api.rollback(
-                            session=session.name,
-                            transaction_id=self._transaction_id,
-                            metadata=call_metadata,
-                        )
-
-                _retry(
-                    wrapped_method,
-                    allowed_exceptions={
-                        InternalServerError: _is_retryable_internal_error
-                    },
+                self._execute_unary_rpc(
+                    database,
+                    api,
+                    "rollback",
+                    rollback_request,
+                    metadata=metadata,
+                    span=span,
                 )
         self.rolled_back = True
 
@@ -286,60 +297,29 @@ class Transaction(_SnapshotBase, _BatchBase):
                 "max_commit_delay": max_commit_delay,
                 "request_options": request_options,
             }
+            commit_request_args = {"mutations": mutations, **common_commit_request_args}
+            is_multiplexed = getattr(self._session, "is_multiplexed", False)
+            if is_multiplexed and self._precommit_token is not None:
+                commit_request_args["precommit_token"] = self._precommit_token
+            commit_request = CommitRequest(**commit_request_args)
             add_span_event(span, "Starting Commit")
-            attempt = 0
-            nth_request = database._next_nth_request
-
-            def wrapped_method():
-                nonlocal attempt
-                attempt += 1
-                commit_request_args = {
-                    "mutations": mutations,
-                    **common_commit_request_args,
-                }
-                is_multiplexed = getattr(self._session, "is_multiplexed", False)
-                if is_multiplexed and self._precommit_token is not None:
-                    commit_request_args["precommit_token"] = self._precommit_token
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt, metadata, span
-                )
-                with error_augmenter:
-                    return api.commit(
-                        request=CommitRequest(**commit_request_args),
-                        metadata=call_metadata,
-                    )
-
-            commit_retry_event_name = "Transaction Commit Attempt Failed. Retrying"
-
-            def before_next_retry(nth_retry, delay_in_seconds):
-                add_span_event(
-                    span=span,
-                    event_name=commit_retry_event_name,
-                    event_attributes={
-                        "attempt": nth_retry,
-                        "sleep_seconds": delay_in_seconds,
-                    },
-                )
-
-            commit_response_pb: CommitResponse = _retry(
-                wrapped_method,
-                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
-                before_next_retry=before_next_retry,
+            commit_response_pb: CommitResponse = self._execute_unary_rpc(
+                database, api, "commit", commit_request, metadata=metadata, span=span
             )
             if commit_response_pb._pb.HasField("precommit_token"):
-                add_span_event(span, commit_retry_event_name)
-                nth_request = database._next_nth_request
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, 1, metadata, span
+                add_span_event(span, "Transaction Commit Attempt Failed. Retrying")
+                follow_up_commit_request = CommitRequest(
+                    precommit_token=commit_response_pb.precommit_token,
+                    **common_commit_request_args,
                 )
-                with error_augmenter:
-                    commit_response_pb = api.commit(
-                        request=CommitRequest(
-                            precommit_token=commit_response_pb.precommit_token,
-                            **common_commit_request_args,
-                        ),
-                        metadata=call_metadata,
-                    )
+                commit_response_pb = self._execute_unary_rpc(
+                    database,
+                    api,
+                    "commit",
+                    follow_up_commit_request,
+                    metadata=metadata,
+                    span=span,
+                )
             add_span_event(span, "Commit Done")
         self.committed = commit_response_pb.commit_timestamp
         if return_commit_stats:
@@ -439,7 +419,6 @@ class Transaction(_SnapshotBase, _BatchBase):
         :returns: Count of rows affected by the DML statement."""
         session = self._session
         database = session._database
-        api = database.spanner_api
         params_pb = self._make_params_pb(params, param_types)
         metadata = _metadata_with_prefix(database.name)
         if database._route_to_leader_enabled:
@@ -478,29 +457,14 @@ class Transaction(_SnapshotBase, _BatchBase):
                 request_options=request_options,
                 last_statement=last_statement,
             )
-            nth_request = database._next_nth_request
-            attempt = 0
-
-            def wrapped_method(request=execute_sql_request, span=None):
-                nonlocal attempt
-                attempt += 1
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt, metadata, span
-                )
-                with error_augmenter:
-                    return api.execute_sql(
-                        request=request,
-                        metadata=call_metadata,
-                        retry=retry,
-                        timeout=timeout,
-                    )
-
             result_set_pb: ResultSet = self._execute_request(
-                wrapped_method,
+                "execute_sql",
                 execute_sql_request,
                 metadata,
                 f"CloudSpanner.{type(self).__name__}.execute_update",
                 trace_attributes,
+                retry=retry,
+                timeout=timeout,
             )
             self._update_for_result_set_pb(result_set_pb)
         finally:
@@ -567,7 +531,6 @@ class Transaction(_SnapshotBase, _BatchBase):
             list, nor will any statements following that one."""
         session = self._session
         database = session._database
-        api = database.spanner_api
         parsed = []
         for statement in statements:
             if isinstance(statement, str):
@@ -614,29 +577,14 @@ class Transaction(_SnapshotBase, _BatchBase):
                 request_options=request_options,
                 last_statements=last_statement,
             )
-            nth_request = database._next_nth_request
-            attempt = 0
-
-            def wrapped_method(request=execute_batch_dml_request, span=None):
-                nonlocal attempt
-                attempt += 1
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt, metadata, span
-                )
-                with error_augmenter:
-                    return api.execute_batch_dml(
-                        request=request,
-                        metadata=call_metadata,
-                        retry=retry,
-                        timeout=timeout,
-                    )
-
             response_pb: ExecuteBatchDmlResponse = self._execute_request(
-                wrapped_method,
+                "execute_batch_dml",
                 execute_batch_dml_request,
                 metadata,
                 "CloudSpanner.DMLTransaction",
                 trace_attributes,
+                retry=retry,
+                timeout=timeout,
             )
             self._update_for_execute_batch_dml_response_pb(response_pb)
         finally:
