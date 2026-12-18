@@ -41,10 +41,9 @@ LINT_PATHS = [
     "setup.py",
 ]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 
 ALL_PYTHON: List[str] = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
