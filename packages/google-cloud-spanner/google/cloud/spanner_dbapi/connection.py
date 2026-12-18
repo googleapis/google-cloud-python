@@ -15,10 +15,11 @@
 """DB-API Connection for the Google Cloud Spanner."""
 
 import copy
+import functools
 import logging
 import warnings
 import weakref
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import Aborted
@@ -27,6 +28,7 @@ from google.auth.credentials import AnonymousCredentials, Credentials
 
 from google.cloud import spanner_v1 as spanner
 from google.cloud.spanner_dbapi import partition_helper
+from google.cloud.spanner_dbapi._batch_ddl_executor import _BatchDdlExecutor
 from google.cloud.spanner_dbapi._client_cache import (
     _DEFAULT_CLIENT_CACHE,
     _build_client_key,
@@ -62,6 +64,22 @@ _ABORTED_TRANSACTION_ERROR = (
     "This transaction has already been aborted. "
     "Rollback this transaction to start a new one."
 )
+
+
+def _check_not_in_ddl_batch(
+    operation: str,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """``Connection`` method decorator that rejects calls during a DDL batch."""
+
+    def decorator(function: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(function)
+        def wrapper(connection, *args, **kwargs):
+            connection._ensure_not_in_ddl_batch(operation)
+            return function(connection, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def check_not_closed(function):
@@ -165,7 +183,8 @@ class Connection:
         self._spanner_transaction_started = False
         self._aborted_transaction_error: Optional[Exception] = None
         self._batch_mode = BatchMode.NONE
-        self._batch_dml_executor: BatchDmlExecutor = None
+        self._batch_dml_executor: Optional[BatchDmlExecutor] = None
+        self._batch_ddl_executor: Optional[_BatchDdlExecutor] = None
         self._transaction_helper = TransactionRetryHelper(self)
         self._autocommit_dml_mode: AutocommitDmlMode = AutocommitDmlMode.TRANSACTIONAL
         self._connection_variables = kwargs
@@ -230,6 +249,29 @@ class Connection:
             raise ValueError("database property not set on the connection")
         return self.database.default_schema_name
 
+    def _ensure_not_in_ddl_batch(self, operation: str) -> None:
+        """Raise ``ProgrammingError`` if an explicit DDL batch is active."""
+        if self._batch_mode is BatchMode.DDL:
+            raise ProgrammingError(
+                f"{operation} is not allowed while a DDL batch is active."
+            )
+
+    def _clear_batch_state(self) -> None:
+        """Reset active batch mode and release any batch executor."""
+        self._batch_mode = BatchMode.NONE
+        self._batch_dml_executor = None
+        self._batch_ddl_executor = None
+
+    @property
+    def is_ddl_batch_active(self) -> bool:
+        """Whether an explicit DDL batch is currently active on this connection."""
+        return self._batch_mode is BatchMode.DDL
+
+    @property
+    def is_dml_batch_active(self) -> bool:
+        """Whether an explicit DML batch is currently active on this connection."""
+        return self._batch_mode is BatchMode.DML
+
     @property
     def autocommit(self):
         """Autocommit mode flag for this connection.
@@ -240,6 +282,7 @@ class Connection:
         return self._autocommit
 
     @autocommit.setter
+    @_check_not_in_ddl_batch("Setting autocommit")
     def autocommit(self, value):
         """Change this connection autocommit mode. Setting this value to True
         while a transaction is active will commit the current transaction.
@@ -305,7 +348,9 @@ class Connection:
         Returns:
             bool: True if transaction started, False otherwise.
         """
-        return (not self._autocommit) or self._transaction_begin_marked
+        return (
+            (not self._autocommit) or self._transaction_begin_marked
+        ) and self._batch_mode is not BatchMode.DDL
 
     @property
     def _ignore_transaction_warnings(self):
@@ -331,6 +376,7 @@ class Connection:
         return self._read_only
 
     @read_only.setter
+    @_check_not_in_ddl_batch("Setting read_only")
     def read_only(self, value):
         """`read_only` flag setter.
 
@@ -482,6 +528,7 @@ class Connection:
         self.database._sessions_manager.put_session(self._session)
         self._session = None
 
+    @_check_not_in_ddl_batch("Transaction checkout")
     def transaction_checkout(self):
         """Get a Cloud Spanner transaction.
 
@@ -535,6 +582,7 @@ class Connection:
 
             return self._transaction
 
+    @_check_not_in_ddl_batch("Snapshot checkout")
     def snapshot_checkout(self):
         """Get a Cloud Spanner snapshot.
 
@@ -575,6 +623,7 @@ class Connection:
         finally:
             self.is_closed = True
             self._ddl_statements = []
+            self._clear_batch_state()
             self._aborted_transaction_error = None
             self._spanner_transaction_started = False
             self._transaction = None
@@ -587,6 +636,7 @@ class Connection:
                     _close_client_resources(self.spanner_client, self.database)
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Beginning a new transaction")
     def begin(self, isolation_level=None):
         """
         Marks the transaction as started.
@@ -605,6 +655,7 @@ class Connection:
         self._transaction_begin_marked = True
         self._transaction_isolation_level = isolation_level
 
+    @_check_not_in_ddl_batch("Commit")
     def commit(self) -> None:
         """Commits any pending transaction to the database.
         This is a no-op if there is no active client transaction.
@@ -675,7 +726,7 @@ class Connection:
         else:
             self._spanner_transaction_started = False
             self._transaction = None
-        self._batch_mode = BatchMode.NONE
+        self._clear_batch_state()
         if self._client_transaction_started and not self._read_only:
             self._aborted_transaction_error = exception
 
@@ -695,6 +746,7 @@ class Connection:
             self._spanner_transaction_started = False
             self._transaction = None
 
+    @_check_not_in_ddl_batch("Rollback")
     def rollback(self):
         """Rolls back any pending transaction.
         This is a no-op if there is no active client transaction.
@@ -738,7 +790,7 @@ class Connection:
                 or None
             )
         self._spanner_transaction_started = False
-        self._batch_mode = BatchMode.NONE
+        self._clear_batch_state()
         self._transaction = None
         return previous_transaction_id
 
@@ -865,26 +917,97 @@ class Connection:
         self._batch_dml_executor.execute_statement(parsed_statement)
 
     @check_not_closed
+    def start_batch_ddl(self) -> None:
+        """Start an explicit DDL batch on this connection.
+
+        Subsequent DDL statements executed on cursors of this connection are
+        buffered locally until :meth:`run_batch` submits them together in a
+        single ``UpdateDatabaseDdl`` request or :meth:`abort_batch` discards
+        them. Any previously buffered non-autocommit DDL statements are flushed
+        immediately via :meth:`run_prior_DDL_statements` before the new DDL
+        batch starts, so they are executed in order and are not discarded if
+        this batch is later aborted.
+
+        While the DDL batch is active (until :meth:`run_batch`,
+        :meth:`abort_batch`, or :meth:`close` is called), statements other than
+        DDL and simple ``SET``/``SHOW`` statements are rejected with
+        :class:`ProgrammingError`, as are query parameters, transaction
+        operations, partitioned queries, nested batches, and changes to
+        ``autocommit`` or ``read_only``. Rejected operations do not discard the
+        active batch.
+
+        :raises: :class:`InterfaceError` if the connection is closed.
+        :raises: :class:`ValueError` if no database is configured on the
+            connection.
+        :raises: :class:`ProgrammingError` if a batch is already active, the
+            connection is read-only, or a transaction is active or begun.
+        """
+        if self.database is None:
+            raise ValueError("Database needs to be passed for this operation")
+        if self._batch_mode is not BatchMode.NONE:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when a batch is already active"
+            )
+        if self.read_only:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when the connection is in read-only mode"
+            )
+        if self._transaction_begin_marked:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when a transaction has begun"
+            )
+        if (
+            self._spanner_transaction_started
+            or self._aborted_transaction_error is not None
+        ):
+            raise ProgrammingError(
+                "Cannot start a DDL batch while a transaction is active"
+            )
+        # Flush any previously queued non-autocommit DDL statements in order
+        # before opening a separate explicit DDL batch.
+        self.run_prior_DDL_statements()
+        self._batch_mode = BatchMode.DDL
+        self._batch_ddl_executor = _BatchDdlExecutor(self)
+
+    @check_not_closed
+    def _execute_batch_ddl_statement(self, sql: str) -> None:
+        """Validate and buffer one or more DDL statements into the active DDL batch.
+
+        :type sql: str
+        :param sql: One or more semicolon-separated DDL statements.
+
+        :raises: :class:`InterfaceError` if the connection is closed.
+        :raises: :class:`ProgrammingError` if no DDL batch is active or any
+            statement in ``sql`` is not a DDL statement.
+        """
+        if self._batch_mode is not BatchMode.DDL:
+            raise ProgrammingError(
+                "Cannot execute statement when the BatchMode is not DDL"
+            )
+        self._batch_ddl_executor.execute_statement(sql)
+
+    @check_not_closed
     def run_batch(self):
         if self._batch_mode is BatchMode.NONE:
             raise ProgrammingError("Cannot run a batch when the BatchMode is not set")
+        result = None
         try:
             if self._batch_mode is BatchMode.DML:
-                many_result_set = self._batch_dml_executor.run_batch_dml()
+                result = self._batch_dml_executor.run_batch_dml()
+            else:
+                self._batch_ddl_executor.run_batch_ddl()
         finally:
-            self._batch_mode = BatchMode.NONE
-            self._batch_dml_executor = None
-        return many_result_set
+            self._clear_batch_state()
+        return result
 
     @check_not_closed
     def abort_batch(self):
         if self._batch_mode is BatchMode.NONE:
             raise ProgrammingError("Cannot abort a batch when the BatchMode is not set")
-        if self._batch_mode is BatchMode.DML:
-            self._batch_dml_executor = None
-        self._batch_mode = BatchMode.NONE
+        self._clear_batch_state()
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Partitioned query")
     def partition_query(
         self,
         parsed_statement: ParsedStatement,
@@ -950,6 +1073,7 @@ class Connection:
         return partition_ids
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Running a partition")
     def run_partition(self, encoded_partition_id):
         """Execute a single partition produced by :meth:`partition_query`.
 
@@ -982,6 +1106,7 @@ class Connection:
         return batch_snapshot.process(partition_id.partition_result)
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Partitioned query")
     def run_partitioned_query(
         self,
         parsed_statement: ParsedStatement,
@@ -1040,13 +1165,16 @@ class Connection:
     def __exit__(self, etype, value, traceback):
         try:
             if etype is not None:
-                try:
-                    self.rollback()
-                except Exception as exception:
-                    _LOGGER.warning(
-                        "Failed to roll back transaction on context exit: %s",
-                        exception,
-                    )
+                if self.is_ddl_batch_active:
+                    self.abort_batch()
+                else:
+                    try:
+                        self.rollback()
+                    except Exception as exception:
+                        _LOGGER.warning(
+                            "Failed to roll back transaction on context exit: %s",
+                            exception,
+                        )
             else:
                 self.commit()
         finally:

@@ -1240,6 +1240,281 @@ class TestConnection(unittest.TestCase):
         self.assertEqual(self._under_test._batch_mode, BatchMode.NONE)
         self.assertEqual(self._under_test._batch_dml_executor, None)
 
+    def test_start_batch_ddl_rejects_closed_connection(self):
+        connection = self._make_connection()
+        connection.close()
+        with self.assertRaisesRegex(InterfaceError, "Connection is already closed"):
+            connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_missing_database(self):
+        no_database_connection = Connection(mock.MagicMock(), database=None)
+        with self.assertRaisesRegex(
+            ValueError, "Database needs to be passed for this operation"
+        ):
+            no_database_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_when_batch_already_active(self):
+        ddl_connection = self._make_connection()
+        ddl_connection.start_batch_ddl()
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a batch is already active",
+        ):
+            ddl_connection.start_batch_ddl()
+
+        dml_connection = self._make_connection()
+        dml_connection.start_batch_dml(dml_connection.cursor())
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a batch is already active",
+        ):
+            dml_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_read_only_connection(self):
+        read_only_connection = self._make_connection()
+        read_only_connection.read_only = True
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when the connection is in read-only mode",
+        ):
+            read_only_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_begun_or_active_transaction(self):
+        begun_connection = self._make_connection()
+        begun_connection.begin()
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a transaction has begun",
+        ):
+            begun_connection.start_batch_ddl()
+
+        started_transaction_connection = self._make_connection()
+        started_transaction_connection._spanner_transaction_started = True
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch while a transaction is active",
+        ):
+            started_transaction_connection.start_batch_ddl()
+
+        aborted_transaction_connection = self._make_connection()
+        aborted_transaction_connection._mark_transaction_aborted(
+            RuntimeError("aborted")
+        )
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch while a transaction is active",
+        ):
+            aborted_transaction_connection.start_batch_ddl()
+
+    def test_execute_batch_ddl_statement_requires_ddl_batch(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(
+            ProgrammingError, "Cannot execute statement when the BatchMode is not DDL"
+        ):
+            connection._execute_batch_ddl_statement(
+                "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+            )
+
+    def test_ddl_batch_run_and_abort_lifecycle(self):
+        connection = self._make_connection()
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertFalse(connection.is_dml_batch_active)
+
+        connection.start_batch_ddl()
+        self.assertTrue(connection.is_ddl_batch_active)
+        self.assertFalse(connection.is_dml_batch_active)
+
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+        )
+
+        with mock.patch.object(connection.database, "update_ddl") as mock_update_ddl:
+            connection.abort_batch()
+            self.assertFalse(connection.is_ddl_batch_active)
+            self.assertIsNone(connection._batch_ddl_executor)
+            mock_update_ddl.assert_not_called()
+
+            connection.start_batch_ddl()
+            connection._execute_batch_ddl_statement(
+                "CREATE TABLE t2 (id INT64) PRIMARY KEY (id)"
+            )
+            self.assertIsNone(connection.run_batch())
+            self.assertFalse(connection.is_ddl_batch_active)
+            self.assertIsNone(connection._batch_ddl_executor)
+            mock_update_ddl.assert_called_once_with(
+                ["CREATE TABLE t2 (id INT64) PRIMARY KEY (id)"]
+            )
+            mock_update_ddl.return_value.result.assert_called_once_with()
+
+    def test_close_clears_active_ddl_batch(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t3 (id INT64) PRIMARY KEY (id)"
+        )
+        connection.close()
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
+    def test_is_dml_batch_active_property(self):
+        dml_connection = self._make_connection()
+        dml_connection.start_batch_dml(dml_connection.cursor())
+        self.assertTrue(dml_connection.is_dml_batch_active)
+        self.assertFalse(dml_connection.is_ddl_batch_active)
+        dml_connection.abort_batch()
+        self.assertFalse(dml_connection.is_dml_batch_active)
+
+    def test_ddl_batch_blocks_autocommit_and_read_only_setters(self):
+        connection = self._make_connection()
+        connection.autocommit = True
+        connection.start_batch_ddl()
+
+        for target in (True, False):
+            with self.assertRaisesRegex(
+                ProgrammingError,
+                "Setting autocommit is not allowed while a DDL batch is active",
+            ):
+                connection.autocommit = target
+            with self.assertRaisesRegex(
+                ProgrammingError,
+                "Setting read_only is not allowed while a DDL batch is active",
+            ):
+                connection.read_only = target
+        self.assertTrue(connection.autocommit)
+        self.assertFalse(connection.read_only)
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_ddl_batch_blocks_transaction_operations(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+
+        self.assertFalse(connection._client_transaction_started)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Beginning a new transaction is not allowed while a DDL batch is active",
+        ):
+            connection.begin()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Transaction checkout is not allowed while a DDL batch is active",
+        ):
+            connection.transaction_checkout()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Snapshot checkout is not allowed while a DDL batch is active",
+        ):
+            connection.snapshot_checkout()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Transaction checkout is not allowed while a DDL batch is active",
+        ):
+            connection.run_statement(Statement("SELECT 1"))
+
+        with self.assertRaisesRegex(
+            ProgrammingError, "Commit is not allowed while a DDL batch is active"
+        ):
+            connection.commit()
+
+        with self.assertRaisesRegex(
+            ProgrammingError, "Rollback is not allowed while a DDL batch is active"
+        ):
+            connection.rollback()
+
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_ddl_batch_blocks_partition_operations(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+
+        partition_parsed = ParsedStatement(
+            StatementType.CLIENT_SIDE,
+            Statement("PARTITION SELECT 1"),
+            client_side_statement_params=["SELECT 1"],
+        )
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Partitioned query is not allowed while a DDL batch is active",
+        ):
+            connection.partition_query(partition_parsed)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Partitioned query is not allowed while a DDL batch is active",
+        ):
+            connection.run_partitioned_query(partition_parsed)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Running a partition is not allowed while a DDL batch is active",
+        ):
+            connection.run_partition("encoded-partition-id")
+
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_context_exit_aborts_active_ddl_batch_on_exception(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            with connection:
+                connection.start_batch_ddl()
+                connection._execute_batch_ddl_statement(
+                    "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+                )
+                raise RuntimeError("boom")
+
+        self.assertTrue(connection.is_closed)
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
+    def test_context_exit_rejects_active_ddl_batch_without_exception(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(
+            ProgrammingError, "Commit is not allowed while a DDL batch is active"
+        ):
+            with connection:
+                connection.start_batch_ddl()
+
+        self.assertTrue(connection.is_closed)
+        self.assertFalse(connection.is_ddl_batch_active)
+
+    def test_mark_transaction_aborted_and_reset_for_retry_clear_batch_executors(self):
+        aborted_dml_connection = self._make_connection()
+        aborted_dml_connection.start_batch_dml(aborted_dml_connection.cursor())
+        aborted_dml_connection._mark_transaction_aborted(RuntimeError("aborted"))
+        self.assertFalse(aborted_dml_connection.is_dml_batch_active)
+        self.assertIsNone(aborted_dml_connection._batch_dml_executor)
+        self.assertIsNone(aborted_dml_connection._batch_ddl_executor)
+
+        retried_dml_connection = self._make_connection()
+        retried_dml_connection.start_batch_dml(retried_dml_connection.cursor())
+        retried_dml_connection._reset_for_retry()
+        self.assertFalse(retried_dml_connection.is_dml_batch_active)
+        self.assertIsNone(retried_dml_connection._batch_dml_executor)
+        self.assertIsNone(retried_dml_connection._batch_ddl_executor)
+
+    def test_run_batch_ddl_failure_clears_batch_state(self):
+        from google.api_core.exceptions import InvalidArgument
+
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+        )
+
+        with mock.patch.object(
+            connection.database,
+            "update_ddl",
+            side_effect=InvalidArgument("Bad DDL syntax"),
+        ):
+            with self.assertRaisesRegex(ProgrammingError, "Bad DDL syntax"):
+                connection.run_batch()
+
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
     def test_set_autocommit_dml_mode_with_autocommit_false(self) -> None:
         self.assertEqual(
             self._under_test.autocommit_dml_mode, AutocommitDmlMode.TRANSACTIONAL
