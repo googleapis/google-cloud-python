@@ -15,6 +15,13 @@
 import os
 import sys
 
+# Pre-import grpc before Sphinx autodoc loads google.protobuf (_upb),
+# avoiding absl::log_internal::SetTimeZone() double-initialization SIGABRT.
+try:
+    import grpc  # noqa: F401
+except ImportError:
+    pass
+
 sys.path.insert(0, os.path.abspath(".."))
 
 
