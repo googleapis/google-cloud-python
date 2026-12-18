@@ -1119,7 +1119,7 @@ class TestBasics(MockServerTestBase):
         api = self.database.spanner_api
 
         # Unknown resume_token must raise InvalidArgument instead of returning empty OK.
-        request_metadata = [("x-goog-spanner-request-id", "1.1.1.1.1.1")]
+        request_metadata = [("x-goog-spanner-request-id", "1.0123456789abcdef.1.1.1.1")]
         with self.assertRaisesRegex(exceptions.InvalidArgument, "Invalid resume_token"):
             list(
                 api.execute_streaming_sql(

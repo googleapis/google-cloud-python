@@ -363,6 +363,14 @@ class GeocodeServiceAsyncClient:
             self._client._transport.geocode_address
         ]
 
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("address_query", request.address_query),)
+            ),
+        )
+
         # Validate the universe domain.
         self._client._validate_universe_domain()
 
@@ -444,6 +452,14 @@ class GeocodeServiceAsyncClient:
         rpc = self._client._transport._wrapped_methods[
             self._client._transport.geocode_location
         ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("location_query", request.location_query),)
+            ),
+        )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()

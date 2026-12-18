@@ -34,6 +34,7 @@ __lazy_modules__ = {
 from .services.g_suite_add_ons import GSuiteAddOnsAsyncClient, GSuiteAddOnsClient
 from .types.gsuiteaddons import (
     AddOns,
+    AgenticConfig,
     AppCommand,
     AppsScriptEndpointConfig,
     AppsScriptPerEventEndpointConfig,
@@ -65,6 +66,7 @@ from .types.gsuiteaddons import (
 __all__ = (
     "GSuiteAddOnsAsyncClient",
     "AddOns",
+    "AgenticConfig",
     "AppCommand",
     "AppsScriptEndpointConfig",
     "AppsScriptPerEventEndpointConfig",

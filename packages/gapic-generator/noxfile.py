@@ -48,6 +48,7 @@ MYPY_CONFIG_FILE = next(
     str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
 )
 
+PYPANDOC_BINARY_VERSION = "pypandoc-binary==1.16.2"
 RUFF_VERSION = "ruff==0.14.14"
 LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # Ruff uses globs for excludes (different from Black's regex)
@@ -55,6 +56,7 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
+DEFAULT_PYTHON_VERSION = "3.14"
 ALL_PYTHON = (
     "3.10",
     "3.11",
@@ -190,6 +192,7 @@ def fragment(session, use_ads_templates=False):
         "pytest-xdist",
         "pytest-asyncio",
         "grpcio-tools",
+        PYPANDOC_BINARY_VERSION,
     )
     session.install("-e", ".")
 
@@ -276,8 +279,8 @@ def showcase_library(
     # Install gapic-generator-python
     session.install("-e", ".")
 
-    # Install grpcio-tools for protoc
-    session.install("grpcio-tools")
+    # Install grpcio-tools for protoc and pypandoc-binary for bundled pandoc
+    session.install("grpcio-tools", PYPANDOC_BINARY_VERSION)
 
     # TODO(https://github.com/googleapis/gapic-generator-python/issues/2473):
     # Warnings emitted from google-api-core starting in 2.28
@@ -789,7 +792,12 @@ def snippetgen(session):
     # Install gapic-generator-python
     session.install("-e", ".")
 
-    session.install("grpcio-tools", "pytest", "pytest-asyncio")
+    session.install(
+        "grpcio-tools",
+        "pytest",
+        "pytest-asyncio",
+        PYPANDOC_BINARY_VERSION,
+    )
 
     session.run("py.test", "-vv", "tests/snippetgen")
 
@@ -876,13 +884,13 @@ def docfx(session):
     )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Perform typecheck analysis."""
     # Pin to click==8.1.3 to workaround https://github.com/pallets/click/issues/2558
     session.install(
         "mypy",
-        "types-protobuf<=3.19.7",
+        "types-protobuf",
         "types-PyYAML",
         "types-dataclasses",
         "click==8.1.3",
@@ -1007,7 +1015,7 @@ def format(session):
 def google_ads_library(session):
     """Generate and install the Google Ads GAPIC library for live system tests."""
     session.install("-e", ".")
-    session.install("grpcio-tools", "pyYAML", "pypandoc-binary==1.16.2")
+    session.install("grpcio-tools", "pyYAML", PYPANDOC_BINARY_VERSION)
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         googleapis_dir = path.join(tmp_dir, "googleapis")

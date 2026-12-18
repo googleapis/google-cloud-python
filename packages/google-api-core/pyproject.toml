@@ -88,9 +88,12 @@ namespace_packages = true
 ignore_missing_imports = true
 
 [tool.pytest]
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
   # treat all warnings as errors
   "error",
+  # Ignore unknown option warning in sessions that run pytest without pytest-asyncio
+  "ignore:Unknown config option.*asyncio_default_fixture_loop_scope:pytest.PytestConfigWarning",
   # Prevent Python version warnings from interfering with tests
   "ignore:.* Python version .*:FutureWarning",
   # TODO: Remove once b/544782314 is resolved (when grpcio >= 1.83.0 is enforced)

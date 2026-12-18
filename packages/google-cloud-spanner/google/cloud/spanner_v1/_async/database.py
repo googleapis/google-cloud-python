@@ -20,7 +20,7 @@ import functools
 import logging
 import re
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 import google.auth.credentials
 import grpc
@@ -44,6 +44,14 @@ from google.cloud.spanner_admin_database_v1 import (
     Database as DatabasePB,
 )
 from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+from google.cloud.spanner_v1._async._database_dialect import (
+    _DATABASE_DIALECT_QUERY,
+    _compute_deadline,
+    _DatabaseDialectCache,
+    _is_resolved_dialect,
+    _parse_database_dialect_row,
+    _require_remaining_timeout,
+)
 from google.cloud.spanner_v1._async.batch import Batch, MutationGroups
 from google.cloud.spanner_v1._async.database_sessions_manager import (
     DatabaseSessionsManager,
@@ -54,8 +62,11 @@ from google.cloud.spanner_v1._async.session import Session
 from google.cloud.spanner_v1._async.snapshot import Snapshot, _restart_on_unavailable
 from google.cloud.spanner_v1._async.streamed import StreamedResultSet
 from google.cloud.spanner_v1._helpers import (
+    _CLIENT_ID_COUNTER,
+    AtomicCounter,
     _augment_errors_with_request_id,
     _clone_request_options,
+    _lazy_property,
     _merge_query_options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
@@ -63,6 +74,7 @@ from google.cloud.spanner_v1._helpers import (
 from google.cloud.spanner_v1.keyset import KeySet
 from google.cloud.spanner_v1.merged_result_set import MergedResultSet
 from google.cloud.spanner_v1.request_id_header import (
+    REQ_CHANNEL_ID,
     REQ_ID_HEADER_KEY,
     X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR,
     _CachedPrefixDescriptor,
@@ -185,9 +197,8 @@ class Database(object):
 
     _spanner_api: SpannerClient = None
 
-    __transport_lock = threading.Lock()
-    __transports_to_channel_id = dict()
-    _channel_id_val = 0
+    NTH_CLIENT = _CLIENT_ID_COUNTER
+    _channel_id_val = REQ_CHANNEL_ID
     _req_id_prefix = _CachedPrefixDescriptor()
 
     def __init__(
@@ -236,7 +247,11 @@ class Database(object):
             self._directed_read_options = None
             self.default_transaction_options = None
         self._proto_descriptors = proto_descriptors
-        self._channel_id = 0  # It'll be created when _spanner_api is created.
+        self._nth_client_id = Database.NTH_CLIENT.increment()
+        self._nth_request = AtomicCounter(0)
+        self._channel_id = REQ_CHANNEL_ID
+        if not CrossSync.is_async:  # pragma: NO COVER
+            self._dialect_reload_lock = threading.Lock()
 
         if pool is None:
             pool = BurstyPool(database_role=database_role)
@@ -417,6 +432,82 @@ class Database(object):
         """
         return self._ddl_statements
 
+    def _get_client_dialect_cache(self) -> Optional[_DatabaseDialectCache]:
+        """Return the owning client's dialect cache when available."""
+        client = getattr(self._instance, "_client", None)
+        client_cache = getattr(client, "_database_dialect_cache", None)
+        if isinstance(client_cache, _DatabaseDialectCache):
+            return client_cache
+        return None
+
+    @CrossSync.convert
+    async def get_database_dialect(
+        self,
+        *,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = gapic_v1.method.DEFAULT,
+    ) -> DatabaseDialect:
+        """Resolve and cache the database dialect via a single-use data-plane query.
+
+        Queries ``information_schema.database_options`` lazily on first call
+        without invoking the DatabaseAdmin API, storing the confirmed dialect
+        solely in the owning client's cache (keyed by database name and shared
+        across all ``database_role`` handles on that client). Concurrent calls
+        for the same database coalesce into a single query, while calls for
+        different databases execute independently.
+
+        Failed lookups are not cached. If this instance already has a resolved
+        ``database_dialect`` (for example, supplied to the constructor or loaded
+        via :meth:`reload`), that value is returned immediately without issuing
+        a query or populating the shared client cache. Finite numeric
+        ``timeout`` values below ``threading.TIMEOUT_MAX`` bound waiting on an
+        in-flight lookup and the query execution call (with remaining budget
+        recomputed after snapshot checkout), but do not bound session checkout.
+
+        :type retry: :class:`~google.api_core.retry.Retry`
+        :param retry: (Optional) Retry configuration for the dialect query.
+
+        :type timeout: float
+        :param timeout: (Optional) Timeout, in seconds, for waiting on an
+            in-flight lookup and executing the dialect query.
+
+        :rtype: :class:`google.cloud.spanner_admin_database_v1.types.DatabaseDialect`
+        :returns: The resolved database dialect, defaulting to
+            ``DatabaseDialect.GOOGLE_STANDARD_SQL`` when no row is returned.
+
+        :raises TypeError: if ``timeout`` is a :class:`bool`.
+        :raises google.api_core.exceptions.DeadlineExceeded: if a numeric
+            ``timeout`` expires before the query executes.
+        :raises ValueError: if ``timeout`` is NaN, or if the query returns more
+            than one row, a malformed or non-string value,
+            ``DATABASE_DIALECT_UNSPECIFIED``, or an unrecognized dialect name.
+        """
+        deadline = _compute_deadline(timeout)
+        current_dialect = self._database_dialect
+        if _is_resolved_dialect(current_dialect):
+            return DatabaseDialect(current_dialect)
+
+        database_name = self.name
+        client_cache = self._get_client_dialect_cache()
+
+        async def _load_dialect() -> DatabaseDialect:
+            async with self.snapshot() as snapshot:
+                call_timeout = _require_remaining_timeout(deadline, timeout)
+                results = await snapshot.execute_sql(
+                    sql=_DATABASE_DIALECT_QUERY,
+                    retry=retry,
+                    timeout=call_timeout,
+                )
+                row = await results.one_or_none()
+            return _parse_database_dialect_row(row)
+
+        if client_cache is None:
+            _require_remaining_timeout(deadline, None)
+            return await _load_dialect()
+        return await client_cache.resolve(
+            database_name, _load_dialect, deadline=deadline
+        )
+
     @property
     def database_dialect(self):
         """DDL Statements used to define database schema.
@@ -427,10 +518,15 @@ class Database(object):
         :rtype: :class:`google.cloud.spanner_admin_database_v1.types.DatabaseDialect`
         :returns: the dialect of the database
         """
-        if self._database_dialect == DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
-            if not CrossSync.is_async:
-                self.reload()
-        return self._database_dialect
+        dialect = self._database_dialect
+        if dialect == DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
+            if not CrossSync.is_async:  # pragma: NO COVER
+                with self._dialect_reload_lock:
+                    dialect = self._database_dialect
+                    if dialect == DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
+                        self.reload()
+                        dialect = self._database_dialect
+        return dialect
 
     @property
     def default_schema_name(self):
@@ -482,7 +578,7 @@ class Database(object):
         """
         return self._proto_descriptors
 
-    @property
+    @_lazy_property("_logger")
     def logger(self):
         """Logger used by the database.
 
@@ -492,85 +588,68 @@ class Database(object):
         :rtype: :class:`logging.Logger` or `None`
         :returns: the logger
         """
-        if self._logger is None:
-            self._logger = logging.getLogger(self.name)
-            self._logger.setLevel(logging.INFO)
+        logger = logging.getLogger(self.name)
+        logger.setLevel(logging.INFO)
 
-            ch = logging.StreamHandler()
-            ch.setLevel(logging.INFO)
-            self._logger.addHandler(ch)
-        return self._logger
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(logging.INFO)
+        logger.addHandler(console_handler)
+        return logger
 
-    @property
+    @_lazy_property("_spanner_api")
     def spanner_api(self):
         """Helper for session-related API calls."""
-        if self._spanner_api is None:
-            client_info = self._instance._client._client_info
-            client_options = self._instance._client._client_options
-            if self._instance.emulator_host is not None:
-                if CrossSync.is_async:
-                    channel = grpc.aio.insecure_channel(self._instance.emulator_host)
-                else:
-                    channel = grpc.insecure_channel(self._instance.emulator_host)
-                transport = SpannerGrpcTransport(channel=channel)
-                self._spanner_api = SpannerClient(
-                    client_info=client_info, transport=transport
-                )
-
-                return self._spanner_api
-            client = getattr(self._instance, "_client", None)
-            if getattr(client, "instance_type", None) == "omni":
-                from google.cloud.spanner_v1._async._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_async,
-                )
-                from google.cloud.spanner_v1._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
-                )
-
-                if CrossSync.is_async:
-                    transport = _create_spanner_omni_transport_async(
-                        SpannerGrpcTransport,
-                        client._host,
-                        client._use_plain_text,
-                        client._ca_certificate,
-                        client._client_certificate,
-                        client._client_key,
-                        credentials=client.credentials,
-                    )
-                else:
-                    transport = _create_spanner_omni_transport_sync(
-                        SpannerGrpcTransport,
-                        client._host,
-                        client._use_plain_text,
-                        client._ca_certificate,
-                        client._client_certificate,
-                        client._client_key,
-                        credentials=client.credentials,
-                    )
-                self._spanner_api = SpannerClient(
-                    client_info=client_info,
-                    transport=transport,
-                    client_options=client_options,
-                )
-                return self._spanner_api
-            credentials = self._instance._client.credentials
-            if isinstance(credentials, google.auth.credentials.Scoped):
-                credentials = credentials.with_scopes((SPANNER_DATA_SCOPE,))
-            self._spanner_api = SpannerClient(
-                credentials=credentials,
-                client_info=client_info,
-                client_options=client_options,
+        client_info = self._instance._client._client_info
+        client_options = self._instance._client._client_options
+        if self._instance.emulator_host is not None:
+            if CrossSync.is_async:
+                channel = grpc.aio.insecure_channel(self._instance.emulator_host)
+            else:
+                channel = grpc.insecure_channel(self._instance.emulator_host)
+            transport = SpannerGrpcTransport(channel=channel)
+            return SpannerClient(client_info=client_info, transport=transport)
+        client = getattr(self._instance, "_client", None)
+        if getattr(client, "instance_type", None) == "omni":
+            from google.cloud.spanner_v1._async._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_async,
+            )
+            from google.cloud.spanner_v1._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
             )
 
-            with self.__transport_lock:
-                transport = self._spanner_api.transport
-                channel_id = self.__transports_to_channel_id.get(transport, None)
-                if channel_id is None:
-                    channel_id = len(self.__transports_to_channel_id) + 1
-                    self.__transports_to_channel_id[transport] = channel_id
-                self._channel_id = channel_id
-
-        return self._spanner_api
+            if CrossSync.is_async:
+                transport = _create_spanner_omni_transport_async(
+                    SpannerGrpcTransport,
+                    client._host,
+                    client._use_plain_text,
+                    client._ca_certificate,
+                    client._client_certificate,
+                    client._client_key,
+                    credentials=client.credentials,
+                )
+            else:
+                transport = _create_spanner_omni_transport_sync(
+                    SpannerGrpcTransport,
+                    client._host,
+                    client._use_plain_text,
+                    client._ca_certificate,
+                    client._client_certificate,
+                    client._client_key,
+                    credentials=client.credentials,
+                )
+            return SpannerClient(
+                client_info=client_info,
+                transport=transport,
+                client_options=client_options,
+            )
+        credentials = self._instance._client.credentials
+        if isinstance(credentials, google.auth.credentials.Scoped):
+            credentials = credentials.with_scopes((SPANNER_DATA_SCOPE,))
+        return SpannerClient(
+            credentials=credentials,
+            client_info=client_info,
+            client_options=client_options,
+        )
 
     @property
     def _channel_id(self):
@@ -750,29 +829,34 @@ class Database(object):
         """
         api = self._instance._client.database_admin_api
         metadata = _metadata_with_prefix(self.name)
-        response = await api.get_database_ddl(
+        ddl_response = await api.get_database_ddl(
             database=self.name,
             metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
         )
-        self._ddl_statements = tuple(response.statements)
-        self._proto_descriptors = response.proto_descriptors
-        response = await api.get_database(
+        database_response = await api.get_database(
             name=self.name,
             metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
         )
-        self._state = DatabasePB.State(response.state)
-        self._create_time = response.create_time
-        self._restore_info = response.restore_info
-        self._version_retention_period = response.version_retention_period
-        self._earliest_version_time = response.earliest_version_time
-        self._encryption_config = response.encryption_config
-        self._encryption_info = response.encryption_info
-        self._default_leader = response.default_leader
+        ddl_statements = tuple(ddl_response.statements)
+        state = DatabasePB.State(database_response.state)
+        self._ddl_statements = ddl_statements
+        self._proto_descriptors = ddl_response.proto_descriptors
+        self._state = state
+        self._create_time = database_response.create_time
+        self._restore_info = database_response.restore_info
+        self._version_retention_period = database_response.version_retention_period
+        self._earliest_version_time = database_response.earliest_version_time
+        self._encryption_config = database_response.encryption_config
+        self._encryption_info = database_response.encryption_info
+        self._default_leader = database_response.default_leader
         # Only update if the data is specific to avoid losing specificity.
-        if response.database_dialect != DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
-            self._database_dialect = response.database_dialect
-        self._enable_drop_protection = response.enable_drop_protection
-        self._reconciling = response.reconciling
+        if (
+            database_response.database_dialect
+            != DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED
+        ):
+            self._database_dialect = database_response.database_dialect
+        self._enable_drop_protection = database_response.enable_drop_protection
+        self._reconciling = database_response.reconciling
 
     @CrossSync.convert
     async def update_ddl(self, ddl_statements, operation_id="", proto_descriptors=None):
@@ -863,10 +947,17 @@ class Database(object):
         """
         api = self._instance._client.database_admin_api
         metadata = _metadata_with_prefix(self.name)
-        await api.drop_database(
-            database=self.name,
-            metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
-        )
+        try:
+            await api.drop_database(
+                database=self.name,
+                metadata=self.metadata_with_request_id(
+                    self._next_nth_request, 1, metadata
+                ),
+            )
+        finally:
+            client_cache = self._get_client_dialect_cache()
+            if client_cache is not None:
+                client_cache.evict_database(self.name)
 
     @CrossSync.convert
     async def execute_partitioned_dml(
@@ -1015,15 +1106,7 @@ class Database(object):
 
     @property
     def _next_nth_request(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_next_nth_request", 1)
-        return 1
-
-    @property
-    def _nth_client_id(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_nth_client_id", 0)
-        return 0
+        return self._nth_request.increment()
 
     def session(self, labels=None, database_role=None):
         """Factory to create a session for this database.
@@ -1232,19 +1315,20 @@ class Database(object):
             if getattr(self._local, "transaction_running", False):
                 raise RuntimeError("Spanner does not support nested transactions.")
 
-            self._local.transaction_running = True
-
             # Check out a session and run the function in a transaction; once
             # done, flip the sanity check bit back and return the session.
             transaction_type = TransactionType.READ_WRITE
-            session = await self._sessions_manager.get_session(transaction_type)
+            session = None
 
             try:
+                self._local.transaction_running = True
+                session = await self._sessions_manager.get_session(transaction_type)
                 return await session.run_in_transaction(func, *args, **kw)
 
             finally:
                 self._local.transaction_running = False
-                await self._sessions_manager.put_session(session)
+                if session is not None:
+                    await self._sessions_manager.put_session(session)
 
     @CrossSync.convert
     async def restore(self, source):
@@ -1483,12 +1567,8 @@ class Database(object):
         if not (self._instance and self._instance._client):
             return None
 
-        opts = getattr(self._instance._client, "observability_options", None)
-        if not opts:
-            opts = dict()
-
-        opts["db_name"] = self.name
-        return opts
+        options = getattr(self._instance._client, "observability_options", None)
+        return {**options, "db_name": self.name} if options else {"db_name": self.name}
 
     @property
     def sessions_manager(self) -> DatabaseSessionsManager:
@@ -1501,7 +1581,11 @@ class Database(object):
 
     @CrossSync.convert
     async def close(self):
-        """Clean up underlying session manager and background tasks."""
+        """Close the database and stop its background session maintenance tasks.
+
+        Once closed, this ``Database`` instance cannot be used for further
+        session checkouts or operations.
+        """
         await self._sessions_manager.close()
 
 
@@ -1650,7 +1734,7 @@ class MutationGroupsCheckout(object):
     @CrossSync.convert(sync_name="__exit__")
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             # If NotFound exception occurs inside the with block
             # then we validate if the session still exists.
             if not await self._session.exists():
@@ -1700,7 +1784,7 @@ class SnapshotCheckout(object):
     @CrossSync.convert(sync_name="__exit__")
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             # If NotFound exception occurs inside the with block
             # then we validate if the session still exists.
             if not await self._session.exists():

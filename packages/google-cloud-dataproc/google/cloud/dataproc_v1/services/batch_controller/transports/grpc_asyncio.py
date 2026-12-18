@@ -13,17 +13,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
@@ -37,6 +46,13 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.dataproc_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.dataproc_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.dataproc_v1.types import batches
 
 from .base import DEFAULT_CLIENT_INFO, BatchControllerTransport
@@ -195,6 +211,10 @@ class BatchControllerGrpcAsyncIOTransport(BatchControllerTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -246,6 +266,12 @@ class BatchControllerGrpcAsyncIOTransport(BatchControllerTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -269,6 +295,7 @@ class BatchControllerGrpcAsyncIOTransport(BatchControllerTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -301,6 +328,7 @@ class BatchControllerGrpcAsyncIOTransport(BatchControllerTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -322,12 +350,29 @@ class BatchControllerGrpcAsyncIOTransport(BatchControllerTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -466,70 +511,927 @@ class BatchControllerGrpcAsyncIOTransport(BatchControllerTransport):
             )
         return self._stubs["delete_batch"]
 
+    @property
+    def search_spark_applications(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationsRequest],
+        Awaitable[batches.SearchSparkApplicationsResponse],
+    ]:
+        r"""Return a callable for the search spark applications method over gRPC.
+
+        Obtain high level information and list of Spark
+        Applications corresponding to a batch
+
+        Returns:
+            Callable[[~.SearchSparkApplicationsRequest],
+                    Awaitable[~.SearchSparkApplicationsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_applications" not in self._stubs:
+            self._stubs["search_spark_applications"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataproc.v1.BatchController/SearchSparkApplications",
+                request_serializer=batches.SearchSparkApplicationsRequest.serialize,
+                response_deserializer=batches.SearchSparkApplicationsResponse.deserialize,
+            )
+        return self._stubs["search_spark_applications"]
+
+    @property
+    def access_spark_application(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationRequest],
+        Awaitable[batches.AccessSparkApplicationResponse],
+    ]:
+        r"""Return a callable for the access spark application method over gRPC.
+
+        Obtain high level information corresponding to a
+        single Spark Application.
+
+        Returns:
+            Callable[[~.AccessSparkApplicationRequest],
+                    Awaitable[~.AccessSparkApplicationResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application" not in self._stubs:
+            self._stubs["access_spark_application"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataproc.v1.BatchController/AccessSparkApplication",
+                request_serializer=batches.AccessSparkApplicationRequest.serialize,
+                response_deserializer=batches.AccessSparkApplicationResponse.deserialize,
+            )
+        return self._stubs["access_spark_application"]
+
+    @property
+    def search_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationJobsRequest],
+        Awaitable[batches.SearchSparkApplicationJobsResponse],
+    ]:
+        r"""Return a callable for the search spark application jobs method over gRPC.
+
+        Obtain list of spark jobs corresponding to a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationJobsRequest],
+                    Awaitable[~.SearchSparkApplicationJobsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_jobs" not in self._stubs:
+            self._stubs["search_spark_application_jobs"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationJobs",
+                    request_serializer=batches.SearchSparkApplicationJobsRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationJobsResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_jobs"]
+
+    @property
+    def access_spark_application_job(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationJobRequest],
+        Awaitable[batches.AccessSparkApplicationJobResponse],
+    ]:
+        r"""Return a callable for the access spark application job method over gRPC.
+
+        Obtain data corresponding to a spark job for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.AccessSparkApplicationJobRequest],
+                    Awaitable[~.AccessSparkApplicationJobResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_job" not in self._stubs:
+            self._stubs["access_spark_application_job"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationJob",
+                    request_serializer=batches.AccessSparkApplicationJobRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationJobResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_job"]
+
+    @property
+    def search_spark_application_stages(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStagesRequest],
+        Awaitable[batches.SearchSparkApplicationStagesResponse],
+    ]:
+        r"""Return a callable for the search spark application
+        stages method over gRPC.
+
+        Obtain data corresponding to stages for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationStagesRequest],
+                    Awaitable[~.SearchSparkApplicationStagesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_stages" not in self._stubs:
+            self._stubs["search_spark_application_stages"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStages",
+                    request_serializer=batches.SearchSparkApplicationStagesRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationStagesResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_stages"]
+
+    @property
+    def search_spark_application_stage_attempts(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStageAttemptsRequest],
+        Awaitable[batches.SearchSparkApplicationStageAttemptsResponse],
+    ]:
+        r"""Return a callable for the search spark application stage
+        attempts method over gRPC.
+
+        Obtain data corresponding to a spark stage attempts
+        for a Spark Application.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationStageAttemptsRequest],
+                    Awaitable[~.SearchSparkApplicationStageAttemptsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_stage_attempts" not in self._stubs:
+            self._stubs["search_spark_application_stage_attempts"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStageAttempts",
+                    request_serializer=batches.SearchSparkApplicationStageAttemptsRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationStageAttemptsResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_stage_attempts"]
+
+    @property
+    def access_spark_application_stage_attempt(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationStageAttemptRequest],
+        Awaitable[batches.AccessSparkApplicationStageAttemptResponse],
+    ]:
+        r"""Return a callable for the access spark application stage
+        attempt method over gRPC.
+
+        Obtain data corresponding to a spark stage attempt
+        for a Spark Application.
+
+        Returns:
+            Callable[[~.AccessSparkApplicationStageAttemptRequest],
+                    Awaitable[~.AccessSparkApplicationStageAttemptResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_stage_attempt" not in self._stubs:
+            self._stubs["access_spark_application_stage_attempt"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationStageAttempt",
+                    request_serializer=batches.AccessSparkApplicationStageAttemptRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationStageAttemptResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_stage_attempt"]
+
+    @property
+    def search_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStageAttemptTasksRequest],
+        Awaitable[batches.SearchSparkApplicationStageAttemptTasksResponse],
+    ]:
+        r"""Return a callable for the search spark application stage
+        attempt tasks method over gRPC.
+
+        Obtain data corresponding to tasks for a spark stage
+        attempt for a Spark Application.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationStageAttemptTasksRequest],
+                    Awaitable[~.SearchSparkApplicationStageAttemptTasksResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_stage_attempt_tasks" not in self._stubs:
+            self._stubs["search_spark_application_stage_attempt_tasks"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStageAttemptTasks",
+                    request_serializer=batches.SearchSparkApplicationStageAttemptTasksRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationStageAttemptTasksResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_stage_attempt_tasks"]
+
+    @property
+    def search_spark_application_executors(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationExecutorsRequest],
+        Awaitable[batches.SearchSparkApplicationExecutorsResponse],
+    ]:
+        r"""Return a callable for the search spark application
+        executors method over gRPC.
+
+        Obtain data corresponding to executors for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationExecutorsRequest],
+                    Awaitable[~.SearchSparkApplicationExecutorsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_executors" not in self._stubs:
+            self._stubs["search_spark_application_executors"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationExecutors",
+                    request_serializer=batches.SearchSparkApplicationExecutorsRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationExecutorsResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_executors"]
+
+    @property
+    def search_spark_application_executor_stage_summary(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationExecutorStageSummaryRequest],
+        Awaitable[batches.SearchSparkApplicationExecutorStageSummaryResponse],
+    ]:
+        r"""Return a callable for the search spark application
+        executor stage summary method over gRPC.
+
+        Obtain executor summary with respect to a spark stage
+        attempt.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationExecutorStageSummaryRequest],
+                    Awaitable[~.SearchSparkApplicationExecutorStageSummaryResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_executor_stage_summary" not in self._stubs:
+            self._stubs["search_spark_application_executor_stage_summary"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationExecutorStageSummary",
+                    request_serializer=batches.SearchSparkApplicationExecutorStageSummaryRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationExecutorStageSummaryResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_executor_stage_summary"]
+
+    @property
+    def search_spark_application_sql_queries(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationSqlQueriesRequest],
+        Awaitable[batches.SearchSparkApplicationSqlQueriesResponse],
+    ]:
+        r"""Return a callable for the search spark application sql
+        queries method over gRPC.
+
+        Obtain data corresponding to SQL Queries for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationSqlQueriesRequest],
+                    Awaitable[~.SearchSparkApplicationSqlQueriesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_sql_queries" not in self._stubs:
+            self._stubs["search_spark_application_sql_queries"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationSqlQueries",
+                    request_serializer=batches.SearchSparkApplicationSqlQueriesRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationSqlQueriesResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_sql_queries"]
+
+    @property
+    def access_spark_application_sql_query(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationSqlQueryRequest],
+        Awaitable[batches.AccessSparkApplicationSqlQueryResponse],
+    ]:
+        r"""Return a callable for the access spark application sql
+        query method over gRPC.
+
+        Obtain data corresponding to a particular SQL Query
+        for a Spark Application.
+
+        Returns:
+            Callable[[~.AccessSparkApplicationSqlQueryRequest],
+                    Awaitable[~.AccessSparkApplicationSqlQueryResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_sql_query" not in self._stubs:
+            self._stubs["access_spark_application_sql_query"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationSqlQuery",
+                    request_serializer=batches.AccessSparkApplicationSqlQueryRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationSqlQueryResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_sql_query"]
+
+    @property
+    def access_spark_application_sql_spark_plan_graph(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationSqlSparkPlanGraphRequest],
+        Awaitable[batches.AccessSparkApplicationSqlSparkPlanGraphResponse],
+    ]:
+        r"""Return a callable for the access spark application sql
+        spark plan graph method over gRPC.
+
+        Obtain Spark Plan Graph for a Spark Application SQL
+        execution. Limits the number of clusters returned as
+        part of the graph to 10000.
+
+        Returns:
+            Callable[[~.AccessSparkApplicationSqlSparkPlanGraphRequest],
+                    Awaitable[~.AccessSparkApplicationSqlSparkPlanGraphResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_sql_spark_plan_graph" not in self._stubs:
+            self._stubs["access_spark_application_sql_spark_plan_graph"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationSqlSparkPlanGraph",
+                    request_serializer=batches.AccessSparkApplicationSqlSparkPlanGraphRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationSqlSparkPlanGraphResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_sql_spark_plan_graph"]
+
+    @property
+    def access_spark_application_stage_rdd_operation_graph(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationStageRddOperationGraphRequest],
+        Awaitable[batches.AccessSparkApplicationStageRddOperationGraphResponse],
+    ]:
+        r"""Return a callable for the access spark application stage
+        rdd operation graph method over gRPC.
+
+        Obtain RDD operation graph for a Spark Application
+        Stage. Limits the number of clusters returned as part of
+        the graph to 10000.
+
+        Returns:
+            Callable[[~.AccessSparkApplicationStageRddOperationGraphRequest],
+                    Awaitable[~.AccessSparkApplicationStageRddOperationGraphResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_stage_rdd_operation_graph" not in self._stubs:
+            self._stubs["access_spark_application_stage_rdd_operation_graph"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationStageRddOperationGraph",
+                    request_serializer=batches.AccessSparkApplicationStageRddOperationGraphRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationStageRddOperationGraphResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_stage_rdd_operation_graph"]
+
+    @property
+    def access_spark_application_environment_info(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationEnvironmentInfoRequest],
+        Awaitable[batches.AccessSparkApplicationEnvironmentInfoResponse],
+    ]:
+        r"""Return a callable for the access spark application
+        environment info method over gRPC.
+
+        Obtain environment details for a Spark Application
+
+        Returns:
+            Callable[[~.AccessSparkApplicationEnvironmentInfoRequest],
+                    Awaitable[~.AccessSparkApplicationEnvironmentInfoResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_environment_info" not in self._stubs:
+            self._stubs["access_spark_application_environment_info"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationEnvironmentInfo",
+                    request_serializer=batches.AccessSparkApplicationEnvironmentInfoRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationEnvironmentInfoResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_environment_info"]
+
+    @property
+    def summarize_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationJobsRequest],
+        Awaitable[batches.SummarizeSparkApplicationJobsResponse],
+    ]:
+        r"""Return a callable for the summarize spark application
+        jobs method over gRPC.
+
+        Obtain summary of Jobs for a Spark Application
+
+        Returns:
+            Callable[[~.SummarizeSparkApplicationJobsRequest],
+                    Awaitable[~.SummarizeSparkApplicationJobsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_spark_application_jobs" not in self._stubs:
+            self._stubs["summarize_spark_application_jobs"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationJobs",
+                    request_serializer=batches.SummarizeSparkApplicationJobsRequest.serialize,
+                    response_deserializer=batches.SummarizeSparkApplicationJobsResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_spark_application_jobs"]
+
+    @property
+    def summarize_spark_application_stages(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationStagesRequest],
+        Awaitable[batches.SummarizeSparkApplicationStagesResponse],
+    ]:
+        r"""Return a callable for the summarize spark application
+        stages method over gRPC.
+
+        Obtain summary of Stages for a Spark Application
+
+        Returns:
+            Callable[[~.SummarizeSparkApplicationStagesRequest],
+                    Awaitable[~.SummarizeSparkApplicationStagesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_spark_application_stages" not in self._stubs:
+            self._stubs["summarize_spark_application_stages"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationStages",
+                    request_serializer=batches.SummarizeSparkApplicationStagesRequest.serialize,
+                    response_deserializer=batches.SummarizeSparkApplicationStagesResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_spark_application_stages"]
+
+    @property
+    def summarize_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationStageAttemptTasksRequest],
+        Awaitable[batches.SummarizeSparkApplicationStageAttemptTasksResponse],
+    ]:
+        r"""Return a callable for the summarize spark application
+        stage attempt tasks method over gRPC.
+
+        Obtain summary of Tasks for a Spark Application Stage
+        Attempt
+
+        Returns:
+            Callable[[~.SummarizeSparkApplicationStageAttemptTasksRequest],
+                    Awaitable[~.SummarizeSparkApplicationStageAttemptTasksResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_spark_application_stage_attempt_tasks" not in self._stubs:
+            self._stubs["summarize_spark_application_stage_attempt_tasks"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationStageAttemptTasks",
+                    request_serializer=batches.SummarizeSparkApplicationStageAttemptTasksRequest.serialize,
+                    response_deserializer=batches.SummarizeSparkApplicationStageAttemptTasksResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_spark_application_stage_attempt_tasks"]
+
+    @property
+    def summarize_spark_application_executors(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationExecutorsRequest],
+        Awaitable[batches.SummarizeSparkApplicationExecutorsResponse],
+    ]:
+        r"""Return a callable for the summarize spark application
+        executors method over gRPC.
+
+        Obtain summary of Executor Summary for a Spark
+        Application
+
+        Returns:
+            Callable[[~.SummarizeSparkApplicationExecutorsRequest],
+                    Awaitable[~.SummarizeSparkApplicationExecutorsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_spark_application_executors" not in self._stubs:
+            self._stubs["summarize_spark_application_executors"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationExecutors",
+                    request_serializer=batches.SummarizeSparkApplicationExecutorsRequest.serialize,
+                    response_deserializer=batches.SummarizeSparkApplicationExecutorsResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_spark_application_executors"]
+
+    @property
+    def search_spark_application_native_sql_queries(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationNativeSqlQueriesRequest],
+        Awaitable[batches.SearchSparkApplicationNativeSqlQueriesResponse],
+    ]:
+        r"""Return a callable for the search spark application
+        native sql queries method over gRPC.
+
+        Obtain data corresponding to Native SQL Queries for a
+        Spark Application.
+
+        Returns:
+            Callable[[~.SearchSparkApplicationNativeSqlQueriesRequest],
+                    Awaitable[~.SearchSparkApplicationNativeSqlQueriesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_spark_application_native_sql_queries" not in self._stubs:
+            self._stubs["search_spark_application_native_sql_queries"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/SearchSparkApplicationNativeSqlQueries",
+                    request_serializer=batches.SearchSparkApplicationNativeSqlQueriesRequest.serialize,
+                    response_deserializer=batches.SearchSparkApplicationNativeSqlQueriesResponse.deserialize,
+                )
+            )
+        return self._stubs["search_spark_application_native_sql_queries"]
+
+    @property
+    def access_spark_application_native_sql_query(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationNativeSqlQueryRequest],
+        Awaitable[batches.AccessSparkApplicationNativeSqlQueryResponse],
+    ]:
+        r"""Return a callable for the access spark application
+        native sql query method over gRPC.
+
+        Obtain data corresponding to a particular Native SQL
+        Query for a Spark Application.
+
+        Returns:
+            Callable[[~.AccessSparkApplicationNativeSqlQueryRequest],
+                    Awaitable[~.AccessSparkApplicationNativeSqlQueryResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_native_sql_query" not in self._stubs:
+            self._stubs["access_spark_application_native_sql_query"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationNativeSqlQuery",
+                    request_serializer=batches.AccessSparkApplicationNativeSqlQueryRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationNativeSqlQueryResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_native_sql_query"]
+
+    @property
+    def access_spark_application_native_build_info(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationNativeBuildInfoRequest],
+        Awaitable[batches.AccessSparkApplicationNativeBuildInfoResponse],
+    ]:
+        r"""Return a callable for the access spark application
+        native build info method over gRPC.
+
+        Obtain build data for Native Job
+
+        Returns:
+            Callable[[~.AccessSparkApplicationNativeBuildInfoRequest],
+                    Awaitable[~.AccessSparkApplicationNativeBuildInfoResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_spark_application_native_build_info" not in self._stubs:
+            self._stubs["access_spark_application_native_build_info"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.BatchController/AccessSparkApplicationNativeBuildInfo",
+                    request_serializer=batches.AccessSparkApplicationNativeBuildInfoRequest.serialize,
+                    response_deserializer=batches.AccessSparkApplicationNativeBuildInfoResponse.deserialize,
+                )
+            )
+        return self._stubs["access_spark_application_native_build_info"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.create_batch: self._wrap_method(
+            self.create_batch: self._wrap_async_method(
                 self.create_batch,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/CreateBatch",
             ),
-            self.get_batch: self._wrap_method(
+            self.get_batch: self._wrap_async_method(
                 self.get_batch,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/GetBatch",
             ),
-            self.list_batches: self._wrap_method(
+            self.list_batches: self._wrap_async_method(
                 self.list_batches,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/ListBatches",
             ),
-            self.delete_batch: self._wrap_method(
+            self.delete_batch: self._wrap_async_method(
                 self.delete_batch,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/DeleteBatch",
             ),
-            self.get_iam_policy: self._wrap_method(
+            self.search_spark_applications: self._wrap_async_method(
+                self.search_spark_applications,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplications",
+            ),
+            self.access_spark_application: self._wrap_async_method(
+                self.access_spark_application,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplication",
+            ),
+            self.search_spark_application_jobs: self._wrap_async_method(
+                self.search_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationJobs",
+            ),
+            self.access_spark_application_job: self._wrap_async_method(
+                self.access_spark_application_job,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationJob",
+            ),
+            self.search_spark_application_stages: self._wrap_async_method(
+                self.search_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStages",
+            ),
+            self.search_spark_application_stage_attempts: self._wrap_async_method(
+                self.search_spark_application_stage_attempts,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStageAttempts",
+            ),
+            self.access_spark_application_stage_attempt: self._wrap_async_method(
+                self.access_spark_application_stage_attempt,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationStageAttempt",
+            ),
+            self.search_spark_application_stage_attempt_tasks: self._wrap_async_method(
+                self.search_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStageAttemptTasks",
+            ),
+            self.search_spark_application_executors: self._wrap_async_method(
+                self.search_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationExecutors",
+            ),
+            self.search_spark_application_executor_stage_summary: self._wrap_async_method(
+                self.search_spark_application_executor_stage_summary,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationExecutorStageSummary",
+            ),
+            self.search_spark_application_sql_queries: self._wrap_async_method(
+                self.search_spark_application_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationSqlQueries",
+            ),
+            self.access_spark_application_sql_query: self._wrap_async_method(
+                self.access_spark_application_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationSqlQuery",
+            ),
+            self.access_spark_application_sql_spark_plan_graph: self._wrap_async_method(
+                self.access_spark_application_sql_spark_plan_graph,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationSqlSparkPlanGraph",
+            ),
+            self.access_spark_application_stage_rdd_operation_graph: self._wrap_async_method(
+                self.access_spark_application_stage_rdd_operation_graph,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationStageRddOperationGraph",
+            ),
+            self.access_spark_application_environment_info: self._wrap_async_method(
+                self.access_spark_application_environment_info,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationEnvironmentInfo",
+            ),
+            self.summarize_spark_application_jobs: self._wrap_async_method(
+                self.summarize_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationJobs",
+            ),
+            self.summarize_spark_application_stages: self._wrap_async_method(
+                self.summarize_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationStages",
+            ),
+            self.summarize_spark_application_stage_attempt_tasks: self._wrap_async_method(
+                self.summarize_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationStageAttemptTasks",
+            ),
+            self.summarize_spark_application_executors: self._wrap_async_method(
+                self.summarize_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationExecutors",
+            ),
+            self.search_spark_application_native_sql_queries: self._wrap_async_method(
+                self.search_spark_application_native_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationNativeSqlQueries",
+            ),
+            self.access_spark_application_native_sql_query: self._wrap_async_method(
+                self.access_spark_application_native_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationNativeSqlQuery",
+            ),
+            self.access_spark_application_native_build_info: self._wrap_async_method(
+                self.access_spark_application_native_build_info,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationNativeBuildInfo",
+            ),
+            self.get_iam_policy: self._wrap_async_method(
                 self.get_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
             ),
-            self.set_iam_policy: self._wrap_method(
+            self.set_iam_policy: self._wrap_async_method(
                 self.set_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
             ),
-            self.test_iam_permissions: self._wrap_method(
+            self.test_iam_permissions: self._wrap_async_method(
                 self.test_iam_permissions,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_async_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-spanner/#history
 
+## [3.72.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.72.2...google-cloud-spanner-v3.72.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **spanner:** apply pool database_role to multiplexed sessions ([#19291](https://github.com/googleapis/google-cloud-python/issues/19291)) ([63a1cfc](https://github.com/googleapis/google-cloud-python/commit/63a1cfcabb51fbd8f2008effe7010883262a8450))
+
 ## [3.72.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.72.1...google-cloud-spanner-v3.72.2) (2026-12-03)
 
 

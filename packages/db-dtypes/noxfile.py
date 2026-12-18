@@ -29,11 +29,7 @@ import nox
 
 FLAKE8_VERSION = "flake8==6.1.0"
 RUFF_VERSION = "ruff==0.14.14"
-# Temporarily pin pytest<9.2 because pytest 9.2.0 applies filterwarnings=error
-# before pytest_configure hooks run, turning pytest-asyncio's unset
-# asyncio_default_fixture_loop_scope warning into an error. Remove once
-# pytest 9.2+ warning and fixture scope deprecations are resolved.
-PYTEST_VERSION = "pytest<9.2"
+PYTEST_VERSION = "pytest"
 LINT_PATHS = ["docs", "db_dtypes", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = "3.14"

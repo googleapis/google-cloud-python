@@ -389,6 +389,33 @@ def test_method_field_headers_present():
         assert method.field_headers[0].disambiguated == "parent"
 
 
+def test_method_field_headers_additional_bindings():
+    list_billing = http_pb2.HttpRule(
+        get="/v1/billingAccounts",
+        additional_bindings=[
+            http_pb2.HttpRule(get="/v1/{parent=organizations/*}/billingAccounts"),
+            http_pb2.HttpRule(get="/v1/{parent=billingAccounts/*}/subAccounts"),
+        ],
+    )
+    method = make_method("ListBillingAccounts", http_rule=list_billing)
+    assert method.field_headers == (wrappers.FieldHeader("parent"),)
+
+    move_billing = http_pb2.HttpRule(
+        post="/v1/{name=billingAccounts/*}:move",
+        additional_bindings=[
+            http_pb2.HttpRule(
+                get="/v1/{destination_parent=organizations/*}/{name=billingAccounts/*}:move"
+            ),
+            http_pb2.HttpRule(),
+        ],
+    )
+    method = make_method("MoveBillingAccount", http_rule=move_billing)
+    assert method.field_headers == (
+        wrappers.FieldHeader("name"),
+        wrappers.FieldHeader("destination_parent"),
+    )
+
+
 def test_method_routing_rule():
     routing_rule = routing_pb2.RoutingRule()
     param = routing_rule.routing_parameters.add()

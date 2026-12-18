@@ -423,7 +423,10 @@ class AvailabilityCondition(object):
         return json
 
 
-class Credentials(credentials.CredentialsWithQuotaProject):
+class Credentials(
+    credentials.CredentialsWithQuotaProject,
+    credentials.CredentialsWithUniverseDomain,
+):
     """Defines a set of Google credentials that are downscoped from an existing set
     of Google OAuth2 credentials. This is useful to restrict the Identity and Access
     Management (IAM) permissions that a short-lived credential can use.
@@ -458,8 +461,13 @@ class Credentials(credentials.CredentialsWithQuotaProject):
                 the upper bound of the permissions that are available on that resource and an
                 optional condition to further restrict permissions.
             quota_project_id (Optional[str]): The optional quota project ID.
-            universe_domain (Optional[str]): The universe domain value, default is googleapis.com
+            universe_domain (Optional[str]): The universe domain value. If omitted,
+                defaults to ``source_credentials.universe_domain`` (or
+                ``googleapis.com`` if unset). If provided, it must match
+                ``source_credentials.universe_domain``.
         Raises:
+            google.auth.exceptions.InvalidValue: If ``universe_domain`` is
+                invalid or does not match ``source_credentials.universe_domain``.
             google.auth.exceptions.RefreshError: If the source credentials
                 return an error on token refresh.
             google.auth.exceptions.OAuthError: If the STS token exchange
@@ -467,10 +475,25 @@ class Credentials(credentials.CredentialsWithQuotaProject):
         """
 
         super(Credentials, self).__init__()
+        # Validate early to fail fast before triggering a lazy metadata lookup
+        # on uncached source credentials (such as compute_engine.Credentials).
+        if universe_domain is not None:
+            _helpers.validate_universe_domain(universe_domain)
+        source_universe = getattr(source_credentials, "universe_domain", None)
+        if source_universe is None:
+            source_universe = credentials.DEFAULT_UNIVERSE_DOMAIN
+        if universe_domain is not None:
+            _helpers.compare_universe_domains(universe_domain, source_universe)
+            self._universe_domain = universe_domain
+        else:
+            _helpers.validate_universe_domain(source_universe)
+            self._universe_domain = credentials._get_explicit_universe_domain(
+                source_credentials
+            )
+
         self._source_credentials = source_credentials
         self._credential_access_boundary = credential_access_boundary
         self._quota_project_id = quota_project_id
-        self._universe_domain = universe_domain or None
         self._sts_client = sts.Client(
             _STS_TOKEN_URL_PATTERN.format(self.universe_domain)
         )
@@ -507,4 +530,19 @@ class Credentials(credentials.CredentialsWithQuotaProject):
             self._source_credentials,
             self._credential_access_boundary,
             quota_project_id=quota_project_id,
+            universe_domain=self._universe_domain,
+        )
+
+    @_helpers.copy_docstring(credentials.CredentialsWithUniverseDomain)
+    def with_universe_domain(self, universe_domain):
+        _helpers.validate_universe_domain(universe_domain)
+        source_credentials = self._source_credentials
+        with_universe_domain = getattr(source_credentials, "with_universe_domain", None)
+        if callable(with_universe_domain):
+            source_credentials = with_universe_domain(universe_domain)
+        return self.__class__(
+            source_credentials,
+            self._credential_access_boundary,
+            quota_project_id=self._quota_project_id,
+            universe_domain=universe_domain,
         )

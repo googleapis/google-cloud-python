@@ -11,7 +11,15 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from unittest import mock
+
+import grpc
 from google.api_core import exceptions
+from google.protobuf import any_pb2
+from google.protobuf.duration_pb2 import Duration
+from google.rpc import code_pb2, status_pb2
+from google.rpc.error_details_pb2 import RetryInfo
+from grpc_status import rpc_status
 from test_utils import retry
 
 from google.cloud.spanner_v1 import (
@@ -26,6 +34,7 @@ from google.cloud.spanner_v1 import (
 from google.cloud.spanner_v1._async.transaction import Transaction as AsyncTransaction
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.transaction import Transaction
+from tests._helpers import is_multiplexed_enabled
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
@@ -52,6 +61,18 @@ retry_maybe_aborted_txn = retry.RetryErrors(
     delay=0,
     backoff=1,
 )
+
+
+def _aborted_status_with_details_retry_info(nanos: int) -> grpc.Status:
+    retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=nanos))
+    packed_detail = any_pb2.Any()
+    packed_detail.Pack(retry_info)
+    error = status_pb2.Status(
+        code=code_pb2.ABORTED,
+        message="Transaction was aborted.",
+        details=[packed_detail],
+    )
+    return rpc_status.to_status(error)
 
 
 class TestAbortedTransaction(MockServerTestBase):
@@ -219,6 +240,65 @@ class TestAbortedTransaction(MockServerTestBase):
 
         do_commit()
 
+    def test_run_in_transaction_aborted_honors_grpc_status_details_retry_info(self):
+        add_error(
+            SpannerServicer.Commit.__name__,
+            _aborted_status_with_details_retry_info(nanos=60_000_000),
+        )
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            self.database.run_in_transaction(_insert_mutations)
+        sleep_mock.assert_called_once_with(0.06)
+
+    def test_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
+        self,
+    ):
+        sql = "update my_table set my_col=1 where id=2"
+        add_update_count(sql, 1)
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+
+        attempts = 0
+
+        def _execute_update_with_pre_begin_abort(transaction: Transaction):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                add_error(SpannerServicer.ExecuteSql.__name__, aborted_status())
+            transaction.execute_update(sql)
+
+        self.database.run_in_transaction(_execute_update_with_pre_begin_abort)
+        self.assertEqual(attempts, 4)
+
+        commit_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, CommitRequest)
+        ]
+        execute_sql_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, ExecuteSqlRequest)
+        ]
+        self.assertEqual(len(commit_requests), 3)
+        self.assertEqual(len(execute_sql_requests), 4)
+
+        previous_ids = [
+            request.transaction.begin.read_write.multiplexed_session_previous_transaction_id
+            for request in execute_sql_requests
+        ]
+        if is_multiplexed_enabled(TransactionType.READ_WRITE):
+            self.assertEqual(
+                previous_ids,
+                [
+                    b"",
+                    commit_requests[0].transaction_id,
+                    commit_requests[0].transaction_id,
+                    commit_requests[1].transaction_id,
+                ],
+            )
+        else:
+            self.assertEqual(previous_ids, [b"", b"", b"", b""])
+
 
 class TestAbortedTransactionAsync(AsyncMockServerTestBase):
     async def test_async_run_in_transaction_commit_aborted(self):
@@ -366,6 +446,74 @@ class TestAbortedTransactionAsync(AsyncMockServerTestBase):
             [CommitRequest, CommitRequest],
             TransactionType.READ_WRITE,
         )
+
+    async def test_async_run_in_transaction_aborted_honors_grpc_status_details_retry_info(
+        self,
+    ):
+        add_error(
+            SpannerServicer.Commit.__name__,
+            _aborted_status_with_details_retry_info(nanos=60_000_000),
+        )
+        database = await self.get_database()
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
+            new_callable=mock.AsyncMock,
+        ) as sleep_mock:
+            await database.run_in_transaction(_async_insert_mutations)
+        sleep_mock.assert_awaited_once_with(0.06)
+
+    async def test_async_run_in_transaction_preserves_previous_transaction_id_on_pre_begin_abort(
+        self,
+    ):
+        sql = "update my_table set my_col=1 where id=2"
+        add_update_count(sql, 1)
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+        add_error(SpannerServicer.Commit.__name__, aborted_status())
+
+        attempts = 0
+
+        async def _async_execute_update_with_pre_begin_abort(
+            transaction: AsyncTransaction,
+        ):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                add_error(SpannerServicer.ExecuteSql.__name__, aborted_status())
+            await transaction.execute_update(sql)
+
+        database = await self.get_database()
+        await database.run_in_transaction(_async_execute_update_with_pre_begin_abort)
+        self.assertEqual(attempts, 4)
+
+        commit_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, CommitRequest)
+        ]
+        execute_sql_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, ExecuteSqlRequest)
+        ]
+        self.assertEqual(len(commit_requests), 3)
+        self.assertEqual(len(execute_sql_requests), 4)
+
+        previous_ids = [
+            request.transaction.begin.read_write.multiplexed_session_previous_transaction_id
+            for request in execute_sql_requests
+        ]
+        if is_multiplexed_enabled(TransactionType.READ_WRITE):
+            self.assertEqual(
+                previous_ids,
+                [
+                    b"",
+                    commit_requests[0].transaction_id,
+                    commit_requests[0].transaction_id,
+                    commit_requests[1].transaction_id,
+                ],
+            )
+        else:
+            self.assertEqual(previous_ids, [b"", b"", b"", b""])
 
 
 def _insert_mutations(transaction: Transaction):

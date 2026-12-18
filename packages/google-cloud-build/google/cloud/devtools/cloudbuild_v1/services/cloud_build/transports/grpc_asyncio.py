@@ -13,26 +13,47 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
+from google.cloud.location import locations_pb2  # type: ignore
+from google.iam.v1 import (
+    iam_policy_pb2,  # type: ignore
+    policy_pb2,  # type: ignore
+)
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.devtools.cloudbuild_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.devtools.cloudbuild_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.devtools.cloudbuild_v1.types import cloudbuild
 
 from .base import DEFAULT_CLIENT_INFO, CloudBuildTransport
@@ -197,6 +218,10 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -248,6 +273,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -271,6 +302,7 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -303,6 +335,7 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -324,12 +357,29 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -371,6 +421,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         the build ID. Pass the build ID to ``GetBuild`` to determine the
         build status (such as ``SUCCESS`` or ``FAILURE``).
 
+        Note: This method only creates builds in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/builds. For all regions, use the regional
+        resource path:
+        ``projects/{project_id}/locations/{location}/builds``.
+
         Returns:
             Callable[[~.CreateBuildRequest],
                     Awaitable[~.Operation]]:
@@ -401,6 +457,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         ``SUCCESS``, ``FAILURE``, or ``WORKING``), and timing
         information.
 
+        Note: This method only gets builds in the "global" region when
+        using the legacy resource path
+        projects/{project_id}/builds/{id}. For all regions, use the
+        regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}``.
+
         Returns:
             Callable[[~.GetBuildRequest],
                     Awaitable[~.Build]]:
@@ -429,8 +491,13 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
 
         Lists previously requested builds.
 
-        Previously requested builds may still be in-progress, or
-        may have finished successfully or unsuccessfully.
+        Previously requested builds may still be in-progress, or may
+        have finished successfully or unsuccessfully.
+
+        Note: This method only lists builds in the "global" region when
+        using the legacy resource path projects/{project_id}/builds. For
+        all regions, use the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds``.
 
         Returns:
             Callable[[~.ListBuildsRequest],
@@ -458,6 +525,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
 
         Cancels a build in progress.
 
+        Note: This method only cancels builds in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/builds/{id}:cancel. For all regions, use
+        the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}:cancel``.
+
         Returns:
             Callable[[~.CancelBuildRequest],
                     Awaitable[~.Build]]:
@@ -483,6 +556,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         r"""Return a callable for the retry build method over gRPC.
 
         Creates a new build based on the specified build.
+
+        Note: This method only creates builds in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/builds/{id}:retry. For all regions, use
+        the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}:retry``.
 
         This method creates a new build using the original build
         request, which may or may not result in an identical build.
@@ -541,11 +620,16 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
 
         Approves or rejects a pending build.
 
-        If approved, the returned long-running operation (LRO)
-        will be analogous to the LRO returned from a CreateBuild
-        call.
+        If approved, the returned long-running operation (LRO) will be
+        analogous to the LRO returned from a CreateBuild call.
 
         If rejected, the returned LRO will be immediately done.
+
+        Note: This method only approves or rejects builds in the
+        "global" region when using the legacy resource path
+        projects/{project_id}/builds/{id}:approve. For all regions, use
+        the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}:approve``.
 
         Returns:
             Callable[[~.ApproveBuildRequest],
@@ -575,6 +659,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
 
         Creates a new ``BuildTrigger``.
 
+        Note: This method only creates triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers. For all regions, use the
+        regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers``.
+
         Returns:
             Callable[[~.CreateBuildTriggerRequest],
                     Awaitable[~.BuildTrigger]]:
@@ -602,6 +692,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         r"""Return a callable for the get build trigger method over gRPC.
 
         Returns information about a ``BuildTrigger``.
+
+        Note: This method only gets triggers in the "global" region when
+        using the legacy resource path
+        projects/{project_id}/triggers/{trigger_id}. For all regions,
+        use the regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers/{trigger_id}``.
 
         Returns:
             Callable[[~.GetBuildTriggerRequest],
@@ -632,6 +728,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
 
         Lists existing ``BuildTrigger``\ s.
 
+        Note: This method only lists triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers. For all regions, use the
+        regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers``.
+
         Returns:
             Callable[[~.ListBuildTriggersRequest],
                     Awaitable[~.ListBuildTriggersResponse]]:
@@ -657,6 +759,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         r"""Return a callable for the delete build trigger method over gRPC.
 
         Deletes a ``BuildTrigger`` by its project ID and trigger ID.
+
+        Note: This method only deletes triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers/{trigger_id}. For all regions,
+        use the regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers/{trigger_id}``.
 
         Returns:
             Callable[[~.DeleteBuildTriggerRequest],
@@ -685,6 +793,12 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         r"""Return a callable for the update build trigger method over gRPC.
 
         Updates a ``BuildTrigger`` by its project ID and trigger ID.
+
+        Note: This method only updates triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers/{trigger_id}. For all regions,
+        use the regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers/{trigger_id}``.
 
         Returns:
             Callable[[~.UpdateBuildTriggerRequest],
@@ -739,6 +853,90 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         return self._stubs["run_build_trigger"]
 
     @property
+    def receive_git_hub_dot_com_webhook(
+        self,
+    ) -> Callable[[cloudbuild.WebhookRequest], Awaitable[empty_pb2.Empty]]:
+        r"""Return a callable for the receive git hub dot com
+        webhook method over gRPC.
+
+        ReceiveGitHubDotComWebhook is called when the API
+        receives a github.com webhook.
+
+        Returns:
+            Callable[[~.WebhookRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "receive_git_hub_dot_com_webhook" not in self._stubs:
+            self._stubs["receive_git_hub_dot_com_webhook"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/ReceiveGitHubDotComWebhook",
+                    request_serializer=cloudbuild.WebhookRequest.serialize,
+                    response_deserializer=empty_pb2.Empty.FromString,
+                )
+            )
+        return self._stubs["receive_git_hub_dot_com_webhook"]
+
+    @property
+    def receive_regional_webhook(
+        self,
+    ) -> Callable[[cloudbuild.RegionalWebhookRequest], Awaitable[empty_pb2.Empty]]:
+        r"""Return a callable for the receive regional webhook method over gRPC.
+
+        ReceiveRegionalWebhook is called when the API
+        receives a regional GitHub webhook.
+
+        Returns:
+            Callable[[~.RegionalWebhookRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "receive_regional_webhook" not in self._stubs:
+            self._stubs["receive_regional_webhook"] = self._logged_channel.unary_unary(
+                "/google.devtools.cloudbuild.v1.CloudBuild/ReceiveRegionalWebhook",
+                request_serializer=cloudbuild.RegionalWebhookRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["receive_regional_webhook"]
+
+    @property
+    def receive_webhook(
+        self,
+    ) -> Callable[[cloudbuild.WebhookRequest], Awaitable[empty_pb2.Empty]]:
+        r"""Return a callable for the receive webhook method over gRPC.
+
+        ReceiveWebhook is called when the API receives a
+        GitHub webhook.
+
+        Returns:
+            Callable[[~.WebhookRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "receive_webhook" not in self._stubs:
+            self._stubs["receive_webhook"] = self._logged_channel.unary_unary(
+                "/google.devtools.cloudbuild.v1.CloudBuild/ReceiveWebhook",
+                request_serializer=cloudbuild.WebhookRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["receive_webhook"]
+
+    @property
     def receive_trigger_webhook(
         self,
     ) -> Callable[
@@ -767,6 +965,435 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 response_deserializer=cloudbuild.ReceiveTriggerWebhookResponse.deserialize,
             )
         return self._stubs["receive_trigger_webhook"]
+
+    @property
+    def create_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.CreateBitbucketServerConfigRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create bitbucket server config method over gRPC.
+
+        Creates a new ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        Returns:
+            Callable[[~.CreateBitbucketServerConfigRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_bitbucket_server_config" not in self._stubs:
+            self._stubs["create_bitbucket_server_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/CreateBitbucketServerConfig",
+                    request_serializer=cloudbuild.CreateBitbucketServerConfigRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_bitbucket_server_config"]
+
+    @property
+    def update_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.UpdateBitbucketServerConfigRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update bitbucket server config method over gRPC.
+
+        Updates an existing ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        Returns:
+            Callable[[~.UpdateBitbucketServerConfigRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_bitbucket_server_config" not in self._stubs:
+            self._stubs["update_bitbucket_server_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/UpdateBitbucketServerConfig",
+                    request_serializer=cloudbuild.UpdateBitbucketServerConfigRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_bitbucket_server_config"]
+
+    @property
+    def get_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.GetBitbucketServerConfigRequest],
+        Awaitable[cloudbuild.BitbucketServerConfig],
+    ]:
+        r"""Return a callable for the get bitbucket server config method over gRPC.
+
+        Retrieve a ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        Returns:
+            Callable[[~.GetBitbucketServerConfigRequest],
+                    Awaitable[~.BitbucketServerConfig]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_bitbucket_server_config" not in self._stubs:
+            self._stubs["get_bitbucket_server_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/GetBitbucketServerConfig",
+                    request_serializer=cloudbuild.GetBitbucketServerConfigRequest.serialize,
+                    response_deserializer=cloudbuild.BitbucketServerConfig.deserialize,
+                )
+            )
+        return self._stubs["get_bitbucket_server_config"]
+
+    @property
+    def list_bitbucket_server_configs(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListBitbucketServerConfigsRequest],
+        Awaitable[cloudbuild.ListBitbucketServerConfigsResponse],
+    ]:
+        r"""Return a callable for the list bitbucket server configs method over gRPC.
+
+        List all ``BitbucketServerConfigs`` for a given project.
+
+        This API is experimental.
+
+        Returns:
+            Callable[[~.ListBitbucketServerConfigsRequest],
+                    Awaitable[~.ListBitbucketServerConfigsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_bitbucket_server_configs" not in self._stubs:
+            self._stubs["list_bitbucket_server_configs"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/ListBitbucketServerConfigs",
+                    request_serializer=cloudbuild.ListBitbucketServerConfigsRequest.serialize,
+                    response_deserializer=cloudbuild.ListBitbucketServerConfigsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_bitbucket_server_configs"]
+
+    @property
+    def delete_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.DeleteBitbucketServerConfigRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete bitbucket server config method over gRPC.
+
+        Delete a ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        Returns:
+            Callable[[~.DeleteBitbucketServerConfigRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_bitbucket_server_config" not in self._stubs:
+            self._stubs["delete_bitbucket_server_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/DeleteBitbucketServerConfig",
+                    request_serializer=cloudbuild.DeleteBitbucketServerConfigRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_bitbucket_server_config"]
+
+    @property
+    def list_bitbucket_server_repositories(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListBitbucketServerRepositoriesRequest],
+        Awaitable[cloudbuild.ListBitbucketServerRepositoriesResponse],
+    ]:
+        r"""Return a callable for the list bitbucket server
+        repositories method over gRPC.
+
+        List all repositories for a given ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        Returns:
+            Callable[[~.ListBitbucketServerRepositoriesRequest],
+                    Awaitable[~.ListBitbucketServerRepositoriesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_bitbucket_server_repositories" not in self._stubs:
+            self._stubs["list_bitbucket_server_repositories"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/ListBitbucketServerRepositories",
+                    request_serializer=cloudbuild.ListBitbucketServerRepositoriesRequest.serialize,
+                    response_deserializer=cloudbuild.ListBitbucketServerRepositoriesResponse.deserialize,
+                )
+            )
+        return self._stubs["list_bitbucket_server_repositories"]
+
+    @property
+    def remove_bitbucket_server_connected_repository(
+        self,
+    ) -> Callable[
+        [cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest],
+        Awaitable[empty_pb2.Empty],
+    ]:
+        r"""Return a callable for the remove bitbucket server
+        connected repository method over gRPC.
+
+        Remove a Bitbucket Server repository from a given
+        BitbucketServerConfig's connected repositories.
+
+        This API is experimental.
+
+        Returns:
+            Callable[[~.RemoveBitbucketServerConnectedRepositoryRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "remove_bitbucket_server_connected_repository" not in self._stubs:
+            self._stubs["remove_bitbucket_server_connected_repository"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/RemoveBitbucketServerConnectedRepository",
+                    request_serializer=cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest.serialize,
+                    response_deserializer=empty_pb2.Empty.FromString,
+                )
+            )
+        return self._stubs["remove_bitbucket_server_connected_repository"]
+
+    @property
+    def batch_create_bitbucket_server_connected_repositories(
+        self,
+    ) -> Callable[
+        [cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the batch create bitbucket server
+        connected repositories method over gRPC.
+
+        Batch connecting Bitbucket Server repositories to
+        Cloud Build.
+
+        Returns:
+            Callable[[~.BatchCreateBitbucketServerConnectedRepositoriesRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "batch_create_bitbucket_server_connected_repositories" not in self._stubs:
+            self._stubs["batch_create_bitbucket_server_connected_repositories"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/BatchCreateBitbucketServerConnectedRepositories",
+                    request_serializer=cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["batch_create_bitbucket_server_connected_repositories"]
+
+    @property
+    def create_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.CreateGitHubEnterpriseConfigRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create git hub enterprise
+        config method over gRPC.
+
+        Create an association between a GCP project and a
+        GitHub Enterprise server.
+
+        Returns:
+            Callable[[~.CreateGitHubEnterpriseConfigRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_git_hub_enterprise_config" not in self._stubs:
+            self._stubs["create_git_hub_enterprise_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/CreateGitHubEnterpriseConfig",
+                    request_serializer=cloudbuild.CreateGitHubEnterpriseConfigRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_git_hub_enterprise_config"]
+
+    @property
+    def update_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.UpdateGitHubEnterpriseConfigRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update git hub enterprise
+        config method over gRPC.
+
+        Update an association between a GCP project and a
+        GitHub Enterprise server.
+
+        Returns:
+            Callable[[~.UpdateGitHubEnterpriseConfigRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_git_hub_enterprise_config" not in self._stubs:
+            self._stubs["update_git_hub_enterprise_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/UpdateGitHubEnterpriseConfig",
+                    request_serializer=cloudbuild.UpdateGitHubEnterpriseConfigRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_git_hub_enterprise_config"]
+
+    @property
+    def get_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.GetGitHubEnterpriseConfigRequest],
+        Awaitable[cloudbuild.GitHubEnterpriseConfig],
+    ]:
+        r"""Return a callable for the get git hub enterprise config method over gRPC.
+
+        Retrieve a GitHubEnterpriseConfig.
+
+        Returns:
+            Callable[[~.GetGitHubEnterpriseConfigRequest],
+                    Awaitable[~.GitHubEnterpriseConfig]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_git_hub_enterprise_config" not in self._stubs:
+            self._stubs["get_git_hub_enterprise_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/GetGitHubEnterpriseConfig",
+                    request_serializer=cloudbuild.GetGitHubEnterpriseConfigRequest.serialize,
+                    response_deserializer=cloudbuild.GitHubEnterpriseConfig.deserialize,
+                )
+            )
+        return self._stubs["get_git_hub_enterprise_config"]
+
+    @property
+    def list_git_hub_enterprise_configs(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListGithubEnterpriseConfigsRequest],
+        Awaitable[cloudbuild.ListGithubEnterpriseConfigsResponse],
+    ]:
+        r"""Return a callable for the list git hub enterprise
+        configs method over gRPC.
+
+        List all GitHubEnterpriseConfigs for a given project.
+
+        Returns:
+            Callable[[~.ListGithubEnterpriseConfigsRequest],
+                    Awaitable[~.ListGithubEnterpriseConfigsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_git_hub_enterprise_configs" not in self._stubs:
+            self._stubs["list_git_hub_enterprise_configs"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/ListGitHubEnterpriseConfigs",
+                    request_serializer=cloudbuild.ListGithubEnterpriseConfigsRequest.serialize,
+                    response_deserializer=cloudbuild.ListGithubEnterpriseConfigsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_git_hub_enterprise_configs"]
+
+    @property
+    def delete_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.DeleteGitHubEnterpriseConfigRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete git hub enterprise
+        config method over gRPC.
+
+        Delete an association between a GCP project and a
+        GitHub Enterprise server.
+
+        Returns:
+            Callable[[~.DeleteGitHubEnterpriseConfigRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_git_hub_enterprise_config" not in self._stubs:
+            self._stubs["delete_git_hub_enterprise_config"] = (
+                self._logged_channel.unary_unary(
+                    "/google.devtools.cloudbuild.v1.CloudBuild/DeleteGitHubEnterpriseConfig",
+                    request_serializer=cloudbuild.DeleteGitHubEnterpriseConfigRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_git_hub_enterprise_config"]
 
     @property
     def create_worker_pool(
@@ -939,14 +1566,18 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
         return self._stubs["get_default_service_account"]
 
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.create_build: self._wrap_method(
+            self.create_build: self._wrap_async_method(
                 self.create_build,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/CreateBuild",
             ),
-            self.get_build: self._wrap_method(
+            self.get_build: self._wrap_async_method(
                 self.get_build,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -960,8 +1591,9 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/GetBuild",
             ),
-            self.list_builds: self._wrap_method(
+            self.list_builds: self._wrap_async_method(
                 self.list_builds,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -975,28 +1607,33 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ListBuilds",
             ),
-            self.cancel_build: self._wrap_method(
+            self.cancel_build: self._wrap_async_method(
                 self.cancel_build,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/CancelBuild",
             ),
-            self.retry_build: self._wrap_method(
+            self.retry_build: self._wrap_async_method(
                 self.retry_build,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/RetryBuild",
             ),
-            self.approve_build: self._wrap_method(
+            self.approve_build: self._wrap_async_method(
                 self.approve_build,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ApproveBuild",
             ),
-            self.create_build_trigger: self._wrap_method(
+            self.create_build_trigger: self._wrap_async_method(
                 self.create_build_trigger,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/CreateBuildTrigger",
             ),
-            self.get_build_trigger: self._wrap_method(
+            self.get_build_trigger: self._wrap_async_method(
                 self.get_build_trigger,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1010,8 +1647,9 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/GetBuildTrigger",
             ),
-            self.list_build_triggers: self._wrap_method(
+            self.list_build_triggers: self._wrap_async_method(
                 self.list_build_triggers,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1025,8 +1663,9 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ListBuildTriggers",
             ),
-            self.delete_build_trigger: self._wrap_method(
+            self.delete_build_trigger: self._wrap_async_method(
                 self.delete_build_trigger,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1040,28 +1679,129 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/DeleteBuildTrigger",
             ),
-            self.update_build_trigger: self._wrap_method(
+            self.update_build_trigger: self._wrap_async_method(
                 self.update_build_trigger,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/UpdateBuildTrigger",
             ),
-            self.run_build_trigger: self._wrap_method(
+            self.run_build_trigger: self._wrap_async_method(
                 self.run_build_trigger,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/RunBuildTrigger",
             ),
-            self.receive_trigger_webhook: self._wrap_method(
+            self.receive_git_hub_dot_com_webhook: self._wrap_async_method(
+                self.receive_git_hub_dot_com_webhook,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ReceiveGitHubDotComWebhook",
+            ),
+            self.receive_regional_webhook: self._wrap_async_method(
+                self.receive_regional_webhook,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ReceiveRegionalWebhook",
+            ),
+            self.receive_webhook: self._wrap_async_method(
+                self.receive_webhook,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ReceiveWebhook",
+            ),
+            self.receive_trigger_webhook: self._wrap_async_method(
                 self.receive_trigger_webhook,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ReceiveTriggerWebhook",
             ),
-            self.create_worker_pool: self._wrap_method(
+            self.create_bitbucket_server_config: self._wrap_async_method(
+                self.create_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/CreateBitbucketServerConfig",
+            ),
+            self.update_bitbucket_server_config: self._wrap_async_method(
+                self.update_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/UpdateBitbucketServerConfig",
+            ),
+            self.get_bitbucket_server_config: self._wrap_async_method(
+                self.get_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/GetBitbucketServerConfig",
+            ),
+            self.list_bitbucket_server_configs: self._wrap_async_method(
+                self.list_bitbucket_server_configs,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ListBitbucketServerConfigs",
+            ),
+            self.delete_bitbucket_server_config: self._wrap_async_method(
+                self.delete_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/DeleteBitbucketServerConfig",
+            ),
+            self.list_bitbucket_server_repositories: self._wrap_async_method(
+                self.list_bitbucket_server_repositories,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ListBitbucketServerRepositories",
+            ),
+            self.remove_bitbucket_server_connected_repository: self._wrap_async_method(
+                self.remove_bitbucket_server_connected_repository,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/RemoveBitbucketServerConnectedRepository",
+            ),
+            self.batch_create_bitbucket_server_connected_repositories: self._wrap_async_method(
+                self.batch_create_bitbucket_server_connected_repositories,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/BatchCreateBitbucketServerConnectedRepositories",
+            ),
+            self.create_git_hub_enterprise_config: self._wrap_async_method(
+                self.create_git_hub_enterprise_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/CreateGitHubEnterpriseConfig",
+            ),
+            self.update_git_hub_enterprise_config: self._wrap_async_method(
+                self.update_git_hub_enterprise_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/UpdateGitHubEnterpriseConfig",
+            ),
+            self.get_git_hub_enterprise_config: self._wrap_async_method(
+                self.get_git_hub_enterprise_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/GetGitHubEnterpriseConfig",
+            ),
+            self.list_git_hub_enterprise_configs: self._wrap_async_method(
+                self.list_git_hub_enterprise_configs,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ListGitHubEnterpriseConfigs",
+            ),
+            self.delete_git_hub_enterprise_config: self._wrap_async_method(
+                self.delete_git_hub_enterprise_config,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/DeleteGitHubEnterpriseConfig",
+            ),
+            self.create_worker_pool: self._wrap_async_method(
                 self.create_worker_pool,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/CreateWorkerPool",
             ),
-            self.get_worker_pool: self._wrap_method(
+            self.get_worker_pool: self._wrap_async_method(
                 self.get_worker_pool,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1075,18 +1815,21 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/GetWorkerPool",
             ),
-            self.delete_worker_pool: self._wrap_method(
+            self.delete_worker_pool: self._wrap_async_method(
                 self.delete_worker_pool,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/DeleteWorkerPool",
             ),
-            self.update_worker_pool: self._wrap_method(
+            self.update_worker_pool: self._wrap_async_method(
                 self.update_worker_pool,
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/UpdateWorkerPool",
             ),
-            self.list_worker_pools: self._wrap_method(
+            self.list_worker_pools: self._wrap_async_method(
                 self.list_worker_pools,
                 default_retry=retries.AsyncRetry(
                     initial=0.1,
@@ -1100,18 +1843,27 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
                 ),
                 default_timeout=600.0,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/ListWorkerPools",
             ),
-            self.get_default_service_account: self._wrap_method(
+            self.get_default_service_account: self._wrap_async_method(
                 self.get_default_service_account,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.devtools.cloudbuild.v1.CloudBuild/GetDefaultServiceAccount",
+            ),
+            self.cancel_operation: self._wrap_async_method(
+                self.cancel_operation,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
+            ),
+            self.get_operation: self._wrap_async_method(
+                self.get_operation,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()
@@ -1119,6 +1871,40 @@ class CloudBuildGrpcAsyncIOTransport(CloudBuildTransport):
     @property
     def kind(self) -> str:
         return "grpc_asyncio"
+
+    @property
+    def cancel_operation(
+        self,
+    ) -> Callable[[operations_pb2.CancelOperationRequest], None]:
+        r"""Return a callable for the cancel_operation method over gRPC."""
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "cancel_operation" not in self._stubs:
+            self._stubs["cancel_operation"] = self._logged_channel.unary_unary(
+                "/google.longrunning.Operations/CancelOperation",
+                request_serializer=operations_pb2.CancelOperationRequest.SerializeToString,
+                response_deserializer=None,
+            )
+        return self._stubs["cancel_operation"]
+
+    @property
+    def get_operation(
+        self,
+    ) -> Callable[[operations_pb2.GetOperationRequest], operations_pb2.Operation]:
+        r"""Return a callable for the get_operation method over gRPC."""
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_operation" not in self._stubs:
+            self._stubs["get_operation"] = self._logged_channel.unary_unary(
+                "/google.longrunning.Operations/GetOperation",
+                request_serializer=operations_pb2.GetOperationRequest.SerializeToString,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["get_operation"]
 
 
 __all__ = ("CloudBuildGrpcAsyncIOTransport",)

@@ -76,9 +76,16 @@ class AudienceSegment(proto.Message):
 
             This field is a member of `oneof`_ ``_display_name``.
         category_ids (MutableSequence[int]):
-            Optional. Unordered list. IDs of the categories that this
-            audience segment belongs to. See ``segment_categories`` for
-            additional information about the categories.
+            Optional. Unordered list. Deprecated: Use
+            ``audience_segment_categories`` instead. IDs of the
+            categories that this audience segment belongs to. See
+            ``segment_categories`` for additional information about the
+            categories.
+        audience_segment_categories (MutableSequence[str]):
+            Optional. Unordered list. The resource names of the
+            [AudienceSegmentCategory][google.ads.admanager.v1.AudienceSegmentCategory]
+            resources that this audience segment belongs to. Format:
+            ``networks/{network_code}/audienceSegmentCategories/{audience_segment_category_id}``
         description (str):
             Optional. Description of the ``AudienceSegment``. This has a
             maximum length of 8192 characters.
@@ -339,6 +346,10 @@ class AudienceSegment(proto.Message):
     category_ids: MutableSequence[int] = proto.RepeatedField(
         proto.INT64,
         number=3,
+    )
+    audience_segment_categories: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=33,
     )
     description: str = proto.Field(
         proto.STRING,

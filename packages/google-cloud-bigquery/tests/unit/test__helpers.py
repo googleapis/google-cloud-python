@@ -16,6 +16,7 @@ import datetime
 import decimal
 import json
 import os
+import time
 import warnings
 import pytest
 import packaging
@@ -23,7 +24,7 @@ import unittest
 from unittest import mock
 
 import google.api_core
-from google.cloud.bigquery._helpers import _isinstance_or_raise
+from google.cloud.bigquery._helpers import _isinstance_or_raise, _split_id
 
 
 @pytest.mark.skipif(
@@ -1221,3 +1222,35 @@ class Test__isinstance_or_raise:
     def test__invalid_isinstance_or_raise(self, value, dtype, none_allowed, expected):
         with expected:
             _isinstance_or_raise(value, dtype, none_allowed=none_allowed)
+
+
+@pytest.mark.parametrize(
+    "full_id,expected",
+    [
+        ("my-project.my_dataset", ["my-project", "my_dataset"]),
+        ("my-project.my_dataset.my_model", ["my-project", "my_dataset", "my_model"]),
+        (
+            "google.com:my-project.my_dataset",
+            ["google.com:my-project", "my_dataset"],
+        ),
+        (
+            "google.com:my-project.my_dataset.my_model",
+            ["google.com:my-project", "my_dataset", "my_model"],
+        ),
+    ],
+)
+def test_split_id_valid_inputs(full_id, expected):
+    parts = _split_id(full_id)
+
+    assert parts == expected
+
+
+def test_split_id_many_colons_avoids_polynomial_backtracking():
+    malformed_id = "a:" * 10000 + "b"
+
+    start = time.monotonic()
+    parts = _split_id(malformed_id)
+    elapsed = time.monotonic() - start
+
+    assert parts == [malformed_id]
+    assert elapsed < 0.5

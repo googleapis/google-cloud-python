@@ -283,6 +283,37 @@ class DataPoint(proto.Message):
             ``skin-temperature-sensors`` sample data type collection.
 
             This field is a member of `oneof`_ ``data``.
+        mindfulness_session (google.devicesandservices.health_v4beta.types.MindfulnessSession):
+            Optional. Data for points in the ``mindfulness-session``
+            session data type collection.
+
+            This field is a member of `oneof`_ ``data``.
+        speed (google.devicesandservices.health_v4beta.types.Speed):
+            Optional. Data for points in the ``speed`` sample data type
+            collection.
+
+            This field is a member of `oneof`_ ``data``.
+        step_cadence (google.devicesandservices.health_v4beta.types.StepCadence):
+            Optional. Data for points in the ``step-cadence`` sample
+            data type collection.
+
+            This field is a member of `oneof`_ ``data``.
+        stride_length (google.devicesandservices.health_v4beta.types.StrideLength):
+            Optional. Data for points in the ``stride-length`` sample
+            data type collection.
+
+            This field is a member of `oneof`_ ``data``.
+        running_vertical_oscillation (google.devicesandservices.health_v4beta.types.RunningVerticalOscillation):
+            Optional. Data for points in the
+            ``running-vertical-oscillation`` sample data type
+            collection.
+
+            This field is a member of `oneof`_ ``data``.
+        heart_rate_notification (google.devicesandservices.health_v4beta.types.HeartRateNotification):
+            Optional. Data for points in the ``heart-rate-notification``
+            interval data type collection.
+
+            This field is a member of `oneof`_ ``data``.
         name (str):
             Identifier. Data point name, only supported for the subset
             of identifiable data types. For the majority of the data
@@ -312,10 +343,7 @@ class DataPoint(proto.Message):
             union field, e.g. ``heart-rate`` for the ``heart_rate``
             field.
 
-            The ``{data_point}`` ID can be client-provided or
-            system-generated. If client-provided, it must be a string of
-            4-63 characters, containing only lowercase letters, numbers,
-            and hyphens.
+            The ``{data_point}`` ID is system-generated.
         data_source (google.devicesandservices.health_v4beta.types.DataSource):
             Optional. Data source information for the
             metric
@@ -583,6 +611,42 @@ class DataPoint(proto.Message):
         oneof="data",
         message=data_model.SkinTemperatureSensors,
     )
+    mindfulness_session: data_model.MindfulnessSession = proto.Field(
+        proto.MESSAGE,
+        number=61,
+        oneof="data",
+        message=data_model.MindfulnessSession,
+    )
+    speed: data_model.Speed = proto.Field(
+        proto.MESSAGE,
+        number=62,
+        oneof="data",
+        message=data_model.Speed,
+    )
+    step_cadence: data_model.StepCadence = proto.Field(
+        proto.MESSAGE,
+        number=63,
+        oneof="data",
+        message=data_model.StepCadence,
+    )
+    stride_length: data_model.StrideLength = proto.Field(
+        proto.MESSAGE,
+        number=64,
+        oneof="data",
+        message=data_model.StrideLength,
+    )
+    running_vertical_oscillation: data_model.RunningVerticalOscillation = proto.Field(
+        proto.MESSAGE,
+        number=65,
+        oneof="data",
+        message=data_model.RunningVerticalOscillation,
+    )
+    heart_rate_notification: data_model.HeartRateNotification = proto.Field(
+        proto.MESSAGE,
+        number=68,
+        oneof="data",
+        message=data_model.HeartRateNotification,
+    )
     name: str = proto.Field(
         proto.STRING,
         number=1,
@@ -781,6 +845,31 @@ class ReconciledDataPoint(proto.Message):
             data type collection.
 
             This field is a member of `oneof`_ ``data``.
+        mindfulness_session (google.devicesandservices.health_v4beta.types.MindfulnessSession):
+            Data for points in the ``mindfulness-session`` session data
+            type collection.
+
+            This field is a member of `oneof`_ ``data``.
+        speed (google.devicesandservices.health_v4beta.types.Speed):
+            Data for points in the ``speed`` sample data type
+            collection.
+
+            This field is a member of `oneof`_ ``data``.
+        step_cadence (google.devicesandservices.health_v4beta.types.StepCadence):
+            Data for points in the ``step-cadence`` sample data type
+            collection.
+
+            This field is a member of `oneof`_ ``data``.
+        stride_length (google.devicesandservices.health_v4beta.types.StrideLength):
+            Data for points in the ``stride-length`` sample data type
+            collection.
+
+            This field is a member of `oneof`_ ``data``.
+        running_vertical_oscillation (google.devicesandservices.health_v4beta.types.RunningVerticalOscillation):
+            Data for points in the ``running-vertical-oscillation``
+            sample data type collection.
+
+            This field is a member of `oneof`_ ``data``.
         data_point_name (str):
             Identifier. Data point name, only supported for the subset
             of identifiable data types. For the majority of the data
@@ -810,10 +899,7 @@ class ReconciledDataPoint(proto.Message):
             union field, e.g. ``heart-rate`` for the ``heart_rate``
             field.
 
-            The ``{data_point}`` ID can be client-provided or
-            system-generated. If client-provided, it must be a string of
-            4-63 characters, containing only lowercase letters, numbers,
-            and hyphens.
+            The ``{data_point}`` ID is system-generated.
     """
 
     steps: data_model.Steps = proto.Field(
@@ -1030,6 +1116,36 @@ class ReconciledDataPoint(proto.Message):
         oneof="data",
         message=data_model.SkinTemperatureSensors,
     )
+    mindfulness_session: data_model.MindfulnessSession = proto.Field(
+        proto.MESSAGE,
+        number=61,
+        oneof="data",
+        message=data_model.MindfulnessSession,
+    )
+    speed: data_model.Speed = proto.Field(
+        proto.MESSAGE,
+        number=62,
+        oneof="data",
+        message=data_model.Speed,
+    )
+    step_cadence: data_model.StepCadence = proto.Field(
+        proto.MESSAGE,
+        number=63,
+        oneof="data",
+        message=data_model.StepCadence,
+    )
+    stride_length: data_model.StrideLength = proto.Field(
+        proto.MESSAGE,
+        number=64,
+        oneof="data",
+        message=data_model.StrideLength,
+    )
+    running_vertical_oscillation: data_model.RunningVerticalOscillation = proto.Field(
+        proto.MESSAGE,
+        number=65,
+        oneof="data",
+        message=data_model.RunningVerticalOscillation,
+    )
     data_point_name: str = proto.Field(
         proto.STRING,
         number=1,
@@ -1180,6 +1296,31 @@ class RollupDataPoint(proto.Message):
             ``blood-glucose`` data type.
 
             This field is a member of `oneof`_ ``value``.
+        mindfulness_session (google.devicesandservices.health_v4beta.types.MindfulnessSessionRollupValue):
+            Returned by default when rolling up data points from the
+            ``mindfulness-session`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        speed (google.devicesandservices.health_v4beta.types.SpeedRollupValue):
+            Returned by default when rolling up data points from the
+            ``speed`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        step_cadence (google.devicesandservices.health_v4beta.types.StepCadenceRollupValue):
+            Returned by default when rolling up data points from the
+            ``step-cadence`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        stride_length (google.devicesandservices.health_v4beta.types.StrideLengthRollupValue):
+            Returned by default when rolling up data points from the
+            ``stride-length`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        running_vertical_oscillation (google.devicesandservices.health_v4beta.types.RunningVerticalOscillationRollupValue):
+            Returned by default when rolling up data points from the
+            ``running-vertical-oscillation`` data type.
+
+            This field is a member of `oneof`_ ``value``.
         start_time (google.protobuf.timestamp_pb2.Timestamp):
             Start time of the window this value
             aggregates over
@@ -1315,6 +1456,38 @@ class RollupDataPoint(proto.Message):
         number=26,
         oneof="value",
         message=data_model.BloodGlucoseRollupValue,
+    )
+    mindfulness_session: data_model.MindfulnessSessionRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=28,
+        oneof="value",
+        message=data_model.MindfulnessSessionRollupValue,
+    )
+    speed: data_model.SpeedRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=29,
+        oneof="value",
+        message=data_model.SpeedRollupValue,
+    )
+    step_cadence: data_model.StepCadenceRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=30,
+        oneof="value",
+        message=data_model.StepCadenceRollupValue,
+    )
+    stride_length: data_model.StrideLengthRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=31,
+        oneof="value",
+        message=data_model.StrideLengthRollupValue,
+    )
+    running_vertical_oscillation: data_model.RunningVerticalOscillationRollupValue = (
+        proto.Field(
+            proto.MESSAGE,
+            number=32,
+            oneof="value",
+            message=data_model.RunningVerticalOscillationRollupValue,
+        )
     )
     start_time: timestamp_pb2.Timestamp = proto.Field(
         proto.MESSAGE,
@@ -1487,6 +1660,31 @@ class DailyRollupDataPoint(proto.Message):
             ``blood-glucose`` data type.
 
             This field is a member of `oneof`_ ``value``.
+        mindfulness_session (google.devicesandservices.health_v4beta.types.MindfulnessSessionRollupValue):
+            Returned by default when rolling up data points from the
+            ``mindfulness-session`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        speed (google.devicesandservices.health_v4beta.types.SpeedRollupValue):
+            Returned by default when rolling up data points from the
+            ``speed`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        step_cadence (google.devicesandservices.health_v4beta.types.StepCadenceRollupValue):
+            Returned by default when rolling up data points from the
+            ``step-cadence`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        stride_length (google.devicesandservices.health_v4beta.types.StrideLengthRollupValue):
+            Returned by default when rolling up data points from the
+            ``stride-length`` data type.
+
+            This field is a member of `oneof`_ ``value``.
+        running_vertical_oscillation (google.devicesandservices.health_v4beta.types.RunningVerticalOscillationRollupValue):
+            Returned by default when rolling up data points from the
+            ``running-vertical-oscillation`` data type.
+
+            This field is a member of `oneof`_ ``value``.
         civil_start_time (google.devicesandservices.health_v4beta.types.CivilDateTime):
             Start time of the window this value
             aggregates over
@@ -1634,6 +1832,38 @@ class DailyRollupDataPoint(proto.Message):
         number=28,
         oneof="value",
         message=data_model.BloodGlucoseRollupValue,
+    )
+    mindfulness_session: data_model.MindfulnessSessionRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=30,
+        oneof="value",
+        message=data_model.MindfulnessSessionRollupValue,
+    )
+    speed: data_model.SpeedRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=31,
+        oneof="value",
+        message=data_model.SpeedRollupValue,
+    )
+    step_cadence: data_model.StepCadenceRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=32,
+        oneof="value",
+        message=data_model.StepCadenceRollupValue,
+    )
+    stride_length: data_model.StrideLengthRollupValue = proto.Field(
+        proto.MESSAGE,
+        number=33,
+        oneof="value",
+        message=data_model.StrideLengthRollupValue,
+    )
+    running_vertical_oscillation: data_model.RunningVerticalOscillationRollupValue = (
+        proto.Field(
+            proto.MESSAGE,
+            number=34,
+            oneof="value",
+            message=data_model.RunningVerticalOscillationRollupValue,
+        )
     )
     civil_start_time: data_coordinates.CivilDateTime = proto.Field(
         proto.MESSAGE,

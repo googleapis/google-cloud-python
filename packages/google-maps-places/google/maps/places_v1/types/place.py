@@ -229,6 +229,9 @@ class Place(proto.Message):
             suffix to the end (eg, ".svg" or ".png").
         icon_background_color (str):
             Background color for icon_mask in hex format, e.g. #909CE1.
+        dark_icon_background_color (str):
+            Background color for icon_mask in dark mode in hex format,
+            e.g. #F0B178.
         takeout (bool):
             Specifies if the business supports takeout.
 
@@ -1434,6 +1437,10 @@ class Place(proto.Message):
     icon_background_color: str = proto.Field(
         proto.STRING,
         number=30,
+    )
+    dark_icon_background_color: str = proto.Field(
+        proto.STRING,
+        number=102,
     )
     takeout: bool = proto.Field(
         proto.BOOL,
