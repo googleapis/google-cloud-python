@@ -78,7 +78,6 @@ UNIT_TEST_STANDARD_DEPENDENCIES = [
     "pytest-asyncio==0.21.2",
 ]
 UNIT_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
-    "aiounittest<1.6.0",
     "six",
     "freezegun",
 ]
