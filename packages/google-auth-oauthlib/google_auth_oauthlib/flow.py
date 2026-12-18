@@ -126,6 +126,12 @@ class Flow(object):
         """str: The client type, either ``'web'`` or ``'installed'``"""
         self.client_config = client_config[client_type]
         """Mapping[str, Any]: The OAuth 2.0 client configuration."""
+        if (
+            client_config.get("universe_domain") is not None
+            and self.client_config.get("universe_domain") is None
+        ):
+            self.client_config = dict(self.client_config)
+            self.client_config["universe_domain"] = client_config["universe_domain"]
         self.oauth2session = oauth2session
         """requests_oauthlib.OAuth2Session: The OAuth 2.0 session."""
         self.redirect_uri = redirect_uri

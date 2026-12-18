@@ -19,6 +19,7 @@
 
 import pytest
 import sqlalchemy.exc
+from sqlalchemy.schema import CreateTable
 from sqlalchemy.sql.functions import cube, grouping_sets, rollup
 
 import sqlalchemy_bigquery
@@ -933,3 +934,110 @@ def test_select_label_compile_sanitizes_backtick():
     ).compile(dialect=dialect)
 
     assert compiled.string == "SELECT 1 AS `foo_bar #baz`"
+
+
+@pytest.mark.parametrize(
+    "bad_length",
+    [
+        "10); DROP TABLE x; --",
+        True,
+        False,
+        10.5,
+    ],
+)
+def test_string_type_rejects_non_int_length(bad_length):
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("a", sqlalchemy.String(bad_length)),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match="Expected an integer for BigQuery type length, got <class '",
+    ):
+        CreateTable(table).compile(dialect=dialect)
+
+
+@pytest.mark.parametrize(
+    "bad_length",
+    [
+        "10); DROP TABLE x; --",
+        True,
+        False,
+        10.5,
+    ],
+)
+def test_binary_type_rejects_non_int_length_in_ddl(bad_length):
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("b", sqlalchemy.BINARY(bad_length)),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match="Expected an integer for BigQuery type length, got <class '",
+    ):
+        CreateTable(table).compile(dialect=dialect)
+
+
+@pytest.mark.parametrize(
+    ("precision", "scale"),
+    [
+        ("10); --", None),
+        (True, None),
+        (10, "2); --"),
+        (10, False),
+    ],
+)
+def test_numeric_type_rejects_non_int_precision_or_scale(precision, scale):
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column(
+            "n",
+            sqlalchemy.Numeric(precision=precision, scale=scale),
+        ),
+    )
+
+    with pytest.raises(
+        TypeError,
+        match="Expected an integer for BigQuery type (precision|scale), got <class '",
+    ):
+        CreateTable(table).compile(dialect=dialect)
+
+
+def test_string_type_rejects_non_int_length_in_bindparam():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("a", sqlalchemy.String("10); DROP TABLE x; --")),
+    )
+    stmt = sqlalchemy.select(table).where(table.c.a == "abc")
+
+    with pytest.raises(
+        TypeError,
+        match="Expected an integer for BigQuery type length, got <class '",
+    ):
+        stmt.compile(dialect=dialect)
+
+
+def test_binary_type_rejects_non_int_length_in_bindparam():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "t",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("b", sqlalchemy.BINARY("1))s OR 1=1 -- ")),
+    )
+    stmt = sqlalchemy.select(table).where(table.c.b == b"abc")
+
+    with pytest.raises(
+        TypeError,
+        match="Expected an integer for BigQuery type length, got <class '",
+    ):
+        stmt.compile(dialect=dialect)

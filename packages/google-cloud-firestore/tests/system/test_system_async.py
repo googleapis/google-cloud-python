@@ -3789,7 +3789,6 @@ async def test_query_in_transaction_with_read_time(client, cleanup, database):
         assert inner_fn_ran is True
 
 
-@pytest.mark.skip(reason="Temporarily skipped. Not yet in production.")
 @pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
 async def test_large_document_standard_writes_async(client, cleanup, database):
     """Test standard write and read operations for 5MB document on Enterprise DB (async)."""
@@ -3805,7 +3804,6 @@ async def test_large_document_standard_writes_async(client, cleanup, database):
     assert snapshot.to_dict() == {"payload": large_payload}
 
 
-@pytest.mark.skip(reason="Temporarily skipped. Not yet in production.")
 @pytest.mark.parametrize("method", ["execute", "stream"])
 @pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
 async def test_large_document_pipeline_async(client, cleanup, database, method):

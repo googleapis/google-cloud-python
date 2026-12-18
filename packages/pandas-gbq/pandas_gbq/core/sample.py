@@ -59,6 +59,8 @@ _MAX_AUTO_TARGET_BYTES = 1 * pandas_gbq.constants.BYTES_IN_GIB
 
 def _calculate_target_bytes(target_mb: Optional[int]) -> int:
     if target_mb is not None:
+        if target_mb <= 0:
+            raise ValueError(f"target_mb must be a positive integer, got {target_mb}.")
         return target_mb * pandas_gbq.constants.BYTES_IN_MIB
 
     mem = psutil.virtual_memory()

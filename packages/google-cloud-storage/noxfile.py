@@ -31,7 +31,6 @@ if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
 ALL_PYTHON = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -39,9 +38,12 @@ ALL_PYTHON = [
     "3.15",
 ]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+LOWEST_PYTHON = ALL_PYTHON[0]
+
+DEFAULT_PYTHON_VERSION = "3.15"
 
 PREVIEW_PYTHON_VERSION = "3.15"
+
 
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -57,7 +59,7 @@ MYPY_CONFIG_FILE = next(
 
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt"
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt"
     )
 else:
     LOWER_BOUND_CONSTRAINTS_FILE = CURRENT_DIRECTORY / "constraints.txt"
@@ -108,7 +110,7 @@ nox.options.sessions = [
 nox.options.error_on_missing_interpreters = True
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Run the type checker."""
 
@@ -179,7 +181,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -189,7 +191,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -209,7 +211,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -232,7 +234,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -241,7 +243,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -290,10 +292,6 @@ def install_unittest_dependencies(session, *constraints):
 def unit(session, protobuf_implementation):
     # Install all test dependencies, then install this package in-place.
 
-    if session.python == "3.15":
-        session.skip(
-            "Skipping 3.15 until compatible wheels are available for google-crc32c"
-        )
     constraints_path = str(
         CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
     )
@@ -448,7 +446,8 @@ def conftest_retry(session):
     )
     session.install("-e", ".", "-c", constraints_path)
 
-    # Run #CPU processes in parallel if no test session arguments are passed in.
+    # Cap parallel workers at 4 (each worker runs its own storage-testbench
+    # container) to avoid excessive memory pressure on CI workers.
     if session.posargs:
         test_cmd = [
             "pytest",
@@ -458,7 +457,8 @@ def conftest_retry(session):
             *session.posargs,
         ]
     else:
-        test_cmd = ["pytest", "-vv", "-s", "-n", "auto", json_conformance_tests]
+        workers = str(min(4, os.cpu_count() or 1))
+        test_cmd = ["pytest", "-vv", "-s", "-n", workers, json_conformance_tests]
 
     # Run pytest against the conformance tests.
     session.run(*test_cmd, env={"DOCKER_API_VERSION": "1.39"})
@@ -513,22 +513,20 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -548,22 +546,20 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "gcp-sphinx-docfx-yaml",
+        "gcp-sphinx-docfx-yaml>=3.5.0",
         "alabaster",
         "recommonmark",
     )
@@ -704,7 +700,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

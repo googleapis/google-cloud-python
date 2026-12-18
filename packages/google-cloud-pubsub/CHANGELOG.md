@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-pubsub/#history
 
+## [2.44.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.44.0...google-cloud-pubsub-v2.44.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **pubsub:** always pass on_fatal_exception to BackgroundConsumer ([#19448](https://github.com/googleapis/google-cloud-python/issues/19448)) ([43a6318](https://github.com/googleapis/google-cloud-python/commit/43a63180866bc4fbf8c0cd9784bd58e1c6af7489))
+
 ## [2.44.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.43.0...google-cloud-pubsub-v2.44.0) (2026-11-12)
 
 

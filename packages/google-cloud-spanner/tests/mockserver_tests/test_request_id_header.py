@@ -15,16 +15,27 @@
 import asyncio
 import random
 import threading
+from unittest import mock
+
+from google.api_core.client_options import ClientOptions
+from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.spanner_v1 import (
     BatchCreateSessionsRequest,
     BeginTransactionRequest,
+    Client,
     CreateSessionRequest,
     ExecuteSqlRequest,
+    FixedSizePool,
 )
+from google.cloud.spanner_v1.database import Database
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.request_id_header import REQ_RAND_PROCESS_ID
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
+from tests._interceptors import (
+    XGoogRequestIDHeaderAsyncInterceptor,
+    XGoogRequestIDHeaderInterceptor,
+    attach_sync_interceptors,
+)
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
@@ -33,13 +44,14 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_select1_result,
     unavailable_status,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 
 class _RequestIDAssertionsMixin:
     """Shared synchronous assertions for x-goog-spanner-request-id headers."""
 
-    def _get_request_id_segments(self, database):
-        interceptor = database._x_goog_request_id_interceptor
+    def _get_request_id_segments(self):
+        interceptor = self._x_goog_request_id_interceptor
         return interceptor.stream_request_ids, interceptor.unary_request_ids
 
     @staticmethod
@@ -61,9 +73,7 @@ class _RequestIDAssertionsMixin:
         )
         nth_client = database._nth_client_id
         channel_id = database._channel_id
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         filtered_unary_segments = [
             segment
             for segment in got_unary_segments
@@ -105,9 +115,7 @@ class _RequestIDAssertionsMixin:
         )
         client_id = database._nth_client_id
         channel_id = database._channel_id
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         want_unary_segment = (
             "/google.spanner.v1.Spanner/BatchCreateSessions",
             (1, REQ_RAND_PROCESS_ID, client_id, channel_id, 1, 1),
@@ -140,9 +148,7 @@ class _RequestIDAssertionsMixin:
             TransactionType.PARTITIONED,
             allow_multiple_batch_create=True,
         )
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         nth_client = database._nth_client_id
         channel_id = database._channel_id
         filtered_unary_segments = [
@@ -190,9 +196,7 @@ class _RequestIDAssertionsMixin:
         )
         nth_client = database._nth_client_id
         channel_id = database._channel_id
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         expected_batch_create_segment = (
             "/google.spanner.v1.Spanner/BatchCreateSessions",
             (1, REQ_RAND_PROCESS_ID, nth_client, channel_id, 1, 1),
@@ -217,14 +221,20 @@ class _RequestIDAssertionsMixin:
 
 
 class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
-    def tearDown(self):
-        super().tearDown()
-        self.database._x_goog_request_id_interceptor.reset()
+    def setUp(self):
+        super().setUp()
+        self._x_goog_request_id_interceptor = XGoogRequestIDHeaderInterceptor()
+
+    @property
+    def database(self):
+        if self._database is None:
+            self._database = self.create_database(
+                interceptors=[self._x_goog_request_id_interceptor],
+            )
+        return self._database
 
     def test_snapshot_execute_sql(self):
         add_select1_result()
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
         with self.database.snapshot() as snapshot:
             results = snapshot.execute_sql("select 1")
             result_list = []
@@ -280,15 +290,11 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
                 add_error(SpannerServicer.Commit.__name__, aborted_status())
 
         add_select1_result()
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
 
         self.database.run_in_transaction(select_in_txn)
 
     def test_database_execute_partitioned_dml_request_id(self):
         add_select1_result()
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
         _ = self.database.execute_partitioned_dml("select 1")
         self._assert_partitioned_dml_request_ids(
             self.database, self.spanner_service.requests
@@ -298,8 +304,6 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         add_select1_result()
         add_error(SpannerServicer.BatchCreateSessions.__name__, unavailable_status())
 
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
         with self.database.snapshot() as snapshot:
             results = snapshot.execute_sql("select 1")
             result_list = []
@@ -316,9 +320,10 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
         add_select1_result()
         add_error(SpannerServicer.ExecuteStreamingSql.__name__, unavailable_status())
 
-        if not getattr(self.database, "_interceptors", None):
-            self.database._interceptors = MockServerTestBase._interceptors
-        with self.database.snapshot() as snapshot:
+        with (
+            mock.patch("google.cloud.spanner_v1._retry._sleep") as sleep_mock,
+            self.database.snapshot() as snapshot,
+        ):
             results = snapshot.execute_sql("select 1")
             result_list = []
             for row in results:
@@ -326,6 +331,7 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
                 self.assertEqual(1, row[0])
             self.assertEqual(1, len(result_list))
 
+        sleep_mock.assert_called_once()
         requests = self.spanner_service.requests
         self.assert_requests_sequence(
             requests,
@@ -333,16 +339,114 @@ class TestRequestIDHeader(_RequestIDAssertionsMixin, MockServerTestBase):
             TransactionType.READ_ONLY,
             allow_multiple_batch_create=True,
         )
+        got_stream_segments, _ = self._get_request_id_segments()
+        execute_segments = [
+            segment[1]
+            for segment in got_stream_segments
+            if segment[0].endswith("/ExecuteStreamingSql")
+        ]
+        self.assertEqual(len(execute_segments), 2)
+        self.assertEqual(execute_segments[0][4], execute_segments[1][4])
+        self.assertEqual([segment[5] for segment in execute_segments], [1, 2])
 
-    def canonicalize_request_id_headers(self):
-        return self._get_request_id_segments(self.database)
+    def _new_client_database(self, database_id):
+        """Creates a database on a brand new Client against the mock server."""
+        interceptor = XGoogRequestIDHeaderInterceptor()
+        client = Client(
+            project="p",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(
+                api_endpoint="localhost:" + str(MockServerTestBase.port),
+            ),
+        )
+        self.addCleanup(client.close)
+        database = self.create_database(
+            database_id,
+            client=client,
+            interceptors=[interceptor],
+        )
+        return database, interceptor
+
+    def _run_select1(self, database, interceptor=None):
+        if interceptor is None:
+            interceptor = self._x_goog_request_id_interceptor
+        add_select1_result()
+        with database.snapshot() as snapshot:
+            list(snapshot.execute_sql("select 1"))
+        return [
+            segment[1]
+            for segment in interceptor.stream_request_ids
+            + interceptor.unary_request_ids
+        ]
+
+    def test_process_id_is_shared_across_clients(self):
+        first_segments = self._run_select1(self.database)
+        other_database, other_interceptor = self._new_client_database("other-database")
+        second_segments = self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(first_segments and second_segments)
+        process_ids = {segment[1] for segment in first_segments + second_segments}
+        self.assertEqual(process_ids, {REQ_RAND_PROCESS_ID})
+
+    def test_process_id_is_16_lowercase_hex_chars(self):
+        self.assertRegex(REQ_RAND_PROCESS_ID, r"^[0-9a-f]{16}$")
+        segments = self._run_select1(self.database)
+        self.assertTrue(segments)
+        for segment in segments:
+            self.assertRegex(segment[1], r"^[0-9a-f]{16}$")
+
+    def test_client_id_differs_and_increments_per_database_on_same_client(self):
+        first_segments = self._run_select1(self.database)
+        other_interceptor = XGoogRequestIDHeaderInterceptor()
+        other_database = self.create_database(
+            "other-database",
+            interceptors=[other_interceptor],
+        )
+        second_segments = self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(first_segments and second_segments)
+        first_client_ids = {segment[2] for segment in first_segments}
+        second_client_ids = {segment[2] for segment in second_segments}
+        self.assertEqual(len(first_client_ids), 1)
+        self.assertEqual(len(second_client_ids), 1)
+        (first_client_id,) = first_client_ids
+        (second_client_id,) = second_client_ids
+        self.assertGreaterEqual(first_client_id, 1)
+        self.assertEqual(second_client_id, first_client_id + 1)
+
+    def test_client_id_differs_and_increments_across_clients(self):
+        first_segments = self._run_select1(self.database)
+        other_database, other_interceptor = self._new_client_database("other-database")
+        second_segments = self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(first_segments and second_segments)
+        first_client_ids = {segment[2] for segment in first_segments}
+        second_client_ids = {segment[2] for segment in second_segments}
+        self.assertEqual(len(first_client_ids), 1)
+        self.assertEqual(len(second_client_ids), 1)
+        (first_client_id,) = first_client_ids
+        (second_client_id,) = second_client_ids
+        self.assertGreaterEqual(first_client_id, 1)
+        self.assertEqual(second_client_id, first_client_id + 1)
+
+    def test_channel_id_is_one(self):
+        segments = self._run_select1(self.database)
+        other_database, other_interceptor = self._new_client_database("other-database")
+        segments += self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(segments)
+        self.assertEqual({segment[3] for segment in segments}, {1})
 
 
 class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self._x_goog_request_id_interceptor = XGoogRequestIDHeaderAsyncInterceptor()
+
     async def get_database(self):
         if self._database is None:
             self._database = await self.create_database(
-                enable_interceptors_in_tests=True
+                interceptors=[self._x_goog_request_id_interceptor],
             )
         return self._database
 
@@ -402,9 +506,7 @@ class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBas
         add_select1_result()
         database = await self.get_database()
         await database.run_in_transaction(select_in_transaction)
-        got_stream_segments, got_unary_segments = self._get_request_id_segments(
-            database
-        )
+        got_stream_segments, got_unary_segments = self._get_request_id_segments()
         stream_segments = [
             segment
             for segment in got_stream_segments
@@ -467,14 +569,19 @@ class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBas
         add_error(SpannerServicer.ExecuteStreamingSql.__name__, unavailable_status())
 
         database = await self.get_database()
-        async with database.snapshot() as snapshot:
-            results = await snapshot.execute_sql("select 1")
-            result_list = []
-            async for row in results:
-                result_list.append(row)
-                self.assertEqual(1, row[0])
-            self.assertEqual(1, len(result_list))
+        with mock.patch(
+            "google.cloud.spanner_v1._async._retry._sleep",
+            new_callable=mock.AsyncMock,
+        ) as sleep_mock:
+            async with database.snapshot() as snapshot:
+                results = await snapshot.execute_sql("select 1")
+                result_list = []
+                async for row in results:
+                    result_list.append(row)
+                    self.assertEqual(1, row[0])
+                self.assertEqual(1, len(result_list))
 
+        sleep_mock.assert_called_once()
         requests = self.spanner_service.requests
         self.assert_requests_sequence(
             requests,
@@ -482,3 +589,165 @@ class TestRequestIDHeaderAsync(_RequestIDAssertionsMixin, AsyncMockServerTestBas
             TransactionType.READ_ONLY,
             allow_multiple_batch_create=True,
         )
+        got_stream_segments, _ = self._get_request_id_segments()
+        execute_segments = [
+            segment[1]
+            for segment in got_stream_segments
+            if segment[0].endswith("/ExecuteStreamingSql")
+        ]
+        self.assertEqual(len(execute_segments), 2)
+        self.assertEqual(execute_segments[0][4], execute_segments[1][4])
+        self.assertEqual([segment[5] for segment in execute_segments], [1, 2])
+
+    async def _new_client_database(self, database_id):
+        """Creates an async database on a brand new AsyncClient against the mock server."""
+        interceptor = XGoogRequestIDHeaderAsyncInterceptor()
+        client = self.create_client()
+        self.addCleanup(client.close)
+        database = await self.create_database(
+            database_id,
+            client=client,
+            interceptors=[interceptor],
+        )
+        return database, interceptor
+
+    async def _run_select1(self, database, interceptor=None):
+        if interceptor is None:
+            interceptor = self._x_goog_request_id_interceptor
+        add_select1_result()
+        async with database.snapshot() as snapshot:
+            results = await snapshot.execute_sql("select 1")
+            async for _ in results:
+                pass
+        return [
+            segment[1]
+            for segment in interceptor.stream_request_ids
+            + interceptor.unary_request_ids
+        ]
+
+    async def test_async_process_id_is_shared_across_clients(self):
+        database = await self.get_database()
+        first_segments = await self._run_select1(database)
+        other_database, other_interceptor = await self._new_client_database(
+            "other-database"
+        )
+        second_segments = await self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(first_segments and second_segments)
+        process_ids = {segment[1] for segment in first_segments + second_segments}
+        self.assertEqual(process_ids, {REQ_RAND_PROCESS_ID})
+
+    async def test_async_process_id_is_16_lowercase_hex_chars(self):
+        self.assertRegex(REQ_RAND_PROCESS_ID, r"^[0-9a-f]{16}$")
+        database = await self.get_database()
+        segments = await self._run_select1(database)
+        self.assertTrue(segments)
+        for segment in segments:
+            self.assertRegex(segment[1], r"^[0-9a-f]{16}$")
+
+    async def test_async_client_id_differs_and_increments_per_database_on_same_client(
+        self,
+    ):
+        database = await self.get_database()
+        first_segments = await self._run_select1(database)
+        other_interceptor = XGoogRequestIDHeaderAsyncInterceptor()
+        other_database = await self.create_database(
+            "other-database",
+            interceptors=[other_interceptor],
+        )
+        second_segments = await self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(first_segments and second_segments)
+        first_client_ids = {segment[2] for segment in first_segments}
+        second_client_ids = {segment[2] for segment in second_segments}
+        self.assertEqual(len(first_client_ids), 1)
+        self.assertEqual(len(second_client_ids), 1)
+        (first_client_id,) = first_client_ids
+        (second_client_id,) = second_client_ids
+        self.assertGreaterEqual(first_client_id, 1)
+        self.assertEqual(second_client_id, first_client_id + 1)
+
+    async def test_async_client_id_differs_and_increments_across_clients(self):
+        database = await self.get_database()
+        first_segments = await self._run_select1(database)
+        other_database, other_interceptor = await self._new_client_database(
+            "other-database"
+        )
+        second_segments = await self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(first_segments and second_segments)
+        first_client_ids = {segment[2] for segment in first_segments}
+        second_client_ids = {segment[2] for segment in second_segments}
+        self.assertEqual(len(first_client_ids), 1)
+        self.assertEqual(len(second_client_ids), 1)
+        (first_client_id,) = first_client_ids
+        (second_client_id,) = second_client_ids
+        self.assertGreaterEqual(first_client_id, 1)
+        self.assertEqual(second_client_id, first_client_id + 1)
+
+    async def test_sync_and_async_databases_share_client_id_counter(self):
+        async_database = await self.get_database()
+        async_segments = await self._run_select1(async_database)
+
+        sync_interceptor = XGoogRequestIDHeaderInterceptor()
+        sync_client = Client(
+            project="p",
+            credentials=AnonymousCredentials(),
+            client_options=ClientOptions(
+                api_endpoint=f"localhost:{AsyncMockServerTestBase.port}",
+            ),
+        )
+        self.addCleanup(sync_client.close)
+        sync_database = Database(
+            "sync-database",
+            sync_client.instance("test-instance"),
+            pool=FixedSizePool(size=10),
+            logger=self.logger,
+        )
+        attach_sync_interceptors(sync_database, [sync_interceptor])
+        sync_database._pool.bind(sync_database)
+        try:
+
+            def run_sync_select1():
+                add_select1_result()
+                with sync_database.snapshot() as snapshot:
+                    list(snapshot.execute_sql("select 1"))
+
+            await asyncio.to_thread(run_sync_select1)
+        finally:
+            try:
+                sync_database.close()
+            finally:
+                spanner_api = getattr(sync_database, "_spanner_api", None)
+                transport = (
+                    getattr(spanner_api, "transport", None) if spanner_api else None
+                )
+                if transport is not None and hasattr(transport, "close"):
+                    transport.close()
+
+        sync_segments = [
+            segment[1]
+            for segment in sync_interceptor.stream_request_ids
+            + sync_interceptor.unary_request_ids
+        ]
+
+        self.assertTrue(async_segments and sync_segments)
+        async_client_ids = {segment[2] for segment in async_segments}
+        sync_client_ids = {segment[2] for segment in sync_segments}
+        self.assertEqual(len(async_client_ids), 1)
+        self.assertEqual(len(sync_client_ids), 1)
+        (async_client_id,) = async_client_ids
+        (sync_client_id,) = sync_client_ids
+        self.assertGreaterEqual(async_client_id, 1)
+        self.assertEqual(sync_client_id, async_client_id + 1)
+
+    async def test_async_channel_id_is_one(self):
+        database = await self.get_database()
+        segments = await self._run_select1(database)
+        other_database, other_interceptor = await self._new_client_database(
+            "other-database"
+        )
+        segments += await self._run_select1(other_database, other_interceptor)
+
+        self.assertTrue(segments)
+        self.assertEqual({segment[3] for segment in segments}, {1})

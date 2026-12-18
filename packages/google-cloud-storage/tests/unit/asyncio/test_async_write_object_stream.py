@@ -12,15 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import datetime
 import unittest.mock as mock
 from unittest.mock import AsyncMock, MagicMock
 
 import grpc
 import pytest
+from google.api_core import exceptions
 
 from google.cloud import _storage_v2
 from google.cloud.storage import Blob, Bucket
+from google.cloud.storage.asyncio.async_appendable_object_writer import (
+    Preconditions,
+)
 from google.cloud.storage.asyncio.async_write_object_stream import (
     _AsyncWriteObjectStream,
 )
@@ -188,6 +193,90 @@ class TestAsyncWriteObjectStream:
 
     @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "generation_number, preconditions, expected",
+        [
+            (None, None, {}),
+            (0, None, {"if_generation_match": 0}),
+            (None, Preconditions(if_generation_match=0), {"if_generation_match": 0}),
+            (
+                None,
+                Preconditions(
+                    if_generation_match=10,
+                    if_generation_not_match=20,
+                    if_metageneration_match=3,
+                    if_metageneration_not_match=4,
+                ),
+                {
+                    "if_generation_match": 10,
+                    "if_generation_not_match": 20,
+                    "if_metageneration_match": 3,
+                    "if_metageneration_not_match": 4,
+                },
+            ),
+        ],
+    )
+    async def test_open_new_object_preconditions(
+        self,
+        mock_rpc_cls,
+        mock_client,
+        generation_number,
+        preconditions,
+        expected,
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock(return_value=MagicMock(resource=None))
+
+        stream = _AsyncWriteObjectStream(
+            mock_client,
+            BUCKET,
+            OBJECT,
+            generation_number=generation_number,
+            preconditions=preconditions,
+        )
+        await stream.open()
+
+        spec = mock_rpc_cls.call_args.kwargs["initial_request"].write_object_spec
+        assert spec.appendable
+        fields = (
+            "if_generation_match",
+            "if_generation_not_match",
+            "if_metageneration_match",
+            "if_metageneration_not_match",
+        )
+        # `in` checks field presence, so an unset field is not mistaken for 0.
+        assert {f: getattr(spec, f) for f in fields if f in spec} == expected
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    async def test_open_existing_object_preconditions(self, mock_rpc_cls, mock_client):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock(return_value=MagicMock(resource=None))
+
+        preconditions = Preconditions(
+            if_metageneration_match=2,
+            if_metageneration_not_match=3,
+        )
+        stream = _AsyncWriteObjectStream(
+            mock_client,
+            BUCKET,
+            OBJECT,
+            generation_number=GENERATION,
+            preconditions=preconditions,
+        )
+        await stream.open()
+
+        spec = mock_rpc_cls.call_args.kwargs["initial_request"].append_object_spec
+        assert spec.generation == GENERATION
+        assert "if_metageneration_match" in spec
+        assert spec.if_metageneration_match == 2
+        assert "if_metageneration_not_match" in spec
+        assert spec.if_metageneration_not_match == 3
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
     async def test_open_metadata_merging(self, mock_rpc_cls, mock_client):
         mock_rpc = mock_rpc_cls.return_value
         mock_rpc.open = AsyncMock()
@@ -294,6 +383,53 @@ class TestAsyncWriteObjectStream:
         with pytest.raises(ValueError, match="already open"):
             await stream.open()
 
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failing_call", ["open", "recv"])
+    @pytest.mark.parametrize(
+        "error",
+        [
+            exceptions.Aborted("redirect"),
+            exceptions.FailedPrecondition("generation mismatch"),
+            asyncio.CancelledError(),
+        ],
+        ids=["aborted", "failed_precondition", "cancelled"],
+    )
+    async def test_open_failure_closes_rpc(
+        self, mock_rpc_cls, mock_client, failing_call, error
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock()
+        mock_rpc.close = AsyncMock()
+        getattr(mock_rpc, failing_call).side_effect = error
+
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        with pytest.raises(type(error)):
+            await stream.open()
+
+        mock_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+        if failing_call == "open":
+            mock_rpc.recv.assert_not_awaited()
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    async def test_open_failure_keeps_error_when_close_fails(
+        self, mock_rpc_cls, mock_client
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock(side_effect=exceptions.Aborted("redirect"))
+        mock_rpc.close = AsyncMock(side_effect=RuntimeError("close failed"))
+
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        with pytest.raises(exceptions.Aborted, match="redirect"):
+            await stream.open()
+
+        mock_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+
     # -------------------------------------------------------------------------
     # Send & Recv & Close Tests
     # -------------------------------------------------------------------------
@@ -382,6 +518,48 @@ class TestAsyncWriteObjectStream:
 
         # Verify only one recv call (grpc.aio.EOF=EOF, so don't read second)
         assert stream.socket_like_rpc.recv.await_count == 1
+        assert not stream.is_stream_open
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            exceptions.InvalidArgument("checksum mismatch"),
+            exceptions.FailedPrecondition("stream ended"),
+        ],
+        ids=["invalid_argument", "failed_precondition"],
+    )
+    async def test_close_closes_rpc_when_requests_done_fails(self, mock_client, error):
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        stream._is_stream_open = True
+        stream.socket_like_rpc = AsyncMock()
+        stream.socket_like_rpc.send = AsyncMock()
+        stream.socket_like_rpc.recv = AsyncMock(side_effect=error)
+        stream.socket_like_rpc.close = AsyncMock()
+
+        with pytest.raises(type(error)):
+            await stream.close()
+
+        stream.socket_like_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+
+    @pytest.mark.asyncio
+    async def test_close_keeps_error_when_rpc_close_fails(self, mock_client):
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        stream._is_stream_open = True
+        stream.socket_like_rpc = AsyncMock()
+        stream.socket_like_rpc.send = AsyncMock()
+        stream.socket_like_rpc.recv = AsyncMock(
+            side_effect=exceptions.InvalidArgument("checksum mismatch")
+        )
+        stream.socket_like_rpc.close = AsyncMock(
+            side_effect=RuntimeError("close failed")
+        )
+
+        with pytest.raises(exceptions.InvalidArgument, match="checksum mismatch"):
+            await stream.close()
+
+        stream.socket_like_rpc.close.assert_awaited_once()
         assert not stream.is_stream_open
 
     @pytest.mark.asyncio

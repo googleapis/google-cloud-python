@@ -4,6 +4,25 @@
 
 [1]: https://pypi.org/project/google-ads-admanager/#history
 
+## [2.0.0](https://github.com/googleapis/google-cloud-python/compare/google-ads-admanager-v1.0.0...google-ads-admanager-v2.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **google-ads-admanager:** remove deprecated v1 beta services, methods, and fields
+
+### Features
+
+* **google-ads-admanager:** remove deprecated v1 beta services, methods, and fields ([6726c7b](https://github.com/googleapis/google-cloud-python/commit/6726c7be639508610235c41fccf83a55cd69e1e9))
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
+## [1.0.0](https://github.com/googleapis/google-cloud-python/compare/google-ads-admanager-v0.10.8...google-ads-admanager-v1.0.0) (2026-12-10)
+
+
+### Documentation
+
+* **google-ads-admanager:** promote to GA ([30f2bf1](https://github.com/googleapis/google-cloud-python/commit/30f2bf11d744d912327dd61918e026897ec7614c))
+
 ## [0.10.8](https://github.com/googleapis/google-cloud-python/compare/google-ads-admanager-v0.10.7...google-ads-admanager-v0.10.8) (2026-11-12)
 
 

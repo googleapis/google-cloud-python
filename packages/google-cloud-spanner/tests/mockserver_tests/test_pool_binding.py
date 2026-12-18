@@ -16,23 +16,34 @@ import os
 from unittest import mock
 
 from google.cloud.exceptions import NotFound
+from google.rpc import code_pb2
 
 from google.cloud.spanner_v1 import (
     BatchCreateSessionsRequest,
     BurstyPool,
     CreateSessionRequest,
     FixedSizePool,
+    GetSessionRequest,
     PingingPool,
+    TypeCode,
+)
+from google.cloud.spanner_v1._async.database_sessions_manager import (
+    TransactionType as AsyncTransactionType,
 )
 from google.cloud.spanner_v1._async.pool import BurstyPool as AsyncBurstyPool
 from google.cloud.spanner_v1._async.pool import FixedSizePool as AsyncFixedSizePool
 from google.cloud.spanner_v1._async.pool import PingingPool as AsyncPingingPool
 from google.cloud.spanner_v1._async.session import Session as AsyncSession
-from google.cloud.spanner_v1.database_sessions_manager import DatabaseSessionsManager
+from google.cloud.spanner_v1.database_sessions_manager import (
+    DatabaseSessionsManager,
+    TransactionType,
+)
 from google.cloud.spanner_v1.session import Session
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
+    _make_status,
+    add_single_result,
 )
 
 
@@ -82,6 +93,19 @@ class _PoolBindingAssertionsMixin:
         create_session_requests = self._get_create_session_requests()
         self.assertEqual(len(create_session_requests), 1)
         self.assertEqual(create_session_requests[0].session.creator_role, expected_role)
+
+    def _assert_multiplexed_session_role(self, session, expected_role):
+        self.assertTrue(session.is_multiplexed)
+        self.assertEqual(session.database_role, expected_role)
+        self.assertIn(session.name, self.spanner_service.sessions)
+        server_session = self.spanner_service.sessions[session.name]
+        self.assertEqual(server_session.creator_role, expected_role or "")
+        create_session_requests = self._get_create_session_requests()
+        self.assertEqual(len(create_session_requests), 1)
+        self.assertTrue(create_session_requests[0].session.multiplexed)
+        self.assertEqual(
+            create_session_requests[0].session.creator_role, expected_role or ""
+        )
 
 
 class TestPoolBinding(_PoolBindingAssertionsMixin, MockServerTestBase):
@@ -273,6 +297,94 @@ class TestPoolBinding(_PoolBindingAssertionsMixin, MockServerTestBase):
             self._assert_session_role(recovered, "pool-role")
         finally:
             pool.put(recovered)
+
+    def test_multiplexed_session_uses_pool_database_role(self):
+        pool = BurstyPool(target_size=1, database_role="parent")
+        database = self.instance.database("mux_pool_role_db", pool=pool)
+        self.addCleanup(database.close)
+        self._assert_pool_bound(database, "parent")
+
+        with self._multiplexed_env(True):
+            session = database.sessions_manager.get_session(TransactionType.READ_ONLY)
+            self._assert_multiplexed_session_role(session, "parent")
+
+            self.spanner_service.clear_requests()
+            self.assertTrue(database.sessions_manager._rotate_multiplexed_session())
+            rotated = database.sessions_manager.get_session(TransactionType.READ_ONLY)
+            self._assert_multiplexed_session_role(rotated, "parent")
+
+    def test_multiplexed_session_database_role_precedence(self):
+        pool = FixedSizePool(size=1, default_timeout=500, database_role="pool-role")
+        database = self.instance.database(
+            "mux_precedence_db", pool=pool, database_role="database-role"
+        )
+        self.addCleanup(database.close)
+        self.spanner_service.clear_requests()
+
+        with self._multiplexed_env(True):
+            session = database.sessions_manager.get_session(TransactionType.READ_ONLY)
+        self._assert_multiplexed_session_role(session, "database-role")
+
+    def test_multiplexed_session_shared_pool_does_not_leak_role(self):
+        shared_pool = BurstyPool(target_size=1)
+        db_admin = self.instance.database(
+            "mux_shared_admin_db", pool=shared_pool, database_role="admin-role"
+        )
+        db_none = self.instance.database("mux_shared_none_db", pool=shared_pool)
+        self.addCleanup(db_admin.close)
+        self.addCleanup(db_none.close)
+
+        with self._multiplexed_env(True):
+            for db, expected_role in ((db_admin, "admin-role"), (db_none, None)):
+                self.spanner_service.clear_requests()
+                session = db.sessions_manager.get_session(TransactionType.READ_ONLY)
+                self._assert_multiplexed_session_role(session, expected_role)
+
+    def test_multiplexed_checkout_not_found_skips_get_session_and_pool_recreation(self):
+        pool = BurstyPool(target_size=1)
+        database = self.instance.database("mux_not_found_db", pool=pool)
+        self.addCleanup(database.close)
+
+        add_single_result("SELECT id FROM empty_table", "id", TypeCode.INT64, [])
+        # Configure GetSession to fail with NOT_FOUND so any unintended
+        # session.exists() check would also trigger legacy pool recreation.
+        for _ in range(3):
+            self.spanner_service.mock_spanner.add_error(
+                "GetSession",
+                _make_status(code_pb2.NOT_FOUND, "Session not found"),
+            )
+
+        with self.assertRaisesRegex(NotFound, "No rows matched the given query."):
+            with database.snapshot() as snapshot:
+                snapshot.execute_sql("SELECT id FROM empty_table").one()
+
+        self.spanner_service.mock_spanner.add_error(
+            "ExecuteStreamingSql",
+            _make_status(code_pb2.NOT_FOUND, "Table not found: MissingTable"),
+        )
+        with self.assertRaisesRegex(NotFound, "Table not found: MissingTable"):
+            with database.snapshot() as snapshot:
+                list(snapshot.execute_sql("SELECT * FROM MissingTable"))
+
+        self.spanner_service.mock_spanner.add_error(
+            "BatchWrite",
+            _make_status(code_pb2.NOT_FOUND, "Table not found: MissingTable"),
+        )
+        with self.assertRaisesRegex(NotFound, "Table not found: MissingTable"):
+            with database.mutation_groups() as groups:
+                groups.group().insert("MissingTable", ["id"], [[1]])
+                list(groups.batch_write())
+
+        get_session_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, GetSessionRequest)
+        ]
+        self.assertEqual(get_session_requests, [])
+        create_requests = self._get_create_session_requests()
+        self.assertEqual(len(create_requests), 1)
+        self.assertTrue(create_requests[0].session.multiplexed)
+        self.assertTrue(pool._sessions.empty())
 
 
 class TestPoolBindingAsync(_PoolBindingAssertionsMixin, AsyncMockServerTestBase):
@@ -472,3 +584,101 @@ class TestPoolBindingAsync(_PoolBindingAssertionsMixin, AsyncMockServerTestBase)
             self._assert_session_role(recovered, "pool-role")
         finally:
             await pool.put(recovered)
+
+    async def test_async_multiplexed_session_uses_pool_database_role(self):
+        pool = AsyncBurstyPool(target_size=1, database_role="parent")
+        database = await self.create_database("mux_pool_role_db", pool=pool)
+        self._assert_pool_bound(database, "parent")
+
+        with self._multiplexed_env(True):
+            session = await database.sessions_manager.get_session(
+                AsyncTransactionType.READ_ONLY
+            )
+            self._assert_multiplexed_session_role(session, "parent")
+
+            self.spanner_service.clear_requests()
+            self.assertTrue(
+                await database.sessions_manager._rotate_multiplexed_session()
+            )
+            rotated = await database.sessions_manager.get_session(
+                AsyncTransactionType.READ_ONLY
+            )
+            self._assert_multiplexed_session_role(rotated, "parent")
+
+    async def test_async_multiplexed_session_database_role_precedence(self):
+        pool = AsyncFixedSizePool(
+            size=1, default_timeout=500, database_role="pool-role"
+        )
+        database = await self.create_database(
+            "mux_precedence_db", pool=pool, database_role="database-role"
+        )
+        self.spanner_service.clear_requests()
+
+        with self._multiplexed_env(True):
+            session = await database.sessions_manager.get_session(
+                AsyncTransactionType.READ_ONLY
+            )
+        self._assert_multiplexed_session_role(session, "database-role")
+
+    async def test_async_multiplexed_session_shared_pool_does_not_leak_role(self):
+        shared_pool = AsyncBurstyPool(target_size=1)
+        db_admin = await self.create_database(
+            "mux_shared_admin_db", pool=shared_pool, database_role="admin-role"
+        )
+        db_none = await self.create_database("mux_shared_none_db", pool=shared_pool)
+
+        with self._multiplexed_env(True):
+            for db, expected_role in ((db_admin, "admin-role"), (db_none, None)):
+                self.spanner_service.clear_requests()
+                session = await db.sessions_manager.get_session(
+                    AsyncTransactionType.READ_ONLY
+                )
+                self._assert_multiplexed_session_role(session, expected_role)
+
+    async def test_async_multiplexed_checkout_not_found_skips_get_session_and_pool_recreation(
+        self,
+    ):
+        pool = AsyncBurstyPool(target_size=1)
+        database = await self.create_database("mux_not_found_db", pool=pool)
+
+        add_single_result("SELECT id FROM empty_table", "id", TypeCode.INT64, [])
+        for _ in range(3):
+            self.spanner_service.mock_spanner.add_error(
+                "GetSession",
+                _make_status(code_pb2.NOT_FOUND, "Session not found"),
+            )
+
+        with self.assertRaisesRegex(NotFound, "No rows matched the given query."):
+            async with database.snapshot() as snapshot:
+                results = await snapshot.execute_sql("SELECT id FROM empty_table")
+                await results.one()
+
+        self.spanner_service.mock_spanner.add_error(
+            "ExecuteStreamingSql",
+            _make_status(code_pb2.NOT_FOUND, "Table not found: MissingTable"),
+        )
+        with self.assertRaisesRegex(NotFound, "Table not found: MissingTable"):
+            async with database.snapshot() as snapshot:
+                results = await snapshot.execute_sql("SELECT * FROM MissingTable")
+                _ = [row async for row in results]
+
+        self.spanner_service.mock_spanner.add_error(
+            "BatchWrite",
+            _make_status(code_pb2.NOT_FOUND, "Table not found: MissingTable"),
+        )
+        with self.assertRaisesRegex(NotFound, "Table not found: MissingTable"):
+            async with database.mutation_groups() as groups:
+                groups.group().insert("MissingTable", ["id"], [[1]])
+                responses = await groups.batch_write()
+                _ = [response async for response in responses]
+
+        get_session_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, GetSessionRequest)
+        ]
+        self.assertEqual(get_session_requests, [])
+        create_requests = self._get_create_session_requests()
+        self.assertEqual(len(create_requests), 1)
+        self.assertTrue(create_requests[0].session.multiplexed)
+        self.assertTrue(pool._sessions.empty())
