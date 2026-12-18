@@ -144,3 +144,42 @@ def test_time_parsing_errors(value, error):
 def test_date_median(values, expected):
     series = pandas.Series(values, dtype="dbtime")
     assert series.median() == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        numpy.datetime64("2020-05-05T12:34:56.789"),
+        pandas.Timestamp("2020-05-05 12:34:56.789"),
+    ],
+)
+def test_time_parsing_drops_date(value):
+    expected = numpy.datetime64("1970-01-01T12:34:56.789", "ns")
+    array = db_dtypes.TimeArray([value])
+    assert array._ndarray[0] == expected
+    assert (array == db_dtypes.TimeArray(["12:34:56.789"]))[0]
+    assert array.astype("timedelta64[ns]")[0] == numpy.timedelta64(
+        45_296_789_000_000, "ns"
+    )
+
+
+def test_time_parsing_datetime64_keeps_nanoseconds():
+    array = db_dtypes.TimeArray([numpy.datetime64("2020-05-05T00:00:00.000000001")])
+    assert array._ndarray[0] == numpy.datetime64("1970-01-01T00:00:00.000000001")
+
+
+def test_time_parsing_datetime64_nat():
+    array = db_dtypes.TimeArray([numpy.datetime64("NaT", "ns")])
+    assert array.isna()[0]
+
+
+def test_time_set_item_timestamp_drops_date():
+    array = db_dtypes.TimeArray(["00:00"])
+    array[0] = pandas.Timestamp("2020-05-05 12:00")
+    assert array._ndarray[0] == numpy.datetime64("1970-01-01T12:00", "ns")
+
+
+def test_time_series_timestamp_equality():
+    left = pandas.Series([pandas.Timestamp("2020-05-05 12:00")], dtype="dbtime")
+    right = pandas.Series(["12:00"], dtype="dbtime")
+    assert (left == right).all()

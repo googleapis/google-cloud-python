@@ -364,3 +364,30 @@ def test_date_searchsorted(search_term, expected_index):
     )
     got = test_series.searchsorted(search_term)
     assert got == expected_index
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        numpy.datetime64("2020-01-01T12:34:56.789"),
+        numpy.datetime64("2020-01-01T23:59:59.999999999"),
+    ],
+)
+def test_date_parsing_datetime64_drops_time_of_day(value):
+    expected = numpy.datetime64("2020-01-01", "ns")
+    array = db_dtypes.DateArray([value])
+    assert array._ndarray[0] == expected
+    assert (array == db_dtypes.DateArray(["2020-01-01"]))[0]
+    assert array.astype("datetime64[ns]")[0] == expected
+
+
+def test_date_set_item_datetime64_drops_time_of_day():
+    array = db_dtypes.DateArray(["1970-01-01"])
+    array[0] = numpy.datetime64("2020-01-01T12:00")
+    assert array._ndarray[0] == numpy.datetime64("2020-01-01", "ns")
+
+
+def test_date_series_datetime64_equality():
+    left = pandas.Series([numpy.datetime64("2020-01-01T12:00")], dtype="dbdate")
+    right = pandas.Series(["2020-01-01"], dtype="dbdate")
+    assert (left == right).all()
