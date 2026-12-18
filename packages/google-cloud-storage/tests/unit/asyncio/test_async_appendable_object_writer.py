@@ -43,7 +43,9 @@ DATA_LESS_THAN_FLUSH_INTERVAL = (
 )
 
 
-_FAST_WRITE_RETRY = AsyncRetry(predicate=_is_write_retryable, initial=0.0, maximum=0.0)
+_FAST_WRITE_RETRY = AsyncRetry(
+    predicate=_is_write_retryable, initial=0.0, maximum=0.0, timeout=5.0
+)
 
 
 class TestIsWriteRetryable:
@@ -933,18 +935,28 @@ class TestAsyncAppendableObjectWriter:
         writer = self._make_one(mock_appendable_writer["mock_client"])
         mock_stream = mock_appendable_writer["mock_stream"]
         await writer.open(metadata=self._OPEN_METADATA)
-        mock_stream.send.side_effect = [self._DROP, None, self._DROP, None]
+        mock_stream.send.side_effect = [
+            self._DROP,
+            None,
+            self._DROP,
+            None,
+            self._DROP,
+            None,
+        ]
 
         await writer.append(
             b"aa", retry_policy=_FAST_WRITE_RETRY, metadata=[("x-call", "2")]
         )
-        await writer.append(b"bb", retry_policy=_FAST_WRITE_RETRY)
+        await writer.append(b"bb", retry_policy=_FAST_WRITE_RETRY, metadata=[])
+        await writer.append(b"cc", retry_policy=_FAST_WRITE_RETRY)
 
         assert self._open_metadata_calls(mock_stream) == [
             self._OPEN_METADATA,
-            [("x-call", "2")],
+            [*self._OPEN_METADATA, ("x-call", "2")],
+            self._OPEN_METADATA,
             self._OPEN_METADATA,
         ]
+        assert writer._metadata == self._OPEN_METADATA
 
     @pytest.mark.parametrize(
         "method_name,stream_attr,final_response",

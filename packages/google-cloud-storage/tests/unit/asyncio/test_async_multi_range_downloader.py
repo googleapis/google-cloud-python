@@ -867,7 +867,9 @@ class TestAsyncMultiRangeDownloader:
         assert _is_read_retryable(exceptions.PermissionDenied("denied")) is False
         assert _is_read_retryable(exceptions.InvalidArgument("invalid")) is False
 
-    _FAST_READ = AsyncRetry(predicate=_is_read_retryable, initial=0.0, maximum=0.0)
+    _FAST_READ = AsyncRetry(
+        predicate=_is_read_retryable, initial=0.0, maximum=0.0, timeout=5.0
+    )
     _OPEN_METADATA = [("x-open", "1")]
     _DROP = exceptions.ServiceUnavailable("drop")
 
@@ -928,7 +930,7 @@ class TestAsyncMultiRangeDownloader:
     @pytest.mark.asyncio
     async def test_open_retains_routing_token_across_retries_and_clears(self):
         retry_policy = AsyncRetry(
-            predicate=_is_open_retryable, initial=0.0, maximum=0.0
+            predicate=_is_open_retryable, initial=0.0, maximum=0.0, timeout=5.0
         )
         stream, _ = self._mrd_stream()
         stream.is_stream_open = False
@@ -949,7 +951,7 @@ class TestAsyncMultiRangeDownloader:
     @pytest.mark.asyncio
     async def test_open_error_does_not_leak_metadata_or_routing_token(self):
         retry_policy = AsyncRetry(
-            predicate=_is_open_retryable, initial=0.0, maximum=0.0
+            predicate=_is_open_retryable, initial=0.0, maximum=0.0, timeout=5.0
         )
         stream, _ = self._mrd_stream()
         stream.is_stream_open = False
@@ -996,26 +998,32 @@ class TestAsyncMultiRangeDownloader:
 
     @pytest.mark.asyncio
     async def test_download_ranges_per_call_metadata_not_persisted(self):
-        s0, resp1 = self._mrd_stream(101, b"a")
-        s1, _ = self._mrd_stream(101, b"a")
+        s0, resp0 = self._mrd_stream(100, b"0")
+        s1, resp1 = self._mrd_stream(101, b"a")
         s2, resp2 = self._mrd_stream(202, b"b")
+        s0.recv.side_effect = [resp0, grpc.aio.EOF, grpc.aio.EOF]
         s1.recv.side_effect = [resp1, grpc.aio.EOF, grpc.aio.EOF]
         s2.recv.side_effect = [resp2]
 
-        with self._patch_mrd([s0, s1, s2], [101, 202]) as client:
+        with self._patch_mrd([s0, s1, s2], [100, 101, 202]) as client:
             mrd = self._new_mrd(client)
             await mrd.open(metadata=self._OPEN_METADATA)
+            await mrd.download_ranges(
+                [(0, 1, BytesIO())], retry_policy=self._FAST_READ, metadata=[]
+            )
             await mrd.download_ranges(
                 [(0, 1, BytesIO())],
                 retry_policy=self._FAST_READ,
                 metadata=[("x-call", "2")],
             )
-            await mrd.download_ranges([(0, 1, BytesIO())], retry_policy=self._FAST_READ)
+            await mrd.download_ranges(
+                [(0, 1, BytesIO())], retry_policy=self._FAST_READ, metadata=[]
+            )
             await mrd.close()
 
         assert self._open_metadata_calls(s0, s1, s2) == [
             self._OPEN_METADATA,
-            [("x-call", "2")],
+            [*self._OPEN_METADATA, ("x-call", "2")],
             self._OPEN_METADATA,
         ]
         assert mrd._metadata is None
@@ -1038,13 +1046,17 @@ class TestAsyncMultiRangeDownloader:
             await both_sent.wait()
             raise self._redirect("tok-race")
 
+        real_sleep = asyncio.sleep
+
         async def _sleep(delay):
             if delay > 0:
                 await reopened.wait()
+            else:
+                await real_sleep(0)
 
         s0.recv.side_effect = _s0_recv
         delayed_retry = AsyncRetry(
-            predicate=_is_read_retryable, initial=0.01, maximum=0.01
+            predicate=_is_read_retryable, initial=0.01, maximum=0.01, timeout=5.0
         )
         buf1 = BytesIO()
         buf2 = BytesIO()

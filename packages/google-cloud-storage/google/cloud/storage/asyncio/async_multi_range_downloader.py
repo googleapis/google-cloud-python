@@ -353,8 +353,9 @@ class AsyncMultiRangeDownloader:
                 read_handle=current_handle,
             )
 
-            base_metadata = metadata if metadata is not None else self._metadata
-            current_metadata = list(base_metadata) if base_metadata else []
+            current_metadata = list(self._metadata or [])
+            if metadata:
+                current_metadata.extend(metadata)
             if current_token:
                 current_metadata.append(
                     (
@@ -412,11 +413,11 @@ class AsyncMultiRangeDownloader:
         :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :type metadata: List[Tuple[str, str]]
-        :param metadata: (Optional) Metadata to send when opening the stream.
-            When not ``None``, forces a reopen of the shared stream using this
-            metadata instead of the stored open-time metadata; the reopened stream
-            stays active for subsequent and concurrent calls until the next
-            reconnect, without mutating the stored open-time metadata.
+        :param metadata: (Optional) Additional metadata to append to the stored
+            open-time metadata when reopening the stream. When non-empty, forces
+            a reopen of the shared stream with the combined metadata; the reopened
+            stream stays active for subsequent and concurrent calls until the
+            next reconnect, without mutating the stored open-time metadata.
 
         :type enable_checksum: bool
         :param enable_checksum: (Optional) If True, checksums are verified for downloaded data. Defaults to True.
@@ -494,7 +495,7 @@ class AsyncMultiRangeDownloader:
                     # Reopen stream if needed
                     should_reopen = (
                         attempt_count > 1 and last_broken_generation is not None
-                    ) or (attempt_count == 1 and metadata is not None)
+                    ) or (attempt_count == 1 and bool(metadata))
                     if should_reopen:
                         broken_gen = (
                             last_broken_generation

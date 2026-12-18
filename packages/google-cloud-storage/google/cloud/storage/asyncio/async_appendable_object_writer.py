@@ -441,9 +441,9 @@ class AsyncAppendableObjectWriter:
         :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :type metadata: List[Tuple[str, str]]
-        :param metadata: (Optional) Metadata to send if this call reconnects the
-            stream on retry or redirect. Overrides the stored open-time metadata
-            for that reopen without mutating it.
+        :param metadata: (Optional) Additional metadata to append to the stored
+            open-time metadata if this call reconnects the stream on retry or
+            redirect. Does not mutate the stored open-time metadata.
 
         :type enable_checksum: bool
         :param enable_checksum: (Optional) If True, calculates and checks checksums for each chunk. Defaults to True.
@@ -480,9 +480,10 @@ class AsyncAppendableObjectWriter:
                         f"Re-opening the stream with attempt_count: {attempt_count}"
                     )
 
-                    reconnect_metadata = (
-                        metadata if metadata is not None else self._metadata
-                    )
+                    base = list(self._metadata or [])
+                    if metadata:
+                        base.extend(metadata)
+                    reconnect_metadata = base or None
                     if write_state.routing_token:
                         self._routing_token = write_state.routing_token
 
