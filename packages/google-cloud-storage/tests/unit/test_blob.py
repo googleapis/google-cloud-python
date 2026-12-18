@@ -44,6 +44,9 @@ from google.cloud.storage.retry import (
 )
 from tests.unit.test__helpers import GCCL_INVOCATION_TEST_CONST
 
+_DOT_SEGMENT_NAMES = ("a/./b", "a/../b", "./x", "../x", "x/.", "x/..")
+_DOT_SEGMENT_ERROR = r"Blob name cannot contain '\.' or '\.\.' path segments\."
+
 
 def _make_credentials():
     import google.auth.credentials
@@ -375,6 +378,39 @@ class Test_Blob(unittest.TestCase):
         blob = self._make_one(blob_name, bucket=bucket)
         self.assertEqual(blob.path, "/b/name/o/Caf%C3%A9")
 
+    def test_ctor_rejects_dot_names(self):
+        bucket = _Bucket()
+        for name in (".", "..", b".", b".."):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(
+                    ValueError, r"^Blob name cannot be '\.' or '\.\.'$"
+                ):
+                    self._make_one(name, bucket=bucket)
+
+    def test_path_helper_rejects_dot_names(self):
+        from google.cloud.storage.blob import Blob
+
+        for name in (".", "..", b".", b".."):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(
+                    ValueError, r"^Blob name cannot be '\.' or '\.\.'$"
+                ):
+                    Blob.path_helper("/b/name", name)
+
+    def test_path_helper_valid_dot_names(self):
+        from google.cloud.storage.blob import Blob
+
+        cases = (
+            (".hidden", "/b/name/o/.hidden"),
+            ("..foo", "/b/name/o/..foo"),
+            ("foo.txt", "/b/name/o/foo.txt"),
+            ("a/./b", "/b/name/o/a%2F.%2Fb"),
+            ("a/../b", "/b/name/o/a%2F..%2Fb"),
+        )
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(Blob.path_helper("/b/name", name), expected)
+
     def test_bucket_readonly_property(self):
         blob_name = "BLOB"
         bucket = _Bucket()
@@ -466,6 +502,14 @@ class Test_Blob(unittest.TestCase):
         expected_url = "https://storage.googleapis.com/name/winter%20%E2%98%83"
         self.assertEqual(blob.public_url, expected_url)
 
+    def test_public_url_rejects_dot_segments(self):
+        bucket = _Bucket()
+        for name in _DOT_SEGMENT_NAMES:
+            with self.subTest(name=name):
+                blob = self._make_one(name, bucket=bucket)
+                with self.assertRaisesRegex(ValueError, _DOT_SEGMENT_ERROR):
+                    blob.public_url
+
     def test_public_url_without_client(self):
         BLOB_NAME = "blob-name"
         bucket = _Bucket()
@@ -484,6 +528,23 @@ class Test_Blob(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             blob.generate_signed_url(EXPIRATION, version="nonesuch")
+
+    def test_generate_signed_url_rejects_dot_segments(self):
+        import google.auth.credentials
+
+        expiration = datetime.timedelta(hours=1)
+        credentials = mock.Mock(spec=google.auth.credentials.Signing)
+        credentials.signer_email = "sa@example.iam.gserviceaccount.com"
+        credentials.sign_bytes.return_value = b"sig"
+        client = self._make_client(_credentials=credentials)
+        client.universe_domain = "googleapis.com"
+        bucket = _Bucket(client)
+        for name in _DOT_SEGMENT_NAMES:
+            blob = self._make_one(name, bucket=bucket)
+            for version in ("v2", "v4"):
+                with self.subTest(name=name, version=version):
+                    with self.assertRaisesRegex(ValueError, _DOT_SEGMENT_ERROR):
+                        blob.generate_signed_url(expiration, version=version)
 
     def _generate_signed_url_helper(
         self,

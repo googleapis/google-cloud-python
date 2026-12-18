@@ -1092,6 +1092,26 @@ def test_upload_chunks_concurrently_quotes_urls():
         part_mock.upload.assert_called_with(transport)
 
 
+def test_upload_chunks_concurrently_rejects_dot_names():
+    bucket = mock.Mock()
+    bucket.name = "bucket"
+    bucket.client = _PickleableMockClient(identify_as_client=True)
+    bucket.user_project = None
+
+    blob = Blob("blob", bucket)
+    blob.name = ".."
+
+    with mock.patch(
+        "google.cloud.storage.transfer_manager.XMLMPUContainer"
+    ) as container_cls_mock:
+        with pytest.raises(ValueError, match=r"^Blob name cannot be '\.' or '\.\.'$"):
+            transfer_manager.upload_chunks_concurrently(
+                "file_a.txt", blob, worker_type=transfer_manager.THREAD
+            )
+
+    container_cls_mock.assert_not_called()
+
+
 def test_upload_chunks_concurrently_passes_concurrency_options():
     bucket = mock.Mock()
     bucket.name = "bucket"
