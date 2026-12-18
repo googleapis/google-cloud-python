@@ -45,52 +45,89 @@ from google.cloud import _helpers, exceptions
 from google.cloud.storage._http import Connection
 from google.cloud.storage.constants import _DEFAULT_TIMEOUT
 
-# Each pair holds the ``str`` and ``bytes`` forms of a pattern that a whole
-# HTTP field must match.
 # Methods and header names are RFC 9110 tokens.
-_HTTP_TOKEN_RES = (
-    re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"),
-    re.compile(rb"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"),
-)
+_HTTP_TOKEN_RE = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 # URIs are non-empty and contain no whitespace or ASCII control characters.
-_HTTP_URI_RES = (
-    re.compile(r"[^\x00-\x20\x7f]+"),
-    re.compile(rb"[^\x00-\x20\x7f]+"),
-)
-# Header values contain no carriage return, line feed, or null characters.
-_HTTP_HEADER_VALUE_RES = (
-    re.compile(r"[^\r\n\x00]*"),
-    re.compile(rb"[^\r\n\x00]*"),
-)
+_HTTP_URI_RE = re.compile(r"[^\x00-\x20\x7f]+")
+# Header values contain no ASCII control characters other than HTAB.
+_HTTP_HEADER_VALUE_RE = re.compile(r"[^\x00-\x08\x0a-\x1f\x7f]*")
 
 
-def _validate_http_field(value, patterns, message):
-    """Check that an HTTP request line or header field matches a pattern.
+def _http_field_text(value, pattern, message):
+    """Convert an HTTP request line or header field to validated text.
 
     :type value: object
     :param value: Field value. ``None`` is rejected. ``bytes`` and
-                  ``bytearray`` values are matched directly; other values
-                  are matched after ``str()``.
+                  ``bytearray`` values are decoded as Latin-1; other values
+                  are converted with ``str()``.
 
-    :type patterns: tuple
-    :param patterns: ``(str_pattern, bytes_pattern)`` compiled regexes that
-                     the whole value must match.
+    :type pattern: :class:`re.Pattern`
+    :param pattern: Compiled regex that the whole converted value must match.
 
     :type message: str
     :param message: Error message used when the value does not match.
 
-    :raises ValueError: if ``value`` is ``None`` or does not match the
-                        pattern.
+    :rtype: str
+    :returns: The converted value.
+    :raises ValueError: if ``value`` is ``None`` or does not match ``pattern``.
     """
     if value is None:
         raise ValueError(message)
-    text_pattern, bytes_pattern = patterns
     if isinstance(value, (bytes, bytearray)):
-        match = bytes_pattern.fullmatch(value)
+        text = value.decode("latin-1")
     else:
-        match = text_pattern.fullmatch(str(value))
-    if match is None:
+        text = str(value)
+    if pattern.fullmatch(text) is None:
         raise ValueError(message)
+    return text
+
+
+def _validate_request_fields(method, uri, headers):
+    """Convert the request line and header fields of a request to text.
+
+    :type method: str
+    :param method: HTTP method.
+
+    :type uri: str
+    :param uri: URI for the HTTP request.
+
+    :type headers: dict
+    :param headers: HTTP headers.
+
+    :rtype: tuple
+    :returns: ``(method, uri, headers)`` with every field converted to
+              ``str``; ``headers`` is a new dict.
+    :raises ValueError: if ``method``, ``uri``, or any header name or value is
+                        ``None``; if ``method`` or a header name is not an HTTP
+                        token; if ``uri`` is empty or contains whitespace or
+                        control characters; or if a header value contains a
+                        control character other than HTAB.
+    """
+    method = _http_field_text(
+        method,
+        _HTTP_TOKEN_RE,
+        "Invalid HTTP method: must be a non-empty HTTP token.",
+    )
+    uri = _http_field_text(
+        uri,
+        _HTTP_URI_RE,
+        "Invalid HTTP URI: must be non-empty and must not contain "
+        "whitespace or control characters.",
+    )
+    headers = {
+        _http_field_text(
+            key,
+            _HTTP_TOKEN_RE,
+            "Invalid HTTP header name: must be a non-empty HTTP token.",
+        ): _http_field_text(
+            value,
+            _HTTP_HEADER_VALUE_RE,
+            "Invalid HTTP header value: must not contain control characters "
+            "other than HTAB.",
+        )
+        for key, value in headers.items()
+    }
+    return method, uri, headers
 
 
 class MIMEApplicationHTTP(MIMEApplication):
@@ -110,41 +147,19 @@ class MIMEApplicationHTTP(MIMEApplication):
     :type body: str
     :param body: (Optional) HTTP payload
 
-    :raises ValueError: if ``method`` or a header name is not an HTTP token,
-                        if ``uri`` is empty or contains whitespace or control
-                        characters, or if a header value contains a carriage
-                        return, line feed, or null character.
+    :raises ValueError: if ``method``, ``uri``, or any header name or value is
+                        ``None``; if ``method`` or a header name is not an HTTP
+                        token; if ``uri`` is empty or contains whitespace or
+                        control characters; or if a header value contains a
+                        control character other than HTAB.
     """
 
     def __init__(self, method, uri, headers, body):
-        _validate_http_field(
-            method,
-            _HTTP_TOKEN_RES,
-            "Invalid HTTP method: must be a non-empty HTTP token.",
-        )
-        _validate_http_field(
-            uri,
-            _HTTP_URI_RES,
-            "Invalid HTTP URI: must be non-empty and must not contain "
-            "whitespace or control characters.",
-        )
-        for key, value in headers.items():
-            _validate_http_field(
-                key,
-                _HTTP_TOKEN_RES,
-                "Invalid HTTP header name: must be a non-empty HTTP token.",
-            )
-            _validate_http_field(
-                value,
-                _HTTP_HEADER_VALUE_RES,
-                "Invalid HTTP header value: must not contain CR, LF, or NUL "
-                "characters.",
-            )
+        method, uri, headers = _validate_request_fields(method, uri, headers)
         if isinstance(body, dict):
             body = json.dumps(body)
-            headers = dict(headers)
             headers["Content-Type"] = "application/json"
-            headers["Content-Length"] = len(body)
+            headers["Content-Length"] = str(len(body))
         if body is None:
             body = ""
         lines = [f"{method} {uri} HTTP/1.1"]
@@ -284,11 +299,15 @@ class Batch(Connection):
         :rtype: tuple of ``response`` (a dictionary of sorts)
                 and ``content`` (a string).
         :returns: The HTTP response object and the content of the response.
+        :raises ValueError: if too many requests are deferred, or if a request
+                            line or header field is invalid (see
+                            :class:`MIMEApplicationHTTP`).
         """
         if len(self._requests) >= self._MAX_BATCH_SIZE:
             raise ValueError(
                 "Too many deferred requests (max %d)" % self._MAX_BATCH_SIZE
             )
+        method, url, headers = _validate_request_fields(method, url, headers)
         self._requests.append((method, url, headers, data, timeout))
         result = _FutureDict()
         self._target_objects.append(target_object)
