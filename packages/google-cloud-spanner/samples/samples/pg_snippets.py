@@ -27,7 +27,6 @@ import decimal
 import time
 
 from google.cloud import spanner, spanner_admin_database_v1
-from google.cloud.spanner_admin_database_v1.types.common import DatabaseDialect
 from google.cloud.spanner_v1 import param_types
 from google.cloud.spanner_v1.data_types import JsonObject
 
@@ -70,35 +69,21 @@ def create_instance(instance_id):
 def create_database(instance_id: str, database_id: str) -> None:
     """Creates a PostgreSql database and tables for sample data.
 
-    This takes two operations. The first creates an empty database. The
-    second, in create_table_using_ddl, creates the Singers and Albums tables.
-    If the second operation fails, the database from the first one remains.
-    Each operation is given up to OPERATION_TIMEOUT_SECONDS (240 seconds, set
-    at the top of this file) to finish.
-
-    Args:
-        instance_id: ID of an existing Spanner instance.
-        database_id: ID for the new database. It must be 2 to 30 characters
-            long, start with a lowercase letter, contain only lowercase
-            letters, digits, underscores, and hyphens, and not end with an
-            underscore or a hyphen.
+    This takes two operations: the first creates an empty database, and the
+    second (in `create_table_using_ddl`) creates the tables. If table creation
+    fails, the empty database remains.
 
     Raises:
         google.api_core.exceptions.AlreadyExists: The instance already has a
-            database with this ID. Recovery: if that database has no tables,
-            call create_table_using_ddl with its full name. Otherwise use
-            it, or pass a different database_id.
-        google.api_core.exceptions.InvalidArgument: database_id does not
-            follow the rules above. Recovery: pass an ID that follows them.
-        google.api_core.exceptions.NotFound: The instance does not exist.
-            Recovery: check instance_id.
-        concurrent.futures.TimeoutError: An operation was still running
-            after the wait. The client stops waiting and does not cancel it.
-            Recovery: check whether the database and its tables exist before
-            you run this sample again.
+            database with this ID. If it has no tables, call
+            `create_table_using_ddl` with its full resource name.
+        concurrent.futures.TimeoutError: The wait exceeded
+            `OPERATION_TIMEOUT_SECONDS`. The client stops waiting without
+            canceling the server-side operation.
     """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
+    from google.cloud.spanner_admin_database_v1.types.common import DatabaseDialect
 
     spanner_client = spanner.Client()
     database_admin_api = spanner_client.database_admin_api
@@ -106,8 +91,6 @@ def create_database(instance_id: str, database_id: str) -> None:
     request = spanner_database_admin.CreateDatabaseRequest(
         parent=database_admin_api.instance_path(spanner_client.project, instance_id),
         create_statement=f'CREATE DATABASE "{database_id}"',
-        # DatabaseDialect is imported at the top of this file, from
-        # google.cloud.spanner_admin_database_v1.types.common.
         database_dialect=DatabaseDialect.POSTGRESQL,
     )
 
@@ -123,22 +106,13 @@ def create_database(instance_id: str, database_id: str) -> None:
 def create_table_using_ddl(database_name: str) -> None:
     """Creates the Singers and Albums tables in a PostgreSQL-dialect database.
 
-    The call waits up to OPERATION_TIMEOUT_SECONDS (240 seconds, set at the
-    top of this file) for the operation to finish.
-
     Args:
-        database_name: Full name of the database, in the form
-            projects/<project>/instances/<instance>/databases/<database>.
+        database_name: Full resource name in the form
+            `projects/<project>/instances/<instance>/databases/<database>`.
 
     Raises:
-        google.api_core.exceptions.FailedPrecondition: The tables already
-            exist. Recovery: continue with the next step.
-        google.api_core.exceptions.NotFound: The database does not exist.
-            Recovery: check database_name.
-        concurrent.futures.TimeoutError: The operation was still running
-            after the wait. The client stops waiting and does not cancel it.
-            Recovery: check whether the tables exist before you call this
-            function again.
+        concurrent.futures.TimeoutError: The client stops waiting without
+            canceling the server-side operation.
     """
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
@@ -288,24 +262,9 @@ def read_data(instance_id, database_id):
 def add_column(instance_id: str, database_id: str) -> None:
     """Adds a new column to the Albums table in the example database.
 
-    The column, MarketingBudget, has the type bigint. The call waits up to
-    OPERATION_TIMEOUT_SECONDS (240 seconds, set at the top of this file) for
-    the operation to finish.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database created by the create_database sample.
-
-    Raises:
-        google.api_core.exceptions.FailedPrecondition: The column already
-            exists. Recovery: continue with the next step.
-        google.api_core.exceptions.NotFound: The instance, the database, or
-            the Albums table does not exist. Recovery: check instance_id and
-            database_id, and use a database created by create_database.
-        concurrent.futures.TimeoutError: The operation was still running
-            after the wait. The client stops waiting and does not cancel it.
-            Recovery: check whether the column exists before you run this
-            sample again.
+    The new column is `NULL` in existing rows. If `operation.result()` raises
+    `TimeoutError`, the client stops waiting without canceling the server-side
+    DDL operation.
     """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -664,15 +623,7 @@ def query_data_with_parameter(instance_id, database_id):
     # [START spanner_postgresql_query_with_parameter]
     # instance_id = "your-spanner-instance"
     # database_id = "your-spanner-db-id"
-    #
-    # Prints every singer whose LastName is "Garcia", or nothing if no singer
-    # matches. The insert_with_dml sample inserts one such singer. The query
-    # parameter $1 takes its value from the "p1" key of params.
-    #
-    # Raises google.api_core.exceptions.InvalidArgument if the Singers table
-    # does not exist. Recovery: use a database created by create_database.
-    # Raises google.api_core.exceptions.NotFound if the instance or the
-    # database does not exist. Recovery: check instance_id and database_id.
+    # PostgreSQL positional parameter $1 maps to the "p1" key in params.
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)

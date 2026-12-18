@@ -244,30 +244,13 @@ def list_databases(instance_id):
 def create_database(instance_id: str, database_id: str) -> None:
     """Creates a database and tables for sample data.
 
-    One operation creates the GoogleSQL database and its Singers and Albums
-    tables. If a table statement fails, no database is created. The call
-    waits up to OPERATION_TIMEOUT_SECONDS (240 seconds, set at the top of
-    this file) for the operation to finish.
-
-    Args:
-        instance_id: ID of an existing Spanner instance.
-        database_id: ID for the new database. It must be 2 to 30 characters
-            long, start with a lowercase letter, contain only lowercase
-            letters, digits, underscores, and hyphens, and not end with an
-            underscore or a hyphen.
+    One operation creates the GoogleSQL database and its tables; if a table
+    statement fails, no database is created.
 
     Raises:
-        google.api_core.exceptions.AlreadyExists: The instance already has a
-            database with this ID. Recovery: use that database, or pass a
-            different database_id.
-        google.api_core.exceptions.InvalidArgument: database_id does not
-            follow the rules above. Recovery: pass an ID that follows them.
-        google.api_core.exceptions.NotFound: The instance does not exist.
-            Recovery: check instance_id.
-        concurrent.futures.TimeoutError: The operation was still running
-            after the wait. The client stops waiting and does not cancel it.
-            Recovery: check whether the database exists before you run this
-            sample again.
+        concurrent.futures.TimeoutError: The wait exceeded
+            `OPERATION_TIMEOUT_SECONDS`. The client stops waiting without
+            canceling the server-side operation.
     """
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
 
@@ -555,21 +538,10 @@ def insert_data(instance_id: str, database_id: str) -> None:
     The database and table must already exist and can be created using
     `create_database`.
 
-    The rows are sent in one commit when the `with` block ends. The commit is
-    atomic: either every row is inserted or none is. The Singers rows come
-    first because each Albums row needs its Singers row to exist.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database created by the create_database sample.
-
-    Raises:
-        google.api_core.exceptions.AlreadyExists: At least one of the rows
-            already exists. Recovery: if this sample already ran, continue
-            with the next step.
-        google.api_core.exceptions.NotFound: The instance, the database, or
-            one of the tables does not exist. Recovery: check instance_id
-            and database_id, and use a database created by create_database.
+    `database.batch()` is for atomic, write-only mutations (no reads; use
+    `run_in_transaction` for read-modify-write). All rows are sent in one commit
+    when the `with` block exits; if any row already exists, `AlreadyExists` is
+    raised and no rows are inserted.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -702,18 +674,10 @@ def delete_data(instance_id, database_id):
 def query_data(instance_id: str, database_id: str) -> None:
     """Queries sample data from the database using SQL.
 
-    Prints one line for each row of the Albums table. The query has no
-    ORDER BY clause, so the rows can print in any order.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database created by the create_database sample.
-
-    Raises:
-        google.api_core.exceptions.InvalidArgument: The Albums table does not
-            exist. Recovery: use a database created by create_database.
-        google.api_core.exceptions.NotFound: The instance or the database
-            does not exist. Recovery: check instance_id and database_id.
+    Because the query has no `ORDER BY` clause, rows can be returned in any
+    order. `database.snapshot()` is single-use by default (reusing it raises
+    `ValueError`; pass `multi_use=True` for multiple consistent reads), and
+    `results` is a lazy stream that must be consumed inside the `with` block.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -737,17 +701,7 @@ def query_data(instance_id: str, database_id: str) -> None:
 def read_data(instance_id: str, database_id: str) -> None:
     """Reads sample data from the database.
 
-    Prints one line for each row of the Albums table. This is a key read,
-    which returns rows in primary-key order: by SingerId, then by AlbumId.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database created by the create_database sample.
-
-    Raises:
-        google.api_core.exceptions.NotFound: The instance, the database, or
-            the Albums table does not exist. Recovery: check instance_id and
-            database_id, and use a database created by create_database.
+    Key reads return rows in primary-key order (`SingerId`, then `AlbumId`).
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -804,19 +758,8 @@ def query_data_with_new_column(instance_id: str, database_id: str) -> None:
 
         ALTER TABLE Albums ADD COLUMN MarketingBudget INT64
 
-    A row whose MarketingBudget is NULL prints "MarketingBudget: None". The
-    query has no ORDER BY clause, so the rows can print in any order.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database where the add_column sample has run.
-
-    Raises:
-        google.api_core.exceptions.InvalidArgument: The Albums table or its
-            MarketingBudget column does not exist. Recovery: use a database
-            created by create_database, and run add_column on it.
-        google.api_core.exceptions.NotFound: The instance or the database
-            does not exist. Recovery: check instance_id and database_id.
+    `NULL` `MarketingBudget` values print as `None`. Because the query has no
+    `ORDER BY` clause, rows can be returned in any order.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -841,24 +784,8 @@ def query_data_with_new_column(instance_id: str, database_id: str) -> None:
 def add_index(instance_id: str, database_id: str) -> None:
     """Adds a simple index to the example database.
 
-    The index, AlbumsByAlbumTitle, is on the AlbumTitle column of the Albums
-    table. The call waits up to OPERATION_TIMEOUT_SECONDS (240 seconds, set
-    at the top of this file) for the operation to finish.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database created by the create_database sample.
-
-    Raises:
-        google.api_core.exceptions.FailedPrecondition: The index already
-            exists. Recovery: continue with the next step.
-        google.api_core.exceptions.NotFound: The instance, the database, or
-            the Albums table does not exist. Recovery: check instance_id and
-            database_id, and use a database created by create_database.
-        concurrent.futures.TimeoutError: The operation was still running
-            after the wait. The client stops waiting and does not cancel it.
-            Recovery: check whether the index exists before you run this
-            sample again.
+    If `operation.result()` raises `TimeoutError`, the client stops waiting
+    without canceling the server-side DDL operation.
     """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -939,16 +866,9 @@ def read_data_with_index(instance_id: str, database_id: str) -> None:
 
         CREATE INDEX AlbumsByAlbumTitle ON Albums(AlbumTitle)
 
-    Rows print in the order of the index: by AlbumTitle.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database where the add_index sample has run.
-
-    Raises:
-        google.api_core.exceptions.NotFound: The instance, the database, the
-            Albums table, or the AlbumsByAlbumTitle index does not exist.
-            Recovery: check instance_id and database_id, then run add_index.
+    Rows are returned in index order (`AlbumTitle`). An index read can only
+    return columns in the index key, the table's primary key, or the index's
+    `STORING` clause (see `read_data_with_storing_index`).
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -974,27 +894,10 @@ def read_data_with_index(instance_id: str, database_id: str) -> None:
 def add_storing_index(instance_id: str, database_id: str) -> None:
     """Adds a storing index to the example database.
 
-    The index, AlbumsByAlbumTitle2, is on the AlbumTitle column and stores a
-    copy of MarketingBudget, so a read that uses the index can return that
-    column. The call waits up to OPERATION_TIMEOUT_SECONDS (240 seconds, set
-    at the top of this file) for the operation to finish.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database where the add_column sample has run.
-
-    Raises:
-        google.api_core.exceptions.FailedPrecondition: The index already
-            exists. Recovery: continue with the next step.
-        google.api_core.exceptions.InvalidArgument: The Albums table has no
-            MarketingBudget column. Recovery: run the add_column sample.
-        google.api_core.exceptions.NotFound: The instance, the database, or
-            the Albums table does not exist. Recovery: check instance_id and
-            database_id, and use a database created by create_database.
-        concurrent.futures.TimeoutError: The operation was still running
-            after the wait. The client stops waiting and does not cancel it.
-            Recovery: check whether the index exists before you run this
-            sample again.
+    Stores a copy of `MarketingBudget` in the index so index reads can return it
+    without reading the base table. If `operation.result()` raises
+    `TimeoutError`, the client stops waiting without canceling the server-side
+    DDL operation.
     """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -1035,18 +938,7 @@ def read_data_with_storing_index(instance_id: str, database_id: str) -> None:
         CREATE INDEX AlbumsByAlbumTitle2 ON Albums(AlbumTitle)
         STORING (MarketingBudget)
 
-    Rows print in the order of the index: by AlbumTitle.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database where the add_storing_index sample has
-            run.
-
-    Raises:
-        google.api_core.exceptions.NotFound: The instance, the database, the
-            Albums table, or the AlbumsByAlbumTitle2 index does not exist.
-            Recovery: check instance_id and database_id, then run
-            add_storing_index.
+    Rows are returned in index order (`AlbumTitle`).
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -1075,24 +967,9 @@ def read_data_with_storing_index(instance_id: str, database_id: str) -> None:
 def add_column(instance_id: str, database_id: str) -> None:
     """Adds a new column to the Albums table in the example database.
 
-    The column, MarketingBudget, has the type INT64 and is NULL in every
-    existing row. The call waits up to OPERATION_TIMEOUT_SECONDS (240
-    seconds, set at the top of this file) for the operation to finish.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database created by the create_database sample.
-
-    Raises:
-        google.api_core.exceptions.FailedPrecondition: The column already
-            exists. Recovery: continue with the next step.
-        google.api_core.exceptions.NotFound: The instance, the database, or
-            the Albums table does not exist. Recovery: check instance_id and
-            database_id, and use a database created by create_database.
-        concurrent.futures.TimeoutError: The operation was still running
-            after the wait. The client stops waiting and does not cancel it.
-            Recovery: check whether the column exists before you run this
-            sample again.
+    The new column is `NULL` in existing rows. If `operation.result()` raises
+    `TimeoutError`, the client stops waiting without canceling the server-side
+    DDL operation.
     """
 
     from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -1129,20 +1006,7 @@ def update_data(instance_id: str, database_id: str) -> None:
 
         ALTER TABLE Albums ADD COLUMN MarketingBudget INT64
 
-    The update sets MarketingBudget to 100000 for the album with SingerId 1
-    and AlbumId 1, and to 500000 for the album with SingerId 2 and AlbumId 2.
-    It is atomic: if either row is missing, neither row is updated.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database where the insert_data and add_column
-            samples have run.
-
-    Raises:
-        google.api_core.exceptions.NotFound: The instance, the database, the
-            Albums table, the MarketingBudget column, or one of the two rows
-            does not exist. Recovery: check instance_id and database_id,
-            then run insert_data and add_column.
+    The update is atomic: if either row is missing, neither row is updated.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -1234,23 +1098,10 @@ def read_write_transaction(instance_id, database_id):
 def read_only_transaction(instance_id: str, database_id: str) -> None:
     """Reads data inside of a read-only transaction.
 
-    Within the read-only transaction, or "snapshot", the application sees
-    consistent view of the database at a particular timestamp.
-
-    Both reads return the same rows, even if another transaction changes the
-    table between them. The first read is a SQL query without ORDER BY, so
-    its rows can print in any order. The second is a key read, which returns
-    rows in primary-key order.
-
-    Args:
-        instance_id: ID of the Spanner instance.
-        database_id: ID of a database created by the create_database sample.
-
-    Raises:
-        google.api_core.exceptions.InvalidArgument: The Albums table does not
-            exist. Recovery: use a database created by create_database.
-        google.api_core.exceptions.NotFound: The instance or the database
-            does not exist. Recovery: check instance_id and database_id.
+    Within the read-only transaction, or "snapshot", the application sees a
+    consistent view of the database at a particular timestamp. The SQL query
+    has no `ORDER BY` clause (arbitrary order); the key read returns rows in
+    primary-key order.
     """
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
@@ -1262,8 +1113,9 @@ def read_only_transaction(instance_id: str, database_id: str) -> None:
             "SELECT SingerId, AlbumId, AlbumTitle FROM Albums"
         )
 
-        # Finish this loop before the next read. A read that is sent before
-        # this result is read raises ValueError.
+        # Start reading from `results` (or call `snapshot.begin()` first) before
+        # starting the next read so the inline-begun transaction returns a
+        # transaction ID; otherwise the next read raises `ValueError`.
         print("Results from first read:")
         for singer_id, album_id, album_title in results:
             print(
@@ -2060,20 +1912,12 @@ def insert_with_dml(instance_id, database_id):
     database = instance.database(database_id)
 
     def insert_singers(transaction: Transaction) -> None:
-        """Inserts four singers with one DML statement.
+        """Inserts four singers with one atomic DML statement.
 
-        The client library commits the transaction after this function
-        returns. It calls this function again if Spanner aborts the
-        transaction, so the print statement can run more than once.
-
-        Raises:
-            google.api_core.exceptions.AlreadyExists: A singer with one of
-                these IDs already exists. The statement inserts none of the
-                four rows. Recovery: if this sample already ran, continue
-                with the next step.
-            google.api_core.exceptions.InvalidArgument: The Singers table
-                does not exist. Recovery: use a database created by the
-                create_database sample.
+        Commits when this function returns. `run_in_transaction` retries this
+        function if Spanner aborts the transaction, so `print` can run more than
+        once. If any row already exists, `AlreadyExists` is raised and no rows
+        are inserted.
         """
         row_ct = transaction.execute_update(
             "INSERT INTO Singers (SingerId, FirstName, LastName) VALUES "
@@ -2084,8 +1928,6 @@ def insert_with_dml(instance_id, database_id):
         )
         print("{} record(s) inserted.".format(row_ct))
 
-    # Raises google.api_core.exceptions.NotFound if the instance or the
-    # database does not exist. Recovery: check instance_id and database_id.
     database.run_in_transaction(insert_singers)
     # [END spanner_dml_getting_started_insert]
 
@@ -2127,14 +1969,7 @@ def query_data_with_parameter(instance_id, database_id):
     # [START spanner_query_with_parameter]
     # instance_id = "your-spanner-instance"
     # database_id = "your-spanner-db-id"
-    #
-    # Prints every singer whose LastName is "Garcia", or nothing if no singer
-    # matches. The insert_with_dml sample inserts one such singer.
-    #
-    # Raises google.api_core.exceptions.InvalidArgument if the Singers table
-    # does not exist. Recovery: use a database created by create_database.
-    # Raises google.api_core.exceptions.NotFound if the instance or the
-    # database does not exist. Recovery: check instance_id and database_id.
+    # Parameter keys in `params` omit the "@" prefix ("lastName", not "@lastName").
     spanner_client = spanner.Client()
     instance = spanner_client.instance(instance_id)
     database = instance.database(database_id)
@@ -2167,25 +2002,12 @@ def write_with_dml_transaction(instance_id, database_id):
     database = instance.database(database_id)
 
     def transfer_budget(transaction: Transaction) -> None:
-        """Moves 200000 of marketing budget from one album to another.
+        """Transfers marketing budget between two albums in one DML transaction.
 
-        The budget moves from the album with SingerId 2 and AlbumId 2 to the
-        album with SingerId 1 and AlbumId 1. The client library commits the
-        transaction after this function returns, and calls this function
-        again if Spanner aborts the transaction, so the print statement can
-        run more than once. If this function raises ValueError, the client
-        library rolls the transaction back, so the transaction changes no
-        budget.
-
-        Raises:
-            ValueError: One of the two album rows is missing, its
-                MarketingBudget is NULL, or the second album has less than
-                the transfer amount. Recovery: run insert_data if the rows
-                are missing, then run update_data, which sets both budgets.
-            google.api_core.exceptions.InvalidArgument: The Albums table or
-                its MarketingBudget column does not exist. Recovery: use a
-                database created by create_database, and run add_column on
-                it.
+        Commits on return, rolls back on any raised exception (such as
+        `ValueError`), and retries automatically if Spanner aborts the
+        transaction (so `print` can run more than once). Unlike mutations, DML
+        changes are visible to later reads in the same transaction.
         """
         # Transfer marketing budget from one album to another. Performed in a
         # single transaction to ensure that the transfer is atomic.
@@ -2206,8 +2028,8 @@ def write_with_dml_transaction(instance_id, database_id):
         # and the callable will be rerun by the client library.
         if second_album_budget < transfer_amount:
             raise ValueError(
-                "Insufficient MarketingBudget: SingerId=2, AlbumId=2, "
-                f"{second_album_budget=}, {transfer_amount=}"
+                "The second album doesn't have enough funds to transfer "
+                f"(budget {second_album_budget}, required {transfer_amount})."
             )
 
         first_album_result = transaction.execute_sql(
@@ -2243,8 +2065,6 @@ def write_with_dml_transaction(instance_id, database_id):
 
         print("Transferred {} from Album2's budget to Album1's".format(transfer_amount))
 
-    # Raises google.api_core.exceptions.NotFound if the instance or the
-    # database does not exist. Recovery: check instance_id and database_id.
     database.run_in_transaction(transfer_budget)
     # [END spanner_dml_getting_started_update]
 
