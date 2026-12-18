@@ -20,7 +20,17 @@ import logging
 import queue
 import threading
 import time
-from typing import Callable, List, Optional, Sequence, Tuple, Union
+from typing import (
+    Callable,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+    cast,
+)
 
 import google.api_core.retry
 import grpc  # type: ignore
@@ -42,6 +52,13 @@ _WRITE_OPEN_INTERVAL = 0.08
 # Use a default timeout that is quite long to avoid potential infinite loops,
 # but still work for all expected requests
 _DEFAULT_TIMEOUT = 600
+
+# Opening the stream is retried on these errors, with the backoff of the
+# default retry that the generated client sets for AppendRows.
+_OPEN_RETRY_EXCEPTIONS = (exceptions.ServiceUnavailable,)
+_OPEN_RETRY_INITIAL_DELAY = 0.1
+_OPEN_RETRY_MAXIMUM_DELAY = 60.0
+_OPEN_RETRY_DELAY_MULTIPLIER = 1.3
 
 
 def _wrap_as_exception(maybe_exception) -> BaseException:
@@ -259,18 +276,35 @@ class _Connection(object):
         self._stream_name: str = ""
         self._queue: queue.Queue[AppendRowsFuture] = queue.Queue()
 
+        # True while _open() runs, so that the connection counts as active
+        # between attempts to open the RPC.
+        self._opening = False
+        # Set when the connection starts to shut down, to stop _open() from
+        # retrying.
+        self._closing = threading.Event()
+        # Guards _waiting_for_start and _start_error, which the thread that
+        # opens the connection and the consumer thread of an attempt share.
+        self._start_lock = threading.Lock()
+        # True while _open() waits for the latest attempt to start the RPC.
+        self._waiting_for_start = False
+        # The error raised while _open() waited for the latest attempt to
+        # start the RPC, if any.
+        self._start_error: Optional[exceptions.GoogleAPICallError] = None
+
         # statuses
         self._closed = False
 
     @property
     def is_active(self) -> bool:
-        """bool: True if this connection is actively streaming.
+        """bool: True if this connection is opening or actively streaming.
 
         Note that ``False`` does not indicate this is complete shut down,
         just that it stopped getting new messages. It is also preferable to
         call this inside a lock, to avoid any race condition.
         """
-        return self._consumer is not None and self._consumer.is_active
+        return self._opening or (
+            self._consumer is not None and self._consumer.is_active
+        )
 
     def open(
         self,
@@ -287,7 +321,9 @@ class _Connection(object):
                 and ``proto_rows.writer_schema.proto_descriptor`` and
                 properties populated.
             timeout:
-                How long (in seconds) to wait for the stream to be ready.
+                How long (in seconds) to wait for the stream to be ready,
+                including the retries after an attempt to open it fails with
+                :class:`~google.api_core.exceptions.ServiceUnavailable`.
 
         Returns:
             A future, which can be used to process the response to the initial
@@ -316,10 +352,92 @@ class _Connection(object):
         future = AppendRowsFuture(self._writer)
         self._queue.put(future)
 
+        self._opening = True
+        try:
+            error = self._open_with_retry(request, start_time, timeout)
+        finally:
+            self._opening = False
+        if error is None:
+            return future
+
+        # Something went wrong when opening the RPC.
+        notify_writer = self._start_error is not None and not self._closing.is_set()
+        self.close(reason=error)
+        if notify_writer:
+            # _on_rpc_done() ignores errors raised while _open() waits for the
+            # RPC to start, so tell the writer here, as _on_rpc_done() does
+            # for other errors. Not if the connection was shutting down: the
+            # writer is closing, or has replaced this connection already.
+            self._writer._on_rpc_done(reason=error)
+        raise error
+
+    def _open_with_retry(
+        self,
+        request: gapic_types.AppendRowsRequest,
+        start_time: float,
+        timeout: float,
+    ) -> Optional[exceptions.GoogleAPICallError]:
+        """Open the RPC, retrying when an attempt fails with one of
+        ``_OPEN_RETRY_EXCEPTIONS``, until ``timeout`` runs out or the
+        connection starts to shut down.
+
+        Returns:
+            ``None`` if the RPC is open, or still opening when ``timeout``
+            runs out. Otherwise, the error that kept it from opening.
+        """
+        delays = google.api_core.retry.exponential_sleep_generator(
+            initial=_OPEN_RETRY_INITIAL_DELAY,
+            maximum=_OPEN_RETRY_MAXIMUM_DELAY,
+            multiplier=_OPEN_RETRY_DELAY_MULTIPLIER,
+        )
+        while True:
+            if self._open_rpc(request, start_time, timeout):
+                return None
+            error = self._start_error
+            if error is None:
+                # The RPC stopped without raising a GoogleAPICallError from
+                # _start_rpc(), so there is no error to share.
+                return exceptions.Unknown(
+                    "There was a problem opening the stream. "
+                    "Try turning on DEBUG level logs to see the error."
+                )
+            if not isinstance(error, _OPEN_RETRY_EXCEPTIONS):
+                return error
+            # Retry only before the timeout runs out. Before then, _open_rpc()
+            # returns False only after the attempt's consumer thread has
+            # stopped, so no thread of an earlier attempt is still using
+            # _start_error.
+            delay = next(delays)
+            if timeout is not None and time.monotonic() + delay - start_time > timeout:
+                return error
+            _LOGGER.debug(
+                "Retrying to open the stream after %s, sleeping %.1fs.", error, delay
+            )
+            # gRPC's request thread for the failed call is still reading the
+            # request iterator. Closing the BidiRpc lets it exit.
+            cast(bidi.BidiRpc, self._rpc).close()
+            if self._closing.wait(delay):
+                return error
+
+    def _open_rpc(
+        self,
+        request: gapic_types.AppendRowsRequest,
+        start_time: float,
+        timeout: float,
+    ) -> bool:
+        """Make one attempt to open the RPC.
+
+        Returns:
+            ``True`` if the RPC is open, or still opening when ``timeout``
+            runs out. ``False`` if it failed to open.
+        """
+        with self._start_lock:
+            self._waiting_for_start = True
+            self._start_error = None
         self._rpc = bidi.BidiRpc(
-            self._client.append_rows,
+            self._start_rpc,
             initial_request=request,
-            # TODO: pass in retry and timeout. Blocked by
+            # TODO: pass in timeout. Blocked by
             # https://github.com/googleapis/python-api-core/issues/262
             metadata=tuple(
                 itertools.chain(
@@ -346,9 +464,6 @@ class _Connection(object):
                 # Avoid 100% CPU while waiting for RPC to be ready.
                 time.sleep(_WRITE_OPEN_INTERVAL)
 
-                # TODO: Check retry.deadline instead of (per-request) timeout.
-                # Blocked by
-                # https://github.com/googleapis/python-api-core/issues/262
                 if timeout is None:
                     continue
                 current_time = time.monotonic()
@@ -368,18 +483,37 @@ class _Connection(object):
             # may be None.
             is_consumer_active = False
 
-        # Something went wrong when opening the RPC.
-        if not is_consumer_active:
-            # TODO: Share the exception from _rpc.open(). Blocked by
-            # https://github.com/googleapis/python-api-core/issues/268
-            request_exception = exceptions.Unknown(
-                "There was a problem opening the stream. "
-                "Try turning on DEBUG level logs to see the error."
-            )
-            self.close(reason=request_exception)
-            raise request_exception
+        with self._start_lock:
+            if self._start_error is not None:
+                return False
+            # _open() stops waiting for this attempt. If the RPC fails to
+            # start later, _on_rpc_done() reports the error to the writer.
+            self._waiting_for_start = False
+        return is_consumer_active
 
-        return future
+    def _start_rpc(
+        self,
+        requests: Iterator[gapic_types.AppendRowsRequest],
+        metadata: Sequence[Tuple[str, str]],
+    ) -> Iterable[gapic_types.AppendRowsResponse]:
+        """Start the AppendRows RPC for one attempt to open the stream.
+
+        The client's default retry is turned off, because it would call
+        ``append_rows`` again with the same request iterator, which gRPC's
+        request thread for the failed call is still reading. :meth:`_open`
+        retries with a new :class:`~google.api_core.bidi.BidiRpc`, and so with
+        a new request iterator, instead.
+
+        An error raised while :meth:`_open` waits for this attempt goes to
+        :meth:`_open`, and :meth:`_on_rpc_done` ignores it.
+        """
+        try:
+            return self._client.append_rows(requests, retry=None, metadata=metadata)
+        except exceptions.GoogleAPICallError as exc:
+            with self._start_lock:
+                if self._waiting_for_start:
+                    self._start_error = exc
+            raise
 
     def _make_initial_request(
         self, initial_request: gapic_types.AppendRowsRequest
@@ -436,11 +570,15 @@ class _Connection(object):
     def _shutdown(self, reason: Optional[Exception] = None) -> None:
         """Run the actual shutdown sequence (stop the stream and all helper threads).
 
+        If the connection is opening, this stops :meth:`open` from retrying,
+        and waits for it to return.
+
         Args:
             reason:
                 The reason to close the stream. If ``None``, this is
                 considered an "intentional" shutdown.
         """
+        self._closing.set()
         with self._thread_lock:
             if self._closed:
                 return
@@ -511,6 +649,10 @@ class _Connection(object):
         Calls the callback from AppendRowsStream to handle the cleanup and
         possible retries.
         """
+        if self._start_error is not None:
+            # The RPC failed to start while _open() waited for it. _open()
+            # retries it or reports the error.
+            return
         error = _wrap_as_exception(future)
         self._writer._on_rpc_done(reason=error)
 
