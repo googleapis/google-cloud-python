@@ -375,7 +375,7 @@ class _Connection(object):
         self,
         request: gapic_types.AppendRowsRequest,
         start_time: float,
-        timeout: float,
+        timeout: Optional[float],
     ) -> Optional[exceptions.GoogleAPICallError]:
         """Open the RPC, retrying when an attempt fails with one of
         ``_OPEN_RETRY_EXCEPTIONS``, until ``timeout`` runs out or the
@@ -423,7 +423,7 @@ class _Connection(object):
         self,
         request: gapic_types.AppendRowsRequest,
         start_time: float,
-        timeout: float,
+        timeout: Optional[float],
     ) -> bool:
         """Make one attempt to open the RPC.
 
