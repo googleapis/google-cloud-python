@@ -3644,10 +3644,7 @@ class Blob(_PropertyMixin):
         with self._create_trace_span(name="Storage.Blob.getIamPolicy"):
             client = self._require_client(client)
 
-            query_params = {}
-
-            if self.user_project is not None:
-                query_params["userProject"] = self.user_project
+            query_params = self._query_params
 
             if requested_policy_version is not None:
                 query_params["optionsRequestedPolicyVersion"] = requested_policy_version
@@ -3705,10 +3702,7 @@ class Blob(_PropertyMixin):
         with self._create_trace_span(name="Storage.Blob.setIamPolicy"):
             client = self._require_client(client)
 
-            query_params = {}
-
-            if self.user_project is not None:
-                query_params["userProject"] = self.user_project
+            query_params = self._query_params
 
             path = f"{self.path}/iam"
             resource = policy.to_api_repr()
@@ -3766,10 +3760,8 @@ class Blob(_PropertyMixin):
         """
         with self._create_trace_span(name="Storage.Blob.testIamPermissions"):
             client = self._require_client(client)
-            query_params = {"permissions": permissions}
-
-            if self.user_project is not None:
-                query_params["userProject"] = self.user_project
+            query_params = self._query_params
+            query_params["permissions"] = permissions
 
             path = f"{self.path}/iam/testPermissions"
             resp = client._get_resource(
