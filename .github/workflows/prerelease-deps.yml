@@ -181,7 +181,7 @@ jobs:
         # validation purposes only; filing a `priority: p1` issue from them would duplicate
         # the nightly report. The job summary written above still surfaces PR failures.
         if: ${{ steps.run-tests.outcome == 'failure' && github.event_name != 'pull_request' && github.repository == 'googleapis/google-cloud-python' }}
-        uses: googleapis/librarian/.github/actions/create-issue-on-failure@c64d384f6491692955a63dee64ee65bc354eb177 # v0.58.0
+        uses: googleapis/librarian/.github/actions/create-issue-on-failure@63ea9fdfeb10675559f033b91d69ccefd7dc8895 # v1.1.0
         with:
           title: "prerelease_deps check failed"
           labels: "priority: p1,nightly"
