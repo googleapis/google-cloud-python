@@ -1318,18 +1318,18 @@ class TestAuthorizedSession(object):
         authed_session.mount(self.MTLS_TEST_URL, adapter)
         https_adapter = authed_session.adapters["https://"]
 
-        authed_session._cached_cert = CERT_MOCK_VAL
+        with open(os.path.join(pytest.data_dir, "other_cert.pem"), "rb") as fh:
+            old_cert = fh.read()
+
+        authed_session._cached_cert = old_cert
         authed_session._is_mtls = True
 
-        with open(os.path.join(pytest.data_dir, "other_cert.pem"), "rb") as fh:
-            new_cert = fh.read()
-
-        # The certificate has been rotated, but client certificates are now
-        # disabled.
+        # The certificate has been rotated to a valid certificate and key, but
+        # client certificates are now disabled.
         with mock.patch.object(
             google.auth.transport._mtls_helper,
             "call_client_cert_callback",
-            return_value=(new_cert, pytest.private_key_bytes),
+            return_value=(pytest.public_cert_bytes, pytest.private_key_bytes),
         ):
             with mock.patch.dict(
                 os.environ,
@@ -1339,11 +1339,12 @@ class TestAuthorizedSession(object):
                     authed_session.request("GET", self.MTLS_TEST_URL)
 
         assert isinstance(excinfo.value.__cause__, exceptions.MutualTLSChannelError)
+        assert "mTLS cannot be disabled" in str(excinfo.value.__cause__)
         assert not credentials.refresh.called
 
         # The session state is left unmodified.
         assert authed_session.is_mtls
-        assert authed_session._cached_cert == CERT_MOCK_VAL
+        assert authed_session._cached_cert == old_cert
         assert authed_session.adapters["https://"] is https_adapter
 
     def test_close_wo_passed_in_auth_request(self):

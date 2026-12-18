@@ -944,18 +944,18 @@ class TestAuthorizedHttp(object):
             credentials, http=http
         )
 
-        authed_http._cached_cert = CERT_MOCK_VAL
+        with open(os.path.join(pytest.data_dir, "other_cert.pem"), "rb") as fh:
+            old_cert = fh.read()
+
+        authed_http._cached_cert = old_cert
         authed_http._is_mtls = True
 
-        with open(os.path.join(pytest.data_dir, "other_cert.pem"), "rb") as fh:
-            new_cert = fh.read()
-
-        # The certificate has been rotated, but client certificates are now
-        # disabled.
+        # The certificate has been rotated to a valid certificate and key, but
+        # client certificates are now disabled.
         with mock.patch.object(
             google.auth.transport._mtls_helper,
             "call_client_cert_callback",
-            return_value=(new_cert, pytest.private_key_bytes),
+            return_value=(pytest.public_cert_bytes, pytest.private_key_bytes),
         ):
             with mock.patch.dict(
                 os.environ,
@@ -965,12 +965,13 @@ class TestAuthorizedHttp(object):
                     authed_http.urlopen("GET", "http://example.mtls.googleapis.com")
 
         assert isinstance(excinfo.value.__cause__, exceptions.MutualTLSChannelError)
+        assert "mTLS cannot be disabled" in str(excinfo.value.__cause__)
         assert not credentials.refresh.called
 
         # The channel state is left unmodified.
         assert authed_http._is_mtls
         assert authed_http.http is http
-        assert authed_http._cached_cert == CERT_MOCK_VAL
+        assert authed_http._cached_cert == old_cert
 
     def test_reauth_lock_acquired_on_unauthorized(self):
         credentials = mock.Mock(spec=google.auth.credentials.Credentials)

@@ -593,7 +593,7 @@ class AuthorizedSession(requests.Session):
                 # them is not safe.
                 raise exceptions.MutualTLSChannelError(
                     "mTLS cannot be disabled on an existing AuthorizedSession; "
-                    "create a new session instead."
+                    "create a new instance instead."
                 )
             return
 
