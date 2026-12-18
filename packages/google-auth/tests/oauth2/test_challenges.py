@@ -114,7 +114,7 @@ class FakeCompositeAuthenticator:
 
 
 def use_fake_fido2(challenge, devices=None, side_effects=None):
-    FakeCtapHidDevice.devices = devices if devices is not None else ["security-key"]
+    FakeCtapHidDevice.devices = devices if devices is not None else [mock.Mock()]
     FakeCtap1.calls = []
     FakeCtap1.side_effects = (
         side_effects if side_effects is not None else [b"signature data"]
@@ -229,7 +229,7 @@ def test_security_key():
         }
         assert FakeCtap1.calls == [
             (
-                "security-key",
+                FakeCtapHidDevice.devices[0],
                 hashlib.sha256(expected_client_data(b"some_challenge")).digest(),
                 hashlib.sha256(b"security_key_application_id").digest(),
                 base64.urlsafe_b64decode("some_key"),
@@ -283,7 +283,7 @@ def test_security_key():
         }
         assert FakeCtap1.calls == [
             (
-                "security-key",
+                FakeCtapHidDevice.devices[0],
                 hashlib.sha256(expected_client_data(b"some_challenge")).digest(),
                 hashlib.sha256(b"security_key_relying_party_id").digest(),
                 base64.urlsafe_b64decode("some_key"),
@@ -318,13 +318,31 @@ def test_security_key():
             challenge.obtain_challenge_input(metadata)
         assert excinfo.match("Ineligible security key.")
 
-    with use_fake_fido2(
-        challenge,
-        side_effects=[FakeApduError(FakeAPDU.USE_NOT_SATISFIED)],
+    with (
+        use_fake_fido2(
+            challenge,
+            side_effects=[FakeApduError(FakeAPDU.USE_NOT_SATISFIED), b"signature"],
+        ),
+        mock.patch("time.sleep") as sleep,
+    ):
+        response = challenge.obtain_challenge_input(metadata)
+        assert response["securityKey"]["signatureData"] == "c2lnbmF0dXJl"
+        assert len(FakeCtap1.calls) == 2
+        assert FakeCtap1.calls[0] == FakeCtap1.calls[1]
+        sleep.assert_called_once_with(0.25)
+        FakeCtapHidDevice.devices[0].close.assert_called_once_with()
+
+    with (
+        use_fake_fido2(
+            challenge, side_effects=[FakeApduError(FakeAPDU.USE_NOT_SATISFIED)]
+        ),
+        mock.patch("time.monotonic", side_effect=[0, 0, 120]),
+        mock.patch("time.sleep"),
     ):
         with pytest.raises(exceptions.ReauthFailError) as excinfo:
             challenge.obtain_challenge_input(metadata)
         assert excinfo.match("Timed out waiting for security key touch.")
+        FakeCtapHidDevice.devices[0].close.assert_called_once_with()
 
     with use_fake_fido2(
         challenge,
@@ -360,9 +378,10 @@ def test_security_key():
         assert excinfo.match("Failed to list security keys.")
         assert isinstance(excinfo.value.__cause__, OSError)
 
+    first, second = mock.Mock(), mock.Mock()
     with use_fake_fido2(
         challenge,
-        devices=["first-key", "second-key"],
+        devices=[first, second],
         side_effects=[
             OSError("permission denied"),
             b"security key response",
@@ -372,7 +391,22 @@ def test_security_key():
             challenge.obtain_challenge_input(metadata)["securityKey"]["applicationId"]
             == "security_key_application_id"
         )
-        assert [call[0] for call in FakeCtap1.calls] == ["first-key", "second-key"]
+        assert [call[0] for call in FakeCtap1.calls] == [first, second]
+        first.close.assert_called_once_with()
+        second.close.assert_called_once_with()
+
+    def partial_enumeration():
+        yield first
+        raise OSError("permission denied")
+
+    first.reset_mock()
+    with (
+        use_fake_fido2(challenge),
+        mock.patch.object(FakeCtapHidDevice, "list_devices", partial_enumeration),
+        pytest.raises(exceptions.ReauthFailError, match="Failed to list security keys"),
+    ):
+        challenge.obtain_challenge_input(metadata)
+    first.close.assert_called_once_with()
 
     with (
         mock.patch.object(

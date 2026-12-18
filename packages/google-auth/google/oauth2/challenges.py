@@ -12,20 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-""" Challenges for reauthentication.
-"""
+"""Challenges for reauthentication."""
 
 import abc
 import base64
+import contextlib
 import getpass
 import hashlib
 import json
 import sys
-from typing import Any, Mapping, Optional
+import time
 import warnings
+from typing import Any, Mapping, Optional
 
-from google.auth import _helpers
-from google.auth import exceptions
+from google.auth import _helpers, exceptions
 from google.oauth2 import webauthn_handler_factory
 from google.oauth2.webauthn_types import (
     AuthenticationExtensionsClientInputs,
@@ -153,7 +153,12 @@ class SecurityKeyChallenge(ReauthChallenge):
         return CtapHidDevice, Ctap1, APDU, ApduError, CtapError
 
     def _authenticate_device(
-        self, device: Any, client_param: bytes, app_param: bytes, key_handle: bytes
+        self,
+        device: Any,
+        client_param: bytes,
+        app_param: bytes,
+        key_handle: bytes,
+        deadline: float,
     ) -> Optional[Any]:
         """Authenticate one fido2 device.
 
@@ -162,13 +167,18 @@ class SecurityKeyChallenge(ReauthChallenge):
         _, Ctap1, APDU, ApduError, CtapError = self._get_fido2_classes()
 
         try:
-            return Ctap1(device).authenticate(client_param, app_param, key_handle)
-        except ApduError as caught_exc:
-            if caught_exc.code == APDU.WRONG_DATA:
-                return None
-            if caught_exc.code == APDU.USE_NOT_SATISFIED:
-                raise self._SecurityKeyTimeout()
-            raise
+            ctap = Ctap1(device)
+            while time.monotonic() < deadline:
+                try:
+                    return ctap.authenticate(client_param, app_param, key_handle)
+                except ApduError as caught_exc:
+                    if caught_exc.code == APDU.WRONG_DATA:
+                        return None
+                    if caught_exc.code != APDU.USE_NOT_SATISFIED:
+                        raise
+                    # CTAP1 reports a pending touch until the user taps the key.
+                    time.sleep(0.25)
+            raise self._SecurityKeyTimeout()
         except CtapError as caught_exc:
             if caught_exc.code in (
                 CtapError.ERR.TIMEOUT,
@@ -203,13 +213,22 @@ class SecurityKeyChallenge(ReauthChallenge):
         """Obtain security key challenge input using fido2."""
         CtapHidDevice = self._get_fido2_classes()[0]
 
-        try:
-            devices = list(CtapHidDevice.list_devices())
-        except OSError as caught_exc:
-            raise exceptions.ReauthFailError(
-                "Failed to list security keys."
-            ) from caught_exc
+        with contextlib.ExitStack() as stack:
+            try:
+                devices = [
+                    stack.enter_context(contextlib.closing(device))
+                    for device in CtapHidDevice.list_devices()
+                ]
+            except OSError as caught_exc:
+                raise exceptions.ReauthFailError(
+                    "Failed to list security keys."
+                ) from caught_exc
+            return self._authenticate_fido2_devices(metadata, devices)
 
+    def _authenticate_fido2_devices(
+        self, metadata: Mapping[str, Any], devices: list[Any]
+    ) -> dict:
+        """Try the available security keys within a single touch timeout."""
         if not devices:
             raise exceptions.ReauthFailError("No security key found.")
 
@@ -227,6 +246,7 @@ class SecurityKeyChallenge(ReauthChallenge):
             application_parameters = [application_id]
 
         sys.stderr.write("Please touch your security key.\n")
+        deadline = time.monotonic() + WEBAUTHN_TIMEOUT_MS / 1000
         try:
             for app_id in application_parameters:
                 app_param = hashlib.sha256(app_id.encode("utf-8")).digest()
@@ -237,7 +257,7 @@ class SecurityKeyChallenge(ReauthChallenge):
                     client_param = hashlib.sha256(client_data).digest()
                     for device in devices:
                         signature = self._authenticate_device(
-                            device, client_param, app_param, key_handle
+                            device, client_param, app_param, key_handle, deadline
                         )
                         if signature is None:
                             continue
