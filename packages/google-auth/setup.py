@@ -112,7 +112,7 @@ setup(
     install_requires=DEPENDENCIES,
     extras_require=extras,
     python_requires=">=3.10",
-    license="Apache 2.0",
+    license="Apache-2.0",
     keywords="google auth oauth client",
     classifiers=[
         "Programming Language :: Python :: 3",
