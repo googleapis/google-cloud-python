@@ -14,16 +14,39 @@
 
 """System tests for Rapid Cache management through the Storage Control API.
 
-Usage, from ``packages/google-cloud-storage``:
+Usage, from ``packages/google-cloud-storage``. Fresh-bucket mode:
 
 RUN_RCU_SYSTEM_TESTS=True RCU_CACHE_ZONE=<zone> pytest tests/system/test_rapid_cache.py
 
-The tests create two buckets in the region of ``RCU_CACHE_ZONE``. One bucket
-gets a Rapid Cache Ultra cache that most tests share. The other bucket never
-gets a cache and is used by the negative tests. ``RCU_BUCKET`` is not used.
+Static-bucket mode adds these variables to the same command:
 
-``test_disable_rapid_cache`` must stay the last test that uses the shared
-cache. The other shared-cache tests skip once the cache is disabled.
+RCU_CACHE_BUCKET=<bucket> RCU_NO_CACHE_BUCKET=<bucket>
+
+Fresh-bucket mode runs all nine tests. It creates two buckets in the region
+of ``RCU_CACHE_ZONE``. One bucket gets a Rapid Cache Ultra cache that most
+tests share. The other bucket never gets a cache and is used by the negative
+tests. A bucket cannot be deleted while a Rapid Cache is attached, even a
+disabled one, so this mode can leave the first bucket behind.
+
+Static-bucket mode is on when ``RCU_CACHE_BUCKET`` is not empty. That bucket
+must already have a running Rapid Cache Ultra cache in ``RCU_CACHE_ZONE``.
+The tests never create, disable or delete that cache, and never delete or
+relabel the bucket. ``test_create_rapid_cache`` and
+``test_disable_rapid_cache`` are skipped, because they need a bucket created
+by the run. The update test still changes the TTL of the cache.
+
+``RCU_NO_CACHE_BUCKET`` is optional and is read in static-bucket mode only.
+It names an existing bucket in the same region that has no Rapid Cache, for
+the negative tests. That bucket is never deleted either. When it is not set,
+the tests create a temporary bucket and delete it at teardown. In
+fresh-bucket mode the variable is ignored, and a warning says so.
+
+``RCU_BUCKET`` is not used.
+
+In fresh-bucket mode ``test_disable_rapid_cache`` must stay the last test that
+uses the shared cache, and the other shared-cache tests skip once the cache is
+disabled. In static-bucket mode a cache that is missing or not running fails
+those tests.
 """
 
 import collections
@@ -32,6 +55,7 @@ import logging
 import os
 import re
 import time
+import warnings
 
 import pytest
 from google.api_core import exceptions
@@ -51,6 +75,30 @@ pytestmark = pytest.mark.skipif(
 )
 
 _ZONE_ENV_VAR = "RCU_CACHE_ZONE"
+_CACHE_BUCKET_ENV_VAR = "RCU_CACHE_BUCKET"
+_NO_CACHE_BUCKET_ENV_VAR = "RCU_NO_CACHE_BUCKET"
+
+# Static-bucket mode uses pre-provisioned buckets, which the tests must never
+# change. An empty RCU_CACHE_BUCKET counts as unset. A blank value still turns
+# the mode on, and the ``static_buckets`` fixture then fails the tests.
+_RAW_CACHE_BUCKET = os.environ.get(_CACHE_BUCKET_ENV_VAR, "")
+_RAW_NO_CACHE_BUCKET = os.environ.get(_NO_CACHE_BUCKET_ENV_VAR, "")
+_STATIC_MODE = bool(_RAW_CACHE_BUCKET)
+_STATIC_CACHE_BUCKET = _RAW_CACHE_BUCKET.strip()
+_STATIC_NO_CACHE_BUCKET = _RAW_NO_CACHE_BUCKET.strip()
+# Bucket names from the environment are never deleted, in either mode.
+_PROTECTED_BUCKETS = frozenset({_STATIC_CACHE_BUCKET, _STATIC_NO_CACHE_BUCKET})
+# Names of the buckets that this run created. Only these can be deleted.
+_RUN_CREATED_BUCKETS = set()
+
+# Decided at import, so a skipped test sets up no fixture and runs no code.
+_requires_run_created_bucket = pytest.mark.skipif(
+    _STATIC_MODE,
+    reason=(
+        f"{_CACHE_BUCKET_ENV_VAR} is set, so the tests use a pre-provisioned "
+        "bucket. This test needs a bucket created by the run."
+    ),
+)
 
 _CACHE_TYPE_RCU = "rapid-cache-ultra"
 _STATE_RUNNING = "running"
@@ -106,20 +154,32 @@ _CACHE_NAME_SUFFIX = re.compile(
 )
 
 _Location = collections.namedtuple("_Location", ["zone", "region"])
+_StaticBuckets = collections.namedtuple("_StaticBuckets", ["cache", "no_cache"])
+# A pre-provisioned bucket is known by name only. It has no delete method.
+_StaticBucket = collections.namedtuple("_StaticBucket", ["name"])
+
+
+class _ProtectedResourceError(Exception):
+    """An attempt to change a pre-provisioned bucket or its Rapid Cache."""
 
 
 class _SharedCache:
     """What the session knows about the shared Rapid Cache."""
 
-    def __init__(self, bucket_name, zone, ttl):
+    def __init__(self, bucket_name, zone, ttl, is_static=False):
+        self.bucket_name = bucket_name
         self.parent = _bucket_parent(bucket_name)
         self.name = _cache_name(bucket_name, zone)
         self.zone = zone
+        # True for a pre-provisioned cache, which the tests must not disable.
+        self.is_static = is_static
         # The TTL that a get call is expected to return at this point.
         self.expected_ttl = ttl
         self.create_error = None
         self.create_operation_seconds = None
         self.state_after_create = None
+        # Static-bucket mode: why the cache could not be read at setup.
+        self.static_error = None
 
 
 class _CacheTracker:
@@ -129,6 +189,7 @@ class _CacheTracker:
         self._disable_requested = {}
 
     def track(self, name):
+        _refuse_static_cache(name, "plan a disable request at teardown")
         self._disable_requested.setdefault(name, False)
 
     def mark_disable_requested(self, name):
@@ -157,6 +218,29 @@ def _cache_key(name):
     if match is None:
         return None
     return match.group("bucket"), match.group("cache_id")
+
+
+def _refuse_static_cache(cache_name, action):
+    """Raises when a Rapid Cache is on the pre-provisioned cache bucket."""
+    key = _cache_key(cache_name)
+    # A name that cannot be attributed to a bucket counts as protected.
+    if key is None or key[0] == _STATIC_CACHE_BUCKET:
+        raise _ProtectedResourceError(
+            f"Refusing to {action} for Rapid Cache {cache_name!r}. It is on "
+            f"the bucket of {_CACHE_BUCKET_ENV_VAR}, or its bucket is unknown. "
+            "The tests must never disable a pre-provisioned cache."
+        )
+
+
+def _refuse_unless_run_created(bucket_name, action):
+    """Raises unless this run created the bucket."""
+    created = bucket_name in _RUN_CREATED_BUCKETS
+    if not created or bucket_name in _PROTECTED_BUCKETS:
+        raise _ProtectedResourceError(
+            f"Refusing to {action} bucket {bucket_name!r}. This run did not "
+            f"create it, or {_CACHE_BUCKET_ENV_VAR} or "
+            f"{_NO_CACHE_BUCKET_ENV_VAR} names it."
+        )
 
 
 def _normalized_state(cache):
@@ -189,6 +273,20 @@ def _get_cache(control_client, storage_control_v2, name):
     # the object it is given, so a reused object would look like a retry.
     request = storage_control_v2.GetRapidCacheRequest(name=name)
     return control_client.get_rapid_cache(request=request, timeout=_RPC_TIMEOUT_SECONDS)
+
+
+def _send_disable_request(control_client, storage_control_v2, name):
+    """Sends a disable request. No other code may send one.
+
+    The returned operation may never report done, so a caller must put a bound
+    on any wait for it.
+    """
+    _refuse_static_cache(name, "send a disable request")
+    # A new request object for every call, as in ``_get_cache``.
+    request = storage_control_v2.DisableRapidCacheRequest(name=name)
+    return control_client.disable_rapid_cache(
+        request=request, timeout=_RPC_TIMEOUT_SECONDS
+    )
 
 
 def _wait_for_cache(
@@ -229,8 +327,71 @@ def _wait_for_cache(
         time.sleep(min(_POLL_INTERVAL_SECONDS, remaining))
 
 
+def _static_message(shared_cache, observed):
+    """Explains why the pre-provisioned Rapid Cache cannot be used."""
+    return (
+        f"Bucket {shared_cache.bucket_name!r} has no usable Rapid Cache in "
+        f"zone {shared_cache.zone!r}. Observed: {observed}. "
+        f"{_CACHE_BUCKET_ENV_VAR} must name a bucket that was provisioned "
+        f"beforehand with a running {_CACHE_TYPE_RCU} cache in the zone of "
+        f"{_ZONE_ENV_VAR}. The tests never create that cache."
+    )
+
+
+def _require_static(control_client, storage_control_v2, shared_cache):
+    """Returns the pre-provisioned cache, or fails the test. Never skips."""
+    if shared_cache.static_error is not None:
+        observed = f"{shared_cache.static_error!r} at setup"
+        pytest.fail(_static_message(shared_cache, observed))
+
+    try:
+        cache = _get_cache(control_client, storage_control_v2, shared_cache.name)
+    except exceptions.NotFound:
+        pytest.fail(_static_message(shared_cache, "the cache was not found"))
+
+    if _normalized_state(cache) != _STATE_RUNNING:
+        pytest.fail(_static_message(shared_cache, f"state {cache.state!r}"))
+    return cache
+
+
+def _read_static_cache(control_client, storage_control_v2, bucket_name, zone):
+    """Reads the pre-provisioned Rapid Cache. Creates nothing."""
+    shared_cache = _SharedCache(bucket_name, zone, None, is_static=True)
+    try:
+        cache = _get_cache(control_client, storage_control_v2, shared_cache.name)
+        ttl_seconds = _ttl_seconds(cache.ttl)
+        shared_cache.expected_ttl = datetime.timedelta(seconds=ttl_seconds)
+    except Exception as exc:
+        # Recorded and not raised, so that the tests report it.
+        shared_cache.static_error = exc
+    return shared_cache
+
+
+def _require_no_cache(control_client, storage_control_v2, bucket_name, zone):
+    """Fails unless the pre-provisioned no-cache bucket has no cache in the zone.
+
+    The negative tests send create and disable requests to this bucket. If it
+    had a cache, for example because the two bucket variables were swapped,
+    a disable request would take down a cache that other runs depend on.
+    """
+    name = _cache_name(bucket_name, zone)
+    try:
+        cache = _get_cache(control_client, storage_control_v2, name)
+    except exceptions.NotFound:
+        return
+    pytest.fail(
+        f"{_NO_CACHE_BUCKET_ENV_VAR} names bucket {bucket_name!r}, which has a "
+        f"Rapid Cache in zone {zone!r} in state {cache.state!r}. It must name "
+        "a bucket without a Rapid Cache. No create or disable request was "
+        "sent to that bucket."
+    )
+
+
 def _require_running(control_client, storage_control_v2, shared_cache):
     """Returns the shared cache, or stops the test when it cannot be used."""
+    if shared_cache.is_static:
+        return _require_static(control_client, storage_control_v2, shared_cache)
+
     if shared_cache.create_error is not None:
         pytest.fail(
             f"The shared Rapid Cache {shared_cache.name} was not created: "
@@ -255,22 +416,36 @@ def _create_bucket(storage_client, prefix, region):
     bucket.hierarchical_namespace_enabled = True
     bucket.iam_configuration.uniform_bucket_level_access_enabled = True
     bucket.labels = dict(_BUCKET_LABELS)
-    return _helpers.retry_429_503(storage_client.create_bucket)(bucket, location=region)
+    create_bucket = _helpers.retry_429_503(storage_client.create_bucket)
+    created = create_bucket(bucket, location=region)
+    _RUN_CREATED_BUCKETS.add(created.name)
+    return created
 
 
-def _cleanup_bucket(bucket, control_client, storage_control_v2, cache_tracker):
-    """Best-effort teardown of a bucket and its tracked caches. Never raises."""
+def _delete_bucket(bucket):
+    """Deletes a bucket that this run created. No other code may delete one."""
+    _refuse_unless_run_created(bucket.name, "delete")
+    # ``_helpers.delete_bucket`` is not used here. It retries a 409 many times,
+    # and a bucket rejects deletion with a 409 while a Rapid Cache is attached.
+    bucket.delete(force=True, timeout=_BUCKET_DELETE_TIMEOUT_SECONDS)
+
+
+def _disable_tracked_caches(
+    bucket_name, control_client, storage_control_v2, cache_tracker
+):
+    """Best-effort disable of the tracked Rapid Caches of a bucket.
+
+    Returns the names of the caches that may still be attached to the bucket.
+    """
     possibly_attached = []
-    for name in cache_tracker.names_for_bucket(bucket.name):
+    for name in cache_tracker.names_for_bucket(bucket_name):
         possibly_attached.append(name)
         if not cache_tracker.needs_disable(name):
             continue
         try:
-            request = storage_control_v2.DisableRapidCacheRequest(name=name)
-            # The operation is not awaited, because it may never report done.
-            control_client.disable_rapid_cache(
-                request=request, timeout=_RPC_TIMEOUT_SECONDS
-            )
+            _send_disable_request(control_client, storage_control_v2, name)
+        except _ProtectedResourceError:
+            raise
         except exceptions.NotFound:
             possibly_attached.remove(name)
         except Exception as exc:
@@ -279,11 +454,18 @@ def _cleanup_bucket(bucket, control_client, storage_control_v2, cache_tracker):
                 name,
                 exc,
             )
+    return possibly_attached
 
-    # ``_helpers.delete_bucket`` is not used here. It retries a 409 many times,
-    # and a bucket rejects deletion with a 409 while a Rapid Cache is attached.
+
+def _cleanup_bucket(bucket, control_client, storage_control_v2, cache_tracker):
+    """Best-effort teardown of a bucket that this run created."""
+    possibly_attached = _disable_tracked_caches(
+        bucket.name, control_client, storage_control_v2, cache_tracker
+    )
     try:
-        bucket.delete(force=True, timeout=_BUCKET_DELETE_TIMEOUT_SECONDS)
+        _delete_bucket(bucket)
+    except _ProtectedResourceError:
+        raise
     except Exception as exc:
         _LOGGER.warning(
             "LEFT BEHIND: bucket %s with labels %s was not deleted: %r. "
@@ -292,6 +474,22 @@ def _cleanup_bucket(bucket, control_client, storage_control_v2, cache_tracker):
             _BUCKET_LABELS,
             exc,
             possibly_attached or "none",
+        )
+
+
+def _disable_accidental_caches(
+    bucket_name, control_client, storage_control_v2, cache_tracker
+):
+    """Teardown of a pre-provisioned no-cache bucket. Deletes no bucket."""
+    possibly_attached = _disable_tracked_caches(
+        bucket_name, control_client, storage_control_v2, cache_tracker
+    )
+    if possibly_attached:
+        _LOGGER.warning(
+            "LEFT BEHIND: pre-provisioned bucket %s may have Rapid Caches now, "
+            "which breaks the tests that need a bucket without one: %s",
+            bucket_name,
+            possibly_attached,
         )
 
 
@@ -348,8 +546,39 @@ def rcu_location(storage_control_v2, run_system_tests_on_preprod):
     return _Location(zone=zone, region=region)
 
 
+# ``rcu_location`` is requested, so that its skips come before a failure that
+# the bucket variables cause.
 @pytest.fixture(scope="session")
-def control_client(storage_control_v2, rcu_location):
+def static_buckets(rcu_location):
+    """Returns the static bucket names, or None in fresh-bucket mode."""
+    if not _STATIC_MODE:
+        return None
+
+    if not _STATIC_CACHE_BUCKET:
+        pytest.fail(
+            f"{_CACHE_BUCKET_ENV_VAR}={_RAW_CACHE_BUCKET!r} is blank. Set it to "
+            "the bucket with the pre-provisioned Rapid Cache, or leave it "
+            "empty to run with buckets that the tests create."
+        )
+    if _RAW_NO_CACHE_BUCKET and not _STATIC_NO_CACHE_BUCKET:
+        pytest.fail(
+            f"{_NO_CACHE_BUCKET_ENV_VAR}={_RAW_NO_CACHE_BUCKET!r} is blank. Set "
+            "it to a bucket without a Rapid Cache, or leave it empty to let "
+            "the tests create a temporary bucket."
+        )
+    if _STATIC_NO_CACHE_BUCKET == _STATIC_CACHE_BUCKET:
+        pytest.fail(
+            f"{_CACHE_BUCKET_ENV_VAR} and {_NO_CACHE_BUCKET_ENV_VAR} both name "
+            f"bucket {_STATIC_CACHE_BUCKET!r}. They must differ: the negative "
+            "tests send create and disable requests to the second bucket."
+        )
+    return _StaticBuckets(_STATIC_CACHE_BUCKET, _STATIC_NO_CACHE_BUCKET)
+
+
+# ``static_buckets`` is requested, so that bad bucket variables fail every test
+# before a client exists.
+@pytest.fixture(scope="session")
+def control_client(storage_control_v2, rcu_location, static_buckets):
     import google.auth
 
     # A quota project makes the service reject Rapid Cache calls with "400 This
@@ -369,9 +598,19 @@ def cache_tracker():
 
 @pytest.fixture(scope="session")
 def rapid_cache_bucket(
-    storage_client, storage_control_v2, control_client, rcu_location, cache_tracker
+    storage_client,
+    storage_control_v2,
+    control_client,
+    rcu_location,
+    static_buckets,
+    cache_tracker,
 ):
-    """A bucket for the shared Rapid Cache."""
+    """The bucket of the shared Rapid Cache."""
+    if static_buckets is not None:
+        # Pre-provisioned: known by name only, never created, and no teardown.
+        yield _StaticBucket(static_buckets.cache)
+        return
+
     bucket = _create_bucket(storage_client, _SHARED_BUCKET_PREFIX, rcu_location.region)
 
     yield bucket
@@ -381,9 +620,36 @@ def rapid_cache_bucket(
 
 @pytest.fixture(scope="session")
 def no_cache_bucket(
-    storage_client, storage_control_v2, control_client, rcu_location, cache_tracker
+    storage_client,
+    storage_control_v2,
+    control_client,
+    rcu_location,
+    static_buckets,
+    cache_tracker,
 ):
     """A bucket with the same configuration that never gets a Rapid Cache."""
+    if static_buckets is not None and static_buckets.no_cache:
+        # Pre-provisioned: known by name only, never created or deleted.
+        bucket = _StaticBucket(static_buckets.no_cache)
+        _require_no_cache(
+            control_client, storage_control_v2, bucket.name, rcu_location.zone
+        )
+
+        yield bucket
+
+        _disable_accidental_caches(
+            bucket.name, control_client, storage_control_v2, cache_tracker
+        )
+        return
+
+    if static_buckets is None and _STATIC_NO_CACHE_BUCKET:
+        warnings.warn(
+            f"{_NO_CACHE_BUCKET_ENV_VAR} is ignored, because "
+            f"{_CACHE_BUCKET_ENV_VAR} is not set. The tests create a temporary "
+            "bucket for the negative tests.",
+            UserWarning,
+        )
+
     bucket = _create_bucket(
         storage_client, _NO_CACHE_BUCKET_PREFIX, rcu_location.region
     )
@@ -395,13 +661,32 @@ def no_cache_bucket(
 
 @pytest.fixture(scope="session")
 def rapid_cache(
-    storage_control_v2, control_client, rapid_cache_bucket, rcu_location, cache_tracker
+    storage_control_v2,
+    control_client,
+    rapid_cache_bucket,
+    rcu_location,
+    static_buckets,
+    cache_tracker,
 ):
-    """Creates the shared Rapid Cache and records how the creation went.
+    """Returns the shared Rapid Cache and records how its setup went.
 
-    A failure is recorded and not raised, so that ``test_create_rapid_cache``
-    reports it. ``rapid_cache_bucket`` sends the disable request at teardown.
+    Fresh-bucket mode creates the cache. A failure is recorded and not raised,
+    so that ``test_create_rapid_cache`` reports it. ``rapid_cache_bucket``
+    sends the disable request at teardown.
+
+    Static-bucket mode creates nothing. It reads the pre-provisioned cache and
+    takes its current TTL as the expected TTL.
     """
+    if static_buckets is not None:
+        return _read_static_cache(
+            control_client,
+            storage_control_v2,
+            rapid_cache_bucket.name,
+            rcu_location.zone,
+        )
+
+    # Fresh-bucket mode: the cache is created only on a bucket of this run.
+    _refuse_unless_run_created(rapid_cache_bucket.name, "create a Rapid Cache on")
     shared_cache = _SharedCache(
         rapid_cache_bucket.name, rcu_location.zone, _INITIAL_TTL
     )
@@ -435,6 +720,7 @@ def rapid_cache(
     return shared_cache
 
 
+@_requires_run_created_bucket
 def test_create_rapid_cache(rapid_cache):
     assert rapid_cache.create_error is None, (
         f"Creating Rapid Cache {rapid_cache.name} failed: {rapid_cache.create_error!r}"
@@ -478,7 +764,11 @@ def test_create_rapid_cache_invalid_ttl(
 def test_create_rapid_cache_already_exists(
     storage_control_v2, control_client, rapid_cache
 ):
-    _require_running(control_client, storage_control_v2, rapid_cache)
+    cache = _require_running(control_client, storage_control_v2, rapid_cache)
+    # This is the only create request that static-bucket mode sends to the
+    # pre-provisioned cache bucket. It is sent only after the get call above
+    # found the cache running, so the service has a cache to reject it with.
+    assert _normalized_state(cache) == _STATE_RUNNING
 
     request = storage_control_v2.CreateRapidCacheRequest(
         parent=rapid_cache.parent,
@@ -539,6 +829,8 @@ def test_update_rapid_cache(storage_control_v2, control_client, rapid_cache):
         _UPDATE_VISIBLE_TIMEOUT_SECONDS,
     )
 
+    # Two overlapping runs on one pre-provisioned bucket can interfere here:
+    # each run picks the new TTL from the TTL that it read before.
     new_ttl = _UPDATED_TTL
     if _ttl_seconds(rapid_cache.expected_ttl) == _ttl_seconds(_UPDATED_TTL):
         new_ttl = _INITIAL_TTL
@@ -575,27 +867,23 @@ def test_update_rapid_cache(storage_control_v2, control_client, rapid_cache):
 def test_disable_rapid_cache_not_found(
     storage_control_v2, control_client, no_cache_bucket, rcu_location
 ):
-    request = storage_control_v2.DisableRapidCacheRequest(
-        name=_cache_name(no_cache_bucket.name, rcu_location.zone)
-    )
+    name = _cache_name(no_cache_bucket.name, rcu_location.zone)
 
     # The error may come from the call or from the operation.
     with pytest.raises(exceptions.NotFound):
-        operation = control_client.disable_rapid_cache(
-            request=request, timeout=_RPC_TIMEOUT_SECONDS
-        )
+        operation = _send_disable_request(control_client, storage_control_v2, name)
         operation.result(timeout=_UNEXPECTED_OPERATION_TIMEOUT_SECONDS)
 
 
 # Keep this test last: it disables the cache that the tests above share.
+@_requires_run_created_bucket
 def test_disable_rapid_cache(
     storage_control_v2, control_client, rapid_cache, cache_tracker
 ):
     _require_running(control_client, storage_control_v2, rapid_cache)
 
-    request = storage_control_v2.DisableRapidCacheRequest(name=rapid_cache.name)
     # The operation is not awaited, because it may never report done.
-    control_client.disable_rapid_cache(request=request, timeout=_RPC_TIMEOUT_SECONDS)
+    _send_disable_request(control_client, storage_control_v2, rapid_cache.name)
     cache_tracker.mark_disable_requested(rapid_cache.name)
 
     try:

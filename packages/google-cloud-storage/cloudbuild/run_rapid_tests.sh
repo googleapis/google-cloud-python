@@ -28,18 +28,37 @@ pytest -vv -s --log-format='%(asctime)s %(levelname)s %(message)s' --log-date-fo
 
 # The Rapid Cache management tests run as a separate pytest invocation.
 # test_rapid.py runs only when exactly one of RUN_GRPC_SYSTEM_TESTS and
-# RUN_RCU_SYSTEM_TESTS is enabled. So RUN_RCU_SYSTEM_TESTS and RCU_CACHE_ZONE
-# are set for this one command only and are never exported, and the exported
-# RUN_GRPC_SYSTEM_TESTS is removed from this command's environment.
+# RUN_RCU_SYSTEM_TESTS is enabled. So RUN_RCU_SYSTEM_TESTS, RCU_CACHE_ZONE,
+# RCU_CACHE_BUCKET and RCU_NO_CACHE_BUCKET are set for this one command only
+# and are never exported, and the exported RUN_GRPC_SYSTEM_TESTS is removed
+# from this command's environment.
+# CI runs these tests against a pre-provisioned bucket only. Without
+# RCU_CACHE_BUCKET the tests would create buckets that cannot be deleted for
+# hours, so they run only when both the zone and the bucket were passed.
 RAPID_CACHE_TESTS_EXIT_CODE=0
 RCU_CACHE_ZONE_FOR_TESTS=${_RCU_CACHE_ZONE:-}
-if [[ -z "${RCU_CACHE_ZONE_FOR_TESTS}" ]]; then
+RCU_CACHE_BUCKET_FOR_TESTS=${_RCU_CACHE_BUCKET:-}
+RCU_NO_CACHE_BUCKET_FOR_TESTS=${_RCU_NO_CACHE_BUCKET:-}
+if [[ -z "${RCU_CACHE_ZONE_FOR_TESTS}" && -z "${RCU_CACHE_BUCKET_FOR_TESTS}" ]]; then
+  echo '--- Skipping Rapid Cache management tests on VM: no RCU cache zone and no RCU cache bucket were passed ---'
+elif [[ -z "${RCU_CACHE_ZONE_FOR_TESTS}" ]]; then
   echo '--- Skipping Rapid Cache management tests on VM: no RCU cache zone was passed ---'
+elif [[ -z "${RCU_CACHE_BUCKET_FOR_TESTS}" ]]; then
+  echo '--- Skipping Rapid Cache management tests on VM: no RCU cache bucket was passed ---'
 else
-  echo '--- Running Rapid Cache management tests on VM in zone ---' "${RCU_CACHE_ZONE_FOR_TESTS}"
+  RAPID_CACHE_TESTS_ENV=(
+    RUN_RCU_SYSTEM_TESTS=True
+    "RCU_CACHE_ZONE=${RCU_CACHE_ZONE_FOR_TESTS}"
+    "RCU_CACHE_BUCKET=${RCU_CACHE_BUCKET_FOR_TESTS}"
+  )
+  # RCU_NO_CACHE_BUCKET is passed only when it has a value.
+  if [[ -n "${RCU_NO_CACHE_BUCKET_FOR_TESTS}" ]]; then
+    RAPID_CACHE_TESTS_ENV+=("RCU_NO_CACHE_BUCKET=${RCU_NO_CACHE_BUCKET_FOR_TESTS}")
+  fi
+  echo '--- Running Rapid Cache management tests on VM in zone, with pre-provisioned bucket ---' "${RCU_CACHE_ZONE_FOR_TESTS}" "${RCU_CACHE_BUCKET_FOR_TESTS}"
   # --log-cli-level prints the warnings about buckets left behind, which are
   # logged at session teardown, even when every test passes.
-  env -u RUN_GRPC_SYSTEM_TESTS RUN_RCU_SYSTEM_TESTS=True RCU_CACHE_ZONE="${RCU_CACHE_ZONE_FOR_TESTS}" \
+  env -u RUN_GRPC_SYSTEM_TESTS -u RCU_NO_CACHE_BUCKET "${RAPID_CACHE_TESTS_ENV[@]}" \
     pytest -vv -s --log-format='%(asctime)s %(levelname)s %(message)s' --log-date-format='%H:%M:%S' --log-cli-level=WARNING tests/system/test_rapid_cache.py || RAPID_CACHE_TESTS_EXIT_CODE=$?
 fi
 
