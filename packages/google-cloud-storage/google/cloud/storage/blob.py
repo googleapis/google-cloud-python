@@ -5260,8 +5260,9 @@ def _format_request_url(url):
                 ``str()``.
 
     :rtype: str or None
-    :returns: The URL without userinfo, query, or fragment components, or
-              ``None`` if ``url`` is ``None``.
+    :returns: The URL without userinfo, query, or fragment components,
+              ``"<invalid URL>"`` if the URL cannot be parsed, or ``None``
+              if ``url`` is ``None``.
     """
     if url is None:
         return None
@@ -5269,7 +5270,10 @@ def _format_request_url(url):
         url = url.decode("utf-8", errors="replace")
     elif not isinstance(url, str):
         url = str(url)
-    scheme, netloc, path, _, _ = urlsplit(url)
+    try:
+        scheme, netloc, path, _, _ = urlsplit(url)
+    except ValueError:
+        return "<invalid URL>"
     netloc = netloc.rpartition("@")[2]
     return urlunsplit((scheme, netloc, path, "", ""))
 

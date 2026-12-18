@@ -6996,6 +6996,21 @@ class Test__raise_from_invalid_response(unittest.TestCase):
         self.assertEqual(exc_info.exception.message, expected)
         self.assertEqual(exc_info.exception.errors, [])
 
+    def test_invalid_request_url(self):
+        import requests
+        from google.api_core import exceptions
+
+        response = requests.Response()
+        response.request = requests.Request("GET", "http://example.com").prepare()
+        response.request.url = "http://[::1/b/o"
+        response.status_code = http.client.BAD_REQUEST
+        error = InvalidResponse(response, "Failure")
+
+        with self.assertRaises(exceptions.BadRequest) as exc_info:
+            self._call_fut(error)
+
+        self.assertEqual(exc_info.exception.message, "GET <invalid URL>: Failure")
+
     def test_formats_request_url(self):
         cases = [
             (
@@ -7053,6 +7068,7 @@ class Test__format_request_url:
                 "https://example.com:8443/b/bucket/o",
                 id="urllib3_url",
             ),
+            pytest.param("http://[::1/b/o", "<invalid URL>", id="invalid"),
         ],
     )
     def test_formats_url_types(self, url, expected):
