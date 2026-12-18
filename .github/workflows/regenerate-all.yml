@@ -82,8 +82,14 @@ jobs:
                 echo "Skipping $pkg (not in librarian.yaml)..."
                 continue
               fi
-              echo "Regenerating $pkg..."
-              librarian generate "$pkg"
+              target="$pkg"
+              case "$pkg_path" in
+                preview-packages/*|./preview-packages/*)
+                  target="${pkg}-preview"
+                  ;;
+              esac
+              echo "Regenerating $target..."
+              librarian generate "$target"
             done
           else
             echo "No package changes detected; skipping generation."
