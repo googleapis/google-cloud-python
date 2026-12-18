@@ -238,7 +238,16 @@ def _generate_pattern_for_template(tmpl):
         str: A regular expression pattern that can be used to validate an
             expanded path template.
     """
-    return _VARIABLE_RE.sub(_replace_variable_with_pattern, tmpl)
+    parts = []
+    last = 0
+    for match in _VARIABLE_RE.finditer(tmpl):
+        if match.start() > last:
+            parts.append(re.escape(tmpl[last : match.start()]))
+        parts.append(_replace_variable_with_pattern(match))
+        last = match.end()
+    if last < len(tmpl):
+        parts.append(re.escape(tmpl[last:]))
+    return "".join(parts)
 
 
 def get_field(request, field, encode=False):
