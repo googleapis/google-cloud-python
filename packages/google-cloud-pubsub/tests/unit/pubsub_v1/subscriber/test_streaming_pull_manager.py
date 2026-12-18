@@ -3071,3 +3071,116 @@ def test_opentelemetry_wrap_callback_error(span_exporter):
 
     spans = span_exporter.get_finished_spans()
     assert len(spans) == 0
+
+
+@pytest.mark.parametrize("await_callbacks", [True, False])
+def test_shutdown_continues_after_invalid_pending_message(await_callbacks, caplog):
+    manager, consumer, dispatcher_, leaser_, heartbeater_, scheduler_ = (
+        make_running_manager(await_callbacks_on_shutdown=await_callbacks)
+    )
+
+    valid_message = mock.Mock(spec=Message)
+
+    scheduler_.shutdown.return_value = [
+        (mock.sentinel.raw_message,),
+        valid_message,
+    ]
+
+    close_callback = mock.Mock()
+    manager.add_close_callback(close_callback)
+
+    manager._shutdown()
+    manager._shutdown()
+
+    valid_message.nack.assert_called_once()
+
+    scheduler_.shutdown.assert_called_once_with(await_msg_callbacks=await_callbacks)
+
+    consumer.stop.assert_called_once()
+    leaser_.stop.assert_called_once()
+    dispatcher_.stop.assert_called_once()
+    heartbeater_.stop.assert_called_once()
+
+    assert manager._closed is True
+    assert manager._scheduler is None
+    assert manager._dispatcher is None
+    assert manager._leaser is None
+    assert manager._heartbeater is None
+
+    close_callback.assert_called_once()
+
+    callback_manager, callback_reason = close_callback.call_args.args
+
+    assert callback_manager is manager
+    assert isinstance(callback_reason, AttributeError)
+
+    assert "Failed to negatively acknowledge a pending message" in caplog.text
+
+
+def test_shutdown_preserves_original_reason_after_nack_failure():
+    manager, _, _, _, _, scheduler_ = make_running_manager()
+
+    original_reason = RuntimeError("Original stream failure")
+
+    failed_message = mock.Mock(spec=Message)
+    failed_message.nack.side_effect = RuntimeError("NACK failure")
+
+    valid_message = mock.Mock(spec=Message)
+
+    scheduler_.shutdown.return_value = [
+        failed_message,
+        valid_message,
+    ]
+
+    close_callback = mock.Mock()
+    manager.add_close_callback(close_callback)
+
+    manager._shutdown(reason=original_reason)
+
+    failed_message.nack.assert_called_once()
+    valid_message.nack.assert_called_once()
+
+    assert manager._closed is True
+
+    close_callback.assert_called_once_with(manager, original_reason)
+
+
+def test_concurrent_shutdown_after_invalid_pending_message():
+    import concurrent.futures
+    import threading
+
+    manager, consumer, dispatcher_, leaser_, heartbeater_, scheduler_ = (
+        make_running_manager(await_callbacks_on_shutdown=True)
+    )
+
+    valid_message = mock.Mock(spec=Message)
+
+    scheduler_.shutdown.return_value = [
+        (mock.sentinel.raw_message,),
+        valid_message,
+    ]
+
+    close_callback = mock.Mock()
+    manager.add_close_callback(close_callback)
+
+    barrier = threading.Barrier(2)
+
+    def shutdown():
+        barrier.wait(timeout=5)
+        manager._shutdown()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(shutdown) for _ in range(2)]
+
+        for future in futures:
+            future.result(timeout=5)
+
+    assert manager._closed is True
+
+    valid_message.nack.assert_called_once()
+    scheduler_.shutdown.assert_called_once()
+    consumer.stop.assert_called_once()
+    leaser_.stop.assert_called_once()
+    dispatcher_.stop.assert_called_once()
+    heartbeater_.stop.assert_called_once()
+    close_callback.assert_called_once()
