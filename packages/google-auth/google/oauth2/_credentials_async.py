@@ -33,6 +33,7 @@ Authorization Code grant flow.
 
 from google.auth import _credentials_async as credentials
 from google.auth import _helpers, exceptions
+from google.auth import credentials as auth_credentials
 from google.oauth2 import _reauth_async as reauth
 from google.oauth2 import credentials as oauth2_credentials
 
@@ -48,6 +49,17 @@ class Credentials(oauth2_credentials.Credentials):
 
     @_helpers.copy_docstring(credentials.Credentials)
     async def refresh(self, request):
+        if self.universe_domain != auth_credentials.DEFAULT_UNIVERSE_DOMAIN:
+            raise exceptions.RefreshError(
+                "User credential refresh is only supported in the default "
+                "googleapis.com universe domain, but the current universe "
+                "domain is {}. If you created the credential with an access "
+                "token, it's likely that the provided token is expired now, "
+                "please update your code with a valid token.".format(
+                    self.universe_domain
+                )
+            )
+
         if (
             self._refresh_token is None
             or self._token_uri is None

@@ -21,7 +21,6 @@ Compute Engine using the Compute Engine metadata server.
 
 import datetime
 import logging
-import urllib.parse
 from typing import TYPE_CHECKING, Optional
 
 from google.auth import (
@@ -314,41 +313,15 @@ _DEFAULT_TOKEN_URI = "https://www.googleapis.com/oauth2/v4/token"
 
 def _validate_non_default_token_uri(token_uri, universe_domain):
     """Raises RefreshError if ``token_uri`` is invalid or targets googleapis.com."""
-    error_msg = (
-        "Cannot use invalid or default-universe token URI for non-default "
-        f"universe domain ({universe_domain}). Set "
-        "use_metadata_identity_endpoint=True or configure a "
-        "universe-specific token_uri."
-    )
-    if (
-        not isinstance(token_uri, str)
-        or "#" in token_uri
-        or "\\" in token_uri
-        or not token_uri.isprintable()
-        or any(ch.isspace() for ch in token_uri)
+    if not _helpers.is_valid_https_url_for_universe(
+        token_uri, universe_domain, require_universe_match=False
     ):
-        raise exceptions.RefreshError(error_msg)
-    try:
-        parsed = urllib.parse.urlsplit(token_uri)
-        # urlsplit() validates the port lazily when .port is accessed.
-        _ = parsed.port
-    except ValueError as exc:
-        raise exceptions.RefreshError(error_msg) from exc
-    hostname = (parsed.hostname or "").removesuffix(".")
-    if (
-        parsed.scheme != "https"
-        or not token_uri[len(parsed.scheme) :].startswith("://")
-        or not hostname
-        or hostname.startswith(".")
-        or hostname.endswith(".")
-        or ".." in hostname
-        or not hostname.isascii()
-        or "%" in hostname
-        or "@" in parsed.netloc
-        or hostname == credentials.DEFAULT_UNIVERSE_DOMAIN
-        or hostname.endswith("." + credentials.DEFAULT_UNIVERSE_DOMAIN)
-    ):
-        raise exceptions.RefreshError(error_msg)
+        raise exceptions.RefreshError(
+            "Cannot use invalid or default-universe token URI for non-default "
+            f"universe domain ({universe_domain}). Set "
+            "use_metadata_identity_endpoint=True or configure a "
+            "universe-specific token_uri."
+        )
 
 
 class IDTokenCredentials(
