@@ -170,3 +170,26 @@ def test_routing_parameter_multi_segment_raises():
     )
     with pytest.raises(ValueError):
         param.key
+
+
+@pytest.mark.parametrize(
+    "path_template, expected_pattern",
+    [
+        ("v1.0/{id=*}", r"^v1\.0/(?P<id>[^/]+)$"),
+        ("{id=v1.0/*}", r"^(?P<id>v1\.0/[^/]+)$"),
+        ("projects/{id=*}", r"^projects/(?P<id>[^/]+)$"),
+    ],
+)
+def test_routing_parameter_to_regex_escapes_literals(path_template, expected_pattern):
+    param = wrappers.RoutingParameter("name", path_template)
+    assert param.to_regex().pattern == expected_pattern
+
+
+def test_routing_parameter_literal_dot_is_not_a_wildcard():
+    regex = wrappers.RoutingParameter("name", "v1.0/{id=*}").to_regex()
+    assert regex.match("v1.0/item").groupdict() == {"id": "item"}
+    assert regex.match("v1X0/item") is None
+
+    regex = wrappers.RoutingParameter("name", "{id=v1.0/*}").to_regex()
+    assert regex.match("v1.0/item").groupdict() == {"id": "v1.0/item"}
+    assert regex.match("v1X0/item") is None
