@@ -416,15 +416,20 @@ def download_many(
         )
 
     results = []
+    first_failed_future = None
     for future in futures:
-        # If raise_exception is False, don't call future.result()
-        if not raise_exception:
-            exp = future.exception()
-            if exp:
-                results.append(exp)
-                continue
-        # Get the real result. If there was an exception, this will raise it.
-        results.append(future.result())
+        exp = future.exception()
+        if exp:
+            if raise_exception and first_failed_future is None:
+                first_failed_future = future
+            results.append(exp)
+            continue
+        result = future.result()
+        if isinstance(result, _SkippedInvalidPath):
+            warnings.warn(result.message)
+        results.append(result)
+    if first_failed_future is not None:
+        first_failed_future.result()
     return results
 
 
@@ -891,7 +896,6 @@ def download_many_to_path(
 
     for meta_index, result in zip(indices_to_process, many_results):
         if isinstance(result, _SkippedInvalidPath):
-            warnings.warn(result.message)
             results[meta_index] = UserWarning(result.message)
         elif isinstance(result, _SkippedFileExists):
             results[meta_index] = UserWarning(result.message)

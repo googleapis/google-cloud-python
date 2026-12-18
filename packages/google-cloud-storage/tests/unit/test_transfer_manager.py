@@ -2183,3 +2183,206 @@ def test_download_many_to_path_regular_file_dir_collision_error_types(tmp_path):
     )
     assert len(results) == 1
     assert isinstance(results[0], NotADirectoryError)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod 0300/0100 test")
+@pytest.mark.parametrize("simulate_no_o_path", [False, True])
+@pytest.mark.parametrize("create_directories", [True, False])
+def test_download_many_to_path_non_readable_search_only_dirs(
+    tmp_path, monkeypatch, simulate_no_o_path, create_directories
+):
+    from google.cloud.storage import _path_containment as pc
+
+    if hasattr(os, "geteuid") and os.geteuid() == 0:  # pragma: NO COVER
+        pytest.skip("root bypasses chmod 0300/0100")
+
+    if simulate_no_o_path:
+        monkeypatch.setattr(pc, "_HAS_O_PATH", False)
+        o_path_bit = getattr(os, "O_PATH", 0)
+        monkeypatch.setattr(pc, "_DIR_FLAGS", pc._DIR_FLAGS & ~o_path_bit)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"SEARCH-ONLY-OK"))
+
+    # 1. Root with mode 0300 (-wx------).
+    root_0300 = tmp_path / "root_0300"
+    root_0300.mkdir()
+    os.chmod(str(root_0300), 0o300)
+    try:
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["file.txt"],
+            destination_directory=str(root_0300),
+            create_directories=create_directories,
+            raise_exception=False,
+            worker_type=transfer_manager.THREAD,
+        )
+        assert results == [None]
+        assert (root_0300 / "file.txt").read_bytes() == b"SEARCH-ONLY-OK"
+    finally:
+        os.chmod(str(root_0300), 0o700)
+
+    # 2. Intermediate dir with mode 0100 (--x------) and existing writable leaf (0700).
+    root_0100 = tmp_path / "root_0100"
+    mid = root_0100 / "mid"
+    leaf = mid / "leaf"
+    leaf.mkdir(parents=True)
+    os.chmod(str(mid), 0o100)
+    try:
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["mid/leaf/nested.txt"],
+            destination_directory=str(root_0100),
+            create_directories=create_directories,
+            raise_exception=False,
+            worker_type=transfer_manager.THREAD,
+        )
+        assert results == [None]
+        assert (leaf / "nested.txt").read_bytes() == b"SEARCH-ONLY-OK"
+    finally:
+        os.chmod(str(mid), 0o700)
+
+
+@pytest.mark.parametrize(
+    "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
+)
+def test_download_many_to_path_toctou_warns_when_sibling_raises(tmp_path, worker_type):
+    """Case C14 (go/py-sdk-tt-cases): worker skip still warns when a sibling raises."""
+    import shutil
+    import warnings
+
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    victim = outside / "evil.txt"
+    victim.write_bytes(b"ORIGINAL")
+    sub = dest / "sub"
+
+    real_download_many = transfer_manager.download_many
+
+    def swap_before_workers(blob_file_pairs, *args, **kwargs):
+        if sub.exists():
+            shutil.rmtree(sub)
+        _create_dir_link(outside, sub)
+        return real_download_many(blob_file_pairs, *args, **kwargs)
+
+    def _make_blob(name):
+        if name == "missing.txt":
+            return _PickleableDownloadBlob(
+                b"", error=exceptions.NotFound("missing blob")
+            )
+        return _PickleableDownloadBlob(b"OVERWRITTEN")
+
+    bucket = _StubBucket(_make_blob)
+
+    try:
+        with (
+            mock.patch.object(
+                transfer_manager, "download_many", side_effect=swap_before_workers
+            ),
+            warnings.catch_warnings(record=True) as w,
+            pytest.raises(exceptions.NotFound),
+        ):
+            warnings.simplefilter("always")
+            transfer_manager.download_many_to_path(
+                bucket,
+                ["sub/evil.txt", "missing.txt"],
+                destination_directory=str(dest),
+                create_directories=True,
+                raise_exception=True,
+                worker_type=worker_type,
+            )
+
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        assert victim.read_bytes() == b"ORIGINAL"
+    finally:
+        _remove_link(sub)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFOs only")
+@pytest.mark.parametrize(
+    "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
+)
+@pytest.mark.parametrize("raise_exception", [False, True])
+def test_download_many_to_path_fifo_skipped_with_warning(
+    tmp_path, worker_type, raise_exception
+):
+    """Case C09 (go/py-sdk-tt-cases): FIFO at leaf does not block and emits parent UserWarning."""
+    import threading
+    import warnings
+
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    fifo = dest / "pipe.txt"
+    os.mkfifo(str(fifo))
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"PAYLOAD"))
+    outcome = {}
+
+    def _run():
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            outcome["results"] = transfer_manager.download_many_to_path(
+                bucket,
+                ["pipe.txt", "good.txt"],
+                destination_directory=str(dest),
+                raise_exception=raise_exception,
+                worker_type=worker_type,
+            )
+            outcome["warnings"] = w
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout=10.0)
+    if t.is_alive():  # pragma: NO COVER
+        pytest.fail("download_many_to_path blocked on FIFO")
+
+    results = outcome["results"]
+    w = outcome["warnings"]
+    assert len(results) == 2
+    assert isinstance(results[0], UserWarning)
+    assert "will **NOT** be downloaded" in str(results[0])
+    assert results[1] is None
+    assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+    assert (dest / "good.txt").read_bytes() == b"PAYLOAD"
+
+
+def test_download_many_to_path_symlinked_destination_directory_and_ancestor(tmp_path):
+    """Case C16 (go/py-sdk-tt-cases): links at or above destination_directory succeed."""
+    real_parent = tmp_path / "real_parent"
+    real_dest = real_parent / "dest"
+    real_dest.mkdir(parents=True)
+
+    link_dest = tmp_path / "link_dest"
+    link_parent = tmp_path / "link_parent"
+    _create_dir_link(real_dest, link_dest)
+    _create_dir_link(real_parent, link_parent)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"SYMLINK-ROOT-OK"))
+    try:
+        # 1. destination_directory itself is a directory symlink/junction.
+        res1 = transfer_manager.download_many_to_path(
+            bucket,
+            ["sub/a.txt"],
+            destination_directory=str(link_dest),
+            create_directories=True,
+            raise_exception=True,
+            worker_type=transfer_manager.THREAD,
+        )
+        assert res1 == [None]
+        assert (real_dest / "sub" / "a.txt").read_bytes() == b"SYMLINK-ROOT-OK"
+
+        # 2. destination_directory sits beneath a symlinked/junctioned ancestor.
+        res2 = transfer_manager.download_many_to_path(
+            bucket,
+            ["sub/b.txt"],
+            destination_directory=str(link_parent / "dest"),
+            create_directories=True,
+            raise_exception=True,
+            worker_type=transfer_manager.THREAD,
+        )
+        assert res2 == [None]
+        assert (real_dest / "sub" / "b.txt").read_bytes() == b"SYMLINK-ROOT-OK"
+    finally:
+        _remove_link(link_dest)
+        _remove_link(link_parent)

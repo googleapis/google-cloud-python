@@ -399,13 +399,27 @@ def test_root_ancestor_dir_link_detected_even_without_root_id(
 @pytest.mark.parametrize("exclusive", [False, True])
 def test_open_rejects_fifo_without_blocking(tmp_path, containment_mode, exclusive):
     """Case C09 (go/py-sdk-tt-cases)."""
+    import threading
+
     root = tmp_path / "dest"
     root.mkdir()
     fifo = root / "pipe"
     os.mkfifo(str(fifo))
 
-    with pytest.raises(InvalidPathError):
-        pc.open_for_write_within(str(root), str(fifo), exclusive=exclusive)
+    outcome = {}
+
+    def _run():
+        try:
+            pc.open_for_write_within(str(root), str(fifo), exclusive=exclusive)
+        except BaseException as err:
+            outcome["error"] = err
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    worker.join(timeout=5.0)
+    if worker.is_alive():  # pragma: NO COVER
+        pytest.fail("open_for_write_within blocked indefinitely on FIFO")
+    assert isinstance(outcome.get("error"), InvalidPathError)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX chmod 0555 test")
@@ -870,7 +884,10 @@ def test_fallback_root_and_walk_edge_cases(tmp_path, monkeypatch):
                 )
             return real_lstat(path)
 
-        with mock.patch.object(os, "lstat", side_effect=reparse_parent_lstat):
+        with (
+            mock.patch.object(os, "lstat", side_effect=reparse_parent_lstat),
+            mock.patch.object(os.path, "ismount", return_value=False),
+        ):
             with pytest.raises(InvalidPathError):
                 pc._verify_fallback_root(str(root))
 
@@ -1046,3 +1063,143 @@ def test_makedirs_within_regular_file_error_types(tmp_path, containment_mode):
     # 5. Earlier intermediate component is a regular file -> NotADirectoryError.
     with pytest.raises(NotADirectoryError):
         pc.makedirs_within(str(root), str(blocker / "2026"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod 0300/0100 test")
+@pytest.mark.parametrize("simulate_no_o_path", [False, True])
+def test_non_readable_search_only_dirs(tmp_path, monkeypatch, simulate_no_o_path):
+    if hasattr(os, "geteuid") and os.geteuid() == 0:  # pragma: NO COVER
+        pytest.skip("root bypasses chmod 0300/0100")
+
+    if simulate_no_o_path:
+        monkeypatch.setattr(pc, "_HAS_O_PATH", False)
+        o_path_bit = getattr(os, "O_PATH", 0)
+        monkeypatch.setattr(pc, "_DIR_FLAGS", pc._DIR_FLAGS & ~o_path_bit)
+
+    # 1. Root with mode 0300 (-wx------): makedirs_within & open_for_write_within work.
+    root_0300 = tmp_path / "root_0300"
+    root_0300.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    os.chmod(str(root_0300), 0o300)
+    try:
+        root_id = pc.get_root_identity(str(root_0300))
+        pc.makedirs_within(str(root_0300), str(root_0300), expected_root_id=root_id)
+        pc.makedirs_within(
+            str(root_0300), str(root_0300 / "sub"), expected_root_id=root_id
+        )
+        target = root_0300 / "sub" / "file.txt"
+        with pc.open_for_write_within(
+            str(root_0300), str(target), expected_root_id=root_id
+        ) as cf:
+            cf.file.write(b"ok-0300")
+        assert target.read_bytes() == b"ok-0300"
+
+        # Symlink inside 0300 root is still rejected.
+        evil_link = root_0300 / "evil_sub"
+        os.symlink(str(outside), str(evil_link))
+        with pytest.raises(InvalidPathError):
+            pc.open_for_write_within(
+                str(root_0300),
+                str(evil_link / "escaped.txt"),
+                expected_root_id=root_id,
+            )
+        assert not (outside / "escaped.txt").exists()
+    finally:
+        os.chmod(str(root_0300), 0o700)
+
+    # 2. Intermediate dir with mode 0100 (--x------) + existing writable leaf (0700).
+    root_0100 = tmp_path / "root_0100"
+    mid = root_0100 / "mid"
+    leaf_dir = mid / "leaf"
+    leaf_dir.mkdir(parents=True)
+    os.chmod(str(mid), 0o100)
+    try:
+        root_id = pc.get_root_identity(str(root_0100))
+        pc.makedirs_within(str(root_0100), str(leaf_dir), expected_root_id=root_id)
+        target = leaf_dir / "nested.txt"
+        with pc.open_for_write_within(
+            str(root_0100), str(target), expected_root_id=root_id
+        ) as cf:
+            cf.file.write(b"ok-0100")
+        assert target.read_bytes() == b"ok-0100"
+    finally:
+        os.chmod(str(mid), 0o700)
+
+    # 3. Genuine PermissionError (0555 root) still propagates in both modes.
+    ro_root = tmp_path / "ro_root"
+    ro_root.mkdir()
+    os.chmod(str(ro_root), 0o555)
+    try:
+        with pytest.raises(PermissionError):
+            pc.makedirs_within(str(ro_root), str(ro_root / "new_sub"))
+        with pytest.raises(PermissionError):
+            pc.open_for_write_within(str(ro_root), str(ro_root / "denied.txt"))
+    finally:
+        os.chmod(str(ro_root), 0o755)
+
+
+def test_windows_volume_mount_point_at_or_above_root_allowed_while_junction_rejected(
+    tmp_path, monkeypatch
+):
+    """Cases C11, C16 (go/py-sdk-tt-cases): allow Windows volume mounts at/above root, reject junctions."""
+    mount_dir = tmp_path / "mnt_vol"
+    root = mount_dir / "dest"
+    root.mkdir(parents=True)
+    sub = root / "sub_mount"
+    sub.mkdir()
+
+    real_lstat = os.lstat
+
+    def _stat_with_mount_tag(path, *args, **kwargs):
+        st = real_lstat(path, *args, **kwargs)
+        p = os.path.abspath(str(path))
+        if p in (
+            os.path.abspath(str(mount_dir)),
+            os.path.abspath(str(sub)),
+        ):
+            return types.SimpleNamespace(
+                st_mode=st.st_mode,
+                st_dev=st.st_dev,
+                st_ino=st.st_ino,
+                st_reparse_tag=0xA0000003,  # IO_REPARSE_TAG_MOUNT_POINT
+            )
+        return st
+
+    monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+    monkeypatch.setattr(pc, "Path", type(tmp_path))
+    monkeypatch.setattr(pc.os, "name", "nt")
+    monkeypatch.setattr(pc.os, "lstat", _stat_with_mount_tag)
+
+    # 1. Ancestor folder is a real Windows mounted volume (ismount == True) -> ALLOWED.
+    monkeypatch.setattr(
+        pc.os.path,
+        "ismount",
+        lambda p: os.path.abspath(str(p)) == os.path.abspath(str(mount_dir)),
+    )
+    root_id = pc.get_root_identity(str(root))
+    assert root_id is not None
+    pc.makedirs_within(str(root), str(root / "ok_dir"), expected_root_id=root_id)
+    target = root / "ok_dir" / "file.txt"
+    with pc.open_for_write_within(
+        str(root), str(target), expected_root_id=root_id
+    ) as cf:
+        cf.file.write(b"mounted-vol-ok")
+    assert target.read_bytes() == b"mounted-vol-ok"
+
+    # 2. Root itself is a real Windows mounted volume (ismount == True) -> ALLOWED.
+    assert pc.get_root_identity(str(mount_dir)) is not None
+    pc.makedirs_within(str(mount_dir), str(mount_dir))
+
+    # 3. Subdirectory BENEATH root with 0xA0000003 is ALWAYS REJECTED (even if ismount == True).
+    monkeypatch.setattr(pc.os.path, "ismount", lambda p: True)
+    with pytest.raises(InvalidPathError):
+        pc.open_for_write_within(str(root), str(sub / "escaped.txt"))
+
+    # 4. Ancestor folder with 0xA0000003 and ismount == False (directory junction) -> REJECTED.
+    monkeypatch.setattr(pc.os.path, "ismount", lambda p: False)
+    assert pc.get_root_identity(str(mount_dir)) is None
+    with pytest.raises(InvalidPathError):
+        pc.open_for_write_within(str(root), str(root / "blocked.txt"))
+    with pytest.raises(InvalidPathError):
+        pc.open_for_write_within(str(mount_dir), str(mount_dir / "blocked.txt"))

@@ -44,8 +44,11 @@ SAFE_OPEN_SUPPORTED = (
     and fcntl is not None
 )
 
+_HAS_O_PATH = hasattr(os, "O_PATH")
+
 _DIR_FLAGS = (
     os.O_RDONLY
+    | getattr(os, "O_PATH", 0)
     | getattr(os, "O_DIRECTORY", 0)
     | getattr(os, "O_NOFOLLOW", 0)
     | getattr(os, "O_NONBLOCK", 0)
@@ -145,13 +148,21 @@ def _is_non_regular_at(name, dir_fd):
         return False
 
 
+def _is_windows_volume_mount(path_str):
+    """Return True if ``path_str`` is a Windows mounted volume (not a junction)."""
+    return os.name == "nt" and os.path.ismount(path_str)
+
+
 def get_root_identity(root):
     """Return ``(st_dev, st_ino)`` for an existing directory root, or ``None``."""
+    root_str = str(root)
     try:
-        st = os.lstat(root)
+        st = os.lstat(root_str)
     except OSError:
         return None
-    if _is_unsafe_reparse_point(st) or not stat.S_ISDIR(st.st_mode):
+    is_mount = _is_windows_volume_mount(root_str)
+    is_bad_link = _is_unsafe_reparse_point(st) and not is_mount
+    if is_bad_link or not stat.S_ISDIR(st.st_mode):
         return None
     if st.st_ino == 0:
         return None
@@ -249,7 +260,7 @@ def _verify_fallback_root(root, expected_root_id=None):
     """Verify ``root`` in Windows/fallback mode and return its resolved ``Path``."""
     root_str = str(root)
     lst = os.lstat(root_str)
-    if _is_unsafe_reparse_point(lst):
+    if _is_unsafe_reparse_point(lst) and not _is_windows_volume_mount(root_str):
         raise InvalidPathError(
             f"Destination root {root_str!r} is a symbolic link or reparse point."
         )
@@ -263,9 +274,10 @@ def _verify_fallback_root(root, expected_root_id=None):
                 break
             anc_st = os.lstat(ancestor)
             if _is_unsafe_reparse_point(anc_st):
-                raise InvalidPathError(
-                    f"Destination root {root_str!r} contains a symbolic link or reparse point."
-                )
+                if not os.path.ismount(str(ancestor)):
+                    raise InvalidPathError(
+                        f"Destination root {root_str!r} contains a symbolic link or reparse point."
+                    )
     elif os.path.realpath(root_str) != abs_root:
         raise InvalidPathError(
             f"Destination root {root_str!r} contains a symbolic link."
@@ -435,41 +447,52 @@ class ContainedFile:
         return False
 
 
-def makedirs_within(root, directory, *, expected_root_id=None):
-    """Create ``directory`` beneath ``root`` without following symlinks/junctions."""
-    parts = _relative_parts(root, directory)
-    if SAFE_OPEN_SUPPORTED:
-        if not parts:
-            try:
-                root_fd = _open_root_posix(root, expected_root_id=expected_root_id)
-            except NotADirectoryError as err:
-                # Done to keep the return error type the same as
-                # os.makedirs(..., exist_ok=True) and not introduce a breaking change.
-                raise FileExistsError(
-                    errno.EEXIST, os.strerror(errno.EEXIST), str(directory)
-                ) from err
-            os.close(root_fd)
-            return
-
-        root_fd = _open_root_posix(root, expected_root_id=expected_root_id)
-        parent_fd = _walk_posix(root_fd, parts[:-1], create=True)
+def _makedirs_posix(root, directory, parts, *, expected_root_id=None):
+    if not parts:
         try:
-            final_fd = _walk_posix(parent_fd, parts[-1:], create=True)
+            root_fd = _open_root_posix(root, expected_root_id=expected_root_id)
         except NotADirectoryError as err:
             # Done to keep the return error type the same as
             # os.makedirs(..., exist_ok=True) and not introduce a breaking change.
             raise FileExistsError(
                 errno.EEXIST, os.strerror(errno.EEXIST), str(directory)
             ) from err
-        os.close(final_fd)
-    else:
-        _walk_fallback(
-            root,
-            parts,
-            create=True,
-            expected_root_id=expected_root_id,
-            file_exists_on_final=True,
-        )
+        os.close(root_fd)
+        return
+
+    root_fd = _open_root_posix(root, expected_root_id=expected_root_id)
+    parent_fd = _walk_posix(root_fd, parts[:-1], create=True)
+    try:
+        final_fd = _walk_posix(parent_fd, parts[-1:], create=True)
+    except NotADirectoryError as err:
+        # Done to keep the return error type the same as
+        # os.makedirs(..., exist_ok=True) and not introduce a breaking change.
+        raise FileExistsError(
+            errno.EEXIST, os.strerror(errno.EEXIST), str(directory)
+        ) from err
+    os.close(final_fd)
+
+
+def makedirs_within(root, directory, *, expected_root_id=None):
+    """Create ``directory`` beneath ``root`` without following symlinks/junctions."""
+    parts = _relative_parts(root, directory)
+    if SAFE_OPEN_SUPPORTED:
+        try:
+            _makedirs_posix(root, directory, parts, expected_root_id=expected_root_id)
+            return
+        except PermissionError:
+            # On POSIX platforms without O_PATH (e.g., macOS), opening a
+            # search-only (0100/0300) directory with O_RDONLY raises EACCES.
+            # Fall back to lstat/realpath containment, which only needs +x.
+            if _HAS_O_PATH:
+                raise
+    _walk_fallback(
+        root,
+        parts,
+        create=True,
+        expected_root_id=expected_root_id,
+        file_exists_on_final=True,
+    )
 
 
 def _open_for_write_posix(
@@ -659,13 +682,20 @@ def open_for_write_within(
 ):
     """Open ``target_path`` for binary writing safely contained within ``root``."""
     if SAFE_OPEN_SUPPORTED:
-        return _open_for_write_posix(
-            root,
-            target_path,
-            exclusive=exclusive,
-            create_directories=create_directories,
-            expected_root_id=expected_root_id,
-        )
+        try:
+            return _open_for_write_posix(
+                root,
+                target_path,
+                exclusive=exclusive,
+                create_directories=create_directories,
+                expected_root_id=expected_root_id,
+            )
+        except PermissionError:
+            # On POSIX platforms without O_PATH (e.g., macOS), opening a
+            # search-only (0100/0300) directory with O_RDONLY raises EACCES.
+            # Fall back to lstat/realpath + verify-before-truncate.
+            if _HAS_O_PATH:
+                raise
     return _open_for_write_fallback(
         root,
         target_path,

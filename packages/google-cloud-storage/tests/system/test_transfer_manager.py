@@ -1266,3 +1266,253 @@ def test_download_many_to_path_regular_file_dir_collision_error_types(
         assert isinstance(results[0], NotADirectoryError)
         with open(blocker, "rb") as f:
             assert f.read() == b"NOT-A-DIR"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod 0300/0100 test")
+@pytest.mark.parametrize("simulate_no_o_path", [False, True])
+def test_download_many_to_path_non_readable_search_only_dirs(
+    shared_bucket, file_data, blobs_to_delete, simulate_no_o_path
+):
+    from unittest import mock
+
+    from google.cloud.storage import _path_containment as pc
+
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root bypasses chmod 0300/0100")
+
+    blob_names = ["file.txt", "mid/leaf/nested.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    o_path_bit = getattr(os, "O_PATH", 0)
+    has_o_path = False if simulate_no_o_path else pc._HAS_O_PATH
+    dir_flags = pc._DIR_FLAGS & ~o_path_bit if simulate_no_o_path else pc._DIR_FLAGS
+
+    with (
+        mock.patch.object(pc, "_HAS_O_PATH", has_o_path),
+        mock.patch.object(pc, "_DIR_FLAGS", dir_flags),
+        tempfile.TemporaryDirectory() as root_tmp,
+    ):
+        # 1. Root with mode 0300 (-wx------).
+        root_0300 = os.path.join(root_tmp, "root_0300")
+        os.makedirs(root_0300)
+        os.chmod(root_0300, 0o300)
+        try:
+            for create_dirs in (True, False):
+                results = transfer_manager.download_many_to_path(
+                    shared_bucket,
+                    ["file.txt"],
+                    destination_directory=root_0300,
+                    blob_name_prefix=prefix,
+                    create_directories=create_dirs,
+                    raise_exception=False,
+                    worker_type=transfer_manager.THREAD,
+                    deadline=DEADLINE,
+                )
+                assert results == [None]
+                with open(os.path.join(root_0300, "file.txt"), "rb") as f:
+                    assert f.read() == expected_bytes
+        finally:
+            os.chmod(root_0300, 0o700)
+
+        # 2. Intermediate dir with mode 0100 (--x------) and writable leaf (0700).
+        root_0100 = os.path.join(root_tmp, "root_0100")
+        mid = os.path.join(root_0100, "mid")
+        leaf = os.path.join(mid, "leaf")
+        os.makedirs(leaf)
+        os.chmod(mid, 0o100)
+        try:
+            for create_dirs in (True, False):
+                results = transfer_manager.download_many_to_path(
+                    shared_bucket,
+                    ["mid/leaf/nested.txt"],
+                    destination_directory=root_0100,
+                    blob_name_prefix=prefix,
+                    create_directories=create_dirs,
+                    raise_exception=False,
+                    worker_type=transfer_manager.THREAD,
+                    deadline=DEADLINE,
+                )
+                assert results == [None]
+                with open(os.path.join(leaf, "nested.txt"), "rb") as f:
+                    assert f.read() == expected_bytes
+        finally:
+            os.chmod(mid, 0o700)
+
+
+@pytest.mark.parametrize(
+    "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
+)
+def test_download_many_to_path_toctou_warns_even_when_sibling_raises(
+    shared_bucket, file_data, blobs_to_delete, worker_type
+):
+    """Case C14 (go/py-sdk-tt-cases): worker symlink skip warns even when a sibling raises."""
+    import shutil
+    import warnings
+    from unittest import mock
+
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, ["sub/evil.txt"]
+    )
+    blob_names = ["sub/evil.txt", "missing.txt"]
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        dest = os.path.join(root_tmp, "dest")
+        outside = os.path.join(root_tmp, "outside")
+        os.makedirs(dest)
+        os.makedirs(outside)
+        victim = os.path.join(outside, "evil.txt")
+        with open(victim, "wb") as f:
+            f.write(b"ORIGINAL-OUTSIDE")
+
+        sub = os.path.join(dest, "sub")
+        real_download_many = transfer_manager.download_many
+
+        def swap_subdir_before_workers(blob_file_pairs, *args, **kwargs):
+            if os.path.isdir(sub):
+                shutil.rmtree(sub)
+            _create_dir_link(outside, sub)
+            return real_download_many(blob_file_pairs, *args, **kwargs)
+
+        try:
+            with (
+                mock.patch.object(
+                    transfer_manager,
+                    "download_many",
+                    side_effect=swap_subdir_before_workers,
+                ),
+                warnings.catch_warnings(record=True) as w,
+                pytest.raises(exceptions.NotFound),
+            ):
+                warnings.simplefilter("always")
+                transfer_manager.download_many_to_path(
+                    shared_bucket,
+                    blob_names,
+                    destination_directory=dest,
+                    blob_name_prefix=prefix,
+                    create_directories=True,
+                    raise_exception=True,
+                    worker_type=worker_type,
+                    deadline=DEADLINE,
+                )
+
+            assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+            with open(victim, "rb") as f:
+                assert f.read() == b"ORIGINAL-OUTSIDE"
+        finally:
+            _remove_dir_link(sub)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFOs only")
+@pytest.mark.parametrize(
+    "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
+)
+def test_download_many_to_path_toctou_fifo(
+    shared_bucket, file_data, blobs_to_delete, worker_type
+):
+    """Case C09 (go/py-sdk-tt-cases): FIFO at leaf does not block and emits parent UserWarning."""
+    import threading
+    import warnings
+
+    blob_names = ["pipe.txt", "good.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as dest:
+        os.mkfifo(os.path.join(dest, "pipe.txt"))
+        outcome = {}
+
+        def _run():
+            with warnings.catch_warnings(record=True) as w:
+                warnings.simplefilter("always")
+                outcome["results"] = transfer_manager.download_many_to_path(
+                    shared_bucket,
+                    blob_names,
+                    destination_directory=dest,
+                    blob_name_prefix=prefix,
+                    raise_exception=True,
+                    worker_type=worker_type,
+                    deadline=DEADLINE,
+                )
+                outcome["warnings"] = w
+
+        t = threading.Thread(target=_run, daemon=True)
+        t.start()
+        t.join(timeout=DEADLINE)
+        if t.is_alive():
+            pytest.fail("download_many_to_path blocked on FIFO")
+
+        results = outcome["results"]
+        w = outcome["warnings"]
+        assert len(results) == 2
+        assert isinstance(results[0], UserWarning)
+        assert "will **NOT** be downloaded" in str(results[0])
+        assert results[1] is None
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        with open(os.path.join(dest, "good.txt"), "rb") as f:
+            assert f.read() == expected_bytes
+
+
+def test_download_many_to_path_symlinked_destination_root_and_ancestor(
+    shared_bucket, file_data, blobs_to_delete
+):
+    """Case C16 (go/py-sdk-tt-cases): links at or above destination_directory succeed."""
+    blob_names = ["sub/a.txt", "sub/b.txt"]
+    prefix = _upload_toctou_fixtures(
+        shared_bucket, file_data, blobs_to_delete, blob_names
+    )
+
+    with open(file_data["simple"]["path"], "rb") as sf:
+        expected_bytes = sf.read()
+
+    with tempfile.TemporaryDirectory() as root_tmp:
+        real_parent = os.path.join(root_tmp, "real_parent")
+        real_dest = os.path.join(real_parent, "dest")
+        os.makedirs(real_dest)
+
+        link_dest = os.path.join(root_tmp, "link_dest")
+        link_parent = os.path.join(root_tmp, "link_parent")
+        _create_dir_link(real_dest, link_dest)
+        _create_dir_link(real_parent, link_parent)
+
+        try:
+            # 1. destination_directory itself is a directory symlink/junction.
+            res1 = transfer_manager.download_many_to_path(
+                shared_bucket,
+                ["sub/a.txt"],
+                destination_directory=link_dest,
+                blob_name_prefix=prefix,
+                create_directories=True,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+                deadline=DEADLINE,
+            )
+            assert res1 == [None]
+            with open(os.path.join(real_dest, "sub", "a.txt"), "rb") as f:
+                assert f.read() == expected_bytes
+
+            # 2. destination_directory sits beneath a symlinked/junctioned ancestor.
+            res2 = transfer_manager.download_many_to_path(
+                shared_bucket,
+                ["sub/b.txt"],
+                destination_directory=os.path.join(link_parent, "dest"),
+                blob_name_prefix=prefix,
+                create_directories=True,
+                raise_exception=True,
+                worker_type=transfer_manager.PROCESS,
+                deadline=DEADLINE,
+            )
+            assert res2 == [None]
+            with open(os.path.join(real_dest, "sub", "b.txt"), "rb") as f:
+                assert f.read() == expected_bytes
+        finally:
+            _remove_dir_link(link_dest)
+            _remove_dir_link(link_parent)
