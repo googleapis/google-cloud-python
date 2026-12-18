@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from google.api_core import exceptions
+from google.api_core.retry_async import AsyncRetry
 from google.rpc import status_pb2
 
 from google.cloud._storage_v2.types import storage as storage_type
@@ -39,6 +40,11 @@ PERSISTED_SIZE = 456
 EIGHT_MIB = 8 * 1024 * 1024
 DATA_LESS_THAN_FLUSH_INTERVAL = (
     b"test-data"  # 9 bytes, less than default flush interval
+)
+
+
+_FAST_WRITE_RETRY = AsyncRetry(
+    predicate=_is_write_retryable, initial=0.0, maximum=0.0, timeout=5.0
 )
 
 
@@ -480,7 +486,7 @@ class TestAsyncAppendableObjectWriter:
             writer.write_handle = b"h_recovered"
 
         with mock.patch.object(
-            writer, "open", side_effect=mock_open
+            writer, "_open_stream", side_effect=mock_open
         ) as mock_writer_open:
             with mock.patch(
                 "google.cloud.storage.asyncio.async_appendable_object_writer._BidiStreamRetryManager"
@@ -829,7 +835,10 @@ class TestAsyncAppendableObjectWriter:
             storage_type.BidiWriteObjectResponse(resource=resource),
         ]
 
-        writer.open = mock.AsyncMock()
+        seen_tokens = []
+        writer._open_stream = mock.AsyncMock(
+            side_effect=lambda *a, **kw: seen_tokens.append(writer._routing_token)
+        )
 
         res = await writer.finalize()
 
@@ -837,9 +846,10 @@ class TestAsyncAppendableObjectWriter:
         assert writer.persisted_size == 999
         assert mock_appendable_writer["mock_stream"].send.await_count == 2
         assert mock_appendable_writer["mock_stream"].recv.await_count == 2
-        assert writer._routing_token == "rt1"
+        assert seen_tokens == ["rt1"]
+        assert writer._routing_token is None
         assert writer.write_handle.handle == b"h1"
-        writer.open.assert_awaited_once()
+        writer._open_stream.assert_awaited_once()
         assert not writer._is_stream_open
 
     @pytest.mark.asyncio
@@ -859,14 +869,173 @@ class TestAsyncAppendableObjectWriter:
             None,
         ]
 
-        writer.open = mock.AsyncMock()
+        seen_tokens = []
+        writer._open_stream = mock.AsyncMock(
+            side_effect=lambda *a, **kw: seen_tokens.append(writer._routing_token)
+        )
         writer.persisted_size = 999
 
         res = await writer.close()
 
         assert res == 999
         assert mock_appendable_writer["mock_stream"].close.await_count == 2
-        assert writer._routing_token == "rt2"
+        assert seen_tokens == ["rt2"]
+        assert writer._routing_token is None
         assert writer.write_handle.handle == b"h2"
-        writer.open.assert_awaited_once()
+        writer._open_stream.assert_awaited_once()
         assert not writer._is_stream_open
+
+    _OPEN_METADATA = [("x-open", "1")]
+    _DROP = exceptions.ServiceUnavailable("drop")
+
+    @staticmethod
+    def _with_routing_token(token: str):
+        return [("x-open", "1"), ("x-goog-request-params", f"routing_token={token}")]
+
+    @staticmethod
+    def _redirect(token: str) -> exceptions.Aborted:
+        err = BidiWriteObjectRedirectedError(routing_token=token)
+        return exceptions.Aborted("redirect", errors=[err])
+
+    @staticmethod
+    def _open_metadata_calls(stream):
+        return [call.kwargs["metadata"] for call in stream.open.call_args_list]
+
+    @pytest.mark.asyncio
+    @mock.patch("asyncio.sleep", new_callable=AsyncMock)
+    async def test_append_reconnect_preserves_open_metadata_and_clears_routing_token(
+        self, _mock_sleep, mock_appendable_writer
+    ):
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        mock_stream_cls = mock_appendable_writer["mock_stream_cls"]
+        open_metadata = list(self._OPEN_METADATA)
+        await writer.open(metadata=open_metadata)
+        open_metadata.append(("x-mutated", "bad"))
+        mock_stream.open.side_effect = [self._DROP, None, None]
+        mock_stream.send.side_effect = [self._redirect("tok-1"), self._DROP, None]
+
+        await writer.append(b"hello", retry_policy=_FAST_WRITE_RETRY)
+
+        tok_metadata = self._with_routing_token("tok-1")
+        assert self._open_metadata_calls(mock_stream) == [
+            self._OPEN_METADATA,
+            tok_metadata,
+            tok_metadata,
+            self._OPEN_METADATA,
+        ]
+        routing_tokens = [
+            call.kwargs["routing_token"] for call in mock_stream_cls.call_args_list
+        ]
+        assert routing_tokens == [None, "tok-1", "tok-1", None]
+        assert writer._routing_token is None
+
+    @pytest.mark.asyncio
+    async def test_append_per_call_metadata_not_persisted(self, mock_appendable_writer):
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        await writer.open(metadata=self._OPEN_METADATA)
+        mock_stream.send.side_effect = [
+            self._DROP,
+            None,
+            self._DROP,
+            None,
+            self._DROP,
+            None,
+        ]
+
+        await writer.append(
+            b"aa", retry_policy=_FAST_WRITE_RETRY, metadata=[("x-call", "2")]
+        )
+        await writer.append(b"bb", retry_policy=_FAST_WRITE_RETRY, metadata=[])
+        await writer.append(b"cc", retry_policy=_FAST_WRITE_RETRY)
+
+        assert self._open_metadata_calls(mock_stream) == [
+            self._OPEN_METADATA,
+            [*self._OPEN_METADATA, ("x-call", "2")],
+            self._OPEN_METADATA,
+            self._OPEN_METADATA,
+        ]
+        assert writer._metadata == self._OPEN_METADATA
+
+    @pytest.mark.parametrize(
+        "method_name,stream_attr,final_response",
+        [
+            pytest.param("close", "close", None, id="close"),
+            pytest.param(
+                "finalize",
+                "recv",
+                storage_type.BidiWriteObjectResponse(),
+                id="finalize",
+            ),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_close_and_finalize_reconnect_preserve_open_metadata(
+        self, method_name, stream_attr, final_response, mock_appendable_writer
+    ):
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        await writer.open(metadata=self._OPEN_METADATA)
+        getattr(mock_stream, stream_attr).side_effect = [
+            self._redirect("tok-end"),
+            self._DROP,
+            final_response,
+        ]
+
+        await getattr(writer, method_name)(retry_policy=_FAST_WRITE_RETRY)
+
+        assert self._open_metadata_calls(mock_stream) == [
+            self._OPEN_METADATA,
+            self._with_routing_token("tok-end"),
+            self._OPEN_METADATA,
+        ]
+        assert writer._metadata is None
+        assert writer._routing_token is None
+
+    @pytest.mark.parametrize(
+        "method_name,stream_attr",
+        [
+            pytest.param("close", "close", id="close"),
+            pytest.param("finalize", "recv", id="finalize"),
+        ],
+    )
+    @pytest.mark.asyncio
+    @mock.patch("asyncio.sleep", side_effect=RuntimeError("sleep-abort"))
+    async def test_close_and_finalize_clear_state_on_redirect_abort(
+        self, _mock_sleep, method_name, stream_attr, mock_appendable_writer
+    ):
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        await writer.open(metadata=self._OPEN_METADATA)
+        getattr(mock_stream, stream_attr).side_effect = self._redirect("tok-end")
+
+        with pytest.raises(RuntimeError, match="sleep-abort"):
+            await getattr(writer, method_name)(retry_policy=_FAST_WRITE_RETRY)
+
+        assert writer._metadata is None
+        assert writer._routing_token is None
+
+    @pytest.mark.asyncio
+    async def test_open_error_does_not_leak_metadata_or_routing_token(
+        self, mock_appendable_writer
+    ):
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        mock_stream_cls = mock_appendable_writer["mock_stream_cls"]
+        mock_stream.open.side_effect = [
+            self._redirect("tok-fail"),
+            exceptions.PermissionDenied("denied"),
+            None,
+        ]
+
+        with pytest.raises(exceptions.PermissionDenied):
+            await writer.open(retry_policy=_FAST_WRITE_RETRY, metadata=[("x-bad", "1")])
+
+        assert writer._metadata is None
+        assert writer._routing_token is None
+
+        await writer.open(retry_policy=_FAST_WRITE_RETRY)
+
+        assert self._open_metadata_calls(mock_stream)[-1] is None
+        assert mock_stream_cls.call_args.kwargs["routing_token"] is None

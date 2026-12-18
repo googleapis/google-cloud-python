@@ -146,7 +146,8 @@ class AsyncMultiRangeDownloader:
         :param retry_policy: (Optional) The retry policy to use for the ``open`` operation.
 
         :type metadata: List[Tuple[str, str]]
-        :param metadata: (Optional) The metadata to be sent with the ``open`` request.
+        :param metadata: (Optional) The metadata to be sent with the ``open`` request
+            and reused across internal stream reconnects until ``close()``.
 
         :rtype: :class:`~google.cloud.storage.asyncio.async_multi_range_downloader.AsyncMultiRangeDownloader`
         :returns: An initialized AsyncMultiRangeDownloader instance for reading.
@@ -210,6 +211,7 @@ class AsyncMultiRangeDownloader:
         self.read_obj_str: Optional[_AsyncReadObjectStream] = None
         self._is_stream_open: bool = False
         self._routing_token: Optional[str] = None
+        self._metadata: Optional[List[Tuple[str, str]]] = None
         self._multiplexer: Optional[_StreamMultiplexer] = None
         self.persisted_size: Optional[int] = None  # updated after opening the stream
         self._open_retries: int = 0
@@ -240,9 +242,23 @@ class AsyncMultiRangeDownloader:
         retry_policy: Optional[AsyncRetry] = None,
         metadata: Optional[List[Tuple[str, str]]] = None,
     ) -> None:
-        """Opens the bidi-gRPC connection to read from the object."""
+        """Opens the bidi-gRPC connection to read from the object.
+
+        :type retry_policy: :class:`~google.api_core.retry_async.AsyncRetry`
+        :param retry_policy: (Optional) The retry policy to use for the ``open``
+            operation.
+
+        :type metadata: List[Tuple[str, str]]
+        :param metadata: (Optional) The metadata to be sent with the ``open`` request.
+            A shallow copy is stored on success and reused across internal stream
+            reconnects until ``close()``.
+
+        :raises ValueError: If the underlying bidi-gRPC stream is already open.
+        """
         if self._is_stream_open:
             raise ValueError("Underlying bidi-gRPC stream is already open")
+
+        open_metadata = list(metadata) if metadata else None
 
         if retry_policy is None:
 
@@ -272,7 +288,7 @@ class AsyncMultiRangeDownloader:
             )
 
         async def _do_open():
-            current_metadata = list(metadata) if metadata else []
+            current_metadata = list(open_metadata) if open_metadata else []
 
             # Cleanup stream from previous failed attempt, if any.
             if self.read_obj_str:
@@ -298,11 +314,11 @@ class AsyncMultiRangeDownloader:
                 current_metadata.append(
                     ("x-goog-request-params", f"routing_token={self._routing_token}")
                 )
-                self._routing_token = None
 
             await self.read_obj_str.open(
                 metadata=current_metadata if current_metadata else None
             )
+            self._routing_token = None
 
             if self.read_obj_str.generation_number:
                 self.generation = self.read_obj_str.generation_number
@@ -315,7 +331,11 @@ class AsyncMultiRangeDownloader:
 
             self._is_stream_open = True
 
-        await retry_policy(_do_open)()
+        try:
+            await retry_policy(_do_open)()
+        finally:
+            self._routing_token = None
+        self._metadata = open_metadata
         self._multiplexer = _StreamMultiplexer(self.read_obj_str)
 
     def _create_stream_factory(self, state, metadata):
@@ -333,7 +353,9 @@ class AsyncMultiRangeDownloader:
                 read_handle=current_handle,
             )
 
-            current_metadata = list(metadata) if metadata else []
+            current_metadata = list(self._metadata or [])
+            if metadata:
+                current_metadata.extend(metadata)
             if current_token:
                 current_metadata.append(
                     (
@@ -343,6 +365,7 @@ class AsyncMultiRangeDownloader:
                 )
 
             await stream.open(metadata=current_metadata if current_metadata else None)
+            state["routing_token"] = None
 
             if stream.generation_number:
                 self.generation = stream.generation_number
@@ -390,7 +413,11 @@ class AsyncMultiRangeDownloader:
         :param retry_policy: (Optional) The retry policy to use for the operation.
 
         :type metadata: List[Tuple[str, str]]
-        :param metadata: (Optional) The metadata to be sent with the request.
+        :param metadata: (Optional) Additional metadata to append to the stored
+            open-time metadata when reopening the stream. When non-empty, forces
+            a reopen of the shared stream with the combined metadata; the reopened
+            stream stays active for subsequent and concurrent calls until the
+            next reconnect, without mutating the stored open-time metadata.
 
         :type enable_checksum: bool
         :param enable_checksum: (Optional) If True, checksums are verified for downloaded data. Defaults to True.
@@ -468,7 +495,7 @@ class AsyncMultiRangeDownloader:
                     # Reopen stream if needed
                     should_reopen = (
                         attempt_count > 1 and last_broken_generation is not None
-                    ) or (attempt_count == 1 and metadata is not None)
+                    ) or (attempt_count == 1 and bool(metadata))
                     if should_reopen:
                         broken_gen = (
                             last_broken_generation
@@ -479,6 +506,7 @@ class AsyncMultiRangeDownloader:
                         await self._multiplexer.reopen_stream(
                             broken_gen, stream_factory
                         )
+                        state["routing_token"] = None
 
                     stream_generation = self._multiplexer.stream_generation
 
@@ -561,6 +589,7 @@ class AsyncMultiRangeDownloader:
                 pass
         self.read_obj_str = None
         self._is_stream_open = False
+        self._metadata = None
 
     @property
     def is_stream_open(self) -> bool:

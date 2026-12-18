@@ -272,3 +272,104 @@ async def run_open_test_scenario(http_client, bucket_name, object_name, scenario
         # 4. Clean up the Retry Test resource.
         if retry_test_id:
             http_client.delete(f"{TEST_BENCH_ENDPOINT}/retry_test/{retry_test_id}")
+
+
+@pytest.mark.asyncio
+async def test_bidi_reads_open_metadata_preserved_on_reconnect(testbench):
+    """Verify open-time metadata is re-sent and layered across MRD reconnects."""
+    grpc_endpoint, test_bench_endpoint = testbench
+    start_grpc_server(grpc_endpoint, test_bench_endpoint)
+
+    grpc_client = AsyncGrpcClient._create_insecure_grpc_client(
+        client_options=client_options.ClientOptions(api_endpoint=grpc_endpoint),
+    )
+    gapic_client = grpc_client.grpc_client
+    http_client = requests.Session()
+
+    bucket_name = f"grpc-test-bucket-{uuid.uuid4().hex[:8]}"
+    object_name = "retry-test-object"
+    content = b"A" * CONTENT_LENGTH
+    scenarios = [
+        {
+            "instructions": [
+                "return-broken-stream-after-2K",
+                "return-broken-stream-after-2K",
+            ],
+            "download_metadata": None,
+        },
+        {
+            "instructions": [
+                "redirect-send-handle-and-token-tokenval",
+                "return-broken-stream-after-2K",
+            ],
+            "download_metadata": (("x-per-call", "1"),),
+        },
+    ]
+
+    try:
+        bucket_resource = storage_v2.Bucket(project=f"projects/{PROJECT_NUMBER}")
+        await gapic_client.create_bucket(
+            request=storage_v2.CreateBucketRequest(
+                parent="projects/_", bucket_id=bucket_name, bucket=bucket_resource
+            )
+        )
+        writer = AsyncAppendableObjectWriter(grpc_client, bucket_name, object_name)
+        await writer.open()
+        await writer.append(content)
+        await writer.close(finalize_on_close=True)
+
+        for scenario in scenarios:
+            retry_test_id = None
+            try:
+                resp = http_client.post(
+                    f"{test_bench_endpoint}/retry_test",
+                    json={
+                        "instructions": {
+                            "storage.objects.get": scenario["instructions"]
+                        },
+                        "transport": "GRPC",
+                    },
+                )
+                resp.raise_for_status()
+                retry_test_id = resp.json()["id"]
+
+                downloader = await AsyncMultiRangeDownloader.create_mrd(
+                    grpc_client,
+                    bucket_name,
+                    object_name,
+                    metadata=(("x-retry-test-id", retry_test_id),),
+                )
+                buffer = io.BytesIO()
+                try:
+                    await downloader.download_ranges(
+                        [(0, 5 * 1024, buffer), (6 * 1024, 4 * 1024, buffer)],
+                        metadata=scenario["download_metadata"],
+                    )
+                finally:
+                    await downloader.close()
+
+                assert buffer.getvalue() == content[: 5 * 1024] + content[6 * 1024 :]
+                status_resp = http_client.get(
+                    f"{test_bench_endpoint}/retry_test/{retry_test_id}"
+                )
+                status_resp.raise_for_status()
+                assert status_resp.json()["completed"] is True
+            finally:
+                if retry_test_id:
+                    http_client.delete(
+                        f"{test_bench_endpoint}/retry_test/{retry_test_id}"
+                    )
+    finally:
+        try:
+            await gapic_client.delete_object(
+                request=storage_v2.DeleteObjectRequest(
+                    bucket=f"projects/_/buckets/{bucket_name}", object=object_name
+                )
+            )
+            await gapic_client.delete_bucket(
+                request=storage_v2.DeleteBucketRequest(
+                    name=f"projects/_/buckets/{bucket_name}"
+                )
+            )
+        except Exception as e:
+            print(f"Warning: Cleanup failed: {e}")
