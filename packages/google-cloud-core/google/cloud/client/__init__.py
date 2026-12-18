@@ -323,7 +323,7 @@ class Client(_ClientFactoryMixin):
             default_host = self._get_default_host()
             if default_host is not None:
                 session_kwargs["default_host"] = default_host
-            self._http_internal = google.auth.transport.requests.AuthorizedSession(
+            session = google.auth.transport.requests.AuthorizedSession(
                 self._credentials,
                 **session_kwargs,
             )
@@ -331,7 +331,10 @@ class Client(_ClientFactoryMixin):
                 self.universe_domain.lower()
                 == google.api_core.universe.DEFAULT_UNIVERSE
             ):
-                self._http_internal.configure_mtls_channel(self._client_cert_source)
+                session.configure_mtls_channel(self._client_cert_source)
+            # Publish the session only once it is set up, so that another thread
+            # cannot pick it up before mTLS is configured.
+            self._http_internal = session
         return self._http_internal
 
     def close(self):

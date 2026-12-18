@@ -189,6 +189,23 @@ class TestClient(unittest.TestCase):
             self.assertIs(client._http, session)
             self.assertEqual(AuthorizedSession.call_count, 1)
 
+    def test__http_property_not_published_before_mtls_is_configured(self):
+        client = self._make_one(credentials=_make_credentials())
+        seen = []
+
+        with mock.patch(
+            "google.auth.transport.requests.AuthorizedSession"
+        ) as AuthorizedSession:
+            session = AuthorizedSession.return_value
+            # What another thread would find while mTLS is being configured.
+            session.configure_mtls_channel.side_effect = lambda _: seen.append(
+                client._http_internal
+            )
+
+            self.assertIs(client._http, session)
+
+        self.assertEqual(seen, [None])
+
     def test_from_service_account_info(self):
         klass = self._get_target_class()
 
