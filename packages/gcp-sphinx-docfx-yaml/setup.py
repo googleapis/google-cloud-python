@@ -13,6 +13,7 @@
 # limitations under the License.
 
 
+# Temporary test change to verify docs.yml handwritten fan-out (#19646).
 import setuptools
 
 name = "gcp-sphinx-docfx-yaml"
