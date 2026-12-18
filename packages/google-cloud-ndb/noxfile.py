@@ -29,7 +29,6 @@ import nox
 LOCAL_DEPS = ("google-api-core", "google-cloud-core")
 NOX_DIR = os.path.abspath(os.path.dirname(__file__))
 DEFAULT_PYTHON_VERSION = "3.15"
-DEFAULT_INTERPRETER = DEFAULT_PYTHON_VERSION
 ALL_INTERPRETERS = ("3.11", "3.12", "3.13", "3.14", "3.15")
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -108,7 +107,7 @@ def default(session):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -188,7 +187,7 @@ def unit(session):
     default(session)
 
 
-@nox.session(py=DEFAULT_INTERPRETER)
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def cover(session):
     """Run the final coverage report.
 
@@ -254,7 +253,7 @@ def _run_emulator(session, emulator_args):
     emulator.wait(timeout=2)
 
 
-@nox.session(py=DEFAULT_INTERPRETER)
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def lint(session):
     """Run linters.
 
@@ -287,7 +286,7 @@ def lint(session):
     session.run("flake8", "google", "tests")
 
 
-@nox.session(py=DEFAULT_INTERPRETER)
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def blacken(session):
     """(Deprecated) Legacy session. Please use 'nox -s format'."""
     session.log(
@@ -305,7 +304,7 @@ def blacken(session):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def format(session):
     """
     Run ruff to sort imports and format code.
@@ -502,7 +501,7 @@ def system_default(session):
         session.run("py.test", "--quiet", system_test_folder_path, *session.posargs)
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -556,7 +555,7 @@ def core_deps_from_source(session, protobuf_implementation):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Run the type checker."""
     session.install(
@@ -577,7 +576,7 @@ def mypy(session):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint_setup_py(session):
     """Verify that setup.py is valid (including RST check)."""
     session.install("setuptools", "docutils", "pygments")
