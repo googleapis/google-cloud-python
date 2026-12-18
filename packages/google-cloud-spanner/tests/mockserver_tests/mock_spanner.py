@@ -408,6 +408,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
         self.transactions = {}
         self._mock_spanner = MockSpanner()
         self._batch_dml_response_configs = []
+        self._commit_responses = []
 
     @property
     def mock_spanner(self):
@@ -429,9 +430,13 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             )
         )
 
+    def add_commit_response(self, response: commit.CommitResponse | _Status) -> None:
+        self._commit_responses.append(response)
+
     def clear_results(self):
         self.mock_spanner.clear_results()
         self._batch_dml_response_configs = []
+        self._commit_responses = []
 
     def set_database_dialect(self, dialect: DatabaseDialect) -> None:
         """Configure the dialect returned for database dialect queries."""
@@ -672,6 +677,14 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             tx_id = tx.id
         else:
             raise ValueError("Unsupported transaction type")
+        if self._commit_responses:
+            response = self._commit_responses.pop(0)
+            if isinstance(response, _Status):
+                context.abort_with_status(response)
+                return
+            if not type(response).pb(response).HasField("precommit_token"):
+                del self.transactions[tx_id]
+            return response
         del self.transactions[tx_id]
         return commit.CommitResponse()
 
