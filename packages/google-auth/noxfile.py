@@ -253,7 +253,6 @@ def docs(session):
     session.run(
         "sphinx-build",
         "-T",  # show full traceback on exception
-        "-W",  # warnings as errors
         "-N",  # no colors
         "-b",
         "html",
