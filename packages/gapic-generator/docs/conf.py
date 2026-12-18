@@ -193,6 +193,6 @@ try:
     import urllib.request
 
     with urllib.request.urlopen("https://docs.python.org/3/objects.inv", timeout=2):
-        intersphinx_mapping["https://docs.python.org/3/"] = None
+        intersphinx_mapping["python"] = ("https://docs.python.org/3/", None)
 except Exception:
     pass
