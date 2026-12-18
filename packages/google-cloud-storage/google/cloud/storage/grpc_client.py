@@ -15,6 +15,7 @@
 """A client for interacting with Google Cloud Storage using the gRPC API."""
 
 import os
+import warnings
 
 from google.api_core import universe
 from google.auth import credentials as auth_credentials
@@ -22,9 +23,85 @@ from google.cloud.client import ClientWithProject
 
 from google.cloud import _storage_v2 as storage_v2
 from google.cloud._storage_v2._compat import get_universe_domain
+from google.cloud.storage import _opentelemetry_metrics
 
 _marker = object()
 _DEFAULT_UNIVERSE_DOMAIN = universe.DEFAULT_UNIVERSE
+_DEFAULT_HOST = "storage.googleapis.com"
+_DEFAULT_HOST_DIRECT_PATH = "storage-direct.googleapis.com"
+_DIRECT_PATH_INTERCONNECT_ENV = "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT"
+# Values of the Interconnect environment variable. They match the values that
+# google-api-core accepts.
+_INTERCONNECT_ENV_TRUE_VALUES = ("y", "yes", "t", "true", "on", "1")
+_INTERCONNECT_ENV_FALSE_VALUES = ("n", "no", "f", "false", "off", "0")
+_INTERCONNECT_SOURCE_ARGUMENT = "The attempt_direct_path_xds_over_interconnect argument"
+_INTERCONNECT_SOURCE_ENV = f"The {_DIRECT_PATH_INTERCONNECT_ENV} environment variable"
+# Frames between ``warnings.warn`` in ``_resolve_grpc_config`` and the code that
+# builds the client: ``_resolve_grpc_config``, the ``_create_*_client`` method
+# and ``__init__``.
+_CLIENT_CALLER_STACKLEVEL = 4
+
+
+def _resolve_direct_path_interconnect(
+    option_value: bool | None,
+) -> tuple[bool, str | None]:
+    """Resolves the DirectPath over Interconnect setting and names its source.
+
+    The order is the same as in google-api-core: an explicit argument, then
+    the environment variable, then ``False``. The environment variable is read
+    only when the argument is ``None``.
+
+    :type option_value: bool or None
+    :param option_value:
+        The ``attempt_direct_path_xds_over_interconnect`` argument of the
+        client.
+
+    :rtype: tuple(bool, str or None)
+    :returns:
+        Whether DirectPath over Interconnect is requested, and a description
+        of the argument or environment variable that set the value. The
+        description is ``None`` when neither set it.
+
+    :raises TypeError: If the argument is not a ``bool`` or ``None``.
+    :raises ValueError:
+        If the environment variable is read and is not one of the values that
+        google-api-core accepts.
+    """
+    if option_value is not None:
+        if not isinstance(option_value, bool):
+            raise TypeError(
+                "attempt_direct_path_xds_over_interconnect must be a boolean or None."
+            )
+        return option_value, _INTERCONNECT_SOURCE_ARGUMENT
+
+    env_val = os.environ.get(_DIRECT_PATH_INTERCONNECT_ENV)
+    if env_val is None:
+        return False, None
+
+    env_val_clean = env_val.strip().lower()
+    if env_val_clean in _INTERCONNECT_ENV_TRUE_VALUES:
+        return True, _INTERCONNECT_SOURCE_ENV
+    if env_val_clean in _INTERCONNECT_ENV_FALSE_VALUES:
+        return False, _INTERCONNECT_SOURCE_ENV
+    raise ValueError(f"Invalid value for {_DIRECT_PATH_INTERCONNECT_ENV}: {env_val!r}")
+
+
+def _rewrite_host_for_interconnect(
+    host: str,
+    old_host: str = _DEFAULT_HOST,
+    new_host: str = _DEFAULT_HOST_DIRECT_PATH,
+) -> str:
+    """Rewrites the default GCS endpoint to the DirectPath over Interconnect host."""
+    if not host:
+        return new_host
+    # Schemes and host names are not case-sensitive.
+    for prefix in ("", "https://", "http://", "dns:///"):
+        candidate = f"{prefix}{old_host}".lower()
+        if host[: len(candidate)].lower() == candidate:
+            rest = host[len(candidate) :]
+            if not rest or rest[0] in (":", "/", "?", "#"):
+                return f"{prefix}{new_host}{rest}"
+    return host
 
 
 def _get_option(client_options, name):
@@ -43,21 +120,56 @@ def _resolve_universe_domain(client_options) -> str:
     )
 
 
-def _resolve_grpc_config(client_options, attempt_direct_path):
-    """Resolves universe domain, target host, quota project, and DirectPath flag.
+def _resolve_grpc_config(
+    client_options,
+    attempt_direct_path,
+    attempt_direct_path_xds_over_interconnect: bool | None,
+):
+    """Resolves universe domain, target host, quota project, and DirectPath flags.
 
-    DirectPath is only attempted in the default universe.
+    DirectPath (including DirectPath over Interconnect) is only attempted in the
+    default universe. In any other universe a request for DirectPath over
+    Interconnect is ignored with a ``UserWarning``.
+
+    DirectPath over Interconnect turns DirectPath on, even when
+    ``attempt_direct_path`` is ``False``. So the Interconnect environment
+    variable is also read when ``attempt_direct_path`` is ``False``, which
+    google-api-core does not do.
+
+    The returned Interconnect flag is the value for ``create_channel``. It is a
+    ``bool`` when the argument or the environment variable sets it. The clients
+    then pass it explicitly, because google-api-core reads the environment
+    variable itself when the keyword is left out. It is ``None`` when neither
+    sets it. The clients then leave the keyword out, which has the same result
+    and also works with a google-api-core that does not know the keyword.
     """
     universe_domain = _resolve_universe_domain(client_options)
+    use_dp_interconnect, source = _resolve_direct_path_interconnect(
+        attempt_direct_path_xds_over_interconnect
+    )
     if universe_domain.lower() != _DEFAULT_UNIVERSE_DOMAIN.lower():
+        if use_dp_interconnect:
+            warnings.warn(
+                f"{source} is ignored for the universe domain {universe_domain!r}. "
+                "DirectPath over Interconnect is only available in the "
+                f"{_DEFAULT_UNIVERSE_DOMAIN} universe domain.",
+                UserWarning,
+                stacklevel=_CLIENT_CALLER_STACKLEVEL,
+            )
         attempt_direct_path = False
+        use_dp_interconnect = False
 
     host = _get_option(client_options, "api_endpoint") or f"storage.{universe_domain}"
+    if use_dp_interconnect:
+        host = _rewrite_host_for_interconnect(host)
+        attempt_direct_path = True
+
     return (
         universe_domain,
         host,
         _get_option(client_options, "quota_project_id"),
         attempt_direct_path,
+        use_dp_interconnect if source is not None else None,
     )
 
 
@@ -119,7 +231,39 @@ class GrpcClient(ClientWithProject):
         (Optional) Whether to attempt to use DirectPath for gRPC connections.
         This provides a direct, unproxied connection to GCS for lower latency
         and higher throughput, and is highly recommended when running on Google
-        Cloud infrastructure. Defaults to ``True``.
+        Cloud infrastructure. Defaults to ``True``. When DirectPath over
+        Interconnect is enabled, by its argument or by the environment
+        variable, ``attempt_direct_path`` is treated as ``True``.
+
+    :type attempt_direct_path_xds_over_interconnect: bool or None
+    :param attempt_direct_path_xds_over_interconnect:
+        (Optional) Whether to attempt DirectPath over Cloud Interconnect
+        using xDS and standard TLS. Enabling it also enables DirectPath, even
+        when ``attempt_direct_path`` is ``False``. An explicit ``True`` or
+        ``False`` takes precedence over the
+        ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT`` environment
+        variable. The variable is used only when this argument is ``None``. It
+        accepts the values that ``google-api-core`` accepts, without regard to
+        case: ``true``, ``t``, ``yes``, ``y``, ``on``, ``1``, ``false``,
+        ``f``, ``no``, ``n``, ``off`` and ``0``. Any other value of the
+        variable raises ``ValueError``. An argument that is not a ``bool`` or
+        ``None`` raises ``TypeError``. Outside the
+        default universe domain a request for DirectPath over Interconnect is
+        ignored with a ``UserWarning``. Defaults to ``None``, which is off
+        unless the variable turns it on.
+
+    :type enable_metrics: bool or None
+    :param enable_metrics:
+        (Optional, Experimental) Whether to enable OpenTelemetry metrics. If
+        ``None``, falls back to the ``GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS``
+        environment variable, or ``False`` if unset.
+
+    :type enable_debug_metrics: bool or None
+    :param enable_debug_metrics:
+        (Optional, Experimental) Whether to enable debug OpenTelemetry
+        metrics. If ``None``, falls back to the
+        ``GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS`` environment variable,
+        or ``False`` if unset.
     """
 
     def __init__(
@@ -131,8 +275,20 @@ class GrpcClient(ClientWithProject):
         *,
         api_key=None,
         attempt_direct_path=True,
+        attempt_direct_path_xds_over_interconnect=None,
+        enable_metrics=None,
+        enable_debug_metrics=None,
     ):
         super(GrpcClient, self).__init__(project=project, credentials=credentials)
+
+        self._enable_metrics = enable_metrics
+        self._enable_debug_metrics = enable_debug_metrics
+        self._metrics_enabled = _opentelemetry_metrics.is_metrics_enabled(
+            enable_metrics
+        )
+        self._debug_metrics_enabled = _opentelemetry_metrics.is_debug_metrics_enabled(
+            enable_debug_metrics
+        )
 
         if isinstance(client_options, dict):
             if api_key:
@@ -153,6 +309,7 @@ class GrpcClient(ClientWithProject):
             client_info=client_info,
             client_options=client_options,
             attempt_direct_path=attempt_direct_path,
+            attempt_direct_path_xds_over_interconnect=attempt_direct_path_xds_over_interconnect,
         )
 
     @property
@@ -160,12 +317,23 @@ class GrpcClient(ClientWithProject):
         """The universe domain used by the client instance."""
         return self._universe_domain
 
+    @property
+    def metrics_enabled(self) -> bool:
+        """(Experimental) Returns ``True`` if OpenTelemetry metrics recording is active for this client."""
+        return self._metrics_enabled
+
+    @property
+    def debug_metrics_enabled(self) -> bool:
+        """(Experimental) Returns ``True`` if debug metrics recording is active for this client."""
+        return self._debug_metrics_enabled
+
     def _create_gapic_client(
         self,
         credentials=None,
         client_info=None,
         client_options=None,
         attempt_direct_path=True,
+        attempt_direct_path_xds_over_interconnect=None,
     ):
         """Creates and configures the low-level GAPIC `storage_v2` client."""
         (
@@ -173,7 +341,12 @@ class GrpcClient(ClientWithProject):
             host,
             quota_project_id,
             attempt_direct_path,
-        ) = _resolve_grpc_config(client_options, attempt_direct_path)
+            use_dp_interconnect,
+        ) = _resolve_grpc_config(
+            client_options,
+            attempt_direct_path,
+            attempt_direct_path_xds_over_interconnect,
+        )
         _validate_universe_domain(universe_domain, credentials)
 
         transport_cls = storage_v2.StorageClient.get_transport_class("grpc")
@@ -182,6 +355,10 @@ class GrpcClient(ClientWithProject):
             "credentials": credentials,
             "attempt_direct_path": attempt_direct_path,
         }
+        if use_dp_interconnect is not None:
+            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
+                use_dp_interconnect
+            )
         if quota_project_id is not None:
             channel_kwargs["quota_project_id"] = quota_project_id
 

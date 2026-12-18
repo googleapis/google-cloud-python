@@ -141,6 +141,11 @@ class TestDatabase(_BaseTest):
         self.assertIsNone(database.database_role)
         self.assertTrue(database._route_to_leader_enabled, True)
 
+    def test_default_channel_id_is_one(self):
+        instance = _Instance(self.INSTANCE_NAME)
+        database = self._make_one(self.DATABASE_ID, instance)
+        self.assertEqual(database._channel_id, 1)
+
     def test_resource_info(self):
         client = _Client()
         instance = _Instance(self.INSTANCE_NAME, client=client)
@@ -1813,6 +1818,7 @@ class TestDatabase(_BaseTest):
                 api.execute_streaming_sql.call_args_list,
                 [
                     mock.call(
+                        retry=None,
                         request=expected_request,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1824,6 +1830,7 @@ class TestDatabase(_BaseTest):
                         ],
                     ),
                     mock.call(
+                        retry=None,
                         request=expected_request_with_retry,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1839,6 +1846,7 @@ class TestDatabase(_BaseTest):
             self.assertEqual(api.execute_streaming_sql.call_count, 2)
         else:
             api.execute_streaming_sql.assert_any_call(
+                retry=None,
                 request=expected_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),
@@ -2172,6 +2180,57 @@ class TestDatabase(_BaseTest):
             committed = database.run_in_transaction(_unit_of_work, SINCE, until=UNTIL)
 
             self.assertEqual(committed, NOW)
+
+    def test_run_in_transaction_session_error(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        instance = _Instance(self.INSTANCE_NAME, client=_Client())
+        database = self._make_one(self.DATABASE_ID, instance, pool=_Pool())
+        session = _Session(run_transaction_function=True)
+        session._committed = object()
+        unit_of_work = mock.Mock(return_value=session._committed)
+
+        with mock.patch.object(database, "_sessions_manager") as sessions_manager:
+            sessions_manager.get_session.side_effect = [
+                ServiceUnavailable("Session unavailable"),
+                session,
+            ]
+
+            with self.assertRaisesRegex(ServiceUnavailable, "Session unavailable"):
+                database.run_in_transaction(unit_of_work)
+
+            unit_of_work.assert_not_called()
+            sessions_manager.put_session.assert_not_called()
+            self.assertFalse(database._local.transaction_running)
+
+            result = database.run_in_transaction(unit_of_work)
+
+            self.assertIs(result, session._committed)
+            unit_of_work.assert_called_once_with(mock.ANY)
+            self.assertFalse(database._local.transaction_running)
+            self.assertEqual(
+                sessions_manager.get_session.call_args_list,
+                [mock.call(TransactionType.READ_WRITE)] * 2,
+            )
+            sessions_manager.put_session.assert_called_once_with(session)
+
+    def test_run_in_transaction_callback_error(self):
+        instance = _Instance(self.INSTANCE_NAME, client=_Client())
+        database = self._make_one(self.DATABASE_ID, instance, pool=_Pool())
+        session = _Session(run_transaction_function=True)
+        error = ValueError("Callback failed")
+        unit_of_work = mock.Mock(side_effect=error)
+
+        with mock.patch.object(database, "_sessions_manager") as sessions_manager:
+            sessions_manager.get_session.return_value = session
+
+            with self.assertRaises(ValueError) as raised:
+                database.run_in_transaction(unit_of_work)
+
+            self.assertIs(raised.exception, error)
+            unit_of_work.assert_called_once_with(mock.ANY)
+            self.assertFalse(database._local.transaction_running)
+            sessions_manager.put_session.assert_called_once_with(session)
 
     def test_run_in_transaction_tracing(self):
         from opentelemetry.sdk.trace import TracerProvider
@@ -3044,6 +3103,30 @@ class TestSnapshotCheckout(_BaseTest):
         # Assert that session-1 was not removed from pool.
         self.assertEqual(pool._session, session)
         pool._new_session.assert_not_called()
+
+    def test_context_mgr_multiplexed_not_found_error(self):
+        from google.cloud.exceptions import NotFound
+
+        database = _Database(self.DATABASE_NAME)
+        session = _Session(database, name="mux-session-1")
+        session.is_multiplexed = True
+        session.exists = mock.MagicMock(return_value=False)
+        pool = database._pool = _Pool()
+        pool._new_session = mock.MagicMock()
+        pool.put = mock.MagicMock()
+        database.sessions_manager.get_session = mock.MagicMock(return_value=session)
+        database.sessions_manager.put_session = mock.MagicMock()
+
+        checkout = self._make_one(database)
+
+        with self.assertRaisesRegex(NotFound, "No rows matched the given query."):
+            with checkout as _:
+                raise NotFound("No rows matched the given query.")
+
+        session.exists.assert_not_called()
+        pool._new_session.assert_not_called()
+        pool.put.assert_not_called()
+        database.sessions_manager.put_session.assert_called_once_with(session)
 
     def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
@@ -4080,6 +4163,30 @@ class TestMutationGroupsCheckout(_BaseTest):
         self.assertEqual(pool._session, session)
         pool._new_session.assert_not_called()
 
+    def test_context_mgr_multiplexed_not_found_error(self):
+        from google.cloud.exceptions import NotFound
+
+        database = _Database(self.DATABASE_NAME)
+        session = _Session(database, name="mux-session-1")
+        session.is_multiplexed = True
+        session.exists = mock.MagicMock(return_value=False)
+        pool = database._pool = _Pool()
+        pool._new_session = mock.MagicMock()
+        pool.put = mock.MagicMock()
+        database.sessions_manager.get_session = mock.MagicMock(return_value=session)
+        database.sessions_manager.put_session = mock.MagicMock()
+
+        checkout = self._make_one(database)
+
+        with self.assertRaisesRegex(NotFound, "No rows matched the given query."):
+            with checkout as _:
+                raise NotFound("No rows matched the given query.")
+
+        session.exists.assert_not_called()
+        pool._new_session.assert_not_called()
+        pool.put.assert_not_called()
+        database.sessions_manager.put_session.assert_called_once_with(session)
+
     def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
         session = _Session(database)
@@ -4140,6 +4247,8 @@ class _Client(object):
         self._client_options.quota_project_id = None
         self._client_options.api_audience = None
         self._client_options.api_endpoint = "spanner.googleapis.com"
+        self._client_options.tracer_provider = None
+        self._client_options.observability_options = None
         self._experimental_host = None
         self._query_options = ExecuteSqlRequest.QueryOptions(optimizer_version="1")
         self.route_to_leader_enabled = route_to_leader_enabled

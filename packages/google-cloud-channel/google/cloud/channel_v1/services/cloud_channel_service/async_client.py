@@ -6142,7 +6142,12 @@ class CloudChannelServiceAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("account", request.account),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("account", request.account),
+                    ("integrator", request.integrator),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -6249,7 +6254,12 @@ class CloudChannelServiceAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("account", request.account),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("account", request.account),
+                    ("integrator", request.integrator),
+                )
+            ),
         )
 
         # Validate the universe domain.
@@ -6353,7 +6363,12 @@ class CloudChannelServiceAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("account", request.account),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("account", request.account),
+                    ("integrator", request.integrator),
+                )
+            ),
         )
 
         # Validate the universe domain.

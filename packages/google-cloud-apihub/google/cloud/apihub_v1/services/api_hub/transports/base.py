@@ -16,10 +16,25 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.cloud.apihub_v1 import gapic_version as package_version
+from google.cloud.apihub_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.cloud.apihub_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.apihub_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1
 from google.api_core import retry as retries
@@ -28,7 +43,6 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.cloud.apihub_v1 import gapic_version as package_version
 from google.cloud.apihub_v1.types import apihub_service, common_fields
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
@@ -59,6 +73,7 @@ class ApiHubTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -89,12 +104,17 @@ class ApiHubTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -138,21 +158,111 @@ class ApiHubTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.create_api: gapic_v1.method.wrap_method(
+            self.create_api: self._wrap_method(
                 self.create_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateApi",
             ),
-            self.get_api: gapic_v1.method.wrap_method(
+            self.get_api: self._wrap_method(
                 self.get_api,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -165,8 +275,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetApi",
             ),
-            self.list_apis: gapic_v1.method.wrap_method(
+            self.list_apis: self._wrap_method(
                 self.list_apis,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -179,23 +290,27 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListApis",
             ),
-            self.update_api: gapic_v1.method.wrap_method(
+            self.update_api: self._wrap_method(
                 self.update_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateApi",
             ),
-            self.delete_api: gapic_v1.method.wrap_method(
+            self.delete_api: self._wrap_method(
                 self.delete_api,
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteApi",
             ),
-            self.create_version: gapic_v1.method.wrap_method(
+            self.create_version: self._wrap_method(
                 self.create_version,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateVersion",
             ),
-            self.get_version: gapic_v1.method.wrap_method(
+            self.get_version: self._wrap_method(
                 self.get_version,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -208,8 +323,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetVersion",
             ),
-            self.list_versions: gapic_v1.method.wrap_method(
+            self.list_versions: self._wrap_method(
                 self.list_versions,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -222,23 +338,27 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListVersions",
             ),
-            self.update_version: gapic_v1.method.wrap_method(
+            self.update_version: self._wrap_method(
                 self.update_version,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateVersion",
             ),
-            self.delete_version: gapic_v1.method.wrap_method(
+            self.delete_version: self._wrap_method(
                 self.delete_version,
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteVersion",
             ),
-            self.create_spec: gapic_v1.method.wrap_method(
+            self.create_spec: self._wrap_method(
                 self.create_spec,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateSpec",
             ),
-            self.get_spec: gapic_v1.method.wrap_method(
+            self.get_spec: self._wrap_method(
                 self.get_spec,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -251,8 +371,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetSpec",
             ),
-            self.get_spec_contents: gapic_v1.method.wrap_method(
+            self.get_spec_contents: self._wrap_method(
                 self.get_spec_contents,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -265,8 +386,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetSpecContents",
             ),
-            self.fetch_additional_spec_content: gapic_v1.method.wrap_method(
+            self.fetch_additional_spec_content: self._wrap_method(
                 self.fetch_additional_spec_content,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -279,8 +401,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/FetchAdditionalSpecContent",
             ),
-            self.list_specs: gapic_v1.method.wrap_method(
+            self.list_specs: self._wrap_method(
                 self.list_specs,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -293,23 +416,27 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListSpecs",
             ),
-            self.update_spec: gapic_v1.method.wrap_method(
+            self.update_spec: self._wrap_method(
                 self.update_spec,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateSpec",
             ),
-            self.delete_spec: gapic_v1.method.wrap_method(
+            self.delete_spec: self._wrap_method(
                 self.delete_spec,
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteSpec",
             ),
-            self.create_api_operation: gapic_v1.method.wrap_method(
+            self.create_api_operation: self._wrap_method(
                 self.create_api_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateApiOperation",
             ),
-            self.get_api_operation: gapic_v1.method.wrap_method(
+            self.get_api_operation: self._wrap_method(
                 self.get_api_operation,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -322,8 +449,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetApiOperation",
             ),
-            self.list_api_operations: gapic_v1.method.wrap_method(
+            self.list_api_operations: self._wrap_method(
                 self.list_api_operations,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -336,18 +464,21 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListApiOperations",
             ),
-            self.update_api_operation: gapic_v1.method.wrap_method(
+            self.update_api_operation: self._wrap_method(
                 self.update_api_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateApiOperation",
             ),
-            self.delete_api_operation: gapic_v1.method.wrap_method(
+            self.delete_api_operation: self._wrap_method(
                 self.delete_api_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteApiOperation",
             ),
-            self.get_definition: gapic_v1.method.wrap_method(
+            self.get_definition: self._wrap_method(
                 self.get_definition,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -360,13 +491,15 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetDefinition",
             ),
-            self.create_deployment: gapic_v1.method.wrap_method(
+            self.create_deployment: self._wrap_method(
                 self.create_deployment,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateDeployment",
             ),
-            self.get_deployment: gapic_v1.method.wrap_method(
+            self.get_deployment: self._wrap_method(
                 self.get_deployment,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -379,8 +512,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetDeployment",
             ),
-            self.list_deployments: gapic_v1.method.wrap_method(
+            self.list_deployments: self._wrap_method(
                 self.list_deployments,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -393,23 +527,27 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListDeployments",
             ),
-            self.update_deployment: gapic_v1.method.wrap_method(
+            self.update_deployment: self._wrap_method(
                 self.update_deployment,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateDeployment",
             ),
-            self.delete_deployment: gapic_v1.method.wrap_method(
+            self.delete_deployment: self._wrap_method(
                 self.delete_deployment,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteDeployment",
             ),
-            self.create_attribute: gapic_v1.method.wrap_method(
+            self.create_attribute: self._wrap_method(
                 self.create_attribute,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateAttribute",
             ),
-            self.get_attribute: gapic_v1.method.wrap_method(
+            self.get_attribute: self._wrap_method(
                 self.get_attribute,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -422,18 +560,21 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetAttribute",
             ),
-            self.update_attribute: gapic_v1.method.wrap_method(
+            self.update_attribute: self._wrap_method(
                 self.update_attribute,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateAttribute",
             ),
-            self.delete_attribute: gapic_v1.method.wrap_method(
+            self.delete_attribute: self._wrap_method(
                 self.delete_attribute,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteAttribute",
             ),
-            self.list_attributes: gapic_v1.method.wrap_method(
+            self.list_attributes: self._wrap_method(
                 self.list_attributes,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -446,8 +587,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListAttributes",
             ),
-            self.search_resources: gapic_v1.method.wrap_method(
+            self.search_resources: self._wrap_method(
                 self.search_resources,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -460,13 +602,15 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/SearchResources",
             ),
-            self.create_external_api: gapic_v1.method.wrap_method(
+            self.create_external_api: self._wrap_method(
                 self.create_external_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateExternalApi",
             ),
-            self.get_external_api: gapic_v1.method.wrap_method(
+            self.get_external_api: self._wrap_method(
                 self.get_external_api,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -479,18 +623,21 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetExternalApi",
             ),
-            self.update_external_api: gapic_v1.method.wrap_method(
+            self.update_external_api: self._wrap_method(
                 self.update_external_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateExternalApi",
             ),
-            self.delete_external_api: gapic_v1.method.wrap_method(
+            self.delete_external_api: self._wrap_method(
                 self.delete_external_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteExternalApi",
             ),
-            self.list_external_apis: gapic_v1.method.wrap_method(
+            self.list_external_apis: self._wrap_method(
                 self.list_external_apis,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -503,8 +650,9 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListExternalApis",
             ),
-            self.retrieve_api_views: gapic_v1.method.wrap_method(
+            self.retrieve_api_views: self._wrap_method(
                 self.retrieve_api_views,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -517,41 +665,49 @@ class ApiHubTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/RetrieveApiViews",
             ),
-            self.configure_and_deploy_server: gapic_v1.method.wrap_method(
+            self.configure_and_deploy_server: self._wrap_method(
                 self.configure_and_deploy_server,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ConfigureAndDeployServer",
             ),
-            self.get_location: gapic_v1.method.wrap_method(
+            self.get_location: self._wrap_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: gapic_v1.method.wrap_method(
+            self.list_locations: self._wrap_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: gapic_v1.method.wrap_method(
+            self.delete_operation: self._wrap_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: gapic_v1.method.wrap_method(
+            self.list_operations: self._wrap_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
 

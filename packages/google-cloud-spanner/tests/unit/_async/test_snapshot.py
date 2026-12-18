@@ -68,8 +68,14 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
         self.patch_trace = mock.patch(
             "google.cloud.spanner_v1._async.snapshot.trace_call"
         )
+        self.patch_sleep = mock.patch(
+            "google.cloud.spanner_v1._async._retry._sleep",
+            new_callable=mock.AsyncMock,
+        )
         self.mock_metrics = self.patch_metrics.start()
         self.mock_trace = self.patch_trace.start()
+        self.mock_sleep = self.patch_sleep.start()
+        self.addCleanup(self.patch_sleep.stop)
         self.mock_metrics.return_value.__enter__.return_value = None
         self.mock_trace.return_value.__enter__.return_value = mock.Mock()
 
@@ -126,6 +132,28 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
         snapshot = self._make_snapshot(_Session(), multi_use=False)
         await snapshot._update_for_precommit_token_pb(token)
         self.assertEqual(snapshot._precommit_token, token)
+
+    async def test_execute_sql_with_out_of_range_read_timestamp(self):
+        from google.protobuf.struct_pb2 import Value
+
+        field = StructType.Field(name="record", type_=Type(code=TypeCode.STRING))
+        metadata = ResultSetMetadata(row_type=StructType(fields=[field]))
+        session = _Session()
+        stream = session._database.spanner_api.execute_streaming_sql
+        last_second = datetime.datetime(
+            9999, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc
+        )
+        for seconds, expected in ((253402300799, last_second), (253402300800, None)):
+            with self.subTest(seconds=seconds):
+                part = PartialResultSet(metadata=metadata)
+                part._pb.metadata.transaction.read_timestamp.seconds = seconds
+                part.values.append(Value(string_value="change record"))
+                stream.return_value = _MockIterator(part)
+                snapshot = self._make_snapshot(session)
+
+                result = await snapshot.execute_sql(SQL_QUERY)
+                self.assertEqual([row async for row in result], [["change record"]])
+                self.assertEqual(snapshot._transaction_read_timestamp, expected)
 
     async def test_execute_sql_twice_single_use_fails(self):
         session = _Session()
@@ -421,7 +449,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
         item = mock.Mock(
             spec=["resume_token", "_pb", "metadata"],
             resume_token=b"",
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             metadata=None,
         )
         raw = _MockIterator(item)
@@ -1228,7 +1256,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         raw = _MockIterator(item)
@@ -1296,7 +1324,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         item_two = mock.Mock(
@@ -1305,7 +1333,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         before = _MockIterator(
@@ -1369,7 +1397,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         item_two = mock.Mock(
@@ -1378,7 +1406,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         raw = _MockIterator(item_one, item_two)
@@ -1428,7 +1456,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         item_two = mock.Mock(
@@ -1437,7 +1465,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         raw = _MockIterator(item_one, item_two)
@@ -1483,7 +1511,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         request = mock.Mock(test="test", spec=["test", "resume_token"])
@@ -1584,7 +1612,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         item_two = mock.Mock(
@@ -1593,7 +1621,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         mock_iterator = _MockIterator(item_one, item_two)
@@ -1652,7 +1680,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
                 metadata=None,
                 precommit_token=None,
                 last=True,
-                _pb=None,
+                _pb=PartialResultSet()._pb,
                 spec=["value", "resume_token", "metadata", "precommit_token", "last"],
             )
             with mock.patch(
@@ -1693,7 +1721,7 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         mock_iterator = _MockIterator(
@@ -2887,13 +2915,17 @@ class Test_snapshot_coverage(unittest.IsolatedAsyncioTestCase):
         ]
 
         with mock.patch(
-            "google.cloud.spanner_v1._async._helpers.asyncio.sleep"
+            "google.api_core.retry.retry_unary_async.asyncio.sleep",
+            new_callable=mock.AsyncMock,
         ) as sleep_mock:
-            tid = await snapshot._begin_transaction()
+            transaction_id = await snapshot._begin_transaction()
 
-        self.assertEqual(tid, TXN_ID)
+        self.assertEqual(transaction_id, TXN_ID)
         self.assertEqual(api.begin_transaction.call_count, 2)
-        sleep_mock.assert_called_once_with(2)
+        sleep_mock.assert_called_once()
+        for call_entry in api.begin_transaction.call_args_list:
+            self.assertIsNone(call_entry.kwargs["retry"])
+            self.assertIsNone(call_entry.kwargs["timeout"])
 
     async def test_update_for_transaction_pb_w_precommit_token(self):
         from google.cloud.spanner_v1.types import MultiplexedSessionPrecommitToken

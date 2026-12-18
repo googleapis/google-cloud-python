@@ -121,17 +121,19 @@ class ConnectionProperty(Generic[T]):
     """Immutable definition of a typed connection property.
 
     Holds a property's lowercase key, default value, allowed context, optional
-    runtime ``value_type``, string converter/validator, and access flags
-    (``read_only``, ``sensitive``, ``internal``). Equality and hashing are based
-    solely on the normalized lowercase :attr:`key` (``"[extension.]name"``).
+    runtime ``value_type``, string converter/initial-value converter/validator,
+    and access flags (``read_only``, ``sensitive``, ``internal``). Equality and
+    hashing are based solely on the normalized lowercase :attr:`key`
+    (``"[extension.]name"``).
 
     Stored property values must be treated as immutable and replaced via
     :class:`ConnectionState` setters rather than mutated in place, because
     :class:`ConnectionPropertyValue` instances and
     :meth:`ConnectionState.snapshot` share references to stored value objects.
-    ``converter`` callables signal invalid string input by raising an exception
-    rather than returning ``None``, whereas ``validator`` predicates return
-    ``bool`` without raising on invalid inputs.
+    ``converter`` and ``initial_value_converter`` callables signal invalid
+    string input by raising an exception rather than returning ``None``,
+    whereas ``validator`` predicates return ``bool`` without raising on invalid
+    inputs.
     """
 
     name: str
@@ -144,6 +146,7 @@ class ConnectionProperty(Generic[T]):
     null_allowed: bool = False
     context: PropertyContext = PropertyContext.USER
     converter: Optional[Callable[[str], T]] = None
+    initial_value_converter: Optional[Callable[[str], T]] = None
     validator: Optional[Callable[[T], bool]] = None
     read_only: bool = False
     sensitive: bool = False
@@ -165,6 +168,12 @@ class ConnectionProperty(Generic[T]):
             raise ValueError("default_value cannot be None when null_allowed is False.")
         if self.converter is not None and not callable(self.converter):
             raise TypeError("property converter must be callable or None.")
+        if self.initial_value_converter is not None and not callable(
+            self.initial_value_converter
+        ):
+            raise TypeError(
+                "property initial_value_converter must be callable or None."
+            )
         if self.validator is not None and not callable(self.validator):
             raise TypeError("property validator must be callable or None.")
 
@@ -257,6 +266,7 @@ class ConnectionProperty(Generic[T]):
             null_allowed=effective_null_allowed,
             context=context,
             converter=None,
+            initial_value_converter=None,
             validator=validator,
             read_only=False,
             sensitive=False,
@@ -337,24 +347,20 @@ class ConnectionProperty(Generic[T]):
                 f'Invalid value {value!r} for connection property "{self.key}".'
             )
 
-    def convert(self, raw_value: str) -> T:
-        """Parse a SQL string value with :attr:`converter` and validate the result.
-
-        Raises :class:`ProgrammingError` on conversion or validation failures.
-        When the property is ``sensitive``, the original exception message and
-        chain are omitted so secrets cannot leak through tracebacks or error
-        text.
-        """
+    def _convert_with(
+        self, raw_value: str, converter: Optional[Callable[[str], T]]
+    ) -> T:
+        """Parse ``raw_value`` using ``converter`` and validate the converted result."""
         if not isinstance(raw_value, str):
             raise TypeError(
                 f'String value expected for connection property "{self.key}".'
             )
-        if self.converter is None:
+        if converter is None:
             raise ProgrammingError(
                 f'Connection property "{self.key}" does not support string conversion.'
             )
         try:
-            converted_value = self.converter(raw_value)
+            converted_value = converter(raw_value)
         except Exception as error:
             # Intentionally raise ProgrammingError (rather than DataError or
             # ValueError) because spanner_dbapi has always raised
@@ -375,6 +381,30 @@ class ConnectionProperty(Generic[T]):
             self.validate_value(converted_value)
             return converted_value
         raise redacted_error
+
+    def convert(self, raw_value: str) -> T:
+        """Parse a string-encoded SQL value with :attr:`converter` and validate the result.
+
+        Raises :class:`ProgrammingError` on conversion or validation failures.
+        When the property is ``sensitive``, the original exception message and
+        chain are omitted so secrets cannot leak through tracebacks or error
+        text.
+        """
+        return self._convert_with(raw_value, self.converter)
+
+    def convert_initial_value(self, raw_value: str) -> T:
+        """Parse a startup string value with :attr:`initial_value_converter` or :attr:`converter`.
+
+        Uses :attr:`initial_value_converter` when configured, falling back to
+        :attr:`converter` otherwise. Enforces the same string type checking,
+        validation, and ``sensitive`` error redaction as :meth:`convert`.
+        """
+        active_converter = (
+            self.initial_value_converter
+            if self.initial_value_converter is not None
+            else self.converter
+        )
+        return self._convert_with(raw_value, active_converter)
 
     def create_default_value(self) -> "ConnectionPropertyValue[T]":
         """Build a startup :class:`ConnectionPropertyValue` initialized to :attr:`default_value`."""

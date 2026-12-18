@@ -3,7 +3,7 @@ Python Client for Storage Insights
 
 |preview| |pypi| |versions|
 
-`Storage Insights`_: Provides insights capability on Google Cloud Storage
+`Storage Insights`_: Provides insights capability on Google Cloud Storage.
 
 - `Client Library Documentation`_
 - `Product Documentation`_

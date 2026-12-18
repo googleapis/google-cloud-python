@@ -408,6 +408,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
         self.transactions = {}
         self._mock_spanner = MockSpanner()
         self._batch_dml_response_configs = []
+        self._commit_responses = []
 
     @property
     def mock_spanner(self):
@@ -429,9 +430,13 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             )
         )
 
+    def add_commit_response(self, response: commit.CommitResponse | _Status) -> None:
+        self._commit_responses.append(response)
+
     def clear_results(self):
         self.mock_spanner.clear_results()
         self._batch_dml_response_configs = []
+        self._commit_responses = []
 
     def set_database_dialect(self, dialect: DatabaseDialect) -> None:
         """Configure the dialect returned for database dialect queries."""
@@ -439,6 +444,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def CreateSession(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.__create_session(request.database, request.session)
 
     def BatchCreateSessions(self, request, context):
@@ -463,6 +469,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def GetSession(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return spanner.Session()
 
     def ListSessions(self, request, context):
@@ -630,6 +637,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def BeginTransaction(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.__create_transaction(request.session, request.options)
 
     def __maybe_create_transaction(self, request):
@@ -669,24 +677,36 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             tx_id = tx.id
         else:
             raise ValueError("Unsupported transaction type")
+        if self._commit_responses:
+            response = self._commit_responses.pop(0)
+            if isinstance(response, _Status):
+                context.abort_with_status(response)
+                return
+            if not type(response).pb(response).HasField("precommit_token"):
+                del self.transactions[tx_id]
+            return response
         del self.transactions[tx_id]
         return commit.CommitResponse()
 
     def Rollback(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return empty_pb2.Empty()
 
     def PartitionQuery(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.mock_spanner.get_partition_result(request.sql)
 
     def PartitionRead(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         # For reads, look up by target table name
         return self.mock_spanner.get_partition_result(request.table)
 
     def BatchWrite(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         for result in [spanner.BatchWriteResponse(), spanner.BatchWriteResponse()]:
             yield result
 

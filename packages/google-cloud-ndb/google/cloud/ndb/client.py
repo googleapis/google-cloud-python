@@ -57,7 +57,7 @@ DATASTORE_API_HOST = "datastore.googleapis.com"
 
 # TODO(universe-domain): Replace with
 # google.api_core.universe.resolve_client_universe once
-# testing/constraints-3.10.txt exceeds google-api-core 2.44.0.
+# the lowest-bound constraints file exceeds google-api-core 2.44.0.
 def _resolve_client_universe(client_options=None):
     """Resolve a client's universe domain from ``client_options`` or the environment."""
     if client_options is None:
@@ -79,7 +79,7 @@ def _resolve_client_universe(client_options=None):
 
 # TODO(universe-domain): Replace with
 # google.api_core.universe.validate_credentials_universe once
-# testing/constraints-3.10.txt exceeds google-api-core 2.44.0.
+# the lowest-bound constraints file exceeds google-api-core 2.44.0.
 def _validate_credentials_universe(
     client_universe: str,
     credentials: Any,
