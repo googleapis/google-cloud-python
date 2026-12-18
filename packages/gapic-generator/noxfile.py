@@ -23,6 +23,7 @@ import os
 import shutil
 import sys
 import tempfile
+import textwrap
 import typing
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -34,7 +35,7 @@ import nox  # type: ignore
 nox.options.error_on_missing_interpreters = True
 
 
-showcase_version = os.environ.get("SHOWCASE_VERSION", "0.44.2")
+showcase_version = os.environ.get("SHOWCASE_VERSION", "0.45.0")
 ADS_TEMPLATES = path.join(path.dirname(__file__), "gapic", "ads-templates")
 CURRENT_DIRECTORY = Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -575,6 +576,36 @@ def showcase_pqc(
             *(session.posargs or ["tests/system/test_pqc.py"]),
             env=env,
         )
+
+        # OpenSSL reads OPENSSL_CONF once at library initialization, so run the
+        # ML-KEM-1024 (0x0202) REST opt-in test in a separate pytest invocation.
+        with tempfile.TemporaryDirectory(prefix="pqc_openssl_") as tmp_dir:
+            openssl_conf = Path(tmp_dir) / "openssl_mlkem1024.cnf"
+            openssl_conf.write_text(
+                textwrap.dedent(
+                    """\
+                    openssl_conf = openssl_init
+
+                    [openssl_init]
+                    ssl_conf = ssl_module
+
+                    [ssl_module]
+                    system_default = tls_system_default
+
+                    [tls_system_default]
+                    Groups = MLKEM1024
+                    """
+                ),
+                encoding="utf-8",
+            )
+            opt_in_env = {**(env or {}), "OPENSSL_CONF": str(openssl_conf)}
+            session.run(
+                "py.test",
+                "--quiet",
+                "--tls",
+                "tests/system/test_pqc.py::test_pqc_rest_mlkem1024_opt_in",
+                env=opt_in_env,
+            )
 
 
 def run_showcase_unit_tests(
