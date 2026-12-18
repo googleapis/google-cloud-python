@@ -411,6 +411,7 @@ def system(session, test_type):
         "google-cloud-iam",
         "google-cloud-pubsub",
         "google-cloud-kms",
+        "google-cloud-storage-control",
         "brotli",
         "-c",
         constraints_path,
@@ -616,6 +617,7 @@ def prerelease_deps(session, protobuf_implementation):
     session.install(
         "google-cloud-pubsub",
         "google-cloud-kms",
+        "google-cloud-storage-control",
         "google-cloud-testutils",
         "google-cloud-iam",
     )

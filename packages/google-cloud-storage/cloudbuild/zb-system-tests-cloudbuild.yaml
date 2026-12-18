@@ -7,6 +7,18 @@ substitutions:
   # Note: _ZONAL_BUCKET is retained in Cloud Build substitutions for trigger compatibility.
   _ZONAL_BUCKET: ""
   _ZONAL_VM_SERVICE_ACCOUNT: ""
+  # The single zone in which CI runs the Rapid Cache management tests
+  # (tests/system/test_rapid_cache.py), for example "us-central1-b". Set it
+  # per trigger. An empty value skips those tests.
+  _RCU_CACHE_ZONE: ""
+  # Pre-provisioned buckets for the Rapid Cache management tests. The tests
+  # never delete them and never disable the cache of _RCU_CACHE_BUCKET.
+  # _RCU_CACHE_BUCKET has a running Rapid Cache Ultra cache in
+  # _RCU_CACHE_ZONE. An empty value skips those tests.
+  # _RCU_NO_CACHE_BUCKET is in the same region and has no Rapid Cache. With
+  # an empty value, the tests create a temporary bucket and delete it.
+  _RCU_CACHE_BUCKET: ""
+  _RCU_NO_CACHE_BUCKET: ""
 
 
 
@@ -86,7 +98,8 @@ steps:
         # Capture the exit code to ensure cleanup happens before the build fails.
         set +e
         # Note: _ZONAL_BUCKET is retained in Cloud Build substitutions for trigger compatibility.
-        gcloud compute ssh "${_VM_NAME}" --zone=${_ZONE} --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine --command="ulimit -n ${_ULIMIT}; COMMIT_SHA=${COMMIT_SHA} _RAPID_BUCKET=${_ZONAL_BUCKET} CROSS_REGION_BUCKET=${_CROSS_REGION_BUCKET} bash run_rapid_tests.sh"
+        # Note: the _RCU_ values configure the Rapid Cache management tests.
+        gcloud compute ssh "${_VM_NAME}" --zone=${_ZONE} --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine --command="ulimit -n ${_ULIMIT}; COMMIT_SHA=${COMMIT_SHA} _RAPID_BUCKET=${_ZONAL_BUCKET} CROSS_REGION_BUCKET=${_CROSS_REGION_BUCKET} _RCU_CACHE_ZONE=${_RCU_CACHE_ZONE} _RCU_CACHE_BUCKET=${_RCU_CACHE_BUCKET} _RCU_NO_CACHE_BUCKET=${_RCU_NO_CACHE_BUCKET} bash run_rapid_tests.sh"
         EXIT_CODE=$?
         set -e
 
