@@ -1032,3 +1032,58 @@ def test_dot_segment_variants_rejected(tmpl, args, kwargs):
 )
 def test_valid_percent_encoded_dot_containing_names(tmpl, kwargs, expected_result):
     assert path_template.expand(tmpl, **kwargs) == expected_result
+
+
+@pytest.mark.parametrize(
+    "tmpl, valid_path, invalid_paths",
+    [
+        (
+            "/v1.0/projects/{project}/items",
+            "/v1.0/projects/my-proj/items",
+            ["/v1X0/projects/my-proj/items", "/v10/projects/my-proj/items"],
+        ),
+        (
+            "/v1/projects/{project}+",
+            "/v1/projects/my-proj+",
+            ["/v1/projects/my-proj", "/v1/projects/my-proj/extra"],
+        ),
+        (
+            "/v1/items/{id}?",
+            "/v1/items/abc?",
+            ["/v1/items/abc"],
+        ),
+        (
+            "/v1/groups/(test)/{id}",
+            "/v1/groups/(test)/123",
+            ["/v1/groups/test/123"],
+        ),
+        (
+            "/v1/{name=v1.0/*}+",
+            "/v1/v1.0/foo+",
+            ["/v1/v1X0/foo+", "/v1/v1.0/foo"],
+        ),
+    ],
+)
+def test_validate_escapes_literal_metacharacters(tmpl, valid_path, invalid_paths):
+    assert path_template.validate(tmpl, valid_path)
+    for invalid_path in invalid_paths:
+        assert not path_template.validate(tmpl, invalid_path)
+
+
+def test_transcode_escapes_literal_metacharacters():
+    http_options = [{"method": "get", "uri": "/v1.0/projects/{project}+"}]
+    assert path_template.transcode(http_options, None, project="my-proj") == {
+        "method": "get",
+        "uri": "/v1.0/projects/my-proj+",
+        "query_params": {},
+    }
+
+
+def test_generate_pattern_for_template_escapes_literals():
+    import re
+
+    pattern = path_template._generate_pattern_for_template("/v1.0/{name=a+b/*}?")
+    assert re.fullmatch(pattern, "/v1.0/a+b/foo?") is not None
+    assert re.fullmatch(pattern, "/v1X0/a+b/foo?") is None
+    assert re.fullmatch(pattern, "/v1.0/aab/foo?") is None
+    assert re.fullmatch(pattern, "/v1.0/a+b/foo") is None
