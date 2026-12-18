@@ -12,7 +12,7 @@ source env/bin/activate
 echo 'Install testing libraries explicitly, as they are not in setup.py'
 pip install --upgrade pip
 pip install pytest pytest-timeout pytest-subtests pytest-asyncio
-pip install google-cloud-testutils google-cloud-kms
+pip install google-cloud-testutils google-cloud-kms google-cloud-storage-control
 pip install -e .
 
 echo '--- Setting up environment variables on VM ---'
@@ -22,4 +22,29 @@ export RUN_GRPC_SYSTEM_TESTS=True
 export GCE_METADATA_MTLS_MODE=None
 CURRENT_ULIMIT=$(ulimit -n)
 echo '--- Running Rapid tests on VM with ulimit set to ---' $CURRENT_ULIMIT
-pytest -vv -s --log-format='%(asctime)s %(levelname)s %(message)s' --log-date-format='%H:%M:%S' tests/system/test_rapid.py
+# A failure here must not stop the Rapid Cache management tests below.
+RAPID_TESTS_EXIT_CODE=0
+pytest -vv -s --log-format='%(asctime)s %(levelname)s %(message)s' --log-date-format='%H:%M:%S' tests/system/test_rapid.py || RAPID_TESTS_EXIT_CODE=$?
+
+# The Rapid Cache management tests run as a separate pytest invocation.
+# test_rapid.py runs only when exactly one of RUN_GRPC_SYSTEM_TESTS and
+# RUN_RCU_SYSTEM_TESTS is enabled. So RUN_RCU_SYSTEM_TESTS and RCU_CACHE_ZONE
+# are set for this one command only and are never exported, and the exported
+# RUN_GRPC_SYSTEM_TESTS is removed from this command's environment.
+RAPID_CACHE_TESTS_EXIT_CODE=0
+RCU_CACHE_ZONE_FOR_TESTS=${_RCU_CACHE_ZONE:-}
+if [[ -z "${RCU_CACHE_ZONE_FOR_TESTS}" ]]; then
+  echo '--- Skipping Rapid Cache management tests on VM: no RCU cache zone was passed ---'
+else
+  echo '--- Running Rapid Cache management tests on VM in zone ---' "${RCU_CACHE_ZONE_FOR_TESTS}"
+  # --log-cli-level prints the warnings about buckets left behind, which are
+  # logged at session teardown, even when every test passes.
+  env -u RUN_GRPC_SYSTEM_TESTS RUN_RCU_SYSTEM_TESTS=True RCU_CACHE_ZONE="${RCU_CACHE_ZONE_FOR_TESTS}" \
+    pytest -vv -s --log-format='%(asctime)s %(levelname)s %(message)s' --log-date-format='%H:%M:%S' --log-cli-level=WARNING tests/system/test_rapid_cache.py || RAPID_CACHE_TESTS_EXIT_CODE=$?
+fi
+
+echo '--- Test exit codes on VM (Rapid, Rapid Cache management) ---' "${RAPID_TESTS_EXIT_CODE}" "${RAPID_CACHE_TESTS_EXIT_CODE}"
+if [[ "${RAPID_TESTS_EXIT_CODE}" -ne 0 ]]; then
+  exit "${RAPID_TESTS_EXIT_CODE}"
+fi
+exit "${RAPID_CACHE_TESTS_EXIT_CODE}"
