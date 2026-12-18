@@ -4046,10 +4046,13 @@ class Blob(_PropertyMixin):
                 if_metageneration_match=if_metageneration_match,
             )
 
+            headers = _get_encryption_headers(self._encryption_key)
+
             api_response = client._post_resource(
                 f"{self.path}/compose",
                 request,
                 query_params=query_params,
+                headers=headers,
                 timeout=timeout,
                 retry=retry,
                 _target_object=self,
