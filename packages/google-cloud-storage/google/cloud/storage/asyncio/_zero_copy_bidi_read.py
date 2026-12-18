@@ -349,8 +349,13 @@ def wrapped_rpc(transport):
             request_serializer=_storage_v2.BidiReadObjectRequest.serialize,
             response_deserializer=deserialize,
         )
-        rpc = transport._wrap_method(
-            stub, default_timeout=None, client_info=DEFAULT_CLIENT_INFO
+        # `_wrap_method` is the synchronous wrapper of the base transport.
+        rpc = transport._wrap_async_method(
+            stub,
+            default_timeout=None,
+            client_info=DEFAULT_CLIENT_INFO,
+            method_name="google.storage.v2.Storage/BidiReadObject",
+            is_streaming=True,
         )
         _rpcs[transport] = rpc
     return rpc
