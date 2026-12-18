@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import gc
 import os
 import pickle
 import tempfile
@@ -19,6 +20,7 @@ import tempfile
 import mock
 import pytest
 from google.api_core import exceptions
+from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.storage import Blob, Client, transfer_manager
 from google.cloud.storage.exceptions import DataCorruption
@@ -1345,10 +1347,9 @@ def test__LazyClient():
 
 def test__pickle_client():
     # This test nominally has coverage, but doesn't assert that the essential
-    # copyreg behavior in _pickle_client works. Unfortunately there doesn't seem
-    # to be a good way to check that without actually creating a Client, which
-    # will spin up HTTP connections undesirably. This is more fully checked in
-    # the system tests.
+    # copyreg behavior in _pickle_client works. That behavior is checked with
+    # Client objects in test__pickle_client_w_clients_that_share_an_id, and more
+    # fully in the system tests.
     pkl = transfer_manager._pickle_client(FAKE_RESULT)
     assert pickle.loads(pkl) == FAKE_RESULT
 
@@ -1444,6 +1445,65 @@ def test__reduce_client():
             *args[1:6],
             extra_headers=custom_headers,
         )
+
+
+_CLIENT_ENVIRON = {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
+
+
+def _cache_key_of_collected_client():
+    """Returns the cache key of a Client that is collected before the return."""
+    client = Client(project="project", credentials=AnonymousCredentials())
+    key = transfer_manager._reduce_client(client)[1][0]
+    # A Client is part of a reference cycle, so only gc.collect() frees it.
+    del client
+    gc.collect()
+    return key
+
+
+def test__reduce_client_w_clients_created_after_collected_clients():
+    # A new Client often gets the address of a Client that was just collected.
+    with mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True):
+        keys = [_cache_key_of_collected_client() for _ in range(20)]
+
+    assert len(set(keys)) == len(keys)
+
+
+def test__get_client_cache_key_is_dropped_with_the_client():
+    with mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True):
+        client = Client(project="project", credentials=AnonymousCredentials())
+    transfer_manager._get_client_cache_key(client)
+    (key_ref,) = [
+        ref for ref in transfer_manager._client_cache_keys.keyrefs() if ref() is client
+    ]
+
+    del client
+    gc.collect()
+
+    assert key_ref() is None
+    assert key_ref not in transfer_manager._client_cache_keys.keyrefs()
+
+
+def test__pickle_client_w_clients_that_share_an_id():
+    # `id` is patched in the module, so that `id(client)`, which was the cache
+    # key before, is the same for both clients. They also share one credentials
+    # object.
+    credentials = AnonymousCredentials()
+    with (
+        mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True),
+        mock.patch.object(transfer_manager, "_cached_clients", new={}),
+        mock.patch.object(transfer_manager, "id", create=True, return_value=1234),
+    ):
+        client_a = Client(project="project-a", credentials=credentials)
+        client_b = Client(project="project-b", credentials=credentials)
+
+        copy_of_a = pickle.loads(transfer_manager._pickle_client(client_a))
+        copy_of_b = pickle.loads(transfer_manager._pickle_client(client_b))
+        second_copy_of_a = pickle.loads(transfer_manager._pickle_client(client_a))
+
+    # Each Client gets its own copy, and the copy of a Client is reused.
+    assert copy_of_a.project == "project-a"
+    assert copy_of_b.project == "project-b"
+    assert second_copy_of_a is copy_of_a
 
 
 def test__call_method_on_maybe_pickled_blob():

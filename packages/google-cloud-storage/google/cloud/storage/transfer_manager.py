@@ -23,7 +23,9 @@ import io
 import os
 import pickle
 import struct
+import uuid
 import warnings
+import weakref
 from pathlib import Path
 
 import google_crc32c
@@ -67,7 +69,12 @@ but the actual crc32c checksum of the downloaded contents was:
 """
 
 
+# Clients that a worker process has built, by the key from `_reduce_client`.
 _cached_clients = {}
+
+# Keys for `_cached_clients`, by Client. The entry of a Client goes away when
+# the Client is garbage collected.
+_client_cache_keys = weakref.WeakKeyDictionary()
 
 
 def _deprecate_threads_param(func):
@@ -1370,13 +1377,27 @@ def _call_method_on_maybe_pickled_blob(
     return getattr(blob, method_name)(*args, **kwargs)
 
 
+def _get_client_cache_key(cl):
+    """Returns the key under which worker processes cache a copy of a Client.
+
+    No other Client gets the same key, even after this Client is garbage
+    collected. `id()` is not used, because a new Client can get the `id()` of a
+    collected one.
+    """
+    key = _client_cache_keys.get(cl)
+    if key is None:
+        # `setdefault` keeps one key when two threads get here together.
+        key = _client_cache_keys.setdefault(cl, uuid.uuid4().hex)
+    return key
+
+
 def _reduce_client(cl):
     """Replicate a Client by constructing a new one with the same params.
 
     LazyClient performs transparent caching for when the same client is needed
     on the same process multiple times."""
 
-    client_object_id = id(cl)
+    client_cache_key = _get_client_cache_key(cl)
     project = cl.project
     credentials = cl._credentials
     _http = None  # Can't carry this over
@@ -1387,7 +1408,7 @@ def _reduce_client(cl):
     enable_debug_metrics = getattr(cl, "_enable_debug_metrics", None)
 
     return _LazyClient, (
-        client_object_id,
+        client_cache_key,
         project,
         credentials,
         _http,
