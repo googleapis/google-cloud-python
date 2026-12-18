@@ -55,16 +55,16 @@ UNIT_TEST_LOCAL_DEPENDENCIES: List[str] = []
 UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
-    "3.11": [],
-    "3.12": [
-        "bqstorage",
-        "spanner-graph-notebook",
-    ],
-    "3.13": [
+    "3.11": [
         "bqstorage",
         "bigframes",
         "geopandas",
     ],
+    "3.12": [
+        "bqstorage",
+        "spanner-graph-notebook",
+    ],
+    "3.13": [],
     "3.14": [
         "bqstorage",
         "bigframes",
@@ -84,16 +84,16 @@ SYSTEM_TEST_LOCAL_DEPENDENCIES: List[str] = []
 SYSTEM_TEST_DEPENDENCIES: List[str] = []
 SYSTEM_TEST_EXTRAS: List[str] = []
 SYSTEM_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
-    "3.11": [],
-    "3.12": [
-        "bqstorage",
-        "spanner-graph-notebook",
-    ],
-    "3.13": [
+    "3.11": [
         "bqstorage",
         "bigframes",
         "geopandas",
     ],
+    "3.12": [
+        "bqstorage",
+        "spanner-graph-notebook",
+    ],
+    "3.13": [],
     "3.14": [
         "bqstorage",
         "bigframes",
