@@ -22,7 +22,7 @@ import pytest  # type: ignore
 import requests
 
 import google.auth.transport.requests
-from google.auth import exceptions, jwt
+from google.auth import credentials, exceptions, jwt
 from google.oauth2 import gdch_credentials
 from google.oauth2.gdch_credentials import ServiceAccountCredentials
 
@@ -49,6 +49,8 @@ class TestServiceAccountCredentials(object):
         assert creds._audience is None
         assert creds._token_uri == self.TOKEN_URI
         assert creds._ca_cert_path == self.CA_CERT_PATH
+        assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert creds._universe_domain is None
 
         new_creds = creds.with_gdch_audience(self.AUDIENCE)
         assert new_creds._signer == mock_signer
@@ -56,6 +58,8 @@ class TestServiceAccountCredentials(object):
         assert new_creds._audience == self.AUDIENCE
         assert new_creds._token_uri == self.TOKEN_URI
         assert new_creds._ca_cert_path == self.CA_CERT_PATH
+        assert new_creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert new_creds._universe_domain is None
 
     def test__create_jwt(self):
         creds = ServiceAccountCredentials.from_service_account_file(self.JSON_PATH)
@@ -170,3 +174,81 @@ class TestServiceAccountCredentials(object):
         assert creds._audience is None
         assert creds._token_uri == self.TOKEN_URI
         assert creds._ca_cert_path == self.CA_CERT_PATH
+        assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert creds._universe_domain is None
+
+    def test_universe_domain_from_info_and_file(self, tmp_path):
+        info = copy.deepcopy(self.INFO)
+        info["universe_domain"] = "custom.example"
+
+        creds = ServiceAccountCredentials.from_service_account_info(info)
+        assert isinstance(creds, credentials.CredentialsWithUniverseDomain)
+        assert creds.universe_domain == "custom.example"
+        assert creds._universe_domain == "custom.example"
+        assert credentials._get_explicit_universe_domain(creds) == "custom.example"
+
+        creds_with_aud = creds.with_gdch_audience(self.AUDIENCE)
+        assert creds_with_aud.universe_domain == "custom.example"
+        assert creds_with_aud._universe_domain == "custom.example"
+        assert creds_with_aud._audience == self.AUDIENCE
+
+        creds_override = ServiceAccountCredentials.from_service_account_info(
+            info, universe_domain="override.example"
+        )
+        assert creds_override.universe_domain == "override.example"
+        assert creds_override._universe_domain == "override.example"
+
+        creds_none_kwarg = ServiceAccountCredentials.from_service_account_info(
+            info, universe_domain=None
+        )
+        assert creds_none_kwarg.universe_domain == "custom.example"
+
+        json_file = tmp_path / "gdch_custom.json"
+        json_file.write_text(json.dumps(info), encoding="utf-8")
+        creds_from_file = ServiceAccountCredentials.from_service_account_file(
+            str(json_file)
+        )
+        assert creds_from_file.universe_domain == "custom.example"
+        assert creds_from_file._universe_domain == "custom.example"
+
+        creds_from_file_override = ServiceAccountCredentials.from_service_account_file(
+            str(json_file), universe_domain="file-override.example"
+        )
+        assert creds_from_file_override.universe_domain == "file-override.example"
+
+    def test_with_universe_domain(self):
+        creds = ServiceAccountCredentials.from_service_account_info(self.INFO)
+        creds = creds.with_gdch_audience(self.AUDIENCE)
+        assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert creds._universe_domain is None
+
+        updated = creds.with_universe_domain("custom.example")
+        assert updated is not creds
+        assert updated.universe_domain == "custom.example"
+        assert updated._universe_domain == "custom.example"
+        assert updated._audience == self.AUDIENCE
+        assert updated._token_uri == self.TOKEN_URI
+        assert updated._ca_cert_path == self.CA_CERT_PATH
+        assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert creds._universe_domain is None
+
+    @pytest.mark.parametrize("invalid_universe", ["", "bad domain", 123])
+    def test_invalid_universe_domain_rejected(self, invalid_universe):
+        info = copy.deepcopy(self.INFO)
+        info["universe_domain"] = invalid_universe
+        with pytest.raises(exceptions.InvalidValue):
+            ServiceAccountCredentials.from_service_account_info(info)
+
+        with pytest.raises(exceptions.InvalidValue):
+            ServiceAccountCredentials.from_service_account_info(
+                self.INFO, universe_domain=invalid_universe
+            )
+
+        creds = ServiceAccountCredentials.from_service_account_info(self.INFO)
+        with pytest.raises(exceptions.InvalidValue):
+            creds.with_universe_domain(invalid_universe)
+
+    def test_with_universe_domain_rejects_none(self):
+        creds = ServiceAccountCredentials.from_service_account_info(self.INFO)
+        with pytest.raises(exceptions.InvalidValue):
+            creds.with_universe_domain(None)
