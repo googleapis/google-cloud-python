@@ -701,11 +701,17 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -866,11 +872,17 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -949,11 +961,17 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1036,11 +1054,17 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1126,11 +1150,17 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1208,11 +1238,17 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1282,10 +1318,10 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1342,10 +1378,10 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1406,10 +1442,10 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1461,10 +1497,10 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1579,10 +1615,12 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1706,10 +1744,12 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1771,10 +1811,12 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1831,10 +1873,10 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1891,10 +1933,10 @@ class TestingClient(metaclass=TestingClientMeta):
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
