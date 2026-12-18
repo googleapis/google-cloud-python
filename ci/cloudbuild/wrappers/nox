@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Cloud Build nox wrapper:
+# - Dispatches optional per-package setup hooks from ci/cloudbuild/package_hooks/<pkg>.sh
+# - Streams prefixed `[<pkg>]` output in real time to fd 3 while capturing a raw log
+#   (when PARALLEL_WORKERS > 1, ci/run_conditional_tests.sh redirects stdout/stderr to a file)
+# - Enforces a per-package hard timeout (HARD_TIMEOUT_MINUTES, default 30m)
+# - Reports time-budget utilization (20m soft target) and flags PACKAGE_WEIGHTS drift >= 3m
+# - Emits concise failure summaries to stdout on non-zero exit
+
+set -eo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CLOUDBUILD_DIR=$(cd "${SCRIPT_DIR}/.." && pwd)
+PACKAGE_NAME=$(basename "${PWD}")
+
+REAL_NOX=$(type -aP nox | grep -vxF "${SCRIPT_DIR}/nox" | head -n 1 || true)
+if [[ -z "${REAL_NOX}" ]]; then
+  echo "[${PACKAGE_NAME}] Error: real nox executable not found on PATH." >&2
+  exit 1
+fi
+
+TEMP_LOG_FILE=$(mktemp)
+CLEANUP_PATHS=("${TEMP_LOG_FILE}")
+cleanup() {
+  rm -f "${CLEANUP_PATHS[@]}"
+}
+trap cleanup EXIT
+
+START_TIME=$(date +%s)
+NOX_ARGS=("$@")
+
+# Run optional package-specific CI setup hook if present.
+HOOK_SCRIPT="${CLOUDBUILD_DIR}/package_hooks/${PACKAGE_NAME}.sh"
+if [[ -f "${HOOK_SCRIPT}" ]]; then
+  # shellcheck source=/dev/null
+  source "${HOOK_SCRIPT}"
+fi
+
+BUDGET_MINUTES="${TIME_BUDGET_MINUTES:-20}"
+HARD_LIMIT_MINUTES="${HARD_TIMEOUT_MINUTES:-30}"
+TIMEOUT_SECONDS="${HARD_TIMEOUT_SECONDS:-$(( HARD_LIMIT_MINUTES * 60 ))}"
+
+# Fall back to stdout when fd 3 was not opened by the caller.
+if ! { : >&3; } 2>/dev/null; then
+  exec 3>&1
+fi
+
+RUN_CMD=("${REAL_NOX}" "${NOX_ARGS[@]}")
+if [[ "${TIMEOUT_SECONDS}" -gt 0 ]] && command -v timeout >/dev/null 2>&1; then
+  RUN_CMD=(timeout --kill-after=30s "${TIMEOUT_SECONDS}s" "${RUN_CMD[@]}")
+fi
+
+echo "[${PACKAGE_NAME}] Starting nox ${NOX_ARGS[*]} (hard limit: ${HARD_LIMIT_MINUTES}m)" >&3
+set +e
+"${RUN_CMD[@]}" 2>&1 | python3 -u -c '
+import os, sys
+sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+prefix = f"[{sys.argv[1]}] "
+with (
+    open(sys.argv[2], "w", buffering=1, encoding="utf-8", errors="replace") as log_f,
+    os.fdopen(3, "w", buffering=1, closefd=False, encoding="utf-8", errors="replace") as live_f,
+):
+    for line in sys.stdin:
+        log_f.write(line)
+        live_f.write(prefix + line)
+' "${PACKAGE_NAME}" "${TEMP_LOG_FILE}"
+EXIT_CODE=${PIPESTATUS[0]}
+set -e
+
+if [[ ${EXIT_CODE} -eq 124 || ${EXIT_CODE} -eq 137 ]]; then
+  TIMEOUT_MESSAGE="❌ Package ${PACKAGE_NAME} timed out after ${HARD_LIMIT_MINUTES}m (per-package hard limit)"
+  echo "[${PACKAGE_NAME}] ${TIMEOUT_MESSAGE}" >&3
+  echo "${TIMEOUT_MESSAGE}"
+fi
+
+# Calculate elapsed time and percentage of the target time budget spent on this package.
+ELAPSED_SECONDS=$(( $(date +%s) - START_TIME ))
+BUDGET_SECONDS=$(( BUDGET_MINUTES * 60 ))
+BUDGET_PERCENTAGE=$(( (ELAPSED_SECONDS * 100 + BUDGET_SECONDS / 2) / BUDGET_SECONDS ))
+BUDGET_MESSAGE=$(printf "Time budget usage: %d%% (%dm %02ds / %dm budget, %dm per-package hard limit)" \
+  "${BUDGET_PERCENTAGE}" "$(( ELAPSED_SECONDS / 60 ))" "$(( ELAPSED_SECONDS % 60 ))" \
+  "${BUDGET_MINUTES}" "${HARD_LIMIT_MINUTES}")
+echo "[${PACKAGE_NAME}] ${BUDGET_MESSAGE}" >&3
+echo "${BUDGET_MESSAGE}"
+
+# Compare actual runtime in minutes against the configured weight in PACKAGE_WEIGHTS
+# (defaulting to 1). Only propose an adjustment when the difference is at least 3 minutes
+# (>= 15% of the 20-minute budget) to avoid noise from normal test runtime variance.
+PROPOSED_WEIGHT=$(( (ELAPSED_SECONDS + 30) / 60 ))
+if [[ ${PROPOSED_WEIGHT} -lt 1 ]]; then
+  PROPOSED_WEIGHT=1
+fi
+CONFIGURED_WEIGHT=$(printf '%s\n' "${PACKAGE_WEIGHTS:-}" | awk -F: -v package_name="${PACKAGE_NAME}" '
+  { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); gsub(/[[:space:]]/, "", $2) }
+  $1 == package_name && $2 != "" { print $2 }
+' | tail -n 1)
+CONFIGURED_WEIGHT="${CONFIGURED_WEIGHT:-1}"
+WEIGHT_DIFFERENCE=$(( PROPOSED_WEIGHT - CONFIGURED_WEIGHT ))
+if [[ ${WEIGHT_DIFFERENCE} -lt 0 ]]; then
+  WEIGHT_DIFFERENCE=$(( -WEIGHT_DIFFERENCE ))
+fi
+if [[ ${WEIGHT_DIFFERENCE} -ge 3 ]]; then
+  WEIGHT_MESSAGE="Weight adjustment needed for ${PACKAGE_NAME}: configured=${CONFIGURED_WEIGHT}, proposed=${PROPOSED_WEIGHT} (${PACKAGE_NAME}:${PROPOSED_WEIGHT})"
+  echo "[${PACKAGE_NAME}] ${WEIGHT_MESSAGE}" >&3
+  echo "${WEIGHT_MESSAGE}"
+  echo "  ${PACKAGE_NAME}: ${PROPOSED_WEIGHT}  # was ${CONFIGURED_WEIGHT} (actual: $(( ELAPSED_SECONDS / 60 ))m $(printf '%02d' $(( ELAPSED_SECONDS % 60 )))s)" >> /tmp/cloudbuild_weight_adjustments.txt
+fi
+
+# Emit failure details to stdout (captured by run_conditional_tests.sh) only when tests fail
+# so passing runs do not print their logs a second time. Fall back to the tail of the log
+# when failures happen outside pytest's FAILURES/ERRORS sections (e.g. pip/import errors).
+if [[ ${EXIT_CODE} -ne 0 ]]; then
+  FAILURE_SNIPPET=$(sed -n '/=== ERRORS ===\|=== FAILURES ===/,$p' "${TEMP_LOG_FILE}" || true)
+  if [[ -n "${FAILURE_SNIPPET}" ]]; then
+    printf '%s\n' "${FAILURE_SNIPPET}"
+  else
+    tail -n 100 "${TEMP_LOG_FILE}"
+  fi
+fi
+
+exit "${EXIT_CODE}"
