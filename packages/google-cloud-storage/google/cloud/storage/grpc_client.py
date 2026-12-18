@@ -25,6 +25,7 @@ from google.cloud._storage_v2._compat import get_universe_domain
 
 _marker = object()
 _DEFAULT_UNIVERSE_DOMAIN = universe.DEFAULT_UNIVERSE
+_DEFAULT_MTLS_ENDPOINT = storage_v2.StorageClient.DEFAULT_MTLS_ENDPOINT
 
 
 def _get_option(client_options, name):
@@ -41,6 +42,17 @@ def _resolve_universe_domain(client_options) -> str:
         os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN"),
         default_universe=_DEFAULT_UNIVERSE_DOMAIN,
     )
+
+
+def _is_mtls_endpoint(host: str) -> bool:
+    """Returns True when ``host`` targets the default mTLS endpoint."""
+    target = host.strip().lower()
+    for prefix in ("google-c2p:///", "dns:///", "https://", "http://"):
+        if target.startswith(prefix):
+            target = target.removeprefix(prefix)
+            break
+    target_host = target.partition("/")[0].partition("?")[0].partition(":")[0]
+    return target_host == _DEFAULT_MTLS_ENDPOINT
 
 
 def _resolve_direct_path(universe_domain: str, attempt_direct_path: bool) -> bool:
@@ -152,14 +164,13 @@ class GrpcClient(ClientWithProject):
         )
         super_kwargs = {"project": project, "credentials": credentials}
         if credentials is None:
-            if uses_option_credentials:
-                super_kwargs["client_options"] = {
-                    key: val
-                    for key in ("api_key", "credentials_file", "scopes")
-                    if (val := _get_option(client_options, key))
-                }
-            elif scopes := _get_option(client_options, "scopes"):
-                super_kwargs["client_options"] = {"scopes": scopes}
+            super_client_options = {
+                key: val
+                for key in ("api_key", "credentials_file", "scopes")
+                if (val := _get_option(client_options, key))
+            }
+            if super_client_options:
+                super_kwargs["client_options"] = super_client_options
 
         super(GrpcClient, self).__init__(**super_kwargs)
 
@@ -171,6 +182,12 @@ class GrpcClient(ClientWithProject):
         )
         _validate_universe_domain(self._universe_domain, resolved_credentials)
 
+        # The GAPIC client and transport reject credentials combined with
+        # client_options.api_key or client_options.credentials_file. When
+        # credentials is None and client_options.credentials_file is set,
+        # ClientWithProject loads the file for self._credentials and StorageClient
+        # loads it again for the GAPIC transport, so self._credentials and the
+        # channel credentials are separate objects.
         gapic_credentials = (
             None
             if credentials is None and uses_option_credentials
@@ -199,13 +216,14 @@ class GrpcClient(ClientWithProject):
         direct_path = _resolve_direct_path(self._universe_domain, attempt_direct_path)
         transport_cls = storage_v2.StorageClient.get_transport_class("grpc")
 
-        def channel_factory(*args, **channel_kwargs):
+        def channel_factory(host: str, **channel_kwargs):
             channel_kwargs["attempt_direct_path"] = (
                 False
                 if channel_kwargs.get("ssl_credentials") is not None
+                or _is_mtls_endpoint(host)
                 else direct_path
             )
-            return transport_cls.create_channel(*args, **channel_kwargs)
+            return transport_cls.create_channel(host, **channel_kwargs)
 
         def transport_factory(**transport_kwargs):
             return transport_cls(channel=channel_factory, **transport_kwargs)

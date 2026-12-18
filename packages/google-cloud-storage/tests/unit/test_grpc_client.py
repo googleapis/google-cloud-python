@@ -160,19 +160,8 @@ class TestGrpcClient(unittest.TestCase):
             attempt_direct_path=False,
         )
 
-    @mock.patch("google.cloud.storage.grpc_client.ClientWithProject")
     @mock.patch("google.cloud._storage_v2.StorageClient")
-    def test_constructor_initialize_with_api_key(
-        self, mock_storage_client, mock_base_client
-    ):
-        mock_transport_cls = mock.MagicMock()
-        mock_storage_client.get_transport_class.return_value = mock_transport_cls
-        mock_creds = _make_credentials()
-        mock_creds.project_id = None
-
-        mock_base_instance = mock_base_client.return_value
-        mock_base_instance._credentials = mock_creds
-
+    def test_constructor_initialize_with_api_key(self, mock_storage_client):
         # Instantiate with just the api_key.
         grpc_client.GrpcClient(project="test-project", api_key="test-api-key")
 
@@ -196,18 +185,8 @@ class TestGrpcClient(unittest.TestCase):
 
         self.assertIs(retrieved_client, mock_storage_client.return_value)
 
-    @mock.patch("google.cloud.storage.grpc_client.ClientWithProject")
     @mock.patch("google.cloud._storage_v2.StorageClient")
-    def test_constructor_with_api_key_and_client_options(
-        self, mock_storage_client, mock_base_client
-    ):
-        mock_transport_cls = mock.MagicMock()
-        mock_storage_client.get_transport_class.return_value = mock_transport_cls
-
-        mock_creds = _make_credentials()
-        mock_base_instance = mock_base_client.return_value
-        mock_base_instance._credentials = mock_creds
-
+    def test_constructor_with_api_key_and_client_options(self, mock_storage_client):
         client_options_obj = client_options_lib.ClientOptions(
             api_endpoint="test.endpoint"
         )
@@ -226,17 +205,8 @@ class TestGrpcClient(unittest.TestCase):
         self.assertIs(kwargs["client_options"], client_options_obj)
         self.assertEqual(client_options_obj.api_key, "new-test-key")
 
-    @mock.patch("google.cloud.storage.grpc_client.ClientWithProject")
     @mock.patch("google.cloud._storage_v2.StorageClient")
-    def test_constructor_with_api_key_and_dict_options(
-        self, mock_storage_client, mock_base_client
-    ):
-        mock_creds = _make_credentials()
-        mock_base_instance = mock_base_client.return_value
-        mock_base_instance._credentials = mock_creds
-        mock_transport_cls = mock.MagicMock()
-        mock_storage_client.get_transport_class.return_value = mock_transport_cls
-
+    def test_constructor_with_api_key_and_dict_options(self, mock_storage_client):
         client_options_dict = {"api_endpoint": "test.endpoint"}
 
         grpc_client.GrpcClient(
@@ -414,6 +384,55 @@ class TestGrpcClient(unittest.TestCase):
         self.assertFalse(mock_create_channel.call_args.kwargs["attempt_direct_path"])
 
     @mock.patch("google.api_core.grpc_helpers.create_channel")
+    def test_init_disables_direct_path_for_mtls_endpoint(self, mock_create_channel):
+        import grpc
+
+        mock_create_channel.return_value = mock.MagicMock(spec=grpc.Channel)
+        cases = [
+            (
+                "env_always",
+                {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"},
+                None,
+                "storage.mtls.googleapis.com",
+                "storage.mtls.googleapis.com:443",
+            ),
+            (
+                "api_endpoint",
+                {},
+                {"api_endpoint": "storage.mtls.googleapis.com"},
+                "storage.mtls.googleapis.com",
+                "storage.mtls.googleapis.com:443",
+            ),
+            (
+                "https_api_endpoint",
+                {},
+                {"api_endpoint": "https://storage.mtls.googleapis.com"},
+                "https://storage.mtls.googleapis.com",
+                "https://storage.mtls.googleapis.com",
+            ),
+            (
+                "dns_api_endpoint",
+                {},
+                {"api_endpoint": "dns:///storage.mtls.googleapis.com:443"},
+                "dns:///storage.mtls.googleapis.com:443",
+                "dns:///storage.mtls.googleapis.com:443",
+            ),
+        ]
+        for name, env, options, expected_api_endpoint, expected_target in cases:
+            with self.subTest(name), mock.patch.dict("os.environ", env):
+                mock_create_channel.reset_mock()
+                client = grpc_client.GrpcClient(
+                    project="test-project",
+                    credentials=_make_credentials(),
+                    client_options=options,
+                )
+                self.assertEqual(client.grpc_client.api_endpoint, expected_api_endpoint)
+                self.assertEqual(mock_create_channel.call_args.args[0], expected_target)
+                kwargs = mock_create_channel.call_args.kwargs
+                self.assertIsNone(kwargs["ssl_credentials"])
+                self.assertFalse(kwargs["attempt_direct_path"])
+
+    @mock.patch("google.api_core.grpc_helpers.create_channel")
     def test_init_propagates_client_options_and_default_client_info(
         self, mock_create_channel
     ):
@@ -574,8 +593,13 @@ class TestGrpcClient(unittest.TestCase):
         mock_auth_default.side_effect = auth_exceptions.DefaultCredentialsError(
             "no adc"
         )
-        mock_creds = _make_credentials()
-        mock_load_creds.return_value = (mock_creds, "test-project")
+        client_creds = _make_credentials()
+        channel_creds = _make_credentials()
+        mock_load_creds.side_effect = [
+            (client_creds, "test-project"),
+            (channel_creds, "test-project"),
+            (client_creds, "test-project"),
+        ]
         mock_create_channel.return_value = mock.MagicMock(spec=grpc.Channel)
         scopes = ["https://www.googleapis.com/auth/devstorage.read_only"]
 
@@ -591,8 +615,11 @@ class TestGrpcClient(unittest.TestCase):
         )
 
         mock_auth_default.assert_not_called()
-        self.assertIs(client._credentials, mock_creds)
-        self.assertIs(mock_create_channel.call_args.kwargs["credentials"], mock_creds)
+        self.assertEqual(mock_load_creds.call_count, 2)
+        self.assertIs(client._credentials, client_creds)
+        self.assertIs(
+            mock_create_channel.call_args.kwargs["credentials"], channel_creds
+        )
         self.assertEqual(mock_create_channel.call_args.kwargs["scopes"], scopes)
 
         mock_create_channel.reset_mock()
