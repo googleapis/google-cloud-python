@@ -389,7 +389,7 @@ def add_query_parameters(media_url, query_params):
         return media_url
 
     scheme, netloc, path, query, frag = urlsplit(media_url)
-    params = parse_qs(query)
+    params = parse_qs(query, keep_blank_values=True)
     new_params = {**params, **query_params}
     query = urlencode(new_params, doseq=True)
     return urlunsplit((scheme, netloc, path, query, frag))
