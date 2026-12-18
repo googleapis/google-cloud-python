@@ -28,6 +28,9 @@ from google.cloud.bigquery import (
     TimePartitioning,
     TimePartitioningType,
 )
+from sqlalchemy.schema import CreateTable
+
+import sqlalchemy_bigquery
 
 from .conftest import setup_table
 
@@ -99,7 +102,7 @@ def test_table_clustering_fields_dialect_option(faux_conn):
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `id` INT64, `country` STRING, `town` STRING )"
-        " CLUSTER BY country, town"
+        " CLUSTER BY `country`, `town`"
     )
 
 
@@ -188,7 +191,7 @@ def test_table_time_partitioning_given_field_and_type__dialect_options(
     result = " ".join(faux_conn.test_data["execute"][-1][0].strip().split())
     expected = (
         f"CREATE TABLE `some_table` ( `id` INT64, `createdAt` {column_dtype.__visit_name__} )"
-        f" PARTITION BY {func_name}(createdAt, {time_partitioning_type})"
+        f" PARTITION BY {func_name}(`createdAt`, {time_partitioning_type})"
     )
     assert result == expected
 
@@ -214,7 +217,7 @@ def test_table_time_partitioning_given_field_but_no_type__dialect_option(faux_co
     result = " ".join(faux_conn.test_data["execute"][-1][0].strip().split())
     expected = (
         "CREATE TABLE `some_table` ( `id` INT64, `createdAt` DATETIME )"
-        " PARTITION BY DATETIME_TRUNC(createdAt, DAY)"
+        " PARTITION BY DATETIME_TRUNC(`createdAt`, DAY)"
     )
     assert result == expected
 
@@ -289,7 +292,7 @@ def test_table_time_partitioning_dialect_option_partition_expiration_days(faux_c
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `createdAt` DATETIME )"
-        " PARTITION BY DATETIME_TRUNC(createdAt, DAY)"
+        " PARTITION BY DATETIME_TRUNC(`createdAt`, DAY)"
         " OPTIONS(partition_expiration_days=0.25)"
     )
 
@@ -326,7 +329,7 @@ def test_table_range_partitioning_dialect_option(faux_conn):
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `id` INT64, `zipcode` INT64 )"
-        " PARTITION BY RANGE_BUCKET(zipcode, GENERATE_ARRAY(0, 100000, 2))"
+        " PARTITION BY RANGE_BUCKET(`zipcode`, GENERATE_ARRAY(0, 100000, 2))"
     )
 
 
@@ -422,7 +425,7 @@ def test_table_range_partitioning_dialect_option_default_interval(faux_conn):
 
     assert " ".join(faux_conn.test_data["execute"][-1][0].strip().split()) == (
         "CREATE TABLE `some_table` ( `id` INT64, `zipcode` INT64 )"
-        " PARTITION BY RANGE_BUCKET(zipcode, GENERATE_ARRAY(0, 100000, 1))"
+        " PARTITION BY RANGE_BUCKET(`zipcode`, GENERATE_ARRAY(0, 100000, 1))"
     )
 
 
@@ -465,8 +468,8 @@ def test_table_all_dialect_option(faux_conn):
     result = " ".join(faux_conn.test_data["execute"][-1][0].strip().split())
     expected = (
         "CREATE TABLE `some_table` ( `id` INT64, `country` STRING, `town` STRING, `createdAt` DATETIME )"
-        " PARTITION BY DATETIME_TRUNC(createdAt, DAY)"
-        " CLUSTER BY country, town"
+        " PARTITION BY DATETIME_TRUNC(`createdAt`, DAY)"
+        " CLUSTER BY `country`, `town`"
         " OPTIONS(partition_expiration_days=30.0, expiration_timestamp=TIMESTAMP '2038-01-01 00:00:00+00:00', require_partition_filter=true, default_rounding_mode='ROUND_HALF_EVEN')"
     )
 
@@ -555,3 +558,58 @@ def test_process_not_implementer_option_value(ddl_compiler):
     # expect to raise
     with pytest.raises(NotImplementedError):
         ddl_compiler._process_option_value(float)
+
+
+def test_table_clustering_fields_quotes_special_column_names():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "events",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("user id", sqlalchemy.String),
+        sqlalchemy.Column("a`b\\c%d", sqlalchemy.String),
+        bigquery_clustering_fields=["user id", "a`b\\c%d"],
+    )
+
+    ddl = " ".join(str(CreateTable(table).compile(dialect=dialect)).strip().split())
+
+    assert ddl == (
+        "CREATE TABLE `events` ( `user id` STRING, `a\\`b\\\\c%%d` STRING )"
+        " CLUSTER BY `user id`, `a\\`b\\\\c%%d`"
+    )
+
+
+def test_table_time_partitioning_quotes_special_column_name():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "events",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("created at", sqlalchemy.TIMESTAMP),
+        bigquery_time_partitioning=TimePartitioning(field="created at", type_="DAY"),
+    )
+
+    ddl = " ".join(str(CreateTable(table).compile(dialect=dialect)).strip().split())
+
+    assert ddl == (
+        "CREATE TABLE `events` ( `created at` TIMESTAMP )"
+        " PARTITION BY TIMESTAMP_TRUNC(`created at`, DAY)"
+    )
+
+
+def test_table_range_partitioning_quotes_special_column_name():
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    table = sqlalchemy.Table(
+        "events",
+        sqlalchemy.MetaData(),
+        sqlalchemy.Column("zip code", sqlalchemy.INT),
+        bigquery_range_partitioning=RangePartitioning(
+            field="zip code",
+            range_=PartitionRange(start=0, end=100, interval=10),
+        ),
+    )
+
+    ddl = " ".join(str(CreateTable(table).compile(dialect=dialect)).strip().split())
+
+    assert ddl == (
+        "CREATE TABLE `events` ( `zip code` INT64 )"
+        " PARTITION BY RANGE_BUCKET(`zip code`, GENERATE_ARRAY(0, 100, 10))"
+    )

@@ -193,11 +193,14 @@ class Scope(proto.Message):
                 Regional type.
             GLOBAL (2):
                 Global type.
+            MULTI_REGIONAL (3):
+                Multi-regional type.
         """
 
         TYPE_UNSPECIFIED = 0
         REGIONAL = 1
         GLOBAL = 2
+        MULTI_REGIONAL = 3
 
     type_: Type = proto.Field(
         proto.ENUM,

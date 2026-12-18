@@ -45,6 +45,7 @@ from google.cloud.bigquery.table import (
 from sqlalchemy import util
 from sqlalchemy.engine.base import Engine
 from sqlalchemy.engine.default import DefaultDialect, DefaultExecutionContext
+from sqlalchemy.engine.url import URL
 from sqlalchemy.exc import NoSuchColumnError, NoSuchTableError
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql import elements, selectable
@@ -64,7 +65,9 @@ from .parse_url import parse_url
 # Illegal characters is intended to be all characters that are not explicitly
 # allowed as part of the flexible column names.
 # https://cloud.google.com/bigquery/docs/schemas#flexible-column-names
-FIELD_ILLEGAL_CHARACTERS = re.compile(r'[!"$()*,./;?@[\\\]^{}~\n]+', re.ASCII)
+FIELD_ILLEGAL_CHARACTERS = re.compile(
+    r'[!"$()*,./;?@[\\\]^`{}~\x00-\x1f\x7f]+', re.ASCII
+)
 
 TABLE_VALUED_ALIAS_ALIASES = "bigquery_table_valued_alias_aliases"
 
@@ -74,11 +77,22 @@ def assert_(cond, message="Assertion failed"):  # pragma: NO COVER
         raise AssertionError(message)
 
 
+def _validate_int_type_param(name: str, value) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError(
+            f"Expected an integer for BigQuery type {name}, got {type(value)}"
+        )
+    return value
+
+
 class BigQueryIdentifierPreparer(IdentifierPreparer):
     """
     Set containing everything
     https://github.com/dropbox/PyHive/blob/master/pyhive/sqlalchemy_presto.py
     """
+
+    _UNESCAPE_IDENTIFIER_RE = re.compile(r"\\([\\`])")
+    _CONTROL_CHARACTERS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
     def __init__(self, dialect):
         super(BigQueryIdentifierPreparer, self).__init__(
@@ -91,14 +105,18 @@ class BigQueryIdentifierPreparer(IdentifierPreparer):
         # SQLAlchemy's base IdentifierPreparer defaults to escaping quotes by
         # doubling them (e.g. `""`), whereas BigQuery GoogleSQL escapes
         # backslashes and backticks inside backtick-quoted identifiers using a
-        # leading backslash (`\\` and ``\` ``).
+        # leading backslash (`\\` and ``\` ``) and disallows raw newlines.
+        if self._CONTROL_CHARACTERS_RE.search(value):
+            raise sqlalchemy.exc.CompileError(
+                "Identifier cannot contain control characters"
+            )
         value = value.replace("\\", "\\\\").replace("`", "\\`")
         if self._double_percents:
             value = value.replace("%", "%%")
         return value
 
     def _unescape_identifier(self, value):
-        return value.replace("\\`", "`").replace("\\\\", "\\")
+        return self._UNESCAPE_IDENTIFIER_RE.sub(r"\1", value)
 
     def quote_column(self, value):
         """
@@ -530,10 +548,21 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
     @staticmethod
     def _maybe_reescape(binary):
         binary = binary._clone()
+        binary.modifiers = binary.modifiers.copy()
         escape = binary.modifiers.pop("escape", None)
         if escape and escape != "\\":
+            if not (
+                isinstance(binary.right, elements.BindParameter)
+                and binary.right.unique
+                and isinstance(binary.right.value, str)
+            ):
+                raise sqlalchemy.exc.CompileError(
+                    "BigQuery only supports a custom escape character for literal "
+                    "strings"
+                )
+            binary.right = binary.right._clone()
             binary.right.value = escape.join(
-                v.replace(escape, "\\")
+                v.replace("\\", "\\\\").replace(escape, "\\")
                 for v in binary.right.value.split(escape + escape)
             )
         return binary
@@ -595,7 +624,7 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
         literal_binds=False,
         skip_bind_expression=False,
         **kwargs,
-    ):
+    ) -> str:
         type_ = bindparam.type
         unnest = False
         if (
@@ -670,7 +699,11 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
             if type_.scale is None and t.exponent < 0:
                 type_.scale = -t.exponent
 
-        bq_type = self.dialect.type_compiler.process(type_)
+        # `google.cloud.bigquery.dbapi` parses the `:TYPE` suffix in
+        # `%(name:TYPE)s` placeholders with a regex that rejects backticks in
+        # `STRUCT` field names, so signal bind-parameter mode to validate names
+        # without quoting them.
+        bq_type = self.dialect.type_compiler.process(type_, _for_bindparam=True)
         bq_type = self.__remove_type_parameter(bq_type)
 
         assert_(param != "%s", f"Unexpected param: {param}")
@@ -737,10 +770,10 @@ class BigQueryTypeCompiler(GenericTypeCompiler):
     visit_REAL = visit_DOUBLE = visit_DOUBLE_PRECISION = visit_FLOAT
 
     def visit_STRING(self, type_, **kw):
-        if (type_.length is not None) and isinstance(
-            kw.get("type_expression"), Column
-        ):  # column def
-            return f"STRING({type_.length})"
+        if type_.length is not None:
+            length = _validate_int_type_param("length", type_.length)
+            if isinstance(kw.get("type_expression"), Column):  # column def
+                return f"STRING({length})"
         return "STRING"
 
     visit_CHAR = visit_NCHAR = visit_STRING
@@ -751,10 +784,23 @@ class BigQueryTypeCompiler(GenericTypeCompiler):
 
     def visit_BINARY(self, type_, **kw):
         if type_.length is not None:
-            return f"BYTES({type_.length})"
+            length = _validate_int_type_param("length", type_.length)
+            return f"BYTES({length})"
         return "BYTES"
 
     visit_VARBINARY = visit_BLOB = visit_BINARY
+
+    def visit_user_defined(self, type_, **kw) -> str:
+        # Strip the internal `_for_bindparam` flag so third-party
+        # `UserDefinedType.get_col_spec()` implementations never receive it.
+        for_bindparam = kw.pop("_for_bindparam", False)
+        if isinstance(type_, _struct.STRUCT):
+            return type_.get_col_spec(
+                **kw,
+                _dialect=self.dialect,
+                _for_bindparam=for_bindparam,
+            )
+        return super().visit_user_defined(type_, **kw)
 
     def visit_JSON(self, type_, **kw):
         return "JSON"
@@ -769,20 +815,30 @@ class BigQueryTypeCompiler(GenericTypeCompiler):
     visit_json_path = visit_json_str_index
 
     def visit_NUMERIC(self, type_, **kw):
-        if (type_.precision is not None) and isinstance(
+        precision = (
+            _validate_int_type_param("precision", type_.precision)
+            if type_.precision is not None
+            else None
+        )
+        scale = (
+            _validate_int_type_param("scale", type_.scale)
+            if type_.scale is not None
+            else None
+        )
+        if (precision is not None) and isinstance(
             kw.get("type_expression"), Column
         ):  # column def
-            if type_.scale is not None:
-                suffix = f"({type_.precision}, {type_.scale})"
+            if scale is not None:
+                suffix = f"({precision}, {scale})"
             else:
-                suffix = f"({type_.precision})"
+                suffix = f"({precision})"
         else:
             suffix = ""
 
         return (
             "BIGNUMERIC"
-            if (type_.precision is not None and type_.precision > 38)
-            or (type_.scale is not None and type_.scale > 9)
+            if (precision is not None and precision > 38)
+            or (scale is not None and scale > 9)
             else "NUMERIC"
         ) + suffix
 
@@ -819,7 +875,7 @@ class BigQueryDDLCompiler(DDLCompiler):
             )
         return colspec
 
-    def post_create_table(self, table):
+    def post_create_table(self, table: Table) -> str:
         """
         Constructs additional SQL clauses for table creation in BigQuery.
 
@@ -888,12 +944,7 @@ class BigQueryDDLCompiler(DDLCompiler):
 
         if (clustering_fields := bq_opts.get("clustering_fields")) is not None:
             self._raise_for_type("clustering_fields", clustering_fields, list)
-
-            for field in clustering_fields:
-                if field not in table.c:
-                    raise NoSuchColumnError(field)
-
-            clauses.append(f"CLUSTER BY {', '.join(clustering_fields)}")
+            clauses.append(self._process_clustering_fields(table, clustering_fields))
 
         if ("description" in bq_opts) or table.comment:
             description = bq_opts.get("description", table.comment)
@@ -958,11 +1009,25 @@ class BigQueryDDLCompiler(DDLCompiler):
                 f" provided {repr(value)}"
             )
 
+    def _process_clustering_fields(
+        self,
+        table: Table,
+        clustering_fields: list[str],
+    ) -> str:
+        for field in clustering_fields:
+            if field not in table.c:
+                raise NoSuchColumnError(field)
+
+        quoted_fields = [
+            self.preparer.quote_identifier(field) for field in clustering_fields
+        ]
+        return f"CLUSTER BY {', '.join(quoted_fields)}"
+
     def _process_time_partitioning(
         self,
         table: Table,
         time_partitioning: TimePartitioning,
-    ):
+    ) -> str:
         """
         Generates a SQL 'PARTITION BY' clause for partitioning a table,
 
@@ -979,7 +1044,7 @@ class BigQueryDDLCompiler(DDLCompiler):
         - Given a table with an 'event_timestamp' and setting time_partitioning.type
         as DAY and by setting 'time_partitioning.field' as 'event_timestamp', the
         function returns:
-        "PARTITION BY TIMESTAMP_TRUNC(event_timestamp, DAY)".
+        "PARTITION BY TIMESTAMP_TRUNC(`event_timestamp`, DAY)".
 
         Current inputs allowed by BQ and covered by this function include:
         * _PARTITIONDATE
@@ -1051,11 +1116,12 @@ class BigQueryDDLCompiler(DDLCompiler):
                 f"{allowed_partitions}, received {partitioning_period}."
             )
 
-        return f"PARTITION BY {trunc_fn}({field}, {partitioning_period})"
+        quoted_field = self.preparer.quote_identifier(field)
+        return f"PARTITION BY {trunc_fn}({quoted_field}, {partitioning_period})"
 
     def _process_range_partitioning(
         self, table: Table, range_partitioning: RangePartitioning
-    ):
+    ) -> str:
         """
         Generates a SQL 'PARTITION BY' clause for partitioning a table by a range of integers.
 
@@ -1073,7 +1139,7 @@ class BigQueryDDLCompiler(DDLCompiler):
         - TypeError: If the partitioning range start/end values are not integers.
 
         Example:
-            "PARTITION BY RANGE_BUCKET(zipcode, GENERATE_ARRAY(0, 100000, 10))"
+            "PARTITION BY RANGE_BUCKET(`zipcode`, GENERATE_ARRAY(0, 100000, 10))"
         """
         if range_partitioning.field is None:
             raise AttributeError(
@@ -1104,7 +1170,12 @@ class BigQueryDDLCompiler(DDLCompiler):
 
         default_interval = 1
 
-        return f"PARTITION BY RANGE_BUCKET({range_partitioning.field}, GENERATE_ARRAY({range_.start}, {range_.end}, {range_.interval or default_interval}))"
+        quoted_field = self.preparer.quote_identifier(range_partitioning.field)
+        return (
+            f"PARTITION BY RANGE_BUCKET({quoted_field}, "
+            f"GENERATE_ARRAY({range_.start}, {range_.end}, "
+            f"{range_.interval or default_interval}))"
+        )
 
     def _process_option_value(self, value):
         """
@@ -1255,6 +1326,33 @@ class BQArray(sqlalchemy.sql.sqltypes.ARRAY):
         return process_array_literal
 
 
+class _CredentialsHidingURL(URL):
+    """A URL that also hides ``credentials_base64`` when it hides the password."""
+
+    __slots__ = ()
+
+    def render_as_string(self, hide_password=True):
+        url = self
+        if hide_password and "credentials_base64" in self.query:
+            url = self.update_query_dict({"credentials_base64": "***"})
+        return URL.render_as_string(url, hide_password=hide_password)
+
+    def difference_update_query(self, names):
+        # The base method returns a plain URL, which would show the key again.
+        url = URL.difference_update_query(self, names)
+        return url if url is self else type(self).create(*url)
+
+    def __hash__(self):
+        # This URL equals a plain URL with the same fields, so it must hash the
+        # same, and the masked string from render_as_string() would not.
+        return hash(URL.create(*self))
+
+    def __reduce__(self):
+        # SQLAlchemy 1.4 unpickles every URL as a plain URL, which would show
+        # the key again.
+        return (type(self).create, tuple(self))
+
+
 class BigQueryDialect(DefaultDialect):
     name = "bigquery"
     driver = "bigquery"
@@ -1309,6 +1407,7 @@ class BigQueryDialect(DefaultDialect):
         credentials_info=None,
         credentials_base64=None,
         list_tables_page_size=1000,
+        client_options=None,
         *args,
         **kwargs,
     ):
@@ -1323,6 +1422,7 @@ class BigQueryDialect(DefaultDialect):
         self.identifier_preparer = self.preparer(self)
         self.dataset_id = None
         self.list_tables_page_size = list_tables_page_size
+        self.client_options = client_options
 
     @classmethod
     def dbapi(cls):
@@ -1362,6 +1462,17 @@ class BigQueryDialect(DefaultDialect):
             kwargs["job_config"] = context.execution_options.get("job_config")
         cursor.execute(statement, parameters, **kwargs)
 
+    def _should_use_credentials_from_url(self) -> bool:
+        # Use the credentials from the URL only when
+        # none was provided by keyword argument.
+        if self.credentials_path:
+            return False
+        if self.credentials_info:
+            return False
+        if self.credentials_base64:
+            return False
+        return True
+
     def create_connect_args(self, url):
         (
             self.project_id,
@@ -1378,31 +1489,41 @@ class BigQueryDialect(DefaultDialect):
         self.arraysize = arraysize or self.arraysize
         self.list_tables_page_size = list_tables_page_size or self.list_tables_page_size
         self.location = location or self.location
-        self.credentials_path = credentials_path or self.credentials_path
-        self.credentials_base64 = credentials_base64 or self.credentials_base64
+
+        if self._should_use_credentials_from_url():
+            self.credentials_path = credentials_path
+            self.credentials_base64 = credentials_base64
+
         self.dataset_id = dataset_id
         self.billing_project_id = self.billing_project_id or self.project_id
-
-        default_query_job_config = self.create_job_config(provided_job_config)
 
         if user_supplied_client:
             # The user is expected to supply a client with
             # create_engine('...', connect_args={'client': bq_client})
             return ([], {})
-        else:
-            client = _helpers.create_bigquery_client(
-                credentials_path=self.credentials_path,
-                credentials_info=self.credentials_info,
-                credentials_base64=self.credentials_base64,
-                project_id=self.billing_project_id,
-                location=self.location,
-                default_query_job_config=default_query_job_config,
-            )
-            # If the user specified `bigquery://` we need to set the project_id
-            # from the client
-            self.project_id = self.project_id or client.project
-            self.billing_project_id = self.billing_project_id or client.project
-            return ([], {"client": client})
+        client = _helpers.create_bigquery_client(
+            credentials_path=self.credentials_path,
+            credentials_info=self.credentials_info,
+            credentials_base64=self.credentials_base64,
+            project_id=self.billing_project_id,
+            location=self.location,
+            client_options=self.client_options,
+        )
+        # If the user specified `bigquery://` or `bigquery:///dataset` we need
+        # to set the project_id from the client before constructing the job
+        # config, so explicit credentials take precedence over ambient ADC.
+        self.project_id = self.project_id or client.project
+        self.billing_project_id = self.billing_project_id or client.project
+        client.default_query_job_config = self.create_job_config(provided_job_config)
+        return ([], {"client": client})
+
+    @classmethod
+    def engine_created(cls, engine):
+        super(BigQueryDialect, cls).engine_created(engine)
+        # SQLAlchemy hides only the password when it prints a URL, and this
+        # parameter holds a whole service account key.
+        if "credentials_base64" in engine.url.query:
+            engine.url = _CredentialsHidingURL.create(*engine.url)
 
     def _get_table_or_view_names(self, connection, item_types, schema=None):
         current_schema = schema or self.dataset_id

@@ -174,6 +174,116 @@ class SessionControllerTransport(abc.ABC):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.search_session_spark_applications: gapic_v1.method.wrap_method(
+                self.search_session_spark_applications,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application: gapic_v1.method.wrap_method(
+                self.access_session_spark_application,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_jobs: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_job: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_job,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_stages: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_stage_attempts: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_stage_attempts,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_stage_attempt: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_stage_attempt,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_stage_attempt_tasks: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_executors: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_executor_stage_summary: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_executor_stage_summary,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_sql_queries: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_sql_query: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_sql_spark_plan_graph: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_sql_spark_plan_graph,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_stage_rdd_operation_graph: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_stage_rdd_operation_graph,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_environment_info: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_environment_info,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_session_spark_application_jobs: gapic_v1.method.wrap_method(
+                self.summarize_session_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_session_spark_application_stages: gapic_v1.method.wrap_method(
+                self.summarize_session_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_session_spark_application_stage_attempt_tasks: gapic_v1.method.wrap_method(
+                self.summarize_session_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.summarize_session_spark_application_executors: gapic_v1.method.wrap_method(
+                self.summarize_session_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.search_session_spark_application_native_sql_queries: gapic_v1.method.wrap_method(
+                self.search_session_spark_application_native_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_native_sql_query: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_native_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.access_session_spark_application_native_build_info: gapic_v1.method.wrap_method(
+                self.access_session_spark_application_native_build_info,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.get_iam_policy: gapic_v1.method.wrap_method(
                 self.get_iam_policy,
                 default_timeout=None,
@@ -267,6 +377,276 @@ class SessionControllerTransport(abc.ABC):
     ) -> Callable[
         [sessions.DeleteSessionRequest],
         Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_applications(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationsRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationsResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationJobsRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationJobsResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationJobsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_job(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationJobRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationJobResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationJobResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_stages(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStagesRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationStagesResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationStagesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_stage_attempts(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStageAttemptsRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationStageAttemptsResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationStageAttemptsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_stage_attempt(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationStageAttemptRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationStageAttemptResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationStageAttemptResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStageAttemptTasksRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationStageAttemptTasksResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationStageAttemptTasksResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_executors(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationExecutorsRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationExecutorsResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationExecutorsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_executor_stage_summary(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse,
+            Awaitable[
+                sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse
+            ],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_sql_queries(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationSqlQueriesRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationSqlQueriesResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationSqlQueriesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_sql_query(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationSqlQueryRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationSqlQueryResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationSqlQueryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_sql_spark_plan_graph(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_stage_rdd_operation_graph(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse,
+            Awaitable[
+                sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse
+            ],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_environment_info(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationEnvironmentInfoRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationEnvironmentInfoResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationEnvironmentInfoResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_session_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationJobsRequest],
+        Union[
+            sessions.SummarizeSessionSparkApplicationJobsResponse,
+            Awaitable[sessions.SummarizeSessionSparkApplicationJobsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_session_spark_application_stages(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationStagesRequest],
+        Union[
+            sessions.SummarizeSessionSparkApplicationStagesResponse,
+            Awaitable[sessions.SummarizeSessionSparkApplicationStagesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_session_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest],
+        Union[
+            sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse,
+            Awaitable[
+                sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse
+            ],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_session_spark_application_executors(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationExecutorsRequest],
+        Union[
+            sessions.SummarizeSessionSparkApplicationExecutorsResponse,
+            Awaitable[sessions.SummarizeSessionSparkApplicationExecutorsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_session_spark_application_native_sql_queries(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest],
+        Union[
+            sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse,
+            Awaitable[sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_native_sql_query(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationNativeSqlQueryRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationNativeSqlQueryResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationNativeSqlQueryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_session_spark_application_native_build_info(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationNativeBuildInfoRequest],
+        Union[
+            sessions.AccessSessionSparkApplicationNativeBuildInfoResponse,
+            Awaitable[sessions.AccessSessionSparkApplicationNativeBuildInfoResponse],
+        ],
     ]:
         raise NotImplementedError()
 

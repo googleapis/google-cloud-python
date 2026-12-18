@@ -90,6 +90,7 @@ from google.cloud.bigquery._helpers import (
     _get_bigquery_host,
     _get_client_universe,
     _get_sub_prop,
+    _inherit_universe_in_client_options,
     _record_field_to_json,
     _str_or_none,
     _validate_universe,
@@ -133,9 +134,9 @@ from google.cloud.bigquery.table import (
 )
 
 pyarrow = _versions_helpers.PYARROW_VERSIONS.try_import()
-pandas = (
-    _versions_helpers.PANDAS_VERSIONS.try_import()
-)  # mypy check fails because pandas import is outside module, there are type: ignore comments related to this
+# mypy check fails because pandas import is outside module; related
+# `type: ignore` comments appear below.
+pandas = _versions_helpers.PANDAS_VERSIONS.try_import()
 
 
 ResumableTimeoutType = Union[
@@ -143,6 +144,9 @@ ResumableTimeoutType = Union[
 ]  # for resumable media methods
 
 if typing.TYPE_CHECKING:  # pragma: NO COVER
+    import google.api_core.gapic_v1.client_info
+    import google.cloud.bigquery_storage
+
     PathType = Union[str, bytes, os.PathLike[str], os.PathLike[bytes], io.IOBase]
 _DEFAULT_CHUNKSIZE = 100 * 1024 * 1024  # 100 MB
 _MAX_MULTIPART_SIZE = 5 * 1024 * 1024
@@ -166,37 +170,6 @@ _LIST_ROWS_FROM_QUERY_RESULTS_FIELDS = "jobReference,totalRows,pageToken,rows"
 # connection timeout before data can be downloaded.
 # https://github.com/googleapis/python-bigquery/issues/438
 _MIN_GET_QUERY_RESULTS_TIMEOUT = 120
-
-# While a stream is open and the connection is idle, the shared BigQuery
-# Storage client pings the server after a minute, and closes the connection
-# if a ping isn't answered within a minute. A dropped ReadRows stream is
-# resumed at the next unread row.
-_BQSTORAGE_KEEPALIVE_TIME_MS = 60 * 1000
-_BQSTORAGE_KEEPALIVE_TIMEOUT_MS = 60 * 1000
-
-
-# TODO(https://github.com/googleapis/google-cloud-python/issues/18784): Use the
-# default transport once google-cloud-bigquery-storage sets keepalive itself.
-def _create_bqstorage_transport(**kwargs):
-    """Create a BigQuery Storage gRPC transport whose channel sends keepalive
-    pings.
-
-    ``BigQueryReadClient`` calls this with the arguments it passes to its
-    default transport.
-    """
-    from google.cloud import bigquery_storage
-
-    transport_class = bigquery_storage.BigQueryReadClient.get_transport_class("grpc")
-
-    def create_channel(*args, options=(), **channel_kwargs):
-        options = list(options) + [
-            ("grpc.keepalive_time_ms", _BQSTORAGE_KEEPALIVE_TIME_MS),
-            ("grpc.keepalive_timeout_ms", _BQSTORAGE_KEEPALIVE_TIMEOUT_MS),
-        ]
-        return transport_class.create_channel(*args, options=options, **channel_kwargs)
-
-    return transport_class(channel=create_channel, **kwargs)
-
 
 _LOAD_TABLE_FROM_DATAFRAME_DEPRECATED = (
     "Loading DataFrames via google-cloud-bigquery is deprecated. "
@@ -295,13 +268,13 @@ class Client(ClientWithProject):
         default_load_job_config: Optional[LoadJobConfig] = None,
         client_info: Optional[google.api_core.client_info.ClientInfo] = None,
         client_options: Optional[
-            Union[google.api_core.client_options.ClientOptions, Dict[str, Any]]
+            Union[google.api_core.client_options.ClientOptions, Mapping[str, Any]]
         ] = None,
         default_job_creation_mode: Optional[str] = None,
     ) -> None:
         if client_options is None:
             client_options = {}
-        if isinstance(client_options, dict):
+        if isinstance(client_options, Mapping):
             client_options = google.api_core.client_options.from_dict(client_options)
         # assert isinstance(client_options, google.api_core.client_options.ClientOptions)
 
@@ -314,23 +287,28 @@ class Client(ClientWithProject):
 
         kw_args: Dict[str, Any] = {"client_info": client_info}
         bq_host = _get_bigquery_host()
-        kw_args["api_endpoint"] = bq_host if bq_host != _DEFAULT_HOST else None
-        client_universe = None
+        has_emulator_endpoint = (
+            bool(bq_host) and bq_host.rstrip("/").lower() != _DEFAULT_HOST.lower()
+        )
+        kw_args["api_endpoint"] = bq_host if has_emulator_endpoint else None
+        client_universe = _get_client_universe(client_options)
+        default_universe_endpoint = _DEFAULT_HOST_TEMPLATE.replace(
+            "{UNIVERSE_DOMAIN}", client_universe
+        )
         if client_options.api_endpoint:
-            api_endpoint = client_options.api_endpoint
-            kw_args["api_endpoint"] = api_endpoint
-        else:
-            client_universe = _get_client_universe(client_options)
-            if client_universe != _DEFAULT_UNIVERSE:
-                kw_args["api_endpoint"] = _DEFAULT_HOST_TEMPLATE.replace(
-                    "{UNIVERSE_DOMAIN}", client_universe
-                )
-        # Ensure credentials and universe are not in conflict.
-        if hasattr(self, "_credentials") and client_universe is not None:
-            _validate_universe(client_universe, self._credentials)
+            kw_args["api_endpoint"] = client_options.api_endpoint
+        elif not has_emulator_endpoint and client_universe != _DEFAULT_UNIVERSE:
+            kw_args["api_endpoint"] = default_universe_endpoint
+        # Ensure credentials and universe are not in conflict, even when
+        # client_options.api_endpoint is set.
+        _validate_universe(client_universe, getattr(self, "_credentials", None))
 
         self._connection = Connection(self, **kw_args)
-        self._universe_domain = _get_client_universe(client_options)
+        self._universe_domain = client_universe
+        effective_base_url = self._connection.API_BASE_URL or _DEFAULT_HOST
+        self._has_custom_api_endpoint = (
+            effective_base_url.rstrip("/").lower() != default_universe_endpoint.lower()
+        )
         self._location = location
         self._default_load_job_config = copy.deepcopy(default_load_job_config)
         self.default_job_creation_mode = default_job_creation_mode
@@ -349,6 +327,12 @@ class Client(ClientWithProject):
     def location(self):
         """Default location for jobs / datasets / tables."""
         return self._location
+
+    @property
+    def universe_domain(self) -> str:
+        """The universe domain used by the client instance."""
+        # __init__ always assigns a non-empty str; base Client types it Optional[str].
+        return typing.cast(str, self._universe_domain)
 
     @property
     def default_job_creation_mode(self):
@@ -643,15 +627,14 @@ class Client(ClientWithProject):
 
     def _ensure_bqstorage_client(
         self,
-        bqstorage_client: Optional[
-            "google.cloud.bigquery_storage.BigQueryReadClient"
-        ] = None,
-        client_options: Optional[google.api_core.client_options.ClientOptions] = None,
-        client_info: Optional[
-            "google.api_core.gapic_v1.client_info.ClientInfo"
-        ] = DEFAULT_BQSTORAGE_CLIENT_INFO,
-        transport: Optional[Callable[..., Any]] = None,
-    ) -> Optional["google.cloud.bigquery_storage.BigQueryReadClient"]:
+        bqstorage_client: google.cloud.bigquery_storage.BigQueryReadClient
+        | None = None,
+        client_options: google.api_core.client_options.ClientOptions
+        | Mapping[str, Any]
+        | None = None,
+        client_info: google.api_core.gapic_v1.client_info.ClientInfo
+        | None = DEFAULT_BQSTORAGE_CLIENT_INFO,
+    ) -> google.cloud.bigquery_storage.BigQueryReadClient | None:
         """Create a BigQuery Storage API client using this client's credentials.
 
         Args:
@@ -660,17 +643,22 @@ class Client(ClientWithProject):
                 instance is created and returned.
             client_options:
                 Custom options used with a new BigQuery Storage client instance
-                if one is created. If ``None``, the new client uses this
-                client's universe domain.
+                if one is created. If ``None`` or its ``universe_domain`` is
+                unset, the new client inherits this client's universe domain.
             client_info:
                 The client info used with a new BigQuery Storage client
                 instance if one is created.
-            transport:
-                A callable that creates the transport of a new BigQuery Storage
-                client instance. If ``None``, the default transport is used.
 
         Returns:
-            A BigQuery Storage API client.
+            A BigQuery Storage API client, or ``None`` if
+            ``google-cloud-bigquery-storage`` is missing/outdated or if a
+            custom BigQuery endpoint is configured without an explicit
+            BigQuery Storage ``api_endpoint``.
+
+        Raises:
+            google.api_core.universe.UniverseMismatchError: If ``client_options``
+                specifies a ``universe_domain`` that conflicts with this
+                client's credentials.
         """
 
         try:
@@ -731,16 +719,31 @@ class Client(ClientWithProject):
             )
 
         if bqstorage_client is None:
-            if client_options is None and self._universe_domain != _DEFAULT_UNIVERSE:
-                # Without this, the BigQuery Storage client uses googleapis.com.
-                client_options = google.api_core.client_options.ClientOptions(
-                    universe_domain=self._universe_domain
+            client_options = _inherit_universe_in_client_options(
+                self.universe_domain,
+                client_options,
+                clear_credentials=True,
+            )
+            if self._has_custom_api_endpoint and not getattr(
+                client_options, "api_endpoint", None
+            ):
+                warnings.warn(
+                    "Cannot create a BigQuery Storage client when a custom BigQuery "
+                    "api_endpoint or BIGQUERY_EMULATOR_HOST is configured without an "
+                    "explicit BigQuery Storage api_endpoint (or matching "
+                    "universe_domain on Client); falling back to REST.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                return None
+            if isinstance(client_options, google.api_core.client_options.ClientOptions):
+                _validate_universe(
+                    _get_client_universe(client_options), self._credentials
                 )
             bqstorage_client = bigquery_storage.BigQueryReadClient(
                 credentials=self._credentials,
                 client_options=client_options,
                 client_info=amended_client_info,
-                transport=transport,
             )
 
         return bqstorage_client
@@ -758,13 +761,12 @@ class Client(ClientWithProject):
 
         Returns:
             A BigQuery Storage API client, or ``None`` if
-            google-cloud-bigquery-storage is missing or outdated.
+            ``google-cloud-bigquery-storage`` is missing/outdated or cannot be
+            configured for a custom BigQuery endpoint.
         """
         with self._shared_bqstorage_client_lock:
             if self._shared_bqstorage_client is None:
-                self._shared_bqstorage_client = self._ensure_bqstorage_client(
-                    transport=_create_bqstorage_transport,
-                )
+                self._shared_bqstorage_client = self._ensure_bqstorage_client()
             return self._shared_bqstorage_client
 
     def _dataset_from_arg(self, dataset) -> Union[Dataset, DatasetReference]:
@@ -858,7 +860,7 @@ class Client(ClientWithProject):
         except core_exceptions.Conflict:
             if not exists_ok:
                 raise
-            return self.get_dataset(dataset.reference, retry=retry)
+            return self.get_dataset(dataset.reference, retry=retry, timeout=timeout)
 
     def create_routine(
         self,
@@ -913,7 +915,7 @@ class Client(ClientWithProject):
         except core_exceptions.Conflict:
             if not exists_ok:
                 raise
-            return self.get_routine(routine.reference, retry=retry)
+            return self.get_routine(routine.reference, retry=retry, timeout=timeout)
 
     def create_table(
         self,
@@ -974,7 +976,7 @@ class Client(ClientWithProject):
         except core_exceptions.Conflict:
             if not exists_ok:
                 raise
-            return self.get_table(table.reference, retry=retry)
+            return self.get_table(table.reference, retry=retry, timeout=timeout)
 
     def _call_api(
         self,

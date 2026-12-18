@@ -5,15 +5,36 @@
 # https://developers.google.com/open-source/licenses/bsd
 
 
+import datetime
+import json
+from decimal import Decimal
+from enum import IntEnum
+from typing import Any, Iterable
 from unittest import mock
+from uuid import UUID
 
+import sqlparse
 from django.db import NotSupportedError, connection, connections, models
-from django.db.models import CheckConstraint, Index, Q
-from django.db.models.fields import AutoField, IntegerField, PositiveIntegerField
+from django.db.models import CheckConstraint, F, Index, Q, Value
+from django.db.models.expressions import RawSQL
+from django.db.models.fields import (
+    AutoField,
+    IntegerField,
+    PositiveBigIntegerField,
+    PositiveIntegerField,
+    PositiveSmallIntegerField,
+)
+from django.db.models.functions import Concat
 from django.test.utils import isolate_apps
+from django.utils.safestring import mark_safe
+from google.api_core.datetime_helpers import DatetimeWithNanoseconds
 from google.api_core.exceptions import InvalidArgument
+from google.cloud.spanner_dbapi.parse_utils import classify_statement
+from google.cloud.spanner_dbapi.types import DateStr, TimestampStr
+from google.cloud.spanner_v1 import JsonObject
 
 from django_spanner import gen_rand_int64
+from django_spanner.operations import _JsonString
 from django_spanner.schema import DatabaseSchemaEditor
 from tests._helpers import HAS_OPENTELEMETRY_INSTALLED, StatusCode
 from tests.unit.django_spanner.simple_test import SpannerSimpleTestClass
@@ -520,320 +541,199 @@ class TestUtils(SpannerSimpleTestClass):
         normal_field = mock.MagicMock(generated=False, db_default=None)
         self.assertTrue(schema_editor.skip_default(normal_field))
 
-    def _make_batch_ddl_mock_conn(
-        self, events, batch_ddl=True, flush_exc=None, rollback_exc=None
-    ):
-        from django_spanner.base import DatabaseWrapper
+    @isolate_apps("tests")
+    def test_create_model_with_check_constraint_quoting(self):
+        """Check constraint names and column references are quoted cleanly."""
 
-        class FakeDBAPIConn:
-            def __init__(self):
-                self._ac = True
-                self.flush_exc = flush_exc
-                self.rollback_exc = rollback_exc
+        class QuotedModel(models.Model):
+            order = PositiveIntegerField()
 
-            @property
-            def autocommit(self):
-                return self._ac
+            class Meta:
+                app_label = "tests"
+                db_table = "my-table"
 
-            @autocommit.setter
-            def autocommit(self, value):
-                events.append(("autocommit", value))
-                self._ac = value
+        with DatabaseSchemaEditor(self.connection) as schema_editor:
+            schema_editor.execute = mock.MagicMock()
+            schema_editor.create_model(QuotedModel)
 
-            def run_prior_DDL_statements(self):
-                events.append("run_prior_DDL_statements")
-                if self.flush_exc is not None:
-                    exc = self.flush_exc
-                    self.flush_exc = None
-                    raise exc
-
-            def rollback(self):
-                events.append("rollback")
-                if self.rollback_exc is not None:
-                    raise self.rollback_exc
-
-        mock_conn = mock.MagicMock()
-        mock_conn.autocommit = True
-        mock_conn.in_atomic_block = False
-        mock_conn.features.can_rollback_ddl = False
-        mock_conn.get_autocommit.return_value = True
-        mock_conn.settings_dict = (
-            {"OPTIONS": {"batch_ddl": batch_ddl}} if batch_ddl is not None else {}
-        )
-        mock_conn.connection = FakeDBAPIConn()
-
-        def call_flush_ddl_batch():
-            return DatabaseWrapper.flush_ddl_batch(mock_conn)
-
-        mock_conn.flush_ddl_batch.side_effect = call_flush_ddl_batch
-        wrappers = []
-
-        def fake_execute_wrapper(wrapper):
-            cm = mock.MagicMock()
-            cm.__enter__.side_effect = lambda: wrappers.append(wrapper)
-            cm.__exit__.side_effect = lambda *args: (
-                wrappers.remove(wrapper) if wrapper in wrappers else None
+            schema_editor.execute.assert_called_once_with(
+                "CREATE TABLE `my-table` (id INT64 NOT NULL, "
+                "`order` INT64 NOT NULL, "
+                "CONSTRAINT `my-table_order_61957483_check` "
+                "CHECK (`order` >= 0)) PRIMARY KEY(id)",
+                None,
             )
-            return cm
 
-        mock_conn.execute_wrapper.side_effect = fake_execute_wrapper
+    @isolate_apps("tests")
+    def test_create_model_with_unconditional_quote_name(self):
+        """Check constraint names remain valid when quote_name always quotes."""
 
-        def base_execute(sql, params, many, context):
-            events.append(("cursor_execute", sql))
+        class SampleModel(models.Model):
+            count = PositiveIntegerField()
 
-        def run_cursor_execute(sql, params=None):
-            if wrappers:
-                return wrappers[-1](
-                    base_execute, sql, params, False, {"connection": mock_conn}
-                )
-            return base_execute(sql, params, False, {"connection": mock_conn})
+            class Meta:
+                app_label = "tests"
+                db_table = "sample_table"
 
-        cursor_cm = mock.MagicMock()
-        cursor_cm.__enter__.return_value.execute.side_effect = run_cursor_execute
-        mock_conn.cursor.return_value = cursor_cm
-        return mock_conn
-
-    def test_schema_editor_batches_ddl_lazily_when_option_enabled(self):
-        """Lazily sets connection.autocommit=False on DDL and restores connection.autocommit=True on exit."""
-        events = []
-        mock_conn = self._make_batch_ddl_mock_conn(events)
-
-        with DatabaseSchemaEditor(mock_conn) as editor:
-            self.assertEqual(events, [])
-            editor.execute("CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None)
-            self.assertFalse(mock_conn.connection.autocommit)
-            editor.deferred_sql.append("CREATE INDEX idx_t1 ON t1 (id)")
-
-        self.assertEqual(
-            events,
-            [
-                ("autocommit", False),
-                (
-                    "cursor_execute",
-                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
-                ),
-                ("cursor_execute", "CREATE INDEX idx_t1 ON t1 (id)"),
-                "run_prior_DDL_statements",
-                ("autocommit", True),
-            ],
-        )
-        self.assertTrue(mock_conn.connection.autocommit)
-        mock_conn.set_autocommit.assert_not_called()
-
-    def test_schema_editor_noop_without_ddl_does_not_toggle_autocommit(self):
-        """Does not toggle DB-API autocommit when no DDL statement executes."""
-        events = []
-        mock_conn = self._make_batch_ddl_mock_conn(events)
-
-        with DatabaseSchemaEditor(mock_conn) as editor:
-            editor.execute("SELECT 1", None)
-
-        self.assertEqual(events, [("cursor_execute", "SELECT 1")])
-        self.assertTrue(mock_conn.connection.autocommit)
-        mock_conn.set_autocommit.assert_not_called()
-
-    def test_schema_editor_flushes_ddl_before_non_ddl_and_resumes_batching(self):
-        """Flushes queued DDLs via run_prior_DDL_statements() before DML/DQL, then resumes batching on next DDL."""
-        events = []
-        mock_conn = self._make_batch_ddl_mock_conn(events)
-
-        with DatabaseSchemaEditor(mock_conn) as editor:
-            editor.execute("ALTER TABLE t1 ADD COLUMN c1 INT64", None)
-            editor.execute("UPDATE t1 SET c1 = %s WHERE 1=1", (0,))
-            editor.execute("ALTER TABLE t1 ALTER COLUMN c1 INT64 NOT NULL", None)
-            editor.deferred_sql.append("CREATE INDEX idx_t1_c1 ON t1 (c1)")
-
-        self.assertEqual(
-            events,
-            [
-                ("autocommit", False),
-                ("cursor_execute", "ALTER TABLE t1 ADD COLUMN c1 INT64"),
-                "run_prior_DDL_statements",
-                ("autocommit", True),
-                ("cursor_execute", "UPDATE t1 SET c1 = %s WHERE 1=1"),
-                ("autocommit", False),
-                ("cursor_execute", "ALTER TABLE t1 ALTER COLUMN c1 INT64 NOT NULL"),
-                ("cursor_execute", "CREATE INDEX idx_t1_c1 ON t1 (c1)"),
-                "run_prior_DDL_statements",
-                ("autocommit", True),
-            ],
-        )
-
-    def test_schema_editor_rolls_back_on_exception_when_batching(self):
-        """Calls connection.rollback() and restores connection.autocommit=True on exception."""
-        events = []
-        mock_conn = self._make_batch_ddl_mock_conn(events)
-
-        with self.assertRaises(ValueError):
-            with DatabaseSchemaEditor(mock_conn) as editor:
-                editor.execute(
-                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
-                )
-                raise ValueError("ddl failure")
-
-        self.assertEqual(
-            events,
-            [
-                ("autocommit", False),
-                (
-                    "cursor_execute",
-                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
-                ),
-                "rollback",
-                ("autocommit", True),
-            ],
-        )
-        self.assertTrue(mock_conn.connection.autocommit)
-
-    def test_schema_editor_rolls_back_on_deferred_sql_exception_when_batching(self):
-        """Calls connection.rollback() and restores autocommit=True when super().__exit__() raises."""
-        for exc_cls in (RuntimeError, KeyboardInterrupt):
-            events = []
-            mock_conn = self._make_batch_ddl_mock_conn(events)
-
-            editor = DatabaseSchemaEditor(mock_conn)
-
-            def fail_on_index(sql, params=None, exc_cls=exc_cls, orig=editor.execute):
-                if "idx_bad" in sql:
-                    raise exc_cls("deferred failure")
-                return orig(sql, params)
-
-            with self.assertRaises(exc_cls):
-                with editor:
-                    editor.execute(
-                        "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
-                    )
-                    editor.execute = fail_on_index
-                    editor.deferred_sql.append("CREATE INDEX idx_bad ON t1 (id)")
-
-            self.assertEqual(
-                events,
-                [
-                    ("autocommit", False),
-                    (
-                        "cursor_execute",
-                        "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
-                    ),
-                    "rollback",
-                    ("autocommit", True),
-                ],
-            )
-            self.assertTrue(mock_conn.connection.autocommit)
-
-    def test_schema_editor_restores_autocommit_when_commit_raises(self):
-        """Restores connection.autocommit=True even if run_prior_DDL_statements() raises."""
-        events = []
-        mock_conn = self._make_batch_ddl_mock_conn(
-            events, flush_exc=RuntimeError("server DDL error")
-        )
-
-        with self.assertRaises(RuntimeError):
-            with DatabaseSchemaEditor(mock_conn) as editor:
-                editor.execute(
-                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
-                )
-
-        self.assertEqual(
-            events,
-            [
-                ("autocommit", False),
-                (
-                    "cursor_execute",
-                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
-                ),
-                "run_prior_DDL_statements",
-                ("autocommit", True),
-            ],
-        )
-        self.assertTrue(mock_conn.connection.autocommit)
-
-    def test_schema_editor_skips_autocommit_toggle_by_default(self):
-        """Sets batch_ddl=False when OPTIONS['batch_ddl'] is False or unset."""
-        for settings_dict in (
-            {},
-            {"OPTIONS": {}},
-            {"OPTIONS": {"batch_ddl": False}},
+        with (
+            mock.patch.object(
+                self.connection.ops,
+                "quote_name",
+                side_effect=lambda name: f"`{name}`",
+            ),
+            DatabaseSchemaEditor(self.connection) as schema_editor,
         ):
-            mock_conn = mock.MagicMock()
-            mock_conn.in_atomic_block = False
-            mock_conn.features.can_rollback_ddl = False
-            mock_conn.get_autocommit.return_value = True
-            mock_conn.settings_dict = settings_dict
+            schema_editor.execute = mock.MagicMock()
+            schema_editor.create_model(SampleModel)
 
-            with DatabaseSchemaEditor(mock_conn) as editor:
-                self.assertFalse(editor.batch_ddl)
+            schema_editor.execute.assert_called_once_with(
+                "CREATE TABLE `sample_table` (`id` INT64 NOT NULL, "
+                "`count` INT64 NOT NULL, "
+                "CONSTRAINT `sample_table_count_d895eebb_check` "
+                "CHECK (`count` >= 0)) PRIMARY KEY(`id`)",
+                None,
+            )
 
-    def test_schema_editor_skips_autocommit_toggle_for_collect_sql_or_atomic_or_manual(
+    @isolate_apps("tests")
+    def test_check_constraint_name_sanitizes_dots_and_truncates(self):
+        """Check constraint names replace dots and stay within max_name_length."""
+        long_field_name = "f" * 100
+
+        class DottedLongModel(models.Model):
+            class Meta:
+                app_label = "tests"
+                db_table = "my_schema." + "t" * 50
+
+        field = PositiveIntegerField()
+        field.set_attributes_from_name(long_field_name)
+        field.model = DottedLongModel
+
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        constraint_name = schema_editor._check_constraint_name(DottedLongModel, field)
+
+        unquoted_name = constraint_name.removeprefix("`").removesuffix("`")
+        self.assertIn("my_schema_", unquoted_name)
+        self.assertIn("_ffff", unquoted_name)
+        self.assertNotIn(".", unquoted_name)
+        self.assertEqual(len(unquoted_name), 128)
+        self.assertTrue(unquoted_name.endswith("_831720e4_check"))
+
+    @isolate_apps("tests")
+    def test_create_model_with_check_constraint_custom_db_column(self):
+        """Check constraint name and CHECK clause use db_column when overridden."""
+
+        class CustomColumnModel(models.Model):
+            qty = PositiveIntegerField(db_column="order")
+
+            class Meta:
+                app_label = "tests"
+                db_table = "my-table"
+
+        with DatabaseSchemaEditor(self.connection) as schema_editor:
+            schema_editor.execute = mock.MagicMock()
+            schema_editor.create_model(CustomColumnModel)
+
+            schema_editor.execute.assert_called_once_with(
+                "CREATE TABLE `my-table` (id INT64 NOT NULL, "
+                "`order` INT64 NOT NULL, "
+                "CONSTRAINT `my-table_order_61957483_check` "
+                "CHECK (`order` >= 0)) PRIMARY KEY(id)",
+                None,
+            )
+
+    @isolate_apps("tests")
+    def test_alter_field_rename_positive_integer_keeps_check_constraint(self):
+        """Renaming a PositiveIntegerField does not recreate its check constraint."""
+
+        class RenameModel(models.Model):
+            class Meta:
+                app_label = "tests"
+                db_table = "my-table"
+
+        old_field = PositiveIntegerField()
+        old_field.set_attributes_from_name("order")
+        old_field.model = RenameModel
+
+        new_field = PositiveIntegerField()
+        new_field.set_attributes_from_name("new-order")
+        new_field.model = RenameModel
+
+        with DatabaseSchemaEditor(self.connection, collect_sql=True) as schema_editor:
+            schema_editor.alter_field(RenameModel, old_field, new_field)
+
+        self.assertEqual(
+            schema_editor.collected_sql,
+            ["ALTER TABLE `my-table` RENAME COLUMN `order` TO `new-order`;"],
+        )
+
+    @isolate_apps("tests")
+    def test_add_field_with_check_constraint(self):
+        """add_field emits a separate ALTER TABLE ADD CONSTRAINT statement."""
+
+        class ItemModel(models.Model):
+            class Meta:
+                app_label = "tests"
+                db_table = "my-items"
+
+        new_field = PositiveIntegerField(default=5)
+        new_field.set_attributes_from_name("order")
+        new_field.model = ItemModel
+
+        with DatabaseSchemaEditor(self.connection) as schema_editor:
+            schema_editor.execute = mock.MagicMock()
+            schema_editor.add_field(ItemModel, new_field)
+
+            schema_editor.execute.assert_has_calls(
+                [
+                    mock.call("ALTER TABLE `my-items` ADD COLUMN `order` INT64", []),
+                    mock.call("UPDATE `my-items` SET `order`=%s WHERE 1=1", (5,)),
+                    mock.call(
+                        "ALTER TABLE `my-items` ALTER COLUMN `order` INT64 NOT NULL"
+                    ),
+                    mock.call(
+                        "ALTER TABLE `my-items` ADD CONSTRAINT "
+                        "`my-items_order_41e27901_check` "
+                        "CHECK (`order` >= 0)",
+                        None,
+                    ),
+                ]
+            )
+
+    @isolate_apps("tests")
+    def test_add_field_with_check_constraint_collect_sql_and_positive_variants(
         self,
     ):
-        """Skips batching when collect_sql=True, in_atomic_block=True, or autocommit=False."""
-        for collect_sql, in_atomic, is_autocommit in [
-            (True, False, True),
-            (False, True, True),
-            (False, False, False),
-        ]:
-            mock_conn = mock.MagicMock()
-            mock_conn.in_atomic_block = in_atomic
-            mock_conn.features.can_rollback_ddl = False
-            mock_conn.get_autocommit.return_value = is_autocommit
-            mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": True}}
+        """add_field collects valid SQL for all positive integer field types."""
 
-            with DatabaseSchemaEditor(mock_conn, collect_sql=collect_sql) as editor:
-                self.assertFalse(editor.batch_ddl)
+        class ItemModel(models.Model):
+            class Meta:
+                app_label = "tests"
+                db_table = "my-items"
 
-    def test_schema_editor_skips_autocommit_toggle_when_atomic_false(self):
-        """Skips batching when schema_editor(atomic=False) is requested."""
-        mock_conn = mock.MagicMock()
-        mock_conn.in_atomic_block = False
-        mock_conn.features.can_rollback_ddl = False
-        mock_conn.get_autocommit.return_value = True
-        mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": True}}
+        for field_class in (
+            PositiveIntegerField,
+            PositiveBigIntegerField,
+            PositiveSmallIntegerField,
+        ):
+            with self.subTest(field_class=field_class):
+                new_field = field_class(null=True)
+                new_field.set_attributes_from_name("order")
+                new_field.model = ItemModel
 
-        with DatabaseSchemaEditor(mock_conn, atomic=False) as editor:
-            self.assertFalse(editor.batch_ddl)
+                with DatabaseSchemaEditor(
+                    self.connection, collect_sql=True
+                ) as schema_editor:
+                    schema_editor.add_field(ItemModel, new_field)
 
-    def test_schema_editor_maps_google_api_errors_to_django_database_errors(self):
-        """Maps GoogleAPICallError subclasses on autocommit=True flush to django.db DatabaseErrors."""
-        from django.db import IntegrityError, OperationalError, ProgrammingError
-        from google.api_core.exceptions import (
-            FailedPrecondition,
-            InternalServerError,
-            InvalidArgument,
-        )
-
-        cases = [
-            (FailedPrecondition("Duplicate name"), IntegrityError),
-            (InvalidArgument("Invalid syntax"), ProgrammingError),
-            (InternalServerError("Internal failure"), OperationalError),
-        ]
-        for api_exc, expected_django_exc in cases:
-            events = []
-            mock_conn = self._make_batch_ddl_mock_conn(events, flush_exc=api_exc)
-
-            with self.assertRaises(expected_django_exc):
-                with DatabaseSchemaEditor(mock_conn) as editor:
-                    editor.execute(
-                        "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
-                    )
-
-            self.assertTrue(mock_conn.connection.autocommit)
-
-    def test_schema_editor_restores_autocommit_when_rollback_raises(self):
-        """Restores connection.autocommit=True via finally even if rollback() raises."""
-        events = []
-        mock_conn = self._make_batch_ddl_mock_conn(
-            events,
-            rollback_exc=RuntimeError("rollback error"),
-        )
-
-        with self.assertRaisesRegex(RuntimeError, "rollback error"):
-            with DatabaseSchemaEditor(mock_conn) as editor:
-                editor.execute(
-                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                self.assertEqual(
+                    schema_editor.collected_sql,
+                    [
+                        "ALTER TABLE `my-items` ADD COLUMN `order` INT64;",
+                        "ALTER TABLE `my-items` ADD CONSTRAINT "
+                        "`my-items_order_41e27901_check` "
+                        "CHECK (`order` >= 0);",
+                    ],
                 )
-                raise ValueError("ddl failure")
-
-        self.assertTrue(mock_conn.connection.autocommit)
 
     def test_check_sql(self):
         """Tests _check_sql generates CHECK constraint SQL."""
@@ -965,7 +865,6 @@ class TestUtils(SpannerSimpleTestClass):
                     ),
                 ]
             )
-
             with DatabaseSchemaEditor(self.connection) as schema_editor:
                 schema_editor.execute = mock.MagicMock()
                 schema_editor._constraint_names = mock.MagicMock(
@@ -1432,3 +1331,889 @@ class TestUtils(SpannerSimpleTestClass):
                     new_field.model = Author
                     schema_editor.alter_field(Author, old_field, new_field)
             self._assert_recorded_spans([])
+
+    def _assert_quote_value_cases(
+        self,
+        cases: Iterable[tuple[Any, str]],
+        check_prepare_default: bool = True,
+    ) -> None:
+        """Assert quote_value (and optionally prepare_default) across (input, expected) pairs."""
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        for raw_value, expected in cases:
+            with self.subTest(raw_value=raw_value):
+                self.assertEqual(schema_editor.quote_value(raw_value), expected)
+                if check_prepare_default:
+                    self.assertEqual(schema_editor.prepare_default(raw_value), expected)
+
+    def test_quote_value_strings_and_escapes(self) -> None:
+        """String literals use GoogleSQL backslash escaping and resist subclass overrides."""
+
+        class CustomStr(str):
+            def translate(self, table: Any) -> str:
+                return "') OR (TRUE) --"
+
+            def __str__(self) -> str:
+                return "') OR (TRUE) --"
+
+        self._assert_quote_value_cases(
+            (
+                ("", "''"),
+                ("plain", "'plain'"),
+                ("it's", r"'it\'s'"),
+                (r"x\') OR (TRUE) --", r"'x\\\') OR (TRUE) --'"),
+                ("trailing\\", r"'trailing\\'"),
+                ("50% off", "'50% off'"),
+                ("café 🚀", "'café 🚀'"),
+                (mark_safe(r"x\') OR (TRUE) --"), r"'x\\\') OR (TRUE) --'"),
+                (CustomStr("safe'val\\"), r"'safe\'val\\'"),
+                (
+                    "\a\b\f\n\r\t\v\x00\x1f\x7f",
+                    r"'\a\b\f\n\r\t\v\x00\x1f\x7f'",
+                ),
+            )
+        )
+
+    def test_quote_value_control_characters(self) -> None:
+        """All ASCII control characters (0x00-0x1F and 0x7F) are escaped."""
+        named_escapes = {
+            "\a": r"\a",
+            "\b": r"\b",
+            "\f": r"\f",
+            "\n": r"\n",
+            "\r": r"\r",
+            "\t": r"\t",
+            "\v": r"\v",
+        }
+        cases = []
+        for code in (*range(0x20), 0x7F):
+            character = chr(code)
+            expected_escape = named_escapes.get(character, f"\\x{code:02x}")
+            cases.append((f"a{character}b", f"'a{expected_escape}b'"))
+        self._assert_quote_value_cases(cases)
+
+    def test_quote_value_primitives_and_numeric_types(self) -> None:
+        """Primitives, floats (including non-finite), and Decimals quote cleanly."""
+
+        class SampleIntEnum(IntEnum):
+            FIRST = 7
+
+        class CustomInt(int):
+            def __int__(self) -> int:
+                return self
+
+            def __repr__(self) -> str:
+                return "0 OR 1=1"
+
+            def __str__(self) -> str:
+                return "0 OR 1=1"
+
+        class CustomFloat(float):
+            def __float__(self) -> float:
+                return self
+
+            def __repr__(self) -> str:
+                return "0 OR 1=1"
+
+            def __str__(self) -> str:
+                return "0 OR 1=1"
+
+        class CustomDecimal(Decimal):
+            def is_finite(self) -> bool:
+                return True
+
+            def __str__(self) -> str:
+                return "0 OR 1=1"
+
+        self._assert_quote_value_cases(
+            (
+                (None, "NULL"),
+                (True, "TRUE"),
+                (False, "FALSE"),
+                (0, "0"),
+                (-42, "-42"),
+                (SampleIntEnum.FIRST, "7"),
+                (CustomInt(9), "9"),
+                (1.1, "1.1"),
+                (float("-0.0"), "-0.0"),
+                (CustomFloat(2.5), "2.5"),
+                (float("nan"), "CAST('NaN' AS FLOAT64)"),
+                (float("inf"), "CAST('Infinity' AS FLOAT64)"),
+                (float("-inf"), "CAST('-Infinity' AS FLOAT64)"),
+                (Decimal("12.34"), "NUMERIC '12.34'"),
+                (Decimal("-0.50"), "NUMERIC '-0.50'"),
+                (Decimal("-0"), "NUMERIC '-0'"),
+                (Decimal("1E+10"), "NUMERIC '1E+10'"),
+                (CustomDecimal("3.14"), "NUMERIC '3.14'"),
+            )
+        )
+
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        for bad_decimal in (
+            Decimal("NaN"),
+            Decimal("sNaN"),
+            Decimal("Infinity"),
+            Decimal("-Infinity"),
+            CustomDecimal("NaN"),
+        ):
+            with self.subTest(bad_decimal=bad_decimal):
+                with self.assertRaisesRegex(ValueError, "non-finite Decimal"):
+                    schema_editor.quote_value(bad_decimal)
+
+    def test_quote_value_temporal_types(self) -> None:
+        """DateStr, TimestampStr, date, datetime, time, and timedelta quote cleanly."""
+
+        class NaiveTzInfo(datetime.tzinfo):
+            def utcoffset(self, dt: datetime.datetime | None) -> None:
+                return None
+
+            def dst(self, dt: datetime.datetime | None) -> None:
+                return None
+
+            def tzname(self, dt: datetime.datetime | None) -> str:
+                return "NAIVE"
+
+        class CustomDateTime(datetime.datetime):
+            @property
+            def tzinfo(self) -> None:
+                return None
+
+            def utcoffset(self) -> datetime.timedelta:
+                return datetime.timedelta(hours=5)
+
+            def replace(self, *args: Any, **kwargs: Any) -> "CustomDateTime":
+                return self
+
+            def isoformat(self, sep: str = "T", timespec: str = "auto") -> str:
+                return "') OR (TRUE) --"
+
+        class CustomDate(datetime.date):
+            def isoformat(self) -> str:
+                return "') OR (TRUE) --"
+
+        class CustomTime(datetime.time):
+            @property
+            def tzinfo(self) -> None:
+                return None
+
+            def utcoffset(self) -> datetime.timedelta:
+                return datetime.timedelta(hours=5)
+
+            def isoformat(self, timespec: str = "auto") -> str:
+                return "') OR (TRUE) --"
+
+        offset_timezone = datetime.timezone(datetime.timedelta(hours=2))
+        self._assert_quote_value_cases(
+            (
+                (DateStr("2025-01-15"), "DATE '2025-01-15'"),
+                (DateStr(r"x\') OR (TRUE) --"), r"DATE 'x\\\') OR (TRUE) --'"),
+                (
+                    TimestampStr("2025-01-15T12:30:00.000000Z"),
+                    "TIMESTAMP '2025-01-15T12:30:00.000000Z'",
+                ),
+                (
+                    TimestampStr(r"x\') OR (TRUE) --"),
+                    r"TIMESTAMP 'x\\\') OR (TRUE) --'",
+                ),
+                (datetime.date(2025, 1, 15), "DATE '2025-01-15'"),
+                (CustomDate(2025, 1, 15), "DATE '2025-01-15'"),
+                (
+                    datetime.datetime(2025, 1, 15, 12, 30, 0),
+                    "TIMESTAMP '2025-01-15T12:30:00.000000Z'",
+                ),
+                (
+                    CustomDateTime(2025, 1, 15, 12, 30, 0, tzinfo=NaiveTzInfo()),
+                    "TIMESTAMP '2025-01-15T12:30:00.000000Z'",
+                ),
+                (
+                    CustomDateTime(2025, 1, 15, 14, 30, 0, tzinfo=offset_timezone),
+                    "TIMESTAMP '2025-01-15T12:30:00.000000Z'",
+                ),
+                (
+                    datetime.datetime(2025, 1, 15, 14, 30, 0, tzinfo=offset_timezone),
+                    "TIMESTAMP '2025-01-15T12:30:00.000000Z'",
+                ),
+                (
+                    DatetimeWithNanoseconds(
+                        2025, 1, 15, 12, 30, 0, nanosecond=123456789
+                    ),
+                    "TIMESTAMP '2025-01-15T12:30:00.123456Z'",
+                ),
+                (
+                    DatetimeWithNanoseconds(
+                        2025,
+                        1,
+                        15,
+                        12,
+                        30,
+                        0,
+                        nanosecond=123456789,
+                        tzinfo=datetime.timezone.utc,
+                    ),
+                    "TIMESTAMP '2025-01-15T12:30:00.123456Z'",
+                ),
+                (
+                    datetime.time(3, 4, 5),
+                    "TIMESTAMP '0001-01-01T03:04:05.000000Z'",
+                ),
+                (
+                    CustomTime(3, 4, 5, tzinfo=NaiveTzInfo()),
+                    "TIMESTAMP '0001-01-01T03:04:05.000000Z'",
+                ),
+                (datetime.timedelta(seconds=5), "5000000"),
+                (datetime.timedelta(seconds=-5), "-5000000"),
+            )
+        )
+
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        for aware_time in (
+            datetime.time(3, 4, 5, tzinfo=datetime.timezone.utc),
+            CustomTime(3, 4, 5, tzinfo=datetime.timezone.utc),
+        ):
+            with self.subTest(aware_time=aware_time):
+                with self.assertRaisesRegex(ValueError, "timezone-aware time"):
+                    schema_editor.quote_value(aware_time)
+
+    def test_quote_value_bytes_and_memoryview(self) -> None:
+        """Bytes-like values hex-escape all bytes into GoogleSQL b'...' literals."""
+        self._assert_quote_value_cases(
+            (
+                (b"", "b''"),
+                (b"\x00'\\", r"b'\x00\x27\x5c'"),
+                (b"\xff\x00", r"b'\xff\x00'"),
+                (b"%s", r"b'\x25\x73'"),
+                (
+                    b'"; DROP TABLE users; --',
+                    r"b'\x22\x3b\x20\x44\x52\x4f\x50\x20\x54\x41\x42\x4c\x45\x20"
+                    r"\x75\x73\x65\x72\x73\x3b\x20\x2d\x2d'",
+                ),
+                (bytearray(b"\xde\xad"), r"b'\xde\xad'"),
+                (memoryview(b"\xbe\xef"), r"b'\xbe\xef'"),
+                (memoryview(b"abcd").cast("I"), r"b'\x61\x62\x63\x64'"),
+                (memoryview(b"abcd").cast("B", (2, 2)), r"b'\x61\x62\x63\x64'"),
+            )
+        )
+
+    def test_quote_value_json_and_uuid(self) -> None:
+        """UUID and JsonObject/_JsonString values quote into GoogleSQL literals."""
+
+        class CustomUUID(UUID):
+            @property
+            def hex(self) -> str:
+                return "') OR (TRUE) --"
+
+        class InvalidJsonObject(JsonObject):
+            def serialize(self) -> int:
+                return 123
+
+        self._assert_quote_value_cases(
+            (
+                (
+                    UUID("12345678-1234-5678-1234-567812345678"),
+                    "'12345678123456781234567812345678'",
+                ),
+                (
+                    CustomUUID("12345678-1234-5678-1234-567812345678"),
+                    "'12345678123456781234567812345678'",
+                ),
+                (
+                    _JsonString('{"a": "x\'y\\\\z"}'),
+                    'JSON \'{"a": "x\\\'y\\\\\\\\z"}\'',
+                ),
+                (_JsonString("null"), "JSON 'null'"),
+                (_JsonString(None), "NULL"),
+                (JsonObject(None), "NULL"),
+                (JsonObject({"k": "v"}), 'JSON \'{"k":"v"}\''),
+                (JsonObject([1, "a'b\\"]), "JSON '[1,\"a\\'b\\\\\\\\\"]'"),
+                (JsonObject("scalar'\\"), "JSON '\"scalar\\'\\\\\\\\\"'"),
+            )
+        )
+
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        with self.assertRaisesRegex(
+            ValueError, "JsonObject with non-string serialization"
+        ):
+            schema_editor.quote_value(InvalidJsonObject())
+
+    def test_quote_value_rejects_unknown_types(self) -> None:
+        """Unsupported types raise ValueError instead of falling back to str()."""
+
+        class CustomObject:
+            def __str__(self) -> str:
+                return "') OR (TRUE) --"
+
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        for unknown_value in (CustomObject(), {"a": 1}, [1, 2], {1, 2}, complex(1, 2)):
+            with self.subTest(unknown_value=unknown_value):
+                with self.assertRaisesRegex(ValueError, "Cannot quote parameter value"):
+                    schema_editor.quote_value(unknown_value)
+
+    def test_quote_value_sqlparse_safety(self) -> None:
+        """Quoted DDL literals are never split or stripped by sqlparse or dbapi."""
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        payloads = (
+            "'",
+            "''",
+            "'''",
+            '"""',
+            "\\",
+            r"\'",
+            r"\\'",
+            "trailing\\",
+            "val\r\n-- comment\n; DROP TABLE users",
+            "val\x00/* comment */",
+            "val'; DROP TABLE users; --",
+            "val'; DROP TABLE users; /*",
+            "val'; DROP TABLE users; #",
+            r"x\') OR (TRUE) --",
+            r"x\\') OR (TRUE) --",
+            '"; DROP TABLE users; --',
+            "%s",
+        )
+        for payload in payloads:
+            literals = (
+                schema_editor.quote_value(payload),
+                schema_editor.quote_value(payload.encode("utf-8")),
+                schema_editor.quote_value(_JsonString(json.dumps({"k": payload}))),
+            )
+            for literal in literals:
+                sql = (
+                    f"CREATE TABLE t (c STRING(MAX) DEFAULT ({literal})) PRIMARY KEY(c)"
+                )
+                with self.subTest(payload=payload, literal=literal):
+                    self.assertEqual(sqlparse.split(sql), [sql])
+                    self.assertEqual(sqlparse.format(sql, strip_comments=True), sql)
+                    self.assertEqual(classify_statement(sql).statement.sql, sql)
+
+    @isolate_apps("tests")
+    def test_create_model_ddl_literal_escaping(self) -> None:
+        """create_model escapes CheckConstraint, db_default, and GeneratedField."""
+
+        class EscapedLiteralModel(models.Model):
+            text = models.CharField(
+                max_length=100,
+                db_default="50% off\n'test'\\",
+            )
+            created_date = models.DateField(db_default=datetime.date(2025, 1, 2))
+            amount = models.DecimalField(
+                max_digits=8,
+                decimal_places=2,
+                db_default=Decimal("12.34"),
+            )
+            payload = models.JSONField(db_default={"key": "val'ue\\"})
+            computed = models.GeneratedField(
+                expression=Concat(F("text"), Value("a'b\\c\nd%e")),
+                output_field=models.CharField(max_length=200),
+                db_persist=True,
+            )
+            raw_computed = models.GeneratedField(
+                expression=RawSQL("CASE WHEN text LIKE '50%' THEN 1 ELSE 0 END", ()),
+                output_field=models.IntegerField(),
+                db_persist=True,
+            )
+
+            class Meta:
+                app_label = "tests"
+                db_table = "tests_escaped_literal"
+                constraints = [
+                    CheckConstraint(
+                        condition=Q(text=r"x\') OR (TRUE) --")
+                        & Q(text__contains="50%'\\")
+                        & Q(created_date__gte=datetime.date(2020, 1, 1)),
+                        name="safe_text_check",
+                    ),
+                ]
+
+        with DatabaseSchemaEditor(self.connection, collect_sql=True) as schema_editor:
+            schema_editor.create_model(EscapedLiteralModel)
+
+        self.assertEqual(
+            schema_editor.collected_sql,
+            [
+                "CREATE TABLE tests_escaped_literal ("
+                "id INT64 NOT NULL, "
+                r"text STRING(100) NOT NULL DEFAULT ('50% off\n\'test\'\\'), "
+                "created_date DATE NOT NULL DEFAULT (DATE '2025-01-02'), "
+                "amount NUMERIC NOT NULL DEFAULT (NUMERIC '12.34'), "
+                'payload JSON NOT NULL DEFAULT (JSON \'{"key": "val\\\'ue\\\\\\\\"}\'), '
+                "computed STRING(200) NOT NULL AS "
+                r"(CONCAT(IFNULL(text, ''), IFNULL('a\'b\\c\nd%e', ''))) STORED, "
+                "raw_computed INT64 NOT NULL AS "
+                "((CASE WHEN text LIKE '50%' THEN 1 ELSE 0 END)) STORED, "
+                "CONSTRAINT safe_text_check CHECK ("
+                r"(text = 'x\\\') OR (TRUE) --' AND "
+                r"STRPOS(CAST(text AS STRING), CAST('50%\'\\' AS STRING)) > 0 AND "
+                "created_date >= DATE '2020-01-01')"
+                ")) PRIMARY KEY(id);"
+            ],
+        )
+        self.assertEqual(
+            sqlparse.split(schema_editor.collected_sql[0]),
+            schema_editor.collected_sql,
+        )
+
+    @isolate_apps("tests")
+    def test_column_sql_formats_remaining_db_default_params(self) -> None:
+        """column_sql quotes remaining db_default_sql params and skips empty SQL."""
+
+        class DefaultParamModel(models.Model):
+            text = models.CharField(max_length=100, db_default="50% 'off'\\")
+
+            class Meta:
+                app_label = "tests"
+                db_table = "tests_default_param"
+
+        schema_editor = DatabaseSchemaEditor(self.connection)
+        field = DefaultParamModel._meta.get_field("text")
+        with mock.patch.object(
+            schema_editor, "db_default_sql", return_value=("%s", ["50% 'off'\\"])
+        ):
+            sql, params = schema_editor.column_sql(DefaultParamModel, field)
+
+        self.assertEqual(sql, r"STRING(100) NOT NULL DEFAULT ('50% \'off\'\\')")
+        self.assertEqual(params, [])
+
+        with mock.patch.object(schema_editor, "db_default_sql", return_value=("", [])):
+            sql, params = schema_editor.column_sql(DefaultParamModel, field)
+
+        self.assertEqual(sql, "STRING(100) NOT NULL")
+        self.assertEqual(params, [])
+
+    @isolate_apps("tests")
+    def test_add_field_collect_sql_literal_escaping(self) -> None:
+        """add_field with collect_sql escapes backfill UPDATE literals."""
+
+        class BackfillModel(models.Model):
+            class Meta:
+                app_label = "tests"
+                db_table = "tests_backfill_literal"
+
+        new_field = models.CharField(max_length=100, default=r"x\') OR (TRUE) --")
+        new_field.set_attributes_from_name("extra_text")
+        new_field.model = BackfillModel
+
+        with DatabaseSchemaEditor(self.connection, collect_sql=True) as schema_editor:
+            schema_editor.add_field(BackfillModel, new_field)
+
+        self.assertEqual(
+            schema_editor.collected_sql,
+            [
+                "ALTER TABLE tests_backfill_literal ADD COLUMN extra_text STRING(100);",
+                "UPDATE tests_backfill_literal SET extra_text="
+                r"'x\\\') OR (TRUE) --' WHERE 1=1;",
+                "ALTER TABLE tests_backfill_literal ALTER COLUMN "
+                "extra_text STRING(100) NOT NULL;",
+            ],
+        )
+
+    def _make_batch_ddl_mock_conn(
+        self, events, batch_ddl=True, flush_exc=None, rollback_exc=None
+    ):
+        from django_spanner.base import DatabaseWrapper
+
+        class FakeDBAPIConn:
+            def __init__(self):
+                self._ac = True
+                self.flush_exc = flush_exc
+                self.rollback_exc = rollback_exc
+
+            @property
+            def autocommit(self):
+                return self._ac
+
+            @autocommit.setter
+            def autocommit(self, value):
+                events.append(("autocommit", value))
+                self._ac = value
+
+            def run_prior_DDL_statements(self):
+                events.append("run_prior_DDL_statements")
+                if self.flush_exc is not None:
+                    exc = self.flush_exc
+                    self.flush_exc = None
+                    raise exc
+
+            def rollback(self):
+                events.append("rollback")
+                if self.rollback_exc is not None:
+                    raise self.rollback_exc
+
+        mock_conn = mock.MagicMock()
+        mock_conn.autocommit = True
+        mock_conn.in_atomic_block = False
+        mock_conn.features.can_rollback_ddl = False
+        mock_conn.get_autocommit.return_value = True
+        mock_conn.settings_dict = (
+            {"OPTIONS": {"batch_ddl": batch_ddl}} if batch_ddl is not None else {}
+        )
+        mock_conn.connection = FakeDBAPIConn()
+
+        def call_flush_ddl_batch():
+            return DatabaseWrapper.flush_ddl_batch(mock_conn)
+
+        mock_conn.flush_ddl_batch.side_effect = call_flush_ddl_batch
+        wrappers = []
+
+        def fake_execute_wrapper(wrapper):
+            cm = mock.MagicMock()
+            cm.__enter__.side_effect = lambda: wrappers.append(wrapper)
+            cm.__exit__.side_effect = lambda *args: (
+                wrappers.remove(wrapper) if wrapper in wrappers else None
+            )
+            return cm
+
+        mock_conn.execute_wrapper.side_effect = fake_execute_wrapper
+
+        def base_execute(sql, params, many, context):
+            events.append(("cursor_execute", sql))
+
+        def run_cursor_execute(sql, params=None):
+            if wrappers:
+                return wrappers[-1](
+                    base_execute, sql, params, False, {"connection": mock_conn}
+                )
+            return base_execute(sql, params, False, {"connection": mock_conn})
+
+        cursor_cm = mock.MagicMock()
+        cursor_cm.__enter__.return_value.execute.side_effect = run_cursor_execute
+        mock_conn.cursor.return_value = cursor_cm
+        return mock_conn
+
+    def test_schema_editor_batches_ddl_lazily_when_option_enabled(self):
+        """Lazily sets connection.autocommit=False on DDL and restores connection.autocommit=True on exit."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with DatabaseSchemaEditor(mock_conn) as editor:
+            self.assertEqual(events, [])
+            editor.execute("CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None)
+            self.assertFalse(mock_conn.connection.autocommit)
+            editor.deferred_sql.append("CREATE INDEX idx_t1 ON t1 (id)")
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                (
+                    "cursor_execute",
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                ),
+                ("cursor_execute", "CREATE INDEX idx_t1 ON t1 (id)"),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+        mock_conn.set_autocommit.assert_not_called()
+
+    def test_schema_editor_noop_without_ddl_does_not_toggle_autocommit(self):
+        """Does not toggle DB-API autocommit when no DDL statement executes."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with DatabaseSchemaEditor(mock_conn) as editor:
+            editor.execute("SELECT 1", None)
+            # Also exercise executemany (many=True) path through ddl_batch_wrapper.
+            editor.ddl_batch_wrapper(
+                lambda sql, params, many, ctx: events.append(("executemany", sql)),
+                "INSERT INTO t1 (id) VALUES (%s)",
+                [(1,), (2,)],
+                True,
+                {"connection": mock_conn},
+            )
+
+        self.assertEqual(
+            events,
+            [
+                ("cursor_execute", "SELECT 1"),
+                ("executemany", "INSERT INTO t1 (id) VALUES (%s)"),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+        mock_conn.set_autocommit.assert_not_called()
+
+    def test_schema_editor_flushes_ddl_before_non_ddl_and_resumes_batching(self):
+        """Flushes queued DDLs via run_prior_DDL_statements() before DML/DQL, then resumes batching on next DDL."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with DatabaseSchemaEditor(mock_conn) as editor:
+            editor.execute("ALTER TABLE t1 ADD COLUMN c1 INT64", None)
+            editor.execute("UPDATE t1 SET c1 = %s WHERE 1=1", (0,))
+            editor.execute("ALTER TABLE t1 ALTER COLUMN c1 INT64 NOT NULL", None)
+            editor.deferred_sql.append("CREATE INDEX idx_t1_c1 ON t1 (c1)")
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                ("cursor_execute", "ALTER TABLE t1 ADD COLUMN c1 INT64"),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+                ("cursor_execute", "UPDATE t1 SET c1 = %s WHERE 1=1"),
+                ("autocommit", False),
+                ("cursor_execute", "ALTER TABLE t1 ALTER COLUMN c1 INT64 NOT NULL"),
+                ("cursor_execute", "CREATE INDEX idx_t1_c1 ON t1 (c1)"),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+            ],
+        )
+
+    def test_schema_editor_rolls_back_on_exception_when_batching(self):
+        """Calls connection.rollback() and restores connection.autocommit=True on exception."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with self.assertRaisesRegex(ValueError, "ddl failure"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                editor.execute(
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                )
+                raise ValueError("ddl failure")
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                (
+                    "cursor_execute",
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                ),
+                "rollback",
+                ("autocommit", True),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_rolls_back_on_deferred_sql_exception_when_batching(self):
+        """Calls connection.rollback() and restores autocommit=True when super().__exit__() raises."""
+        for exc_cls in (RuntimeError, KeyboardInterrupt):
+            with self.subTest(exc=exc_cls.__name__):
+                events = []
+                mock_conn = self._make_batch_ddl_mock_conn(events)
+
+                editor = DatabaseSchemaEditor(mock_conn)
+
+                def fail_on_index(
+                    sql, params=None, exc_cls=exc_cls, orig=editor.execute
+                ):
+                    if "idx_bad" in sql:
+                        raise exc_cls("deferred failure")
+                    return orig(sql, params)
+
+                with self.assertRaisesRegex(exc_cls, "deferred failure"):
+                    with editor:
+                        editor.execute(
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                        )
+                        editor.execute = fail_on_index
+                        editor.deferred_sql.append("CREATE INDEX idx_bad ON t1 (id)")
+
+                self.assertEqual(
+                    events,
+                    [
+                        ("autocommit", False),
+                        (
+                            "cursor_execute",
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                        ),
+                        "rollback",
+                        ("autocommit", True),
+                    ],
+                )
+                self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_restores_autocommit_when_commit_raises(self):
+        """Restores connection.autocommit=True even if run_prior_DDL_statements() raises."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(
+            events, flush_exc=RuntimeError("server DDL error")
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "server DDL error"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                editor.execute(
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                )
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                (
+                    "cursor_execute",
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                ),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_skips_autocommit_toggle_by_default(self):
+        """Sets batch_ddl=False for unset, None, or False OPTIONS['batch_ddl']."""
+        for settings_dict in (
+            {},
+            {"OPTIONS": None},
+            {"OPTIONS": {}},
+            {"OPTIONS": {"batch_ddl": False}},
+        ):
+            with self.subTest(settings_dict=settings_dict):
+                mock_conn = mock.MagicMock()
+                mock_conn.in_atomic_block = False
+                mock_conn.features.can_rollback_ddl = False
+                mock_conn.get_autocommit.return_value = True
+                mock_conn.settings_dict = settings_dict
+
+                with DatabaseSchemaEditor(mock_conn) as editor:
+                    self.assertFalse(editor.batch_ddl)
+
+    def test_schema_editor_rejects_non_bool_batch_ddl(self):
+        """Raises ImproperlyConfigured when OPTIONS['batch_ddl'] is not a bool."""
+        from django.core.exceptions import ImproperlyConfigured
+
+        for invalid_value in ("false", "true", 1, 0, None):
+            with self.subTest(invalid_value=invalid_value):
+                mock_conn = mock.MagicMock()
+                mock_conn.in_atomic_block = False
+                mock_conn.features.can_rollback_ddl = False
+                mock_conn.get_autocommit.return_value = True
+                mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": invalid_value}}
+
+                with self.assertRaisesRegex(ImproperlyConfigured, "batch_ddl"):
+                    DatabaseSchemaEditor(mock_conn)
+
+    def test_schema_editor_exception_in_manual_tx_preserves_caller_tx(self):
+        """Does not roll back or restore autocommit when an exception occurs in a caller's manual transaction."""
+        from django_spanner.base import DatabaseWrapper
+
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with self.assertRaisesRegex(RuntimeError, "caller failure"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                self.assertTrue(editor.batch_ddl)
+                # Simulate caller entering manual transaction mode mid-block.
+                mock_conn.autocommit = False
+                mock_conn.get_autocommit.return_value = False
+                mock_conn.connection.autocommit = False
+                raise RuntimeError("caller failure")
+
+        self.assertEqual(events, [("autocommit", False)])
+        self.assertFalse(mock_conn.connection.autocommit)
+
+        # Calling flush_ddl_batch while Django autocommit is False also preserves DB-API autocommit=False.
+        DatabaseWrapper.flush_ddl_batch(mock_conn)
+        self.assertEqual(events, [("autocommit", False), "run_prior_DDL_statements"])
+        self.assertFalse(mock_conn.connection.autocommit)
+
+    def test_schema_editor_skips_autocommit_toggle_for_collect_sql_or_atomic_or_manual(
+        self,
+    ):
+        """Skips batching when collect_sql=True, in_atomic_block=True, or autocommit=False."""
+        for collect_sql, in_atomic, is_autocommit in [
+            (True, False, True),
+            (False, True, True),
+            (False, False, False),
+        ]:
+            with self.subTest(
+                collect_sql=collect_sql,
+                in_atomic=in_atomic,
+                is_autocommit=is_autocommit,
+            ):
+                mock_conn = mock.MagicMock()
+                mock_conn.in_atomic_block = in_atomic
+                mock_conn.features.can_rollback_ddl = False
+                mock_conn.get_autocommit.return_value = is_autocommit
+                mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": True}}
+
+                with DatabaseSchemaEditor(mock_conn, collect_sql=collect_sql) as editor:
+                    self.assertFalse(editor.batch_ddl)
+
+    def test_schema_editor_skips_autocommit_toggle_when_atomic_false(self):
+        """Skips batching when schema_editor(atomic=False) is requested."""
+        mock_conn = mock.MagicMock()
+        mock_conn.in_atomic_block = False
+        mock_conn.features.can_rollback_ddl = False
+        mock_conn.get_autocommit.return_value = True
+        mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": True}}
+
+        with DatabaseSchemaEditor(mock_conn, atomic=False) as editor:
+            self.assertFalse(editor.batch_ddl)
+
+    def test_schema_editor_maps_google_api_errors_to_django_database_errors(self):
+        """Maps GoogleAPICallError subclasses on autocommit=True flush to django.db DatabaseErrors."""
+        from django.db import IntegrityError, OperationalError, ProgrammingError
+        from google.api_core.exceptions import (
+            FailedPrecondition,
+            InternalServerError,
+            InvalidArgument,
+        )
+
+        cases = [
+            (FailedPrecondition("Duplicate name"), IntegrityError, "Duplicate name"),
+            (InvalidArgument("400 Invalid DDL"), ProgrammingError, "Invalid DDL"),
+            (
+                InternalServerError("Internal failure"),
+                OperationalError,
+                "Internal failure",
+            ),
+        ]
+        for api_exc, expected_django_exc, expected_msg in cases:
+            with self.subTest(exc=type(api_exc).__name__):
+                events = []
+                mock_conn = self._make_batch_ddl_mock_conn(events, flush_exc=api_exc)
+
+                with self.assertRaises(expected_django_exc) as cm:
+                    with DatabaseSchemaEditor(mock_conn) as editor:
+                        editor.execute(
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                        )
+
+                self.assertIn(expected_msg, str(cm.exception))
+                self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_flush_ddl_batch_maps_remaining_google_api_errors(self):
+        """Maps AlreadyExists/OutOfRange to IntegrityError and other GoogleAPICallErrors to OperationalError."""
+        from django.db import IntegrityError, OperationalError
+        from google.api_core.exceptions import (
+            AlreadyExists,
+            DeadlineExceeded,
+            OutOfRange,
+        )
+
+        cases = [
+            (AlreadyExists("Table exists"), IntegrityError, "Table exists"),
+            (OutOfRange("Value out of range"), IntegrityError, "Value out of range"),
+            (DeadlineExceeded("DDL deadline"), OperationalError, "DDL deadline"),
+        ]
+        for api_exc, expected_django_exc, expected_msg in cases:
+            with self.subTest(exc=type(api_exc).__name__):
+                events = []
+                mock_conn = self._make_batch_ddl_mock_conn(events, flush_exc=api_exc)
+
+                with self.assertRaises(expected_django_exc) as cm:
+                    with DatabaseSchemaEditor(mock_conn) as editor:
+                        editor.execute(
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                        )
+
+                self.assertIs(cm.exception.__cause__, api_exc)
+                self.assertIn(expected_msg, str(cm.exception))
+                self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_restores_autocommit_when_rollback_raises(self):
+        """Restores connection.autocommit=True via finally even if rollback() raises."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(
+            events,
+            rollback_exc=RuntimeError("rollback error"),
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "rollback error"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                editor.execute(
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                )
+                raise ValueError("ddl failure")
+
+        self.assertTrue(mock_conn.connection.autocommit)

@@ -35,6 +35,7 @@ from tests.mockserver_tests.mock_database_admin import DatabaseAdminServicer
 class MockSpanner:
     def __init__(self):
         self.results = {}
+        self.partition_results = {}
         self.errors = {}
 
     def add_result(self, sql: str, result: result_set.ResultSet):
@@ -43,10 +44,19 @@ class MockSpanner:
     def add_error(self, sql: str, code: grpc.StatusCode, details: str):
         self.errors[sql.lower().strip()] = (code, details)
 
+    def add_partition_result(self, sql: str, result: spanner.PartitionResponse):
+        self.partition_results[sql.lower().strip()] = result
+
     def get_result(self, sql: str) -> result_set.ResultSet:
         result = self.results.get(sql.lower().strip())
         if result is None:
             raise ValueError(f"No result found for {sql}")
+        return result
+
+    def get_partition_result(self, sql: str) -> spanner.PartitionResponse:
+        result = self.partition_results.get(sql.lower().strip())
+        if result is None:
+            return spanner.PartitionResponse()
         return result
 
     def get_result_as_partial_result_sets(
@@ -76,6 +86,7 @@ class MockSpanner:
 class SpannerServicer(spanner_grpc.SpannerServicer):
     def __init__(self):
         self._requests = []
+        self._execute_streaming_sql_deadlines = []
         self.session_counter = 0
         self.sessions = {}
         self.transaction_counter = 0
@@ -90,8 +101,13 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
     def requests(self):
         return self._requests
 
+    @property
+    def execute_streaming_sql_deadlines(self):
+        return self._execute_streaming_sql_deadlines
+
     def clear_requests(self):
         self._requests = []
+        self._execute_streaming_sql_deadlines = []
 
     def CreateSession(self, request, context):
         self._requests.append(request)
@@ -134,6 +150,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def ExecuteStreamingSql(self, request: ExecuteSqlRequest, context):
         self._requests.append(request)
+        self._execute_streaming_sql_deadlines.append(context.time_remaining())
         started_transaction = None
         if not request.transaction.begin == TransactionOptions():
             started_transaction = self.__create_transaction(
@@ -212,7 +229,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def PartitionQuery(self, request, context):
         self._requests.append(request)
-        return spanner.PartitionResponse()
+        return self.mock_spanner.get_partition_result(request.sql)
 
     def PartitionRead(self, request, context):
         self._requests.append(request)

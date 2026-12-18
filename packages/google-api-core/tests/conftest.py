@@ -20,6 +20,8 @@ from unittest import mock
 
 import pytest
 
+from google.api_core import universe
+
 
 @pytest.fixture(scope="session", autouse=True)
 def mock_mtls_env():
@@ -32,6 +34,16 @@ def mock_mtls_env():
         },
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def clean_universe_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Autouse fixture to isolate unit tests from ambient universe, mTLS, and DirectPath env vars."""
+    monkeypatch.delenv(universe.UNIVERSE_DOMAIN_ENV, raising=False)
+    monkeypatch.delenv("GOOGLE_API_USE_MTLS_ENDPOINT", raising=False)
+    monkeypatch.delenv(
+        "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT", raising=False
+    )
 
 
 @pytest.fixture

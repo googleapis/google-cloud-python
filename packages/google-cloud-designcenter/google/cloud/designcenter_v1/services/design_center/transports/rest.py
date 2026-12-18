@@ -283,11 +283,27 @@ class DesignCenterRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_fetch_catalog_template_revision_assessment_report(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_catalog_template_revision_assessment_report(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_fetch_frameworks(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_fetch_frameworks(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_fetch_shared_template_revision_assessment_report(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_shared_template_revision_assessment_report(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -1839,6 +1855,61 @@ class DesignCenterRestInterceptor:
         """
         return response, metadata
 
+    def pre_fetch_catalog_template_revision_assessment_report(
+        self,
+        request: catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_catalog_template_revision_assessment_report
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DesignCenter server.
+        """
+        return request, metadata
+
+    def post_fetch_catalog_template_revision_assessment_report(
+        self,
+        response: catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse,
+    ) -> (
+        catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse
+    ):
+        """Post-rpc interceptor for fetch_catalog_template_revision_assessment_report
+
+        DEPRECATED. Please use the `post_fetch_catalog_template_revision_assessment_report_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DesignCenter server but before
+        it is returned to user code. This `post_fetch_catalog_template_revision_assessment_report` interceptor runs
+        before the `post_fetch_catalog_template_revision_assessment_report_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_catalog_template_revision_assessment_report_with_metadata(
+        self,
+        response: catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for fetch_catalog_template_revision_assessment_report
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DesignCenter server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_catalog_template_revision_assessment_report_with_metadata`
+        interceptor in new development instead of the `post_fetch_catalog_template_revision_assessment_report` interceptor.
+        When both interceptors are used, this `post_fetch_catalog_template_revision_assessment_report_with_metadata` interceptor runs after the
+        `post_fetch_catalog_template_revision_assessment_report` interceptor. The (possibly modified) response returned by
+        `post_fetch_catalog_template_revision_assessment_report` will be passed to
+        `post_fetch_catalog_template_revision_assessment_report_with_metadata`.
+        """
+        return response, metadata
+
     def pre_fetch_frameworks(
         self,
         request: best_practices_messages.FetchFrameworksRequest,
@@ -1888,6 +1959,59 @@ class DesignCenterRestInterceptor:
         `post_fetch_frameworks` interceptor. The (possibly modified) response returned by
         `post_fetch_frameworks` will be passed to
         `post_fetch_frameworks_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_fetch_shared_template_revision_assessment_report(
+        self,
+        request: sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_shared_template_revision_assessment_report
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DesignCenter server.
+        """
+        return request, metadata
+
+    def post_fetch_shared_template_revision_assessment_report(
+        self,
+        response: sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse,
+    ) -> sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse:
+        """Post-rpc interceptor for fetch_shared_template_revision_assessment_report
+
+        DEPRECATED. Please use the `post_fetch_shared_template_revision_assessment_report_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DesignCenter server but before
+        it is returned to user code. This `post_fetch_shared_template_revision_assessment_report` interceptor runs
+        before the `post_fetch_shared_template_revision_assessment_report_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_shared_template_revision_assessment_report_with_metadata(
+        self,
+        response: sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for fetch_shared_template_revision_assessment_report
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DesignCenter server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_shared_template_revision_assessment_report_with_metadata`
+        interceptor in new development instead of the `post_fetch_shared_template_revision_assessment_report` interceptor.
+        When both interceptors are used, this `post_fetch_shared_template_revision_assessment_report_with_metadata` interceptor runs after the
+        `post_fetch_shared_template_revision_assessment_report` interceptor. The (possibly modified) response returned by
+        `post_fetch_shared_template_revision_assessment_report` will be passed to
+        `post_fetch_shared_template_revision_assessment_report_with_metadata`.
         """
         return response, metadata
 
@@ -8693,6 +8817,168 @@ class DesignCenterRestTransport(_BaseDesignCenterRestTransport):
                 )
             return resp
 
+    class _FetchCatalogTemplateRevisionAssessmentReport(
+        _BaseDesignCenterRestTransport._BaseFetchCatalogTemplateRevisionAssessmentReport,
+        DesignCenterRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DesignCenterRestTransport.FetchCatalogTemplateRevisionAssessmentReport"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse:
+            r"""Call the fetch catalog template
+            revision assessment report method over HTTP.
+
+                Args:
+                    request (~.catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest):
+                        The request object. Request message for
+                    FetchCatalogTemplateRevisionAssessmentReport.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse:
+                        Response message for
+                    FetchCatalogTemplateRevisionAssessmentReport.
+
+            """
+
+            http_options = _BaseDesignCenterRestTransport._BaseFetchCatalogTemplateRevisionAssessmentReport._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_fetch_catalog_template_revision_assessment_report(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDesignCenterRestTransport._BaseFetchCatalogTemplateRevisionAssessmentReport,
+                    "_BaseFetchCatalogTemplateRevisionAssessmentReport__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.designcenter_v1.DesignCenterClient.FetchCatalogTemplateRevisionAssessmentReport",
+                    extra={
+                        "serviceName": "google.cloud.designcenter.v1.DesignCenter",
+                        "rpcName": "FetchCatalogTemplateRevisionAssessmentReport",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DesignCenterRestTransport._FetchCatalogTemplateRevisionAssessmentReport._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse()
+            pb_resp = catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_fetch_catalog_template_revision_assessment_report(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_catalog_template_revision_assessment_report_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.designcenter_v1.DesignCenterClient.fetch_catalog_template_revision_assessment_report",
+                    extra={
+                        "serviceName": "google.cloud.designcenter.v1.DesignCenter",
+                        "rpcName": "FetchCatalogTemplateRevisionAssessmentReport",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _FetchFrameworks(
         _BaseDesignCenterRestTransport._BaseFetchFrameworks, DesignCenterRestStub
     ):
@@ -8838,6 +9124,174 @@ class DesignCenterRestTransport(_BaseDesignCenterRestTransport):
                     extra={
                         "serviceName": "google.cloud.designcenter.v1.DesignCenter",
                         "rpcName": "FetchFrameworks",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _FetchSharedTemplateRevisionAssessmentReport(
+        _BaseDesignCenterRestTransport._BaseFetchSharedTemplateRevisionAssessmentReport,
+        DesignCenterRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "DesignCenterRestTransport.FetchSharedTemplateRevisionAssessmentReport"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse:
+            r"""Call the fetch shared template
+            revision assessment report method over HTTP.
+
+                Args:
+                    request (~.sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest):
+                        The request object. Request message for
+                    FetchSharedTemplateRevisionAssessmentReport.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse:
+                        Response message for
+                    FetchSharedTemplateRevisionAssessmentReport.
+
+            """
+
+            http_options = _BaseDesignCenterRestTransport._BaseFetchSharedTemplateRevisionAssessmentReport._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_fetch_shared_template_revision_assessment_report(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDesignCenterRestTransport._BaseFetchSharedTemplateRevisionAssessmentReport,
+                    "_BaseFetchSharedTemplateRevisionAssessmentReport__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.designcenter_v1.DesignCenterClient.FetchSharedTemplateRevisionAssessmentReport",
+                    extra={
+                        "serviceName": "google.cloud.designcenter.v1.DesignCenter",
+                        "rpcName": "FetchSharedTemplateRevisionAssessmentReport",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = DesignCenterRestTransport._FetchSharedTemplateRevisionAssessmentReport._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = (
+                sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse()
+            )
+            pb_resp = (
+                sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse.pb(
+                    resp
+                )
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = (
+                self._interceptor.post_fetch_shared_template_revision_assessment_report(
+                    resp
+                )
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_shared_template_revision_assessment_report_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.designcenter_v1.DesignCenterClient.fetch_shared_template_revision_assessment_report",
+                    extra={
+                        "serviceName": "google.cloud.designcenter.v1.DesignCenter",
+                        "rpcName": "FetchSharedTemplateRevisionAssessmentReport",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -17053,6 +17507,21 @@ class DesignCenterRestTransport(_BaseDesignCenterRestTransport):
         )  # type: ignore
 
     @property
+    def fetch_catalog_template_revision_assessment_report(
+        self,
+    ) -> Callable[
+        [
+            catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportRequest
+        ],
+        catalog_management_messages.FetchCatalogTemplateRevisionAssessmentReportResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchCatalogTemplateRevisionAssessmentReport(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def fetch_frameworks(
         self,
     ) -> Callable[
@@ -17062,6 +17531,19 @@ class DesignCenterRestTransport(_BaseDesignCenterRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._FetchFrameworks(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def fetch_shared_template_revision_assessment_report(
+        self,
+    ) -> Callable[
+        [sharing_messages.FetchSharedTemplateRevisionAssessmentReportRequest],
+        sharing_messages.FetchSharedTemplateRevisionAssessmentReportResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchSharedTemplateRevisionAssessmentReport(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def generate_application_assessment_report(
