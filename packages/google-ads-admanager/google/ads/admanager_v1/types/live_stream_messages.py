@@ -109,6 +109,14 @@ class LiveStream(proto.Message):
             "networks/{network_code}/slates/{slate_id}".
 
             This field is a member of `oneof`_ ``_slate``.
+        slate_hevc_transcode_enabled (bool):
+            Optional. Whether HEVC transcode readiness
+            checks are enabled for the slates of this live
+            stream. When enabled, activating the live stream
+            verifies that its slates are transcoded for HEVC
+            in addition to non-HEVC formats.
+
+            This field is a member of `oneof`_ ``_slate_hevc_transcode_enabled``.
         dvr_window_duration (google.protobuf.duration_pb2.Duration):
             Optional. The duration of the DVR window. If
             unset the default window as provided by the
@@ -373,6 +381,11 @@ class LiveStream(proto.Message):
     slate: str = proto.Field(
         proto.STRING,
         number=12,
+        optional=True,
+    )
+    slate_hevc_transcode_enabled: bool = proto.Field(
+        proto.BOOL,
+        number=60,
         optional=True,
     )
     dvr_window_duration: duration_pb2.Duration = proto.Field(

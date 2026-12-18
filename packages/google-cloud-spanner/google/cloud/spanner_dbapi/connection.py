@@ -17,15 +17,21 @@
 import copy
 import logging
 import warnings
-from typing import Optional
+import weakref
+from typing import Any, Dict, Optional, Tuple, Union
 
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import Aborted
 from google.api_core.gapic_v1.client_info import ClientInfo
-from google.auth.credentials import AnonymousCredentials
+from google.auth.credentials import AnonymousCredentials, Credentials
 
 from google.cloud import spanner_v1 as spanner
 from google.cloud.spanner_dbapi import partition_helper
+from google.cloud.spanner_dbapi._client_cache import (
+    _DEFAULT_CLIENT_CACHE,
+    _build_client_key,
+    _close_client_resources,
+)
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchDmlExecutor, BatchMode
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.cursor import Cursor
@@ -144,6 +150,8 @@ class Connection:
         # this connection should be cleared on the
         # connection close
         self._own_pool = True
+        self._own_client = False
+        self._cache_finalizer: Optional[weakref.finalize] = None
         self._read_only = read_only
         self._data_boost_enabled = bool(data_boost_enabled)
         self._auto_partition_mode = bool(auto_partition_mode)
@@ -547,22 +555,36 @@ class Connection:
 
             return self._snapshot
 
+    def _release_cache_lease(self) -> None:
+        finalizer = self._cache_finalizer
+        if finalizer is not None:
+            self._cache_finalizer = None
+            finalizer()
+
     def close(self):
         """Closes this connection.
 
         The connection will be unusable from this point forward. If the
         connection has an active transaction, it will be rolled back.
         """
-        if self._spanner_transaction_started and not self._read_only:
-            self._transaction.rollback()
-
-        self._ddl_statements = []
-        self._aborted_transaction_error = None
-
-        if self._own_pool and self.database:
-            self.database._sessions_manager._pool.clear()
-
-        self.is_closed = True
+        if self.is_closed:
+            return
+        try:
+            if self._spanner_transaction_started and not self._read_only:
+                self._transaction.rollback()
+        finally:
+            self.is_closed = True
+            self._ddl_statements = []
+            self._aborted_transaction_error = None
+            self._spanner_transaction_started = False
+            self._transaction = None
+            try:
+                if self._own_pool and self.database:
+                    self.database._sessions_manager._pool.clear()
+            finally:
+                self._release_cache_lease()
+                if self._own_client:
+                    _close_client_resources(self.spanner_client, self.database)
 
     @check_not_closed
     def begin(self, isolation_level=None):
@@ -1075,6 +1097,134 @@ def _resolve_omni_client_options(client_options, experimental_host):
     return host_endpoint, resolved_options
 
 
+def _resolve_omni_credentials(
+    *,
+    username: Optional[str],
+    password: Optional[str],
+    target: str,
+    use_plain_text: bool,
+    ca_certificate: Optional[str],
+    client_certificate: Optional[str],
+    client_key: Optional[str],
+) -> Credentials:
+    """Build Omni credentials from username/password, or AnonymousCredentials."""
+    has_username = username is not None
+    has_password = password is not None
+    if has_username != has_password:
+        raise ValueError(
+            "Both username and password must be specified for Omni authentication"
+        )
+    if has_username and has_password:
+        from google.cloud.spanner_v1.omni.credentials import SpannerOmniCredentials
+
+        return SpannerOmniCredentials(
+            username=username,
+            password=password,
+            target=target,
+            use_plain_text=use_plain_text,
+            ca_certificate=ca_certificate,
+            client_certificate=client_certificate,
+            client_key=client_key,
+        )
+    return AnonymousCredentials()
+
+
+def _build_client_kwargs(
+    *,
+    project: Optional[str],
+    credentials: Optional[Union[Credentials, str]],
+    user_agent: Optional[str],
+    route_to_leader_enabled: bool,
+    client_options: Optional[Union[ClientOptions, Dict[str, Any]]],
+    experimental_host: Optional[str],
+    instance_type: Optional[str],
+    use_plain_text: bool,
+    ca_certificate: Optional[str],
+    client_certificate: Optional[str],
+    client_key: Optional[str],
+    username: Optional[str],
+    password: Optional[str],
+) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Build ``(client_kwargs, service_account_json_path)`` for Client creation.
+
+    All keyword arguments forwarded to ``spanner.Client(...)`` or
+    ``spanner.Client.from_service_account_json(...)`` live in the returned
+    ``client_kwargs`` dict so the cache key builder stays in sync.
+    """
+    client_info = ClientInfo(
+        user_agent=user_agent or DEFAULT_USER_AGENT,
+        python_version=PY_VERSION,
+        client_library_version=spanner.__version__,
+    )
+    if isinstance(credentials, str):
+        client_kwargs: Dict[str, Any] = {
+            "project": project,
+            "client_info": client_info,
+            "route_to_leader_enabled": route_to_leader_enabled,
+            "client_options": client_options,
+        }
+        return client_kwargs, credentials
+
+    resolved_client_options = client_options
+    resolved_project = project
+    resolved_instance_type = instance_type
+    resolved_credentials: Optional[Credentials] = credentials
+
+    if experimental_host is not None:
+        warnings.warn(
+            "experimental_host is deprecated. Please use client_options with api_endpoint instead, along with instance_type='omni'.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        resolved_instance_type = "omni"
+
+    if resolved_instance_type is not None:
+        resolved_instance_type = resolved_instance_type.lower()
+        if resolved_instance_type not in ("cloud", "omni"):
+            raise ValueError("instance_type must be one of 'cloud' or 'omni'")
+
+    if resolved_instance_type == "omni":
+        omni_host_endpoint, resolved_client_options = _resolve_omni_client_options(
+            client_options, experimental_host
+        )
+        resolved_project = "default"
+        resolved_credentials = _resolve_omni_credentials(
+            username=username,
+            password=password,
+            target=omni_host_endpoint,
+            use_plain_text=use_plain_text,
+            ca_certificate=ca_certificate,
+            client_certificate=client_certificate,
+            client_key=client_key,
+        )
+
+    client_kwargs = {
+        "project": resolved_project,
+        "credentials": resolved_credentials,
+        "client_info": client_info,
+        "route_to_leader_enabled": route_to_leader_enabled,
+        "client_options": resolved_client_options,
+        "use_plain_text": use_plain_text,
+        "ca_certificate": ca_certificate,
+        "client_certificate": client_certificate,
+        "client_key": client_key,
+        "instance_type": resolved_instance_type,
+    }
+    return client_kwargs, None
+
+
+def _create_client(
+    client_kwargs: Dict[str, Any],
+    service_account_json_path: Optional[str],
+) -> spanner.Client:
+    """Instantiate a Spanner Client from ``client_kwargs``."""
+    if service_account_json_path is not None:
+        return spanner.Client.from_service_account_json(
+            service_account_json_path, **client_kwargs
+        )
+    return spanner.Client(**client_kwargs)
+
+
 def connect(
     instance_id,
     database_id=None,
@@ -1226,6 +1376,53 @@ def connect(
           ``client_options`` raises :class:`ValueError` (other client-creation
           options are ignored when a custom ``client`` is provided).
 
+    .. note::
+
+        **Client and Database caching:**
+
+        Connections using multiplexed sessions share cached
+        :class:`~google.cloud.spanner_v1.client.Client` and
+        :class:`~google.cloud.spanner_v1.database.Database` handles when:
+
+        - ``client``, ``pool``, and ``logger`` are not specified.
+        - ``credentials`` is ``None`` (ADC), a service-account JSON file path,
+          or ``AnonymousCredentials``.
+        - No Omni TLS certificates or ``username``/``password`` are set.
+        - ``client_options`` is ``None`` or sets only ``api_endpoint``,
+          ``universe_domain``, or ``quota_project_id``.
+
+        Other options bypass the cache; future versions may cache additional
+        options. Cached clients and databases stay warm while in use and are
+        reused when you reconnect with the same configuration. Idle handles
+        (those with no open connections) are closed after 5 minutes of
+        inactivity during subsequent cached ``connect()`` calls, unless you
+        reconnect to that same handle first. If the cache is full (up to 16
+        clients or 64 databases by default), new connections are created
+        without caching and close their client and database when closed. Any
+        remaining cached handles are closed when the process exits.
+
+        **When using cached connections:**
+
+        - Do not mutate or close ``connection.spanner_client``,
+          ``connection.instance``, or ``connection.database`` on cached
+          connections. Do not continue using those handles after closing a
+          connection: cached handles may be evicted and closed when idle, and
+          uncached connections created without a custom ``client`` or ``pool``
+          close them on ``close()``. Pass a custom ``client`` if you need a
+          private handle.
+        - Call :func:`~google.cloud.spanner_dbapi.close_client_cache` (after
+          closing open connections) if you overwrite a credentials file
+          in-place, drop and recreate a database with the same name, restart
+          the Spanner emulator, or want to release cached resources early.
+        - Changing process environment variables or the working directory
+          starts a new cache entry rather than reusing a client built under
+          the previous environment or directory.
+        - Cached handles are dropped automatically in forked child processes
+          so subsequent ``connect()`` calls create fresh clients.
+        - Avoid passing a unique ``user_agent`` per request, since each
+          distinct value creates a separate cached client and can fill the
+          cache.
+
     :rtype: :class:`google.cloud.spanner_dbapi.connection.Connection`
     :returns: Connection object associated with the given Google Cloud Spanner
               resource.
@@ -1235,74 +1432,73 @@ def connect(
     ):
         raise TypeError("client_options must be a ClientOptions instance or dict")
 
+    # All kwargs forwarded to instance.database(...) must live in this dict so
+    # the cache key builder stays in sync with database creation.
+    database_kwargs = {
+        "pool": pool,
+        "database_role": database_role,
+        "logger": kwargs.get("logger"),
+    }
+    own_pool = pool is None
+    # Keep handles open when a caller-provided pool is bound so callers can
+    # still call pool.clear() after closing the connection.
+    own_client = client is None and pool is None
+    cache_lease = None
+    instance = None
+    database = None
+
     if client is None:
-        client_info = ClientInfo(
-            user_agent=user_agent or DEFAULT_USER_AGENT,
-            python_version=PY_VERSION,
-            client_library_version=spanner.__version__,
+        client_kwargs, service_account_json_path = _build_client_kwargs(
+            project=project,
+            credentials=credentials,
+            user_agent=user_agent,
+            route_to_leader_enabled=route_to_leader_enabled,
+            client_options=client_options,
+            experimental_host=experimental_host,
+            instance_type=instance_type,
+            use_plain_text=use_plain_text,
+            ca_certificate=ca_certificate,
+            client_certificate=client_certificate,
+            client_key=client_key,
+            username=username,
+            password=password,
         )
-        if isinstance(credentials, str):
-            client = spanner.Client.from_service_account_json(
-                credentials,
-                project=project,
-                client_info=client_info,
-                route_to_leader_enabled=route_to_leader_enabled,
-                client_options=client_options,
+        client_cache_key = _build_client_key(
+            client_class=spanner.Client,
+            instance_id=instance_id,
+            database_id=database_id,
+            client_kwargs=client_kwargs,
+            database_kwargs=database_kwargs,
+            service_account_json_path=service_account_json_path,
+        )
+        if client_cache_key is not None:
+
+            def _create_cached_client() -> spanner.Client:
+                kwargs_for_client = client_kwargs
+                if client_kwargs["client_options"] is not None:
+                    kwargs_for_client = {
+                        **client_kwargs,
+                        "client_options": (
+                            client_cache_key.client_options.to_client_options()
+                        ),
+                    }
+                return _create_client(kwargs_for_client, service_account_json_path)
+
+            cache_lease = _DEFAULT_CLIENT_CACHE.acquire(
+                client_key=client_cache_key,
+                client_creator=_create_cached_client,
+                instance_id=instance_id,
+                database_id=database_id,
+                database_kwargs=database_kwargs,
             )
+
+        if cache_lease is not None:
+            instance = cache_lease.instance
+            database = cache_lease.database
+            own_pool = False
+            own_client = False
         else:
-            if experimental_host is not None:
-                warnings.warn(
-                    "experimental_host is deprecated. Please use client_options with api_endpoint instead, along with instance_type='omni'.",
-                    DeprecationWarning,
-                    stacklevel=2,
-                )
-                instance_type = "omni"
-
-            if instance_type is not None:
-                instance_type = instance_type.lower()
-                if instance_type not in ("cloud", "omni"):
-                    raise ValueError("instance_type must be one of 'cloud' or 'omni'")
-
-            if instance_type == "omni":
-                host_endpoint, client_options = _resolve_omni_client_options(
-                    client_options, experimental_host
-                )
-
-                project = "default"
-                has_username = username is not None
-                has_password = password is not None
-                if has_username != has_password:
-                    raise ValueError(
-                        "Both username and password must be specified for Omni authentication"
-                    )
-                from google.cloud.spanner_v1.omni.credentials import (
-                    SpannerOmniCredentials,
-                )
-
-                if has_username and has_password:
-                    credentials = SpannerOmniCredentials(
-                        username=username,
-                        password=password,
-                        target=host_endpoint,
-                        use_plain_text=use_plain_text,
-                        ca_certificate=ca_certificate,
-                        client_certificate=client_certificate,
-                        client_key=client_key,
-                    )
-                else:
-                    credentials = AnonymousCredentials()
-            client = spanner.Client(
-                project=project,
-                credentials=credentials,
-                client_info=client_info,
-                route_to_leader_enabled=route_to_leader_enabled,
-                client_options=client_options,
-                use_plain_text=use_plain_text,
-                ca_certificate=ca_certificate,
-                client_certificate=client_certificate,
-                client_key=client_key,
-                instance_type=instance_type,
-            )
+            client = _create_client(client_kwargs, service_account_json_path)
     else:
         if project is not None and client.project != project:
             raise ValueError("project in url does not match client object project")
@@ -1313,22 +1509,33 @@ def connect(
                 "client_options cannot be specified when a custom client is provided"
             )
 
-    instance = client.instance(instance_id)
-    database = None
-    if database_id:
-        logger = kwargs.get("logger")
-        database = instance.database(
-            database_id, pool=pool, database_role=database_role, logger=logger
+    try:
+        if instance is None:
+            instance = client.instance(instance_id)
+            if database_id:
+                database = instance.database(database_id, **database_kwargs)
+
+        conn = Connection(
+            instance,
+            database,
+            data_boost_enabled=data_boost_enabled,
+            auto_partition_mode=auto_partition_mode,
+            timeout=timeout,
+            **kwargs,
         )
-    conn = Connection(
-        instance,
-        database,
-        data_boost_enabled=data_boost_enabled,
-        auto_partition_mode=auto_partition_mode,
-        timeout=timeout,
-        **kwargs,
-    )
-    if pool is not None:
-        conn._own_pool = False
+        if not own_pool:
+            conn._own_pool = False
+        if cache_lease is not None:
+            finalizer = weakref.finalize(conn, cache_lease.release)
+            finalizer.atexit = False
+            conn._cache_finalizer = finalizer
+        elif own_client:
+            conn._own_client = True
+    except BaseException:
+        if cache_lease is not None:
+            cache_lease.release()
+        elif own_client:
+            _close_client_resources(client, database)
+        raise
 
     return conn

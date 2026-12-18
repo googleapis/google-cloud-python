@@ -424,7 +424,15 @@ class CredentialsWithRegionalAccessBoundary(Credentials):
             )
 
     def _copy_regional_access_boundary_manager(self, target):
-        """Copies the regional access boundary manager state to another instance."""
+        """Copies RAB state to ``target`` unless it targets a non-default universe."""
+        # Skip universe lookup for uncached compute_engine.Credentials to avoid
+        # triggering a metadata server call during offline cloning.
+        if getattr(target, "_universe_domain_cached", None) is not False:
+            target_universe = getattr(target, "_universe_domain", None)
+            if not target_universe:
+                target_universe = target.universe_domain
+            if target_universe.lower() != DEFAULT_UNIVERSE_DOMAIN:
+                return
         target._rab_manager._data = self._rab_manager._data
         target._rab_manager._use_blocking_regional_access_boundary_lookup = (
             self._rab_manager._use_blocking_regional_access_boundary_lookup

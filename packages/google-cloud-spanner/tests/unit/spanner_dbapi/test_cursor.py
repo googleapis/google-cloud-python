@@ -328,16 +328,23 @@ class TestCursor(unittest.TestCase):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
         sql = "sql"
-        transaction_helper_mock = cursor.transaction_helper = mock.Mock()
 
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+        with (
+            mock.patch.object(
+                cursor.transaction_helper, "add_execute_statement_for_retry"
+            ) as add_statement_mock,
+            mock.patch.object(
+                cursor.transaction_helper, "retry_transaction"
+            ) as retry_mock,
+            mock.patch(
+                "google.cloud.spanner_dbapi.parse_utils.classify_statement",
+                return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+            ),
         ):
             cursor.execute(sql=sql)
 
-        transaction_helper_mock.add_execute_statement_for_retry.assert_called_once()
-        transaction_helper_mock.retry_transaction.assert_not_called()
+        add_statement_mock.assert_called_once()
+        retry_mock.assert_not_called()
 
     def test_executemany_query_statement_with_cursor_not_in_retry_mode(self):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
@@ -374,16 +381,23 @@ class TestCursor(unittest.TestCase):
         cursor = self._make_one(connection)
         cursor._in_retry_mode = True
         sql = "sql"
-        transaction_helper_mock = cursor.transaction_helper = mock.Mock()
 
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+        with (
+            mock.patch.object(
+                cursor.transaction_helper, "add_execute_statement_for_retry"
+            ) as add_statement_mock,
+            mock.patch.object(
+                cursor.transaction_helper, "retry_transaction"
+            ) as retry_mock,
+            mock.patch(
+                "google.cloud.spanner_dbapi.parse_utils.classify_statement",
+                return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+            ),
         ):
             cursor.execute(sql=sql)
 
-        transaction_helper_mock.add_execute_statement_for_retry.assert_not_called()
-        transaction_helper_mock.retry_transaction.assert_not_called()
+        add_statement_mock.assert_not_called()
+        retry_mock.assert_not_called()
 
     def test_executemany_statement_with_cursor_in_retry_mode(self):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
@@ -408,61 +422,80 @@ class TestCursor(unittest.TestCase):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
         sql = "sql"
-        transaction_helper_mock = cursor.transaction_helper = mock.Mock()
 
         aborted_error = Aborted("Aborted")
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+        with (
+            mock.patch.object(
+                cursor.transaction_helper, "add_execute_statement_for_retry"
+            ) as add_statement_mock,
+            mock.patch.object(
+                cursor.transaction_helper, "retry_transaction"
+            ) as retry_mock,
+            mock.patch(
+                "google.cloud.spanner_dbapi.parse_utils.classify_statement",
+                return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+            ),
         ):
             connection.run_statement = mock.Mock(
                 side_effect=(aborted_error, None),
             )
             cursor.execute(sql=sql)
 
-        transaction_helper_mock.add_execute_statement_for_retry.assert_called_once()
-        transaction_helper_mock.retry_transaction.assert_called_once_with(
-            aborted_exception=aborted_error
-        )
+        add_statement_mock.assert_called_once()
+        retry_mock.assert_called_once_with(aborted_exception=aborted_error)
 
     def test_execute_statement_aborted_with_cursor_in_retry_mode(self):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
         cursor._in_retry_mode = True
         sql = "sql"
-        transaction_helper_mock = cursor.transaction_helper = mock.Mock()
 
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+        with (
+            mock.patch.object(
+                cursor.transaction_helper, "add_execute_statement_for_retry"
+            ) as add_statement_mock,
+            mock.patch.object(
+                cursor.transaction_helper, "retry_transaction"
+            ) as retry_mock,
+            mock.patch(
+                "google.cloud.spanner_dbapi.parse_utils.classify_statement",
+                return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+            ),
         ):
             connection.run_statement = mock.Mock(
                 side_effect=Aborted("Aborted"),
             )
-            with self.assertRaises(Aborted):
+            with self.assertRaisesRegex(Aborted, "Aborted"):
                 cursor.execute(sql=sql)
 
-        transaction_helper_mock.add_execute_statement_for_retry.assert_not_called()
-        transaction_helper_mock.retry_transaction.assert_not_called()
+        add_statement_mock.assert_not_called()
+        retry_mock.assert_not_called()
 
     def test_execute_statement_exception_with_cursor_not_in_retry_mode(self):
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
         sql = "sql"
-        transaction_helper_mock = cursor.transaction_helper = mock.Mock()
 
-        with mock.patch(
-            "google.cloud.spanner_dbapi.parse_utils.classify_statement",
-            return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+        with (
+            mock.patch.object(
+                cursor.transaction_helper, "add_execute_statement_for_retry"
+            ) as add_statement_mock,
+            mock.patch.object(
+                cursor.transaction_helper, "retry_transaction"
+            ) as retry_mock,
+            mock.patch(
+                "google.cloud.spanner_dbapi.parse_utils.classify_statement",
+                return_value=ParsedStatement(StatementType.QUERY, Statement(sql)),
+            ),
         ):
             connection.run_statement = mock.Mock(
                 side_effect=(Exception("Exception"), None),
             )
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(Exception, "Exception"):
                 cursor.execute(sql=sql)
 
-        transaction_helper_mock.add_execute_statement_for_retry.assert_called_once()
-        transaction_helper_mock.retry_transaction.assert_not_called()
+        add_statement_mock.assert_called_once()
+        retry_mock.assert_not_called()
 
     def test_execute_integrity_error(self):
         from google.api_core import exceptions
