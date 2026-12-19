@@ -8,6 +8,24 @@ Older versions of this project were distributed as [pybigquery][0].
 
 [1]: https://pypi.org/project/sqlalchemy-bigquery/#history
 
+## [1.19.1](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-bigquery-v1.19.0...sqlalchemy-bigquery-v1.19.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **sql-alchemy:** prefer credentials from keyword arguments over URL params ([#19561](https://github.com/googleapis/google-cloud-python/issues/19561)) ([597e992](https://github.com/googleapis/google-cloud-python/commit/597e99262db9aac3afc5ae1c6817067bbde29055))
+* **sql-alchemy:** quote identifiers for STRUCT, CLUSTER BY and PARTITION BY ([#19571](https://github.com/googleapis/google-cloud-python/issues/19571)) ([9c1a261](https://github.com/googleapis/google-cloud-python/commit/9c1a2613a636b6afcc4780813f0f30dde2bc7bcb))
+* **sqlalchemy-bigquery:** escape Enum and Uuid literals in literal_binds ([#19572](https://github.com/googleapis/google-cloud-python/issues/19572)) ([e02cfcc](https://github.com/googleapis/google-cloud-python/commit/e02cfcc3ccf70c7adc2f9dcb193d3c74c83c939a))
+* **sqlalchemy-bigquery:** fallback to client.project and validate missing project/dataset ([#19615](https://github.com/googleapis/google-cloud-python/issues/19615)) ([51b6108](https://github.com/googleapis/google-cloud-python/commit/51b61083c1038d6a2c027d99a7eb34868913c149))
+* **sqlalchemy-bigquery:** honor schema and project_id in get_view_definition ([#19602](https://github.com/googleapis/google-cloud-python/issues/19602)) ([d80fbdd](https://github.com/googleapis/google-cloud-python/commit/d80fbdd2c29565cdb2e90d93e6791a8482bbafa6))
+* **sqlalchemy-bigquery:** increase minimum versions of dependencies ([#19563](https://github.com/googleapis/google-cloud-python/issues/19563)) ([3f0b719](https://github.com/googleapis/google-cloud-python/commit/3f0b7194ea2866777cf57ce7cfa076d0206e028d))
+* **sqlalchemy-bigquery:** raise error when URL contains user_supplied_client but the client is not provided as a keyword arg ([#19603](https://github.com/googleapis/google-cloud-python/issues/19603)) ([5733c6e](https://github.com/googleapis/google-cloud-python/commit/5733c6ee585afa1e32e761bb349c103d1da9b5b7))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [1.19.0](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-bigquery-v1.18.0...sqlalchemy-bigquery-v1.19.0) (2026-12-03)
 
 
