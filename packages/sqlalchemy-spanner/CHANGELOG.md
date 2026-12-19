@@ -4,6 +4,15 @@
 
 [1]: https://pypi.org/project/sqlalchemy-spanner/#history
 
+## [1.21.2](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.21.1...sqlalchemy-spanner-v1.21.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **sqlalchemy-spanner:** make query parameter tracing opt-in ([#19355](https://github.com/googleapis/google-cloud-python/issues/19355)) ([e01ae1a](https://github.com/googleapis/google-cloud-python/commit/e01ae1a22c3c33a7528daf8d1b11bc12f6eb1a9e))
+* **sqlalchemy-spanner:** preserve initial read-only mode on pooled connections ([#19359](https://github.com/googleapis/google-cloud-python/issues/19359)) ([2097f59](https://github.com/googleapis/google-cloud-python/commit/2097f599a8e8705651e87be4e5d75f641ddb7f0d))
+* **sqlalchemy-spanner:** prevent SQL injection in binary literals ([#19204](https://github.com/googleapis/google-cloud-python/issues/19204)) ([40a39ee](https://github.com/googleapis/google-cloud-python/commit/40a39ee99f70617c8967c0ac14300a5ab034d421))
+
 ## [1.21.1](https://github.com/googleapis/google-cloud-python/compare/sqlalchemy-spanner-v1.21.0...sqlalchemy-spanner-v1.21.1) (2026-12-04)
 
 
