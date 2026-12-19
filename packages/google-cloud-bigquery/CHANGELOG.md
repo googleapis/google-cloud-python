@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/google-cloud-bigquery/#history
 
+## [3.47.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-bigquery-v3.47.2...google-cloud-bigquery-v3.47.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **bigquery:** keep query parameters in dbapi execute when job_id is given ([#19202](https://github.com/googleapis/google-cloud-python/issues/19202)) ([d48fb7b](https://github.com/googleapis/google-cloud-python/commit/d48fb7b7a2502e7dc8017b715bbdf33020d2a899))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [3.47.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-bigquery-v3.47.1...google-cloud-bigquery-v3.47.2) (2026-12-10)
 
 
