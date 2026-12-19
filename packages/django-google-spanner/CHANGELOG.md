@@ -4,6 +4,19 @@
 
 [1]: https://pypi.org/project/django-google-spanner/#history
 
+## [5.2.4](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.2.3...django-google-spanner-v5.2.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **django-google-spanner:** use string functions for text lookups ([#19250](https://github.com/googleapis/google-cloud-python/issues/19250)) ([3348307](https://github.com/googleapis/google-cloud-python/commit/33483071b37081324cc90f201f74a27c11436a8f))
+* **django-spanner:** prevent SQL injection in date and time functions ([#19040](https://github.com/googleapis/google-cloud-python/issues/19040)) ([a256d88](https://github.com/googleapis/google-cloud-python/commit/a256d88666d8d120da29e83b8ad71b7558b2ceb8))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [5.2.3](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.2.2...django-google-spanner-v5.2.3) (2026-12-10)
 
 
