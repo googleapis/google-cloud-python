@@ -35,7 +35,7 @@
   "packages/google-crc32c+FILLER": "0.0.0",
   "packages/pandas-gbq": "0.35.8",
   "packages/pandas-gbq+FILLER": "0.0.0",
-  "packages/sqlalchemy-bigquery": "1.19.0",
+  "packages/sqlalchemy-bigquery": "1.19.1",
   "packages/sqlalchemy-bigquery+FILLER": "0.0.0",
   "packages/sqlalchemy-spanner": "1.21.1",
   "packages/sqlalchemy-spanner+FILLER": "0.0.0"
