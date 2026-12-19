@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-logging/#history
 
+## [3.17.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.17.3...google-cloud-logging-v3.17.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **google-cloud-logging:** prevent trace_id label from leaking across App Engine log records ([#19074](https://github.com/googleapis/google-cloud-python/issues/19074)) ([feb3def](https://github.com/googleapis/google-cloud-python/commit/feb3def484681d8bcd6fbcdd0db435f973ecd2a5))
+
 ## [3.17.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.17.2...google-cloud-logging-v3.17.3) (2026-12-10)
 
 
