@@ -574,6 +574,7 @@ class Connection:
                 self._transaction.rollback()
         finally:
             self.is_closed = True
+            self._transaction_helper.reset()
             self._ddl_statements = []
             self._aborted_transaction_error = None
             self._spanner_transaction_started = False
@@ -678,6 +679,9 @@ class Connection:
         self._batch_mode = BatchMode.NONE
         if self._client_transaction_started and not self._read_only:
             self._aborted_transaction_error = exception
+            aborted_error = OperationalError(_ABORTED_TRANSACTION_ERROR)
+            aborted_error.__cause__ = exception
+            self._transaction_helper.mark_aborted(aborted_error)
 
     def _rollback_uncommitted_transaction(self) -> None:
         """Best-effort rollback of an active uncommitted backend transaction."""
