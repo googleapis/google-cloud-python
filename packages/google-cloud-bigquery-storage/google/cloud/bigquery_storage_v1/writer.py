@@ -29,7 +29,6 @@ from typing import (
     Sequence,
     Tuple,
     Union,
-    cast,
 )
 
 import google.api_core.retry
@@ -413,9 +412,6 @@ class _Connection(object):
             _LOGGER.debug(
                 "Retrying to open the stream after %s, sleeping %.1fs.", error, delay
             )
-            # gRPC's request thread for the failed call is still reading the
-            # request iterator. Closing the BidiRpc lets it exit.
-            cast(bidi.BidiRpc, self._rpc).close()
             if self._closing.wait(delay):
                 return error
 
@@ -507,13 +503,34 @@ class _Connection(object):
         An error raised while :meth:`_open` waits for this attempt goes to
         :meth:`_open`, and :meth:`_on_rpc_done` ignores it.
         """
+        start_finished = threading.Event()
+        started = False
+
+        def requests_after_start() -> Iterator[gapic_types.AppendRowsRequest]:
+            # BidiRpc yields the initial request at once. Hold back the rest
+            # until append_rows() returns, and end the request stream if it
+            # failed, so that gRPC's request thread for the failed call exits.
+            # Before google-api-core 2.29.0, BidiRpc.close() does not stop the
+            # request iterator of a call that failed to start. Nothing else
+            # can be sent before then, as BidiRpc.send() needs the call.
+            yield next(requests)
+            start_finished.wait()
+            if started:
+                yield from requests
+
         try:
-            return self._client.append_rows(requests, retry=None, metadata=metadata)
+            call = self._client.append_rows(
+                requests_after_start(), retry=None, metadata=metadata
+            )
+            started = True
+            return call
         except exceptions.GoogleAPICallError as exc:
             with self._start_lock:
                 if self._waiting_for_start:
                     self._start_error = exc
             raise
+        finally:
+            start_finished.set()
 
     def _make_initial_request(
         self, initial_request: gapic_types.AppendRowsRequest

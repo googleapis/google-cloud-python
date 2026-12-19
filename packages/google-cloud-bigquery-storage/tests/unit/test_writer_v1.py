@@ -503,9 +503,8 @@ class Test_Connection(unittest.TestCase):
         assert mock_client.append_rows.call_count == 2
         assert bidi_rpc.call_count == 2
         wait.assert_called_once()
-        # The first attempt's RPC is closed before the retry, the second one
-        # by close().
-        assert bidi_rpc.return_value.close.call_count == 2
+        # close() closes the second attempt's RPC.
+        bidi_rpc.return_value.close.assert_called_once()
         assert connection._closed is True
         mock_stream._on_rpc_done.assert_called_once_with(reason=error)
 
@@ -754,33 +753,51 @@ class Test_Connection(unittest.TestCase):
         mock_client = self._make_mock_client()
         mock_stream = self._make_mock_stream()
         connection = self._make_one(mock_client, mock_stream)
-        requests = iter(())
+        first = gapic_types.AppendRowsRequest(write_stream="first")
+        second = gapic_types.AppendRowsRequest(write_stream="second")
         metadata = (("x-goog-request-params", "write_stream=stream-name"),)
 
-        call = connection._start_rpc(requests, metadata=metadata)
+        call = connection._start_rpc(iter([first, second]), metadata=metadata)
 
         assert call is mock_client.append_rows.return_value
         # The client's default retry would call append_rows again with the
         # same request iterator.
         mock_client.append_rows.assert_called_once_with(
-            requests, retry=None, metadata=metadata
+            mock.ANY, retry=None, metadata=metadata
         )
         assert connection._start_error is None
+        # Once the RPC has started, gRPC gets all the requests.
+        requests = mock_client.append_rows.call_args.args[0]
+        assert list(requests) == [first, second]
 
     def test__start_rpc_error(self):
         mock_client = self._make_mock_client()
         mock_stream = self._make_mock_stream()
         connection = self._make_one(mock_client, mock_stream)
         error = exceptions.ServiceUnavailable("try again")
-        mock_client.append_rows.side_effect = error
+        first = gapic_types.AppendRowsRequest(write_stream="first")
+        second = gapic_types.AppendRowsRequest(write_stream="second")
+        sent = []
+
+        # Like gRPC, which sends the initial request before the RPC fails.
+        def append_rows(requests, retry=None, metadata=()):
+            sent.append(next(requests))
+            raise error
+
+        mock_client.append_rows.side_effect = append_rows
         connection._waiting_for_start = True
 
         with pytest.raises(exceptions.ServiceUnavailable) as exc_info:
-            connection._start_rpc(iter(()), metadata=())
+            connection._start_rpc(iter([first, second]), metadata=())
 
         assert exc_info.value is error
         # _open() handles the error.
         assert connection._start_error is error
+        # The requests that gRPC reads end after the initial request, so that
+        # gRPC's request thread for the failed call exits.
+        assert sent == [first]
+        requests = mock_client.append_rows.call_args.args[0]
+        assert list(requests) == []
 
     def test__start_rpc_error_after_open_stopped_waiting(self):
         mock_client = self._make_mock_client()
