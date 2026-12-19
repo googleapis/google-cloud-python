@@ -52,6 +52,8 @@ class AssetServiceTransport(abc.ABC):
     )
 
     DEFAULT_HOST: str = 'cloudasset.googleapis.com'
+    _is_async: bool = False
+    _retry_type = retries.Retry
 
     def __init__(
             self, *,
@@ -149,7 +151,7 @@ class AssetServiceTransport(abc.ABC):
     def host(self):
         return self._host
 
-    def _wrap_method(self, func, *args, **kwargs):
+    def _wrap_rpc(self, func, *args, is_async: bool = False, **kwargs):
         """Wrap an RPC method with common client-level features.
 
         Applies retry, timeout, metadata, and tracing wrappers to the
@@ -159,17 +161,33 @@ class AssetServiceTransport(abc.ABC):
         stripped for backward compatibility with older `google-api-core`
         versions.
         """
-        if _WRAP_METHOD_SUPPORTS_TRACING:
+        supports_tracing = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_TRACING
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_TRACING
+        )
+        supports_kind = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_KIND
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_KIND
+        )
+        wrap_method = (
+            gapic_v1.method_async.wrap_method
+            if is_async
+            else gapic_v1.method.wrap_method
+        )
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if supports_tracing:
             kwargs["client_options"] = self._client_options
             if _SUPPORTS_DEFAULT_HOST:
                 kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
             if kind:
                 kwargs["kind"] = kind
-            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+            return wrap_method(func, *args, **kwargs)
         # Fallback for older runtime versions of google-api-core:
         # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
         # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
@@ -178,77 +196,41 @@ class AssetServiceTransport(abc.ABC):
         for k in ["client_options", "method_name", "is_streaming", "default_host"]:
             kwargs.pop(k, None)
 
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+        if supports_kind and kind:
             kwargs["kind"] = kind
         else:
             kwargs.pop("kind", None)
 
-        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        return wrap_method(func, *args, **kwargs)
+
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap a synchronous RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=False, **kwargs)
 
     def _wrap_async_method(self, func, *args, **kwargs):
-        """Wrap an async RPC method with common client-level features.
-
-        Applies asynchronous retry, timeout, metadata, and tracing wrappers
-        to the underlying RPC method callable. If the runtime `google-api-core`
-        version supports tracing, transport attributes (`client_options` and
-        `kind`) are injected. Otherwise, tracing-specific arguments are
-        stripped for backward compatibility with older `google-api-core`
-        versions.
-        """
-        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
-            kwargs["client_options"] = self._client_options
-            if _SUPPORTS_DEFAULT_HOST:
-                kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
-            if kind:
-                kwargs["kind"] = kind
-            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
-        # Fallback for older runtime versions of google-api-core:
-        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
-        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
-        #   falling back to gRPC wrapping), but tracing args are not.
-        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
-        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
-            kwargs.pop(k, None)
-
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
-            kwargs["kind"] = kind
-        else:
-            kwargs.pop("kind", None)
-
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        """Wrap an async RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=True, **kwargs)
 
     def _prep_wrapped_messages(self, client_info):
         """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.export_assets: self._wrap_method(
+            self.export_assets: self._wrap_rpc(
                 self.export_assets,
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/ExportAssets",
+                is_async=self._is_async,
             ),
-            self.list_assets: self._wrap_method(
+            self.list_assets: self._wrap_rpc(
                 self.list_assets,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/ListAssets",
+                is_async=self._is_async,
             ),
-            self.batch_get_assets_history: self._wrap_method(
+            self.batch_get_assets_history: self._wrap_rpc(
                 self.batch_get_assets_history,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -261,16 +243,18 @@ class AssetServiceTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
+                is_async=self._is_async,
             ),
-            self.create_feed: self._wrap_method(
+            self.create_feed: self._wrap_rpc(
                 self.create_feed,
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/CreateFeed",
+                is_async=self._is_async,
             ),
-            self.get_feed: self._wrap_method(
+            self.get_feed: self._wrap_rpc(
                 self.get_feed,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -283,10 +267,11 @@ class AssetServiceTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/GetFeed",
+                is_async=self._is_async,
             ),
-            self.list_feeds: self._wrap_method(
+            self.list_feeds: self._wrap_rpc(
                 self.list_feeds,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -299,16 +284,18 @@ class AssetServiceTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/ListFeeds",
+                is_async=self._is_async,
             ),
-            self.update_feed: self._wrap_method(
+            self.update_feed: self._wrap_rpc(
                 self.update_feed,
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/UpdateFeed",
+                is_async=self._is_async,
             ),
-            self.delete_feed: self._wrap_method(
+            self.delete_feed: self._wrap_rpc(
                 self.delete_feed,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -321,10 +308,11 @@ class AssetServiceTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/DeleteFeed",
+                is_async=self._is_async,
             ),
-            self.search_all_resources: self._wrap_method(
+            self.search_all_resources: self._wrap_rpc(
                 self.search_all_resources,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -337,10 +325,11 @@ class AssetServiceTransport(abc.ABC):
                 default_timeout=15.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/SearchAllResources",
+                is_async=self._is_async,
             ),
-            self.search_all_iam_policies: self._wrap_method(
+            self.search_all_iam_policies: self._wrap_rpc(
                 self.search_all_iam_policies,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -353,10 +342,11 @@ class AssetServiceTransport(abc.ABC):
                 default_timeout=15.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
+                is_async=self._is_async,
             ),
-            self.analyze_iam_policy: self._wrap_method(
+            self.analyze_iam_policy: self._wrap_rpc(
                 self.analyze_iam_policy,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -368,86 +358,100 @@ class AssetServiceTransport(abc.ABC):
                 default_timeout=300.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/AnalyzeIamPolicy",
+                is_async=self._is_async,
             ),
-            self.analyze_iam_policy_longrunning: self._wrap_method(
+            self.analyze_iam_policy_longrunning: self._wrap_rpc(
                 self.analyze_iam_policy_longrunning,
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning",
+                is_async=self._is_async,
             ),
-            self.analyze_move: self._wrap_method(
+            self.analyze_move: self._wrap_rpc(
                 self.analyze_move,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/AnalyzeMove",
+                is_async=self._is_async,
             ),
-            self.query_assets: self._wrap_method(
+            self.query_assets: self._wrap_rpc(
                 self.query_assets,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/QueryAssets",
+                is_async=self._is_async,
             ),
-            self.create_saved_query: self._wrap_method(
+            self.create_saved_query: self._wrap_rpc(
                 self.create_saved_query,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/CreateSavedQuery",
+                is_async=self._is_async,
             ),
-            self.get_saved_query: self._wrap_method(
+            self.get_saved_query: self._wrap_rpc(
                 self.get_saved_query,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/GetSavedQuery",
+                is_async=self._is_async,
             ),
-            self.list_saved_queries: self._wrap_method(
+            self.list_saved_queries: self._wrap_rpc(
                 self.list_saved_queries,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/ListSavedQueries",
+                is_async=self._is_async,
             ),
-            self.update_saved_query: self._wrap_method(
+            self.update_saved_query: self._wrap_rpc(
                 self.update_saved_query,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/UpdateSavedQuery",
+                is_async=self._is_async,
             ),
-            self.delete_saved_query: self._wrap_method(
+            self.delete_saved_query: self._wrap_rpc(
                 self.delete_saved_query,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/DeleteSavedQuery",
+                is_async=self._is_async,
             ),
-            self.batch_get_effective_iam_policies: self._wrap_method(
+            self.batch_get_effective_iam_policies: self._wrap_rpc(
                 self.batch_get_effective_iam_policies,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
+                is_async=self._is_async,
             ),
-            self.analyze_org_policies: self._wrap_method(
+            self.analyze_org_policies: self._wrap_rpc(
                 self.analyze_org_policies,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
+                is_async=self._is_async,
             ),
-            self.analyze_org_policy_governed_containers: self._wrap_method(
+            self.analyze_org_policy_governed_containers: self._wrap_rpc(
                 self.analyze_org_policy_governed_containers,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
+                is_async=self._is_async,
             ),
-            self.analyze_org_policy_governed_assets: self._wrap_method(
+            self.analyze_org_policy_governed_assets: self._wrap_rpc(
                 self.analyze_org_policy_governed_assets,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
+                is_async=self._is_async,
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_rpc(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/GetOperation",
+                is_async=self._is_async,
             ),
-         }
+        }
 
     def close(self):
         """Closes resources associated with the transport.

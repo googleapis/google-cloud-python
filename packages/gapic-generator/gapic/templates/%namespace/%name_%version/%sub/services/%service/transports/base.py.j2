@@ -150,6 +150,61 @@ def _inherit_universe_in_client_options(
 {% endif %}
 
 
+{% set rest_async_io_enabled = (
+    api.all_library_settings[api.naming.proto_package].python_settings.experimental_features.rest_async_io_enabled
+    if service.has_resumable_upload_methods
+    else True
+) %}
+{% set partial_async_rest = service.has_resumable_upload_methods and not rest_async_io_enabled %}
+{% set skipped_async_rest_methods = (
+    (service.methods.values() | rejectattr("is_resumable_upload") | list)
+    if partial_async_rest
+    else []
+) %}
+{% set has_partial_skipped = partial_async_rest and (skipped_async_rest_methods or api.mixin_api_methods) %}
+
+{% macro _wrapped_method_entry(method) %}
+self.{{ method.transport_safe_name|snake_case }}: self._wrap_rpc(
+    self.{{ method.transport_safe_name|snake_case }},
+    {% if method.retry %}
+    default_retry=self._retry_type(
+        {% if method.retry.initial_backoff %}
+        initial={{ method.retry.initial_backoff }},
+        {% endif %}
+        {% if method.retry.max_backoff %}
+        maximum={{ method.retry.max_backoff }},
+        {% endif %}
+        {% if method.retry.backoff_multiplier %}
+        multiplier={{ method.retry.backoff_multiplier }},
+        {% endif %}
+        predicate=retries.if_exception_type(
+            {% for ex in method.retry.retryable_exceptions|sort(attribute='__name__') %}
+            core_exceptions.{{ ex.__name__ }},
+            {% endfor %}
+        ),
+        deadline={{ method.timeout }},
+    ),
+    {% endif %}
+    default_timeout={{ method.timeout }},
+    client_info=client_info,
+    method_name="{{ '.'.join(method.meta.address.package) }}.{{ service.name }}/{{ method.name }}",
+    {% if method.client_streaming or method.server_streaming %}
+    is_streaming=True,
+    {% endif %}
+    is_async=self._is_async,
+),
+{%- endmacro %}
+
+{% macro _wrapped_mixin_entry(method_name) %}
+self.{{ method_name|snake_case }}: self._wrap_rpc(
+    self.{{ method_name|snake_case }},
+    default_timeout=None,
+    client_info=client_info,
+    method_name="{{ api.mixin_api_signatures[method_name].rpc_name }}",
+    is_async=self._is_async,
+),
+{%- endmacro %}
+
 class {{ service.name }}Transport(abc.ABC):
     """Abstract transport class for {{ service.name }}."""
 
@@ -160,6 +215,11 @@ class {{ service.name }}Transport(abc.ABC):
     )
 
     DEFAULT_HOST: str = '{% if service.host %}{{ service.host }}{% endif %}'
+    _is_async: bool = False
+    _retry_type = retries.Retry
+    {% if has_partial_skipped %}
+    _include_all_methods: bool = True
+    {% endif %}
     {% if service.any_extended_operations_methods %}
     _extended_operations_client_options: client_options_lib.ClientOptions | None = None
     {% endif %}
@@ -294,7 +354,7 @@ class {{ service.name }}Transport(abc.ABC):
     def host(self):
         return self._host
 
-    def _wrap_method(self, func, *args, **kwargs):
+    def _wrap_rpc(self, func, *args, is_async: bool = False, **kwargs):
         """Wrap an RPC method with common client-level features.
 
         Applies retry, timeout, metadata, and tracing wrappers to the
@@ -304,17 +364,33 @@ class {{ service.name }}Transport(abc.ABC):
         stripped for backward compatibility with older `google-api-core`
         versions.
         """
-        if _WRAP_METHOD_SUPPORTS_TRACING:
+        supports_tracing = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_TRACING
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_TRACING
+        )
+        supports_kind = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_KIND
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_KIND
+        )
+        wrap_method = (
+            gapic_v1.method_async.wrap_method
+            if is_async
+            else gapic_v1.method.wrap_method
+        )
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if supports_tracing:
             kwargs["client_options"] = self._client_options
             if _SUPPORTS_DEFAULT_HOST:
                 kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
             if kind:
                 kwargs["kind"] = kind
-            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+            return wrap_method(func, *args, **kwargs)
         # Fallback for older runtime versions of google-api-core:
         # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
         # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
@@ -323,101 +399,48 @@ class {{ service.name }}Transport(abc.ABC):
         for k in ["client_options", "method_name", "is_streaming", "default_host"]:
             kwargs.pop(k, None)
 
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+        if supports_kind and kind:
             kwargs["kind"] = kind
         else:
             kwargs.pop("kind", None)
 
-        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        return wrap_method(func, *args, **kwargs)
+
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap a synchronous RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=False, **kwargs)
 
     def _wrap_async_method(self, func, *args, **kwargs):
-        """Wrap an async RPC method with common client-level features.
-
-        Applies asynchronous retry, timeout, metadata, and tracing wrappers
-        to the underlying RPC method callable. If the runtime `google-api-core`
-        version supports tracing, transport attributes (`client_options` and
-        `kind`) are injected. Otherwise, tracing-specific arguments are
-        stripped for backward compatibility with older `google-api-core`
-        versions.
-        """
-        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
-            kwargs["client_options"] = self._client_options
-            if _SUPPORTS_DEFAULT_HOST:
-                kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
-            if kind:
-                kwargs["kind"] = kind
-            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
-        # Fallback for older runtime versions of google-api-core:
-        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
-        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
-        #   falling back to gRPC wrapping), but tracing args are not.
-        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
-        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
-            kwargs.pop(k, None)
-
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
-            kwargs["kind"] = kind
-        else:
-            kwargs.pop("kind", None)
-
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        """Wrap an async RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=True, **kwargs)
 
     def _prep_wrapped_messages(self, client_info):
         """Precompute and cache wrapped methods for RPC dispatch."""
+        {% if has_partial_skipped %}
+        self._wrapped_methods = {
+            {% for method in service.methods.values() if method.is_resumable_upload %}
+            {{ _wrapped_method_entry(method)|indent(12) }}
+            {% endfor %}{# method in service.methods.values() #}
+        }
+        if self._include_all_methods:
+            self._wrapped_methods.update({
+                {% for method in skipped_async_rest_methods %}
+                {{ _wrapped_method_entry(method)|indent(16) }}
+                {% endfor %}{# method in skipped_async_rest_methods #}
+                {% for method_name in api.mixin_api_methods.keys() %}
+                {{ _wrapped_mixin_entry(method_name)|indent(16) }}
+                {% endfor %}{# method_name in api.mixin_api_methods.keys() #}
+            })
+        {% else %}
         self._wrapped_methods = {
             {% for method in service.methods.values() %}
-            self.{{ method.transport_safe_name|snake_case }}: self._wrap_method(
-                self.{{ method.transport_safe_name|snake_case }},
-                {% if method.retry %}
-                default_retry=retries.Retry(
-                    {% if method.retry.initial_backoff %}
-                    initial={{ method.retry.initial_backoff }},
-                    {% endif %}
-                    {% if method.retry.max_backoff %}
-                    maximum={{ method.retry.max_backoff }},
-                    {% endif %}
-                    {% if method.retry.backoff_multiplier %}
-                    multiplier={{ method.retry.backoff_multiplier }},
-                    {% endif %}
-                    predicate=retries.if_exception_type(
-                        {% for ex in method.retry.retryable_exceptions|sort(attribute='__name__') %}
-                        core_exceptions.{{ ex.__name__ }},
-                        {% endfor %}
-                    ),
-                    deadline={{ method.timeout }},
-                ),
-                {% endif %}
-                default_timeout={{ method.timeout }},
-                client_info=client_info,
-                method_name="{{ '.'.join(method.meta.address.package) }}.{{ service.name }}/{{ method.name }}",
-                {% if method.client_streaming or method.server_streaming %}
-                is_streaming=True,
-                {% endif %}
-            ),
+            {{ _wrapped_method_entry(method)|indent(12) }}
             {% endfor %}{# method in service.methods.values() #}
             {% for method_name in api.mixin_api_methods.keys() %}
-            self.{{ method_name|snake_case }}: self._wrap_method(
-                self.{{ method_name|snake_case }},
-                default_timeout=None,
-                client_info=client_info,
-                method_name="{{ api.mixin_api_signatures[method_name].rpc_name }}",
-            ),
-            {% endfor %} {# method_name in api.mixin_api_methods.keys() #}
+            {{ _wrapped_mixin_entry(method_name)|indent(12) }}
+            {% endfor %}{# method_name in api.mixin_api_methods.keys() #}
         }
+        {% endif %}
 
     def close(self):
         """Closes resources associated with the transport.

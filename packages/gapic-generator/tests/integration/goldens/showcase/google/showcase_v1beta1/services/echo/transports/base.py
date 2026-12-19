@@ -53,6 +53,8 @@ class EchoTransport(abc.ABC):
     )
 
     DEFAULT_HOST: str = 'localhost:7469'
+    _is_async: bool = False
+    _retry_type = retries.Retry
 
     def __init__(
             self, *,
@@ -150,7 +152,7 @@ class EchoTransport(abc.ABC):
     def host(self):
         return self._host
 
-    def _wrap_method(self, func, *args, **kwargs):
+    def _wrap_rpc(self, func, *args, is_async: bool = False, **kwargs):
         """Wrap an RPC method with common client-level features.
 
         Applies retry, timeout, metadata, and tracing wrappers to the
@@ -160,17 +162,33 @@ class EchoTransport(abc.ABC):
         stripped for backward compatibility with older `google-api-core`
         versions.
         """
-        if _WRAP_METHOD_SUPPORTS_TRACING:
+        supports_tracing = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_TRACING
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_TRACING
+        )
+        supports_kind = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_KIND
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_KIND
+        )
+        wrap_method = (
+            gapic_v1.method_async.wrap_method
+            if is_async
+            else gapic_v1.method.wrap_method
+        )
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if supports_tracing:
             kwargs["client_options"] = self._client_options
             if _SUPPORTS_DEFAULT_HOST:
                 kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
             if kind:
                 kwargs["kind"] = kind
-            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+            return wrap_method(func, *args, **kwargs)
         # Fallback for older runtime versions of google-api-core:
         # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
         # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
@@ -179,65 +197,27 @@ class EchoTransport(abc.ABC):
         for k in ["client_options", "method_name", "is_streaming", "default_host"]:
             kwargs.pop(k, None)
 
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+        if supports_kind and kind:
             kwargs["kind"] = kind
         else:
             kwargs.pop("kind", None)
 
-        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        return wrap_method(func, *args, **kwargs)
+
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap a synchronous RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=False, **kwargs)
 
     def _wrap_async_method(self, func, *args, **kwargs):
-        """Wrap an async RPC method with common client-level features.
-
-        Applies asynchronous retry, timeout, metadata, and tracing wrappers
-        to the underlying RPC method callable. If the runtime `google-api-core`
-        version supports tracing, transport attributes (`client_options` and
-        `kind`) are injected. Otherwise, tracing-specific arguments are
-        stripped for backward compatibility with older `google-api-core`
-        versions.
-        """
-        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
-            kwargs["client_options"] = self._client_options
-            if _SUPPORTS_DEFAULT_HOST:
-                kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
-            if kind:
-                kwargs["kind"] = kind
-            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
-        # Fallback for older runtime versions of google-api-core:
-        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
-        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
-        #   falling back to gRPC wrapping), but tracing args are not.
-        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
-        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
-            kwargs.pop(k, None)
-
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
-            kwargs["kind"] = kind
-        else:
-            kwargs.pop("kind", None)
-
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        """Wrap an async RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=True, **kwargs)
 
     def _prep_wrapped_messages(self, client_info):
         """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.echo: self._wrap_method(
+            self.echo: self._wrap_rpc(
                 self.echo,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=3.0,
                     multiplier=2,
@@ -250,22 +230,25 @@ class EchoTransport(abc.ABC):
                 default_timeout=10.0,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/Echo",
+                is_async=self._is_async,
             ),
-            self.echo_error_details: self._wrap_method(
+            self.echo_error_details: self._wrap_rpc(
                 self.echo_error_details,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/EchoErrorDetails",
+                is_async=self._is_async,
             ),
-            self.fail_echo_with_details: self._wrap_method(
+            self.fail_echo_with_details: self._wrap_rpc(
                 self.fail_echo_with_details,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/FailEchoWithDetails",
+                is_async=self._is_async,
             ),
-            self.expand: self._wrap_method(
+            self.expand: self._wrap_rpc(
                 self.expand,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=3.0,
                     multiplier=2,
@@ -279,24 +262,27 @@ class EchoTransport(abc.ABC):
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/Expand",
                 is_streaming=True,
+                is_async=self._is_async,
             ),
-            self.collect: self._wrap_method(
+            self.collect: self._wrap_rpc(
                 self.collect,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/Collect",
                 is_streaming=True,
+                is_async=self._is_async,
             ),
-            self.chat: self._wrap_method(
+            self.chat: self._wrap_rpc(
                 self.chat,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/Chat",
                 is_streaming=True,
+                is_async=self._is_async,
             ),
-            self.paged_expand: self._wrap_method(
+            self.paged_expand: self._wrap_rpc(
                 self.paged_expand,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=3.0,
                     multiplier=2,
@@ -309,86 +295,100 @@ class EchoTransport(abc.ABC):
                 default_timeout=10.0,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/PagedExpand",
+                is_async=self._is_async,
             ),
-            self.paged_expand_legacy: self._wrap_method(
+            self.paged_expand_legacy: self._wrap_rpc(
                 self.paged_expand_legacy,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/PagedExpandLegacy",
+                is_async=self._is_async,
             ),
-            self.paged_expand_legacy_mapped: self._wrap_method(
+            self.paged_expand_legacy_mapped: self._wrap_rpc(
                 self.paged_expand_legacy_mapped,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/PagedExpandLegacyMapped",
+                is_async=self._is_async,
             ),
-            self.wait: self._wrap_method(
+            self.wait: self._wrap_rpc(
                 self.wait,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/Wait",
+                is_async=self._is_async,
             ),
-            self.block: self._wrap_method(
+            self.block: self._wrap_rpc(
                 self.block,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.showcase.v1beta1.Echo/Block",
+                is_async=self._is_async,
             ),
-            self.list_locations: self._wrap_method(
+            self.list_locations: self._wrap_rpc(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.location.Locations/ListLocations",
+                is_async=self._is_async,
             ),
-            self.get_location: self._wrap_method(
+            self.get_location: self._wrap_rpc(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.cloud.location.Locations/GetLocation",
+                is_async=self._is_async,
             ),
-            self.set_iam_policy: self._wrap_method(
+            self.set_iam_policy: self._wrap_rpc(
                 self.set_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
+                is_async=self._is_async,
             ),
-            self.get_iam_policy: self._wrap_method(
+            self.get_iam_policy: self._wrap_rpc(
                 self.get_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
+                is_async=self._is_async,
             ),
-            self.test_iam_permissions: self._wrap_method(
+            self.test_iam_permissions: self._wrap_rpc(
                 self.test_iam_permissions,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
+                is_async=self._is_async,
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_rpc(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/ListOperations",
+                is_async=self._is_async,
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_rpc(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/GetOperation",
+                is_async=self._is_async,
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_rpc(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/DeleteOperation",
+                is_async=self._is_async,
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_rpc(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/CancelOperation",
+                is_async=self._is_async,
             ),
-         }
+        }
 
     def close(self):
         """Closes resources associated with the transport.
