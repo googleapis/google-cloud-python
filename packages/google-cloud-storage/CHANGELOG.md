@@ -4,6 +4,30 @@
 
 [1]: https://pypi.org/project/google-cloud-storage/#history
 
+## [3.19.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.2...google-cloud-storage-v3.19.0) (2026-12-19)
+
+
+### Features
+
+* **storage:** add experimental async transfer manager interfaces ([#19105](https://github.com/googleapis/google-cloud-python/issues/19105)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+* **storage:** add OpenTelemetry standard metrics recorder, views, and helpers ([#18753](https://github.com/googleapis/google-cloud-python/issues/18753)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+* **storage:** add OpenTelemetry tracing support for gRPC bidi APIs ([#18397](https://github.com/googleapis/google-cloud-python/issues/18397)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+* **storage:** add Preconditions to AsyncAppendableObjectWriter ([#18641](https://github.com/googleapis/google-cloud-python/issues/18641)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+* **storage:** integrate OpenTelemetry metrics gating across clients and transfer_manager ([#18577](https://github.com/googleapis/google-cloud-python/issues/18577)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+* **storage:** multi-stream support in AsyncMultiRangeDownloader ([#18537](https://github.com/googleapis/google-cloud-python/issues/18537)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+* **storage:** opt-in zero-copy BidiReadObjectResponse parsing for async reads ([#18627](https://github.com/googleapis/google-cloud-python/issues/18627)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+* **storage:** support DirectPath over Interconnect in gRPC client ([#18482](https://github.com/googleapis/google-cloud-python/issues/18482)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+
+
+### Bug Fixes
+
+* **storage:** require google-api-core &gt;= 2.45.0 ([#19271](https://github.com/googleapis/google-cloud-python/issues/19271)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+
+
+### Performance Improvements
+
+* **storage:** verify CRC32C of large read chunks off the event-loop thread ([#18628](https://github.com/googleapis/google-cloud-python/issues/18628)) ([2a05cb6](https://github.com/googleapis/google-cloud-python/commit/2a05cb638b6410d04d5e12605e7ad7f6d3679623))
+
 ## [3.18.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.1...google-cloud-storage-v3.18.2) (2026-12-17)
 
 
