@@ -26,6 +26,7 @@ from typing import (
     AsyncIterable,
     AsyncIterator,
     Dict,
+    Iterator,
     List,
     Mapping,
     Optional,
@@ -51,6 +52,7 @@ from google.api_core.resumable_transfer import (
     common,
     upload_async,
 )
+from google.api_core.retry import AsyncStreamingRetry
 from tests.helpers import EchoResponse
 
 try:
@@ -1576,8 +1578,19 @@ async def test_async_upload_with_timeout_and_deadline() -> None:
     assert res == b"{}"
 
 
+@pytest.fixture
+def no_retry() -> Iterator[AsyncStreamingRetry]:
+    # Upload timeouts are retryable even when the predicate returns False.
+    # Keep the first backoff longer than the retry budget to avoid recovery.
+    with mock.patch("google.api_core.retry.retry_base.random") as jitter:
+        jitter.uniform.return_value = 1.0
+        yield AsyncStreamingRetry(predicate=lambda e: False, timeout=0.001)
+
+
 @pytest.mark.asyncio
-async def test_async_transmit_chunk_timeout_errors() -> None:
+async def test_async_transmit_chunk_timeout_errors(
+    no_retry: AsyncStreamingRetry,
+) -> None:
     # 1. TimeoutError raises TransferStalledError when remaining is > 0
     future_deadline = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
         seconds=60
@@ -1627,9 +1640,6 @@ async def test_async_transmit_chunk_timeout_errors() -> None:
         transport=TimeoutAsyncSession(),
     )
     session._state._upload_url = "https://upload.example.com/resumable-async"
-    no_retry = google.api_core.retry.AsyncStreamingRetry(
-        predicate=lambda e: False, timeout=0.001
-    )
 
     with pytest.raises(exceptions.TransferStalledError):
         await session.upload(stream=b"data", retry=no_retry)
@@ -1848,7 +1858,9 @@ async def test_async_upload_no_stall_config() -> None:
 
 
 @pytest.mark.asyncio
-async def test_async_transmit_chunk_timeout_errors_no_stall() -> None:
+async def test_async_transmit_chunk_timeout_errors_no_stall(
+    no_retry: AsyncStreamingRetry,
+) -> None:
     # 1. TimeoutError raises TransferStalledError when remaining is > 0 and no stall control
     future_deadline = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
         seconds=60
@@ -1900,9 +1912,6 @@ async def test_async_transmit_chunk_timeout_errors_no_stall() -> None:
         transport=TimeoutAsyncSession(),
     )
     session._state._upload_url = "https://upload.example.com/resumable-async"
-    no_retry = google.api_core.retry.AsyncStreamingRetry(
-        predicate=lambda e: False, timeout=0.001
-    )
 
     with pytest.raises(exceptions.TransferStalledError):
         await session.upload(stream=b"data", retry=no_retry)
@@ -2519,6 +2528,7 @@ async def test_async_authorized_session_server_error_not_retried_internally() ->
 @pytest.mark.parametrize("on_read", [False, True], ids=["request", "read"])
 async def test_async_authorized_session_timeout_raises_transfer_stalled(
     on_read: bool,
+    no_retry: AsyncStreamingRetry,
 ) -> None:
     """Verifies google.auth.exceptions.TimeoutError feeds stall control.
 
@@ -2535,9 +2545,6 @@ async def test_async_authorized_session_timeout_raises_transfer_stalled(
     )
     session = AsyncResumableUploadSession(
         upload_url="https://api.example.com/start", transport=transport
-    )
-    no_retry = google.api_core.retry.AsyncStreamingRetry(
-        predicate=lambda e: False, timeout=0.001
     )
 
     with pytest.raises(TransferStalledError) as exc_info:
