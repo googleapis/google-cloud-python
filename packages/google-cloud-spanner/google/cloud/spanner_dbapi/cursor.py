@@ -339,8 +339,14 @@ class Cursor(object):
         """
         self._reset()
         exception = None
+        # Snapshot before running the statement because RUN BATCH and ABORT BATCH
+        # end the DDL batch before the finally block runs, and we must not record
+        # them for transaction retry.
+        is_in_ddl_batch = self.connection._batch_mode is BatchMode.DDL
         try:
-            self._parsed_statement = parse_utils.classify_statement(sql, args)
+            self._parsed_statement = parse_utils.classify_statement(
+                sql, None if is_in_ddl_batch else args
+            )
             if self._parsed_statement is None:
                 raise ProgrammingError("Invalid Statement.")
 
@@ -358,6 +364,12 @@ class Cursor(object):
             elif self.connection._batch_mode == BatchMode.DML:
                 self._parsed_statement = _ensure_where_clause(self._parsed_statement)
                 self.connection.execute_batch_dml_statement(self._parsed_statement)
+            elif is_in_ddl_batch:
+                if args:
+                    raise ProgrammingError(
+                        "Query parameters are not allowed in batch DDL mode."
+                    )
+                self.connection._execute_batch_ddl_statement(sql)
             elif (
                 self._parsed_statement.statement_type == StatementType.QUERY
                 and self.connection.auto_partition_mode
@@ -404,8 +416,10 @@ class Cursor(object):
             raise
 
         finally:
-            if not call_from_execute_many and self._should_record_execute_for_retry(
-                exception
+            if (
+                not call_from_execute_many
+                and not is_in_ddl_batch
+                and self._should_record_execute_for_retry(exception)
             ):
                 self.transaction_helper.add_execute_statement_for_retry(
                     self, sql, args, exception, False
@@ -488,6 +502,11 @@ class Cursor(object):
                     "Executing the following operation: "
                     + operation
                     + ", with executemany() method is not allowed."
+                )
+
+            if self.connection._batch_mode is BatchMode.DDL:
+                raise ProgrammingError(
+                    "Only DDL statements are allowed in batch DDL mode."
                 )
 
             self._parsed_statement = _ensure_where_clause(self._parsed_statement)
@@ -773,6 +792,7 @@ class Cursor(object):
         # hence this method exists to circumvent that limit.
         if self.connection.database is None:
             raise ValueError("Database needs to be passed for this operation")
+        self.connection._ensure_not_in_ddl_batch("Executing queries")
         self.connection.run_prior_DDL_statements()
 
         kwargs = {}
