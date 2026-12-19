@@ -247,6 +247,39 @@ class TestCredentials(object):
         # Credentials should now be valid.
         assert credentials.valid
 
+    @pytest.mark.asyncio
+    async def test_token_usage_metrics(self):
+        credentials = service_account.Credentials(
+            test_service_account.SIGNER,
+            self.SERVICE_ACCOUNT_EMAIL,
+            self.TOKEN_URI,
+            always_use_jwt_access=False,
+        )
+        credentials.token = "token"
+        credentials.expiry = None
+
+        headers = {}
+        await credentials.before_request(mock.Mock(), None, None, headers)
+        assert headers["authorization"] == "Bearer token"
+        assert headers["x-goog-api-client"] == "cred-type/sa"
+
+    @pytest.mark.asyncio
+    async def test_token_usage_metrics_self_signed_jwt(self):
+        credentials = service_account.Credentials(
+            test_service_account.SIGNER,
+            self.SERVICE_ACCOUNT_EMAIL,
+            self.TOKEN_URI,
+            always_use_jwt_access=True,
+        )
+        credentials._create_self_signed_jwt("foo.googleapis.com")
+        credentials.token = "token"
+        credentials.expiry = None
+
+        headers = {}
+        await credentials.before_request(mock.Mock(), None, None, headers)
+        assert headers["authorization"] == "Bearer token"
+        assert headers["x-goog-api-client"] == "cred-type/jwt"
+
     @mock.patch("google.oauth2._client_async.jwt_grant", autospec=True)
     @pytest.mark.asyncio
     async def test_before_request_unscoped_non_default_universe_domain_derives_audience(
@@ -1028,3 +1061,14 @@ class TestIDTokenCredentials(object):
         assert credentials.token == expected_id_token
         assert credentials.expiry == _helpers.utcfromtimestamp(id_token_exp)
         assert credentials.valid
+
+    @pytest.mark.asyncio
+    async def test_token_usage_metrics(self):
+        credentials = self.make_credentials()
+        credentials.token = "token"
+        credentials.expiry = None
+
+        headers = {}
+        await credentials.before_request(mock.Mock(), None, None, headers)
+        assert headers["authorization"] == "Bearer token"
+        assert "x-goog-api-client" not in headers

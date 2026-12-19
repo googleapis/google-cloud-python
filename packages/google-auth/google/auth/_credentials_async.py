@@ -18,7 +18,7 @@
 import abc
 import inspect
 
-from google.auth import _regional_access_boundary_utils, credentials
+from google.auth import _regional_access_boundary_utils, credentials, metrics
 
 
 class Credentials(credentials.Credentials, metaclass=abc.ABCMeta):
@@ -70,6 +70,7 @@ class Credentials(credentials.Credentials, metaclass=abc.ABCMeta):
         else:
             self._after_refresh(request, method, url, headers)
 
+        metrics.add_metric_header(headers, self._metric_header_for_usage())
         self.apply(headers)
 
     def _after_refresh(self, request, method, url, headers):
