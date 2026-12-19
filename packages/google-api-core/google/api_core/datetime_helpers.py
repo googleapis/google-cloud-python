@@ -197,6 +197,17 @@ class DatetimeWithNanoseconds(datetime.datetime):
         inst._nanosecond = nanos or 0
         return inst
 
+    def replace(self, *args, **kw):
+        """Return a datetime with fields replaced, retaining nanosecond precision.
+
+        An explicit microsecond replacement uses normal datetime precision.
+        """
+        inst = super().replace(*args, **kw)
+        inst._nanosecond = (
+            0 if len(args) >= 7 or "microsecond" in kw else self._nanosecond
+        )
+        return inst
+
     # pylint: disable=arguments-differ
 
     @property
