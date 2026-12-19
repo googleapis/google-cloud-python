@@ -653,14 +653,38 @@ class Test_Blob(unittest.TestCase):
     def test_generate_signed_url_v2_w_content_type(self):
         self._generate_signed_url_v2_helper(content_type="text.html")
 
+    def _generate_signed_url_v2_v4_required_helper(self, version="v2", **kw):
+        """Assert ValueError is raised; version=None omits the version kwarg."""
+        credentials = _make_signing_credentials(_DEFAULT_UNIVERSE_DOMAIN)
+        credentials.signer_email = "service@example.com"
+        credentials.sign_bytes.return_value = b"DEADBEEF"
+        client = self._make_client(_credentials=credentials)
+        blob = self._make_one("blob-name", bucket=_Bucket(client))
+
+        if version is not None:
+            kw["version"] = version
+
+        with self.assertRaisesRegex(ValueError, r"version='v4'"):
+            blob.generate_signed_url(
+                expiration=_NOW(_UTC) + datetime.timedelta(hours=1),
+                **kw,
+            )
+
+        credentials.sign_bytes.assert_not_called()
+
+    def test_generate_signed_url_default_version_w_response_type(self):
+        self._generate_signed_url_v2_v4_required_helper(
+            version=None, response_type="text.html"
+        )
+
     def test_generate_signed_url_v2_w_response_type(self):
-        self._generate_signed_url_v2_helper(response_type="text.html")
+        self._generate_signed_url_v2_v4_required_helper(response_type="text.html")
 
     def test_generate_signed_url_v2_w_response_disposition(self):
-        self._generate_signed_url_v2_helper(response_disposition="inline")
+        self._generate_signed_url_v2_v4_required_helper(response_disposition="inline")
 
     def test_generate_signed_url_v2_w_generation(self):
-        self._generate_signed_url_v2_helper(generation=12345)
+        self._generate_signed_url_v2_v4_required_helper(generation=12345)
 
     def test_generate_signed_url_v2_w_headers(self):
         self._generate_signed_url_v2_helper(headers={"x-goog-foo": "bar"})
