@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/db-dtypes/#history
 
+## [1.9.1](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.9.0...db-dtypes-v1.9.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **db-dtypes:** normalize non-1970 Timestamp and datetime64 in TimeArray._datetime ([#19647](https://github.com/googleapis/google-cloud-python/issues/19647)) ([f0dfd0e](https://github.com/googleapis/google-cloud-python/commit/f0dfd0e6aeeb9f4200bbacc742236a2cdf673251))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [1.9.0](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.8.0...db-dtypes-v1.9.0) (2026-10-22)
 
 
