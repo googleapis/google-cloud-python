@@ -4,6 +4,14 @@
 
 [1]: https://pypi.org/project/google-auth/#history
 
+## [2.63.8](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.7...google-auth-v2.63.8) (2026-12-19)
+
+
+### Bug Fixes
+
+* **auth:** propagate universe_domain in impersonated_credentials.IDTokenCredentials ([#19312](https://github.com/googleapis/google-cloud-python/issues/19312)) ([9bf5be4](https://github.com/googleapis/google-cloud-python/commit/9bf5be4b95cea29449c89e323f635cee39511c71))
+* Use user_verification=discouraged for Reauth WebAuthn challenge. ([#17976](https://github.com/googleapis/google-cloud-python/issues/17976)) ([86d69f9](https://github.com/googleapis/google-cloud-python/commit/86d69f923874c3d0eac680653529f3a52164458f)), refs [#17975](https://github.com/googleapis/google-cloud-python/issues/17975)
+
 ## [2.63.7](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.6...google-auth-v2.63.7) (2026-12-15)
 
 
