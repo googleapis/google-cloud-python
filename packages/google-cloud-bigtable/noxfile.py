@@ -188,10 +188,8 @@ def format(session):
 def mypy(session):
     """Verify type hints are mypy compatible."""
     session.install("-e", ".")
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/16984):
-    # Update to the latest version of mypy
     session.install(
-        "mypy<2.0.0",
+        "mypy",
         "types-setuptools",
         "types-protobuf",
         "types-mock",
