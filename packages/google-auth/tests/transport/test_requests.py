@@ -1274,6 +1274,79 @@ class TestAuthorizedSession(object):
             assert not auth_session.is_mtls
             mock_callback.assert_not_called()
 
+    def test_configure_mtls_channel_subsequent_client_cert_disabled(self):
+        mock_callback = mock.Mock()
+        mock_callback.return_value = (
+            pytest.public_cert_bytes,
+            pytest.private_key_bytes,
+        )
+
+        auth_session = google.auth.transport.requests.AuthorizedSession(
+            credentials=mock.Mock()
+        )
+        with mock.patch.dict(
+            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+        ):
+            auth_session.configure_mtls_channel(mock_callback)
+
+        assert auth_session.is_mtls
+        mtls_adapter = auth_session.adapters["https://"]
+        mtls_auth_adapter = auth_session._auth_request_session.adapters["https://"]
+
+        # Client certificates are disabled after mTLS was configured.
+        with mock.patch.dict(
+            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "false"}
+        ):
+            with pytest.raises(exceptions.MutualTLSChannelError):
+                auth_session.configure_mtls_channel()
+
+        # The session state is left unmodified.
+        assert auth_session.is_mtls
+        assert auth_session.adapters["https://"] is mtls_adapter
+        assert (
+            auth_session._auth_request_session.adapters["https://"] is mtls_auth_adapter
+        )
+        assert auth_session._cached_cert == pytest.public_cert_bytes
+
+    def test_cert_rotation_raises_when_client_cert_disabled(self):
+        credentials = mock.Mock(wraps=CredentialsStub())
+        adapter = AdapterStub([make_response(status=http_client.UNAUTHORIZED)])
+
+        authed_session = google.auth.transport.requests.AuthorizedSession(
+            credentials, refresh_timeout=60
+        )
+        authed_session.mount(self.MTLS_TEST_URL, adapter)
+        https_adapter = authed_session.adapters["https://"]
+
+        with open(os.path.join(pytest.data_dir, "other_cert.pem"), "rb") as fh:
+            old_cert = fh.read()
+
+        authed_session._cached_cert = old_cert
+        authed_session._is_mtls = True
+
+        # The certificate has been rotated to a valid certificate and key, but
+        # client certificates are now disabled.
+        with mock.patch.object(
+            google.auth.transport._mtls_helper,
+            "call_client_cert_callback",
+            return_value=(pytest.public_cert_bytes, pytest.private_key_bytes),
+        ):
+            with mock.patch.dict(
+                os.environ,
+                {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "false"},
+            ):
+                with pytest.raises(exceptions.MutualTLSChannelError) as excinfo:
+                    authed_session.request("GET", self.MTLS_TEST_URL)
+
+        assert isinstance(excinfo.value.__cause__, exceptions.MutualTLSChannelError)
+        assert "mTLS cannot be disabled" in str(excinfo.value.__cause__)
+        assert not credentials.refresh.called
+
+        # The session state is left unmodified.
+        assert authed_session.is_mtls
+        assert authed_session._cached_cert == old_cert
+        assert authed_session.adapters["https://"] is https_adapter
+
     def test_close_wo_passed_in_auth_request(self):
         authed_session = google.auth.transport.requests.AuthorizedSession(
             mock.sentinel.credentials
@@ -1322,13 +1395,17 @@ class TestAuthorizedSession(object):
             "call_client_cert_callback",
             return_value=(new_cert, new_key),
         ) as mock_callback:
-            result = authed_session.request("GET", self.MTLS_TEST_URL)
+            with mock.patch.dict(
+                os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+            ):
+                result = authed_session.request("GET", self.MTLS_TEST_URL)
 
         # Asserts to verify the behavior.
         assert mock_callback.called
         assert credentials.refresh.called
         assert credentials.refresh.call_count == 1
         assert result.status_code == final_response.status_code
+        assert authed_session._cached_cert == new_cert
 
     def test_no_cert_rotation_when_cert_match_and_mTLS_enabled(self):
         credentials = mock.Mock(wraps=CredentialsStub())
