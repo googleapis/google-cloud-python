@@ -112,7 +112,7 @@ class Key(object):
     def __init__(self, *path_args, **kwargs):
         self._flat_path = path_args
         parent = self._parent = kwargs.get("parent")
-        self._namespace = kwargs.get("namespace")
+        self._namespace = _get_empty(kwargs.get("namespace"), "")
         self._database = kwargs.get("database")
 
         project = kwargs.get("project")
