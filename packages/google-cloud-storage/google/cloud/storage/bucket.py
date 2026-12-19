@@ -1612,9 +1612,14 @@ class Bucket(_PropertyMixin):
         with self._create_trace_span(name="Storage.Bucket.listNotifications"):
             client = self._require_client(client)
             path = self.path + "/notificationConfigs"
+            extra_params = {}
+            if self.user_project is not None:
+                extra_params["userProject"] = self.user_project
+
             iterator = client._list_resource(
                 path,
                 _item_to_notification,
+                extra_params=extra_params,
                 timeout=timeout,
                 retry=retry,
             )
