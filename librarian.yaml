@@ -92,7 +92,7 @@ libraries:
     python:
       library_type: INTEGRATION
   - name: gapic-generator
-    version: 1.46.0
+    version: 1.46.1
     python:
       library_type: CORE
   - name: gcp-sphinx-docfx-yaml
@@ -1081,7 +1081,7 @@ libraries:
       metadata_name_override: documentai
       default_version: v1
   - name: google-cloud-documentai-toolbox
-    version: 0.17.7
+    version: 0.17.8
     python:
       library_type: OTHER
       metadata_name_override: documentai-toolbox
