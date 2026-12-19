@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/gapic-generator/#history
 
+## [1.46.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.46.0...gapic-generator-v1.46.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **gapic-generator:** avoid building log payloads when no handlers are attached ([#19065](https://github.com/googleapis/google-cloud-python/issues/19065)) ([ee7fa67](https://github.com/googleapis/google-cloud-python/commit/ee7fa671651909ccddcadf37008d0f0d5198b689))
+
 ## [1.46.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.45.1...gapic-generator-v1.46.0) (2026-12-15)
 
 

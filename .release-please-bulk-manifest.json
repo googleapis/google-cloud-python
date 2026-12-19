@@ -1,5 +1,5 @@
 {
-  "packages/gapic-generator": "1.46.0",
+  "packages/gapic-generator": "1.46.1",
   "packages/gcp-sphinx-docfx-yaml": "3.5.0",
   "packages/google-ads-admanager": "2.0.0",
   "packages/google-ads-datamanager": "0.9.5",
@@ -103,7 +103,7 @@
   "packages/google-cloud-dms": "1.17.0",
   "packages/google-cloud-dns": "0.37.4",
   "packages/google-cloud-documentai": "3.17.0",
-  "packages/google-cloud-documentai-toolbox": "0.17.7",
+  "packages/google-cloud-documentai-toolbox": "0.17.8",
   "packages/google-cloud-domains": "1.15.0",
   "packages/google-cloud-edgecontainer": "0.8.2",
   "packages/google-cloud-edgenetwork": "0.5.2",
