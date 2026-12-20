@@ -2553,6 +2553,12 @@ class TestJsonProperty:
         assert prop._from_base_type(value) == expected
 
     @staticmethod
+    def test__from_base_type_utf8():
+        prop = model.JsonProperty(name="json-val")
+        value = '{"b":"\N{SNOWMAN}"}'.encode("utf-8")
+        assert prop._from_base_type(value) == {"b": "\N{SNOWMAN}"}
+
+    @staticmethod
     def test__from_base_type_str():
         prop = model.JsonProperty(name="json-val")
         value = '[14,true,{"a":null,"b":"\\u2603"}]'
