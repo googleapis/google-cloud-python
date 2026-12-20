@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pytest
+
 from gapic.utils import uri_sample
 
 
@@ -27,3 +29,20 @@ def test_sample_from_path_template_no_inner():
     path_template = "projects/*/instances/*/tables/*"
     res = uri_sample.sample_from_path_template(field, path_template)
     assert res == {"table_name": "projects/sample1/instances/sample2/tables/sample3"}
+
+
+@pytest.mark.parametrize(
+    "path_template, expected",
+    [
+        ("{parent}", "sample1"),
+        ("projects/{parent}", "projects/sample1"),
+        ("projects/{parent}/instances/*", "projects/sample1/instances/sample2"),
+    ],
+)
+def test_sample_from_path_template_shorthand(path_template, expected):
+    # AIP-4222: "{parent}" is equivalent to "{parent=*}".
+    res = uri_sample.sample_from_path_template("parent", path_template)
+    assert res == {"parent": expected}
+    assert res == uri_sample.sample_from_path_template(
+        "parent", path_template.replace("{parent}", "{parent=*}")
+    )
