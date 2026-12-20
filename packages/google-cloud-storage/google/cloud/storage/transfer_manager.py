@@ -36,6 +36,7 @@ from google.cloud.storage._path_containment import (
     _SkippedFileExists,
     _SkippedInvalidPath,
     get_root_identity,
+    makedirs_root_safely,
     makedirs_within,
     open_for_write_within,
 )
@@ -398,19 +399,30 @@ def download_many(
                 if os.path.isfile(path_or_file):
                     continue
 
-            futures.append(
-                executor.submit(
-                    _call_method_on_maybe_pickled_blob,
-                    _pickle_client(blob) if needs_pickling else blob,
-                    (
-                        "_handle_filename_and_download"
-                        if isinstance(path_or_file, str)
-                        else "_prep_and_do_download"
-                    ),
-                    path_or_file,
-                    **download_kwargs,
+            maybe_pickled_blob = _pickle_client(blob) if needs_pickling else blob
+            if isinstance(path_or_file, _ContainedPath):
+                futures.append(
+                    executor.submit(
+                        _download_to_contained_path,
+                        maybe_pickled_blob,
+                        path_or_file,
+                        **download_kwargs,
+                    )
                 )
-            )
+            else:
+                futures.append(
+                    executor.submit(
+                        _call_method_on_maybe_pickled_blob,
+                        maybe_pickled_blob,
+                        (
+                            "_handle_filename_and_download"
+                            if isinstance(path_or_file, str)
+                            else "_prep_and_do_download"
+                        ),
+                        path_or_file,
+                        **download_kwargs,
+                    )
+                )
         concurrent.futures.wait(
             futures, timeout=deadline, return_when=concurrent.futures.ALL_COMPLETED
         )
@@ -854,18 +866,20 @@ def download_many_to_path(
         resolved_path = str(resolved_path)
         if skip_if_exists and not os.path.islink(resolved_path):
             is_existing_file = os.path.isfile(resolved_path)
-            is_within_root = Path(os.path.realpath(resolved_path)).is_relative_to(root)
-            if is_existing_file and is_within_root:
+            real_target = os.path.realpath(resolved_path)
+            abs_target = os.path.abspath(resolved_path)
+            is_canonical = os.path.normcase(real_target) == os.path.normcase(abs_target)
+            is_within_root = Path(real_target).is_relative_to(root)
+            if is_existing_file and is_canonical and is_within_root:
                 msg = f"The blob {blob_name} is skipped because destination file already exists"
                 results[i] = UserWarning(msg)
                 continue
 
         if create_directories:
-            if root_id is None and not os.path.lexists(root_str):
-                os.makedirs(root_str, exist_ok=True)
-                root_id = get_root_identity(root_str)
             directory, _ = os.path.split(resolved_path)
             try:
+                if root_id is None and not os.path.lexists(root_str):
+                    root_id = makedirs_root_safely(root_str)
                 makedirs_within(root_str, directory, expected_root_id=root_id)
             except InvalidPathError as e:
                 msg = f"The blob {blob_name} will **NOT** be downloaded. {e}"
@@ -1397,8 +1411,14 @@ class _ChecksummingSparseFileWrapper:
         self.f.close()
 
 
-def _download_to_contained_path(blob, target, *args, **kwargs):
+def _download_to_contained_path(maybe_pickled_blob, target, *args, **kwargs):
     """Safely open ``target`` within its root and download ``blob`` into it."""
+    if not isinstance(target, _ContainedPath):
+        raise TypeError(f"Expected _ContainedPath target, got {type(target).__name__}.")
+    if isinstance(maybe_pickled_blob, Blob):
+        blob = maybe_pickled_blob
+    else:
+        blob = pickle.loads(maybe_pickled_blob)
     try:
         cm = open_for_write_within(
             target.destination_root,
@@ -1447,12 +1467,6 @@ def _call_method_on_maybe_pickled_blob(
         blob = maybe_pickled_blob
     else:
         blob = pickle.loads(maybe_pickled_blob)
-    if (
-        method_name == "_handle_filename_and_download"
-        and args
-        and isinstance(args[0], _ContainedPath)
-    ):
-        return _download_to_contained_path(blob, args[0], *args[1:], **kwargs)
     return getattr(blob, method_name)(*args, **kwargs)
 
 

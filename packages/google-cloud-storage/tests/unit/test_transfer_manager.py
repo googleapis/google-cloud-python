@@ -1836,8 +1836,11 @@ def test_download_many_to_path_toctou_window_b_leaf_symlink_process(
         assert victim.read_bytes() == b"ORIGINAL"
 
 
-def test_download_many_to_path_root_swap_on_iteration_zero_rejected(tmp_path):
-    """Case C08 (go/py-sdk-tt-cases): pinning root before iteration 0 prevents mid-loop swap."""
+@pytest.mark.parametrize("swap_kind", ["symlink", "real_dir"])
+def test_download_many_to_path_root_swap_on_iteration_zero_rejected(
+    tmp_path, swap_kind
+):
+    """Case C08 (go/py-sdk-tt-cases): pinning root (st_dev, st_ino) rejects symlink AND real-dir swap."""
     import warnings
 
     dest = tmp_path / "dest"
@@ -1852,8 +1855,14 @@ def test_download_many_to_path_root_swap_on_iteration_zero_rejected(tmp_path):
         resolved = real_resolve(target_dir, blob_path)
         if not swapped["done"]:
             swapped["done"] = True
-            dest.rmdir()
-            _create_dir_link(outside, dest)
+            if swap_kind == "symlink":
+                dest.rmdir()
+                _create_dir_link(outside, dest)
+            else:
+                # Replace dest with a DIFFERENT real directory (no symlink involved)
+                # so O_NOFOLLOW cannot catch it and (st_dev, st_ino) pinning is exercised.
+                dest.rename(tmp_path / "dest_old")
+                outside.rename(dest)
         return resolved
 
     bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"PAYLOAD"))
@@ -1880,10 +1889,12 @@ def test_download_many_to_path_root_swap_on_iteration_zero_rejected(tmp_path):
         assert len(results) == 2
         assert all(isinstance(r, UserWarning) for r in results)
         assert any("will **NOT** be downloaded" in str(item.message) for item in w)
-        assert not (outside / "first.txt").exists()
-        assert not (outside / "second.txt").exists()
+        target_dir = outside if swap_kind == "symlink" else dest
+        assert not (target_dir / "first.txt").exists()
+        assert not (target_dir / "second.txt").exists()
     finally:
-        _remove_link(dest)
+        if swap_kind == "symlink":
+            _remove_link(dest)
 
 
 @pytest.mark.parametrize(
@@ -1958,46 +1969,69 @@ def test_download_many_to_path_skip_if_exists_existing_directory_preserves_error
         assert isinstance(results[0], expected_err)
 
 
-@pytest.mark.skipif(
-    os.name == "nt",
-    reason="Windows prevents unlinking an open file handle (WinError 32)",
-)
 @pytest.mark.parametrize(
     "exc_cls",
     [DataCorruption, exceptions.NotFound],
 )
-def test_download_many_to_path_post_open_cleanup_safe_against_symlink_swap(
+def test_download_many_to_path_post_open_cleanup_deletes_partial_and_safe_against_swap(
     tmp_path, exc_cls
 ):
-    """Case C10 (go/py-sdk-tt-cases)."""
+    """Case C10 (go/py-sdk-tt-cases): cleanup deletes partial file and never follows swapped dirs."""
     dest = tmp_path / "dest"
     outside = tmp_path / "outside"
     dest.mkdir()
     outside.mkdir()
-    victim = outside / "victim.txt"
-    victim.write_bytes(b"DO-NOT-DELETE")
-
-    target = dest / "corrupt.txt"
-
-    def swap_to_symlink():
-        target.unlink()
-        os.symlink(str(victim), str(target))
 
     err = (
         DataCorruption(None, "checksum mismatch")
         if exc_cls is DataCorruption
         else exceptions.NotFound("missing")
     )
-    bucket = _StubBucket(
+
+    # 1. Plain no-swap failure: partial file MUST be deleted on both POSIX and Windows.
+    plain_bucket = _StubBucket(
+        lambda name: _PickleableDownloadBlob(b"PARTIAL", error=err)
+    )
+    plain_results = transfer_manager.download_many_to_path(
+        plain_bucket,
+        ["plain.txt"],
+        destination_directory=str(dest),
+        raise_exception=False,
+        worker_type=transfer_manager.THREAD,
+    )
+    assert len(plain_results) == 1
+    assert isinstance(plain_results[0], exc_cls)
+    assert not (dest / "plain.txt").exists()
+
+    if os.name == "nt":  # pragma: NO COVER
+        # Windows locks open file ancestor directories against rename; handle-bound
+        # SetFileInformationByHandle deletion is exercised above and in
+        # test__path_containment.py.
+        return
+
+    # 2. Intermediate directory swap during download: rename dest/sub -> dest/sub_moved
+    # and plant symlink dest/sub -> outside (which has outside/corrupt.txt).
+    # Cleanup MUST spare outside/corrupt.txt AND delete dest/sub_moved/corrupt.txt via parent_fd!
+    victim = outside / "corrupt.txt"
+    victim.write_bytes(b"DO-NOT-DELETE")
+    sub = dest / "sub"
+    sub_moved = dest / "sub_moved"
+
+    def swap_intermediate_dir():
+        sub.rename(sub_moved)
+        os.symlink(str(outside), str(sub))
+
+    swap_bucket = _StubBucket(
         lambda name: _PickleableDownloadBlob(
-            b"PARTIAL", error=err, on_write_callback=swap_to_symlink
+            b"PARTIAL", error=err, on_write_callback=swap_intermediate_dir
         )
     )
 
     results = transfer_manager.download_many_to_path(
-        bucket,
-        ["corrupt.txt"],
+        swap_bucket,
+        ["sub/corrupt.txt"],
         destination_directory=str(dest),
+        create_directories=True,
         raise_exception=False,
         worker_type=transfer_manager.THREAD,
     )
@@ -2005,6 +2039,7 @@ def test_download_many_to_path_post_open_cleanup_safe_against_symlink_swap(
     assert isinstance(results[0], exc_cls)
     assert victim.exists()
     assert victim.read_bytes() == b"DO-NOT-DELETE"
+    assert not (sub_moved / "corrupt.txt").exists()
 
 
 def test_download_many_to_path_mtime_preserved_and_safe_against_swap(tmp_path):
@@ -2035,8 +2070,8 @@ def test_download_many_to_path_mtime_preserved_and_safe_against_swap(tmp_path):
     assert int((dest / "ok.txt").stat().st_mtime) == int(updated.timestamp())
 
     if os.name == "nt":  # pragma: NO COVER
-        # Windows prevents unlinking an open file handle (WinError 32);
-        # post-close swap verification is covered in test__path_containment.py.
+        # Windows locks open handles against unlink; handle-bound SetFileTime
+        # is exercised above and in test__path_containment.py.
         return
 
     # If attacker swaps leaf during download, outside victim mtime is untouched.
@@ -2116,8 +2151,20 @@ def test_download_to_contained_path_edge_cases(tmp_path):
         create_directories=False,
     )
 
-    # Non-exclusive FileExistsError is re-raised rather than converted to skip sentinel.
+    # Plain str (non-_ContainedPath) fails closed with TypeError.
     blob = _PickleableDownloadBlob(b"DATA")
+    with pytest.raises(TypeError, match="Expected _ContainedPath"):
+        transfer_manager._download_to_contained_path(blob, str(dest / "a.txt"))
+
+    # Pickled blob input (PROCESS worker path) unpickles and downloads cleanly.
+    import pickle
+
+    assert (
+        transfer_manager._download_to_contained_path(pickle.dumps(blob), target) is None
+    )
+    assert (dest / "a.txt").read_bytes() == b"DATA"
+
+    # Non-exclusive FileExistsError is re-raised rather than converted to skip sentinel.
     with mock.patch.object(
         transfer_manager, "open_for_write_within", side_effect=FileExistsError
     ):
@@ -2191,13 +2238,14 @@ def test_download_many_to_path_regular_file_dir_collision_error_types(tmp_path):
 def test_download_many_to_path_non_readable_search_only_dirs(
     tmp_path, monkeypatch, simulate_no_o_path, create_directories
 ):
+    """Linux O_PATH succeeds on 0300/0100; without O_PATH fails closed (no fallback)."""
     from google.cloud.storage import _path_containment as pc
 
     if hasattr(os, "geteuid") and os.geteuid() == 0:  # pragma: NO COVER
         pytest.skip("root bypasses chmod 0300/0100")
 
+    has_o_path = hasattr(os, "O_PATH") and not simulate_no_o_path
     if simulate_no_o_path:
-        monkeypatch.setattr(pc, "_HAS_O_PATH", False)
         o_path_bit = getattr(os, "O_PATH", 0)
         monkeypatch.setattr(pc, "_DIR_FLAGS", pc._DIR_FLAGS & ~o_path_bit)
 
@@ -2208,16 +2256,53 @@ def test_download_many_to_path_non_readable_search_only_dirs(
     root_0300.mkdir()
     os.chmod(str(root_0300), 0o300)
     try:
-        results = transfer_manager.download_many_to_path(
-            bucket,
-            ["file.txt"],
-            destination_directory=str(root_0300),
-            create_directories=create_directories,
-            raise_exception=False,
-            worker_type=transfer_manager.THREAD,
-        )
-        assert results == [None]
-        assert (root_0300 / "file.txt").read_bytes() == b"SEARCH-ONLY-OK"
+        if has_o_path:
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["file.txt"],
+                destination_directory=str(root_0300),
+                create_directories=create_directories,
+                raise_exception=False,
+                worker_type=transfer_manager.THREAD,
+            )
+            assert results == [None]
+            assert (root_0300 / "file.txt").read_bytes() == b"SEARCH-ONLY-OK"
+        else:
+            with (
+                mock.patch.object(
+                    pc,
+                    "_walk_fallback",
+                    side_effect=AssertionError("must not downgrade to _walk_fallback"),
+                ),
+                mock.patch.object(
+                    pc,
+                    "_open_for_write_fallback",
+                    side_effect=AssertionError(
+                        "must not downgrade to _open_for_write_fallback"
+                    ),
+                ),
+            ):
+                if create_directories:
+                    with pytest.raises(PermissionError):
+                        transfer_manager.download_many_to_path(
+                            bucket,
+                            ["file.txt"],
+                            destination_directory=str(root_0300),
+                            create_directories=True,
+                            raise_exception=False,
+                            worker_type=transfer_manager.THREAD,
+                        )
+                else:
+                    results = transfer_manager.download_many_to_path(
+                        bucket,
+                        ["file.txt"],
+                        destination_directory=str(root_0300),
+                        create_directories=False,
+                        raise_exception=False,
+                        worker_type=transfer_manager.THREAD,
+                    )
+                    assert len(results) == 1
+                    assert isinstance(results[0], PermissionError)
     finally:
         os.chmod(str(root_0300), 0o700)
 
@@ -2228,18 +2313,199 @@ def test_download_many_to_path_non_readable_search_only_dirs(
     leaf.mkdir(parents=True)
     os.chmod(str(mid), 0o100)
     try:
-        results = transfer_manager.download_many_to_path(
-            bucket,
-            ["mid/leaf/nested.txt"],
-            destination_directory=str(root_0100),
-            create_directories=create_directories,
-            raise_exception=False,
-            worker_type=transfer_manager.THREAD,
-        )
-        assert results == [None]
-        assert (leaf / "nested.txt").read_bytes() == b"SEARCH-ONLY-OK"
+        if has_o_path:
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["mid/leaf/nested.txt"],
+                destination_directory=str(root_0100),
+                create_directories=create_directories,
+                raise_exception=False,
+                worker_type=transfer_manager.THREAD,
+            )
+            assert results == [None]
+            assert (leaf / "nested.txt").read_bytes() == b"SEARCH-ONLY-OK"
+        else:
+            with (
+                mock.patch.object(
+                    pc,
+                    "_walk_fallback",
+                    side_effect=AssertionError("must not downgrade to _walk_fallback"),
+                ),
+                mock.patch.object(
+                    pc,
+                    "_open_for_write_fallback",
+                    side_effect=AssertionError(
+                        "must not downgrade to _open_for_write_fallback"
+                    ),
+                ),
+            ):
+                if create_directories:
+                    with pytest.raises(PermissionError):
+                        transfer_manager.download_many_to_path(
+                            bucket,
+                            ["mid/leaf/nested.txt"],
+                            destination_directory=str(root_0100),
+                            create_directories=True,
+                            raise_exception=False,
+                            worker_type=transfer_manager.THREAD,
+                        )
+                else:
+                    results = transfer_manager.download_many_to_path(
+                        bucket,
+                        ["mid/leaf/nested.txt"],
+                        destination_directory=str(root_0100),
+                        create_directories=False,
+                        raise_exception=False,
+                        worker_type=transfer_manager.THREAD,
+                    )
+                    assert len(results) == 1
+                    assert isinstance(results[0], PermissionError)
     finally:
         os.chmod(str(mid), 0o700)
+
+
+def test_download_many_to_path_skip_if_exists_inside_dir_symlink_precheck_warns(
+    tmp_path,
+):
+    """Case C04 (go/py-sdk-tt-cases): inside-dir symlink emits unsafe-path warning, not already-exists."""
+    import warnings
+
+    dest = tmp_path / "dest"
+    other = dest / "other"
+    other.mkdir(parents=True)
+    existing = other / "file.txt"
+    existing.write_bytes(b"INSIDE-EXISTING")
+    sub = dest / "sub"
+
+    real_resolve = transfer_manager._resolve_path
+
+    def plant_inside_symlink_after_resolve(target_dir, blob_path):
+        resolved = real_resolve(target_dir, blob_path)
+        if not os.path.lexists(str(sub)):
+            _create_dir_link(other, sub)
+        return resolved
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"OVERWRITTEN"))
+    try:
+        with (
+            mock.patch.object(
+                transfer_manager,
+                "_resolve_path",
+                side_effect=plant_inside_symlink_after_resolve,
+            ),
+            warnings.catch_warnings(record=True) as w,
+        ):
+            warnings.simplefilter("always")
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["sub/file.txt"],
+                destination_directory=str(dest),
+                create_directories=False,
+                skip_if_exists=True,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+            )
+
+        assert len(results) == 1
+        assert isinstance(results[0], UserWarning)
+        assert "will **NOT** be downloaded" in str(results[0])
+        assert "already exists" not in str(results[0])
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        assert existing.read_bytes() == b"INSIDE-EXISTING"
+    finally:
+        _remove_link(sub)
+
+
+def test_download_many_to_path_nonexistent_root_symlink_race_skipped(tmp_path):
+    """Raced symlink while creating a nonexistent destination root skips with warning."""
+    import warnings
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    raced_parent = tmp_path / "raced_parent"
+    dest = raced_parent / "dest"
+
+    real_makedirs_root = transfer_manager.makedirs_root_safely
+
+    def plant_link_before_root_create(root_str):
+        _create_dir_link(outside, raced_parent)
+        return real_makedirs_root(root_str)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"PAYLOAD"))
+    try:
+        with (
+            mock.patch.object(
+                transfer_manager,
+                "makedirs_root_safely",
+                side_effect=plant_link_before_root_create,
+            ),
+            warnings.catch_warnings(record=True) as w,
+        ):
+            warnings.simplefilter("always")
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["file.txt"],
+                destination_directory=str(dest),
+                create_directories=True,
+                raise_exception=True,
+                worker_type=transfer_manager.THREAD,
+            )
+
+        assert len(results) == 1
+        assert isinstance(results[0], UserWarning)
+        assert "will **NOT** be downloaded" in str(results[0])
+        assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+        assert not (outside / "dest").exists()
+    finally:
+        _remove_link(raced_parent)
+
+
+def test_download_many_to_path_newly_created_root_swapped_with_real_dir_rejected(
+    tmp_path,
+):
+    """Case C08 (go/py-sdk-tt-cases): newly created root identity is pinned (kills M21)."""
+    import warnings
+
+    dest = tmp_path / "brand_new_root"
+    other_real = tmp_path / "other_real_dir"
+    other_real.mkdir()
+    assert not dest.exists()
+
+    real_download_many = transfer_manager.download_many
+
+    def swap_created_root_before_workers(blob_file_pairs, *args, **kwargs):
+        # Swap the newly created root with a DIFFERENT real directory (no symlink)
+        # before workers open target files; pinned root_id from makedirs_root_safely
+        # must catch the swap!
+        dest.rename(tmp_path / "brand_new_root_old")
+        other_real.rename(dest)
+        return real_download_many(blob_file_pairs, *args, **kwargs)
+
+    bucket = _StubBucket(lambda name: _PickleableDownloadBlob(b"PAYLOAD"))
+    with (
+        mock.patch.object(
+            transfer_manager,
+            "download_many",
+            side_effect=swap_created_root_before_workers,
+        ),
+        warnings.catch_warnings(record=True) as w,
+    ):
+        warnings.simplefilter("always")
+        results = transfer_manager.download_many_to_path(
+            bucket,
+            ["first.txt", "second.txt"],
+            destination_directory=str(dest),
+            create_directories=True,
+            raise_exception=True,
+            worker_type=transfer_manager.THREAD,
+        )
+
+    assert len(results) == 2
+    assert all(isinstance(r, UserWarning) for r in results)
+    assert all("will **NOT** be downloaded" in str(r) for r in results)
+    assert any("will **NOT** be downloaded" in str(item.message) for item in w)
+    assert not (dest / "first.txt").exists()
+    assert not (dest / "second.txt").exists()
 
 
 @pytest.mark.parametrize(

@@ -1051,7 +1051,7 @@ def test_download_many_to_path_toctou_post_open_not_found_cleanup(
     prefix = _upload_toctou_fixtures(
         shared_bucket, file_data, blobs_to_delete, ["good.txt"]
     )
-    blob_names = ["missing.txt", "good.txt"]
+    blob_names = ["sub/missing.txt", "plain_missing.txt", "good.txt"]
 
     with open(file_data["simple"]["path"], "rb") as sf:
         expected_bytes = sf.read()
@@ -1062,51 +1062,58 @@ def test_download_many_to_path_toctou_post_open_not_found_cleanup(
         os.makedirs(dest)
         os.makedirs(outside)
 
-        victim = os.path.join(outside, "victim.txt")
+        victim = os.path.join(outside, "missing.txt")
         with open(victim, "wb") as f:
             f.write(b"ORIGINAL-OUTSIDE")
 
-        missing_path = os.path.join(dest, "missing.txt")
+        sub_dir = os.path.join(dest, "sub")
+        sub_moved = os.path.join(dest, "sub_moved")
         real_prep = Blob._prep_and_do_download
 
-        def swap_before_not_found(self, file_obj, *args, **kwargs):
+        def swap_dir_before_not_found(self, file_obj, *args, **kwargs):
             try:
                 return real_prep(self, file_obj, *args, **kwargs)
             except exceptions.NotFound:
-                # On POSIX, swap the opened path to an outside symlink while
-                # the file handle is still open so cleanup must verify inode
-                # and dir_fd instead of blindly unlinking by path.
-                if os.name != "nt" and self.name == prefix + "missing.txt":
-                    os.unlink(missing_path)
-                    os.symlink(victim, missing_path)
+                # On POSIX, rename the intermediate directory and plant an outside
+                # symlink while the file handle is still open so cleanup must use
+                # pinned parent_fd instead of unlinking by path.
+                if os.name != "nt" and self.name == prefix + "sub/missing.txt":
+                    os.rename(sub_dir, sub_moved)
+                    os.symlink(outside, sub_dir)
                 raise
 
         with mock.patch.object(
             Blob,
             "_prep_and_do_download",
             autospec=True,
-            side_effect=swap_before_not_found,
+            side_effect=swap_dir_before_not_found,
         ):
             results = transfer_manager.download_many_to_path(
                 shared_bucket,
                 blob_names,
                 destination_directory=dest,
                 blob_name_prefix=prefix,
+                create_directories=True,
                 raise_exception=False,
                 worker_type=transfer_manager.THREAD,
                 deadline=DEADLINE,
             )
 
-        assert len(results) == 2
+        assert len(results) == 3
         assert isinstance(results[0], exceptions.NotFound)
-        assert results[1] is None
+        assert isinstance(results[1], exceptions.NotFound)
+        assert results[2] is None
         # Outside file must never be deleted during 404 cleanup.
         with open(victim, "rb") as f:
             assert f.read() == b"ORIGINAL-OUTSIDE"
+        # Plain missing partial file must be cleaned up on both POSIX and Windows.
+        assert not os.path.exists(os.path.join(dest, "plain_missing.txt"))
         if os.name != "nt":
-            assert os.path.islink(missing_path)
+            assert os.path.islink(sub_dir)
+            # Original partial file inside the moved dir WAS deleted via parent_fd.
+            assert not os.path.exists(os.path.join(sub_moved, "missing.txt"))
         else:
-            assert not os.path.exists(missing_path)
+            assert not os.path.exists(os.path.join(sub_dir, "missing.txt"))
         with open(os.path.join(dest, "good.txt"), "rb") as f:
             assert f.read() == expected_bytes
 
@@ -1288,12 +1295,11 @@ def test_download_many_to_path_non_readable_search_only_dirs(
     with open(file_data["simple"]["path"], "rb") as sf:
         expected_bytes = sf.read()
 
+    has_o_path = hasattr(os, "O_PATH") and not simulate_no_o_path
     o_path_bit = getattr(os, "O_PATH", 0)
-    has_o_path = False if simulate_no_o_path else pc._HAS_O_PATH
     dir_flags = pc._DIR_FLAGS & ~o_path_bit if simulate_no_o_path else pc._DIR_FLAGS
 
     with (
-        mock.patch.object(pc, "_HAS_O_PATH", has_o_path),
         mock.patch.object(pc, "_DIR_FLAGS", dir_flags),
         tempfile.TemporaryDirectory() as root_tmp,
     ):
@@ -1302,20 +1308,57 @@ def test_download_many_to_path_non_readable_search_only_dirs(
         os.makedirs(root_0300)
         os.chmod(root_0300, 0o300)
         try:
-            for create_dirs in (True, False):
-                results = transfer_manager.download_many_to_path(
-                    shared_bucket,
-                    ["file.txt"],
-                    destination_directory=root_0300,
-                    blob_name_prefix=prefix,
-                    create_directories=create_dirs,
-                    raise_exception=False,
-                    worker_type=transfer_manager.THREAD,
-                    deadline=DEADLINE,
-                )
-                assert results == [None]
-                with open(os.path.join(root_0300, "file.txt"), "rb") as f:
-                    assert f.read() == expected_bytes
+            if has_o_path:
+                for create_dirs in (True, False):
+                    results = transfer_manager.download_many_to_path(
+                        shared_bucket,
+                        ["file.txt"],
+                        destination_directory=root_0300,
+                        blob_name_prefix=prefix,
+                        create_directories=create_dirs,
+                        raise_exception=False,
+                        worker_type=transfer_manager.THREAD,
+                        deadline=DEADLINE,
+                    )
+                    assert results == [None]
+                    with open(os.path.join(root_0300, "file.txt"), "rb") as f:
+                        assert f.read() == expected_bytes
+            else:
+                with (
+                    mock.patch.object(
+                        pc,
+                        "_walk_fallback",
+                        side_effect=AssertionError("must not downgrade"),
+                    ),
+                    mock.patch.object(
+                        pc,
+                        "_open_for_write_fallback",
+                        side_effect=AssertionError("must not downgrade"),
+                    ),
+                ):
+                    with pytest.raises(PermissionError):
+                        transfer_manager.download_many_to_path(
+                            shared_bucket,
+                            ["file.txt"],
+                            destination_directory=root_0300,
+                            blob_name_prefix=prefix,
+                            create_directories=True,
+                            raise_exception=False,
+                            worker_type=transfer_manager.THREAD,
+                            deadline=DEADLINE,
+                        )
+                    results = transfer_manager.download_many_to_path(
+                        shared_bucket,
+                        ["file.txt"],
+                        destination_directory=root_0300,
+                        blob_name_prefix=prefix,
+                        create_directories=False,
+                        raise_exception=False,
+                        worker_type=transfer_manager.THREAD,
+                        deadline=DEADLINE,
+                    )
+                    assert len(results) == 1
+                    assert isinstance(results[0], PermissionError)
         finally:
             os.chmod(root_0300, 0o700)
 
@@ -1326,20 +1369,57 @@ def test_download_many_to_path_non_readable_search_only_dirs(
         os.makedirs(leaf)
         os.chmod(mid, 0o100)
         try:
-            for create_dirs in (True, False):
-                results = transfer_manager.download_many_to_path(
-                    shared_bucket,
-                    ["mid/leaf/nested.txt"],
-                    destination_directory=root_0100,
-                    blob_name_prefix=prefix,
-                    create_directories=create_dirs,
-                    raise_exception=False,
-                    worker_type=transfer_manager.THREAD,
-                    deadline=DEADLINE,
-                )
-                assert results == [None]
-                with open(os.path.join(leaf, "nested.txt"), "rb") as f:
-                    assert f.read() == expected_bytes
+            if has_o_path:
+                for create_dirs in (True, False):
+                    results = transfer_manager.download_many_to_path(
+                        shared_bucket,
+                        ["mid/leaf/nested.txt"],
+                        destination_directory=root_0100,
+                        blob_name_prefix=prefix,
+                        create_directories=create_dirs,
+                        raise_exception=False,
+                        worker_type=transfer_manager.THREAD,
+                        deadline=DEADLINE,
+                    )
+                    assert results == [None]
+                    with open(os.path.join(leaf, "nested.txt"), "rb") as f:
+                        assert f.read() == expected_bytes
+            else:
+                with (
+                    mock.patch.object(
+                        pc,
+                        "_walk_fallback",
+                        side_effect=AssertionError("must not downgrade"),
+                    ),
+                    mock.patch.object(
+                        pc,
+                        "_open_for_write_fallback",
+                        side_effect=AssertionError("must not downgrade"),
+                    ),
+                ):
+                    with pytest.raises(PermissionError):
+                        transfer_manager.download_many_to_path(
+                            shared_bucket,
+                            ["mid/leaf/nested.txt"],
+                            destination_directory=root_0100,
+                            blob_name_prefix=prefix,
+                            create_directories=True,
+                            raise_exception=False,
+                            worker_type=transfer_manager.THREAD,
+                            deadline=DEADLINE,
+                        )
+                    results = transfer_manager.download_many_to_path(
+                        shared_bucket,
+                        ["mid/leaf/nested.txt"],
+                        destination_directory=root_0100,
+                        blob_name_prefix=prefix,
+                        create_directories=False,
+                        raise_exception=False,
+                        worker_type=transfer_manager.THREAD,
+                        deadline=DEADLINE,
+                    )
+                    assert len(results) == 1
+                    assert isinstance(results[0], PermissionError)
         finally:
             os.chmod(mid, 0o700)
 
