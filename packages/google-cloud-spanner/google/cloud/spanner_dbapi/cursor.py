@@ -371,33 +371,16 @@ class Cursor(object):
                     )
                 self.connection._execute_batch_ddl_statement(sql)
             elif (
-                self._parsed_statement.statement_type == StatementType.QUERY
-                and self.connection.auto_partition_mode
+                self._parsed_statement.statement_type == StatementType.DDL
+                and not self.connection.read_only
             ):
-                self._handle_auto_partition_query(sql, args or None)
-            elif self.connection.read_only or (
-                not self.connection._client_transaction_started
-                and self._parsed_statement.statement_type == StatementType.QUERY
-            ):
-                self._handle_DQL(sql, args or None)
-            elif self._parsed_statement.statement_type == StatementType.DDL:
                 self._batch_DDLs(sql)
                 if not self.connection._client_transaction_started:
-                    self.connection.run_prior_DDL_statements()
-            elif (
-                not self.connection._client_transaction_started
-                and self.connection.autocommit_dml_mode
-                is AutocommitDmlMode.PARTITIONED_NON_ATOMIC
-            ):
-                self._row_count = self.connection.database.execute_partitioned_dml(
-                    self._parsed_statement.statement.sql,
-                    params=self._parsed_statement.statement.params,
-                    param_types=self._parsed_statement.statement.param_types,
-                    request_options=self.request_options,
-                )
-                self._result_set = None
+                    with self.connection._connection_state.statement_scope():
+                        self.connection.run_prior_DDL_statements()
             else:
-                self._execute_in_rw_transaction()
+                with self.connection._connection_state.statement_scope():
+                    self._execute_statement(sql, args)
 
         except (AlreadyExists, FailedPrecondition, OutOfRange) as e:
             exception = IntegrityError(getattr(e, "details", e))
@@ -426,6 +409,33 @@ class Cursor(object):
                 )
             if self.connection._client_transaction_started is False:
                 self.connection._spanner_transaction_started = False
+
+    def _execute_statement(self, sql: str, args: Any) -> None:
+        """Execute a non-buffered statement against Spanner within a statement scope."""
+        if (
+            self._parsed_statement.statement_type == StatementType.QUERY
+            and self.connection.auto_partition_mode
+        ):
+            self._handle_auto_partition_query(sql, args or None)
+        elif self.connection.read_only or (
+            not self.connection._client_transaction_started
+            and self._parsed_statement.statement_type == StatementType.QUERY
+        ):
+            self._handle_DQL(sql, args or None)
+        elif (
+            not self.connection._client_transaction_started
+            and self.connection.autocommit_dml_mode
+            is AutocommitDmlMode.PARTITIONED_NON_ATOMIC
+        ):
+            self._row_count = self.connection.database.execute_partitioned_dml(
+                self._parsed_statement.statement.sql,
+                params=self._parsed_statement.statement.params,
+                param_types=self._parsed_statement.statement.param_types,
+                request_options=self.request_options,
+            )
+            self._result_set = None
+        else:
+            self._execute_in_rw_transaction()
 
     def _should_record_execute_for_retry(self, exception: Optional[Exception]) -> bool:
         """Return whether the current execute() call should be recorded for retry."""
@@ -509,37 +519,38 @@ class Cursor(object):
                     "Only DDL statements are allowed in batch DDL mode."
                 )
 
-            self._parsed_statement = _ensure_where_clause(self._parsed_statement)
-            sql = self._parsed_statement.statement.sql
+            with self.connection._connection_state.statement_scope():
+                self._parsed_statement = _ensure_where_clause(self._parsed_statement)
+                sql = self._parsed_statement.statement.sql
 
-            # For every operation, we've got to ensure that any prior DDL
-            # statements were run.
-            self.connection.run_prior_DDL_statements()
-            statement_type = self._parsed_statement.statement_type
-            # Treat UNKNOWN statements as if they are DML and let the server
-            # determine what is wrong with it. In read-only mode, they are
-            # executed one by one in a read-only transaction instead.
-            if statement_type in (StatementType.INSERT, StatementType.UPDATE) or (
-                statement_type == StatementType.UNKNOWN
-                and not self.connection.read_only
-            ):
-                statements = []
-                for params in seq_of_params:
-                    statement_sql, params = parse_utils.sql_pyformat_args_to_spanner(
-                        sql, params
-                    )
-                    statements.append(
-                        Statement(statement_sql, params, get_param_types(params))
-                    )
-                many_result_set = batch_dml_executor.run_batch_dml(self, statements)
-            else:
-                many_result_set = StreamedManyResultSets()
-                for params in seq_of_params:
-                    self._execute(operation, params, True)
-                    many_result_set.add_iter(self._itr)
+                # For every operation, we've got to ensure that any prior DDL
+                # statements were run.
+                self.connection.run_prior_DDL_statements()
+                statement_type = self._parsed_statement.statement_type
+                # Treat UNKNOWN statements as if they are DML and let the server
+                # determine what is wrong with it. In read-only mode, they are
+                # executed one by one in a read-only transaction instead.
+                if statement_type in (StatementType.INSERT, StatementType.UPDATE) or (
+                    statement_type == StatementType.UNKNOWN
+                    and not self.connection.read_only
+                ):
+                    statements = []
+                    for params in seq_of_params:
+                        statement_sql, params = (
+                            parse_utils.sql_pyformat_args_to_spanner(sql, params)
+                        )
+                        statements.append(
+                            Statement(statement_sql, params, get_param_types(params))
+                        )
+                    many_result_set = batch_dml_executor.run_batch_dml(self, statements)
+                else:
+                    many_result_set = StreamedManyResultSets()
+                    for params in seq_of_params:
+                        self._execute(operation, params, True)
+                        many_result_set.add_iter(self._itr)
 
-            self._result_set = many_result_set
-            self._itr = many_result_set
+                self._result_set = many_result_set
+                self._itr = many_result_set
         except (AlreadyExists, FailedPrecondition, OutOfRange) as e:
             exception = IntegrityError(getattr(e, "details", e))
             exception.__cause__ = e
@@ -779,13 +790,14 @@ class Cursor(object):
         :rtype: list
         :returns: The list of tables within the Database.
         """
-        return self.run_sql_in_snapshot(
-            sql=_helpers.SQL_LIST_TABLES_AND_VIEWS
-            if include_views
-            else _helpers.SQL_LIST_TABLES,
-            params={"table_schema": schema_name},
-            param_types={"table_schema": spanner.param_types.STRING},
-        )
+        with self.connection._connection_state.statement_scope(inherit=False):
+            return self.run_sql_in_snapshot(
+                sql=_helpers.SQL_LIST_TABLES_AND_VIEWS
+                if include_views
+                else _helpers.SQL_LIST_TABLES,
+                params={"table_schema": schema_name},
+                param_types={"table_schema": spanner.param_types.STRING},
+            )
 
     def run_sql_in_snapshot(self, sql, params=None, param_types=None):
         # Some SQL e.g. for INFORMATION_SCHEMA cannot be run in read-write transactions
@@ -793,24 +805,26 @@ class Cursor(object):
         if self.connection.database is None:
             raise ValueError("Database needs to be passed for this operation")
         self.connection._ensure_not_in_ddl_batch("Executing queries")
-        self.connection.run_prior_DDL_statements()
+        with self.connection._connection_state.statement_scope():
+            self.connection.run_prior_DDL_statements()
 
-        kwargs = {}
-        if self.timeout is not None:
-            kwargs["timeout"] = self.timeout
+            kwargs = {}
+            if self.timeout is not None:
+                kwargs["timeout"] = self.timeout
 
-        with self.connection.database.snapshot() as snapshot:
-            return list(snapshot.execute_sql(sql, params, param_types, **kwargs))
+            with self.connection.database.snapshot() as snapshot:
+                return list(snapshot.execute_sql(sql, params, param_types, **kwargs))
 
     def get_table_column_schema(self, table_name, schema_name=""):
-        rows = self.run_sql_in_snapshot(
-            sql=_helpers.SQL_GET_TABLE_COLUMN_SCHEMA,
-            params={"schema_name": schema_name, "table_name": table_name},
-            param_types={
-                "schema_name": spanner.param_types.STRING,
-                "table_name": spanner.param_types.STRING,
-            },
-        )
+        with self.connection._connection_state.statement_scope(inherit=False):
+            rows = self.run_sql_in_snapshot(
+                sql=_helpers.SQL_GET_TABLE_COLUMN_SCHEMA,
+                params={"schema_name": schema_name, "table_name": table_name},
+                param_types={
+                    "schema_name": spanner.param_types.STRING,
+                    "table_name": spanner.param_types.STRING,
+                },
+            )
 
         column_details = {}
         for column_name, is_nullable, spanner_type in rows:

@@ -332,7 +332,8 @@ class TransactionRetryHelper:
     def _replay_statements(self) -> None:
         for statement_result_details in self._statement_result_details_list:
             cursor = self._get_or_create_retry_cursor(statement_result_details.cursor)
-            _replay_statement(statement_result_details, cursor)
+            with self._connection._connection_state.statement_scope(inherit=False):
+                _replay_statement(statement_result_details, cursor)
 
     def _get_or_create_retry_cursor(self, original_cursor: Cursor) -> Cursor:
         cursor = self._cursor_map.get(original_cursor)
