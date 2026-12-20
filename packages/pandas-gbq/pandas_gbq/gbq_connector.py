@@ -173,7 +173,16 @@ class GbqConnector:
             table_ref = bigquery.TableReference.from_string(
                 table_id, default_project=self.project_id
             )
-            rows_iter = self.client.list_rows(table_ref, max_results=max_results)
+            table = self.client.get_table(table_ref)
+            if table.table_type == "VIEW":
+                # tabledata.list doesn't support views, so query the view.
+                return self.run_query(
+                    f"SELECT * FROM `{table.project}.{table.dataset_id}.{table.table_id}`",
+                    max_results=max_results,
+                    progress_bar_type=progress_bar_type,
+                    dtypes=dtypes,
+                )
+            rows_iter = self.client.list_rows(table, max_results=max_results)
         except self.http_error as ex:
             self.process_http_error(ex)
 

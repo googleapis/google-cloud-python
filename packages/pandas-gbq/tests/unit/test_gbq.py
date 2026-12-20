@@ -848,6 +848,27 @@ def test_read_gbq_bypasses_query_with_table_id_and_max_results(
     assert sent_max_results == 11
 
 
+def test_read_gbq_with_view_id_queries_the_view(
+    mock_bigquery_client, mock_service_account_credentials
+):
+    def get_table(table_ref_or_id, **kwargs):
+        table = google.cloud.bigquery.Table(table_ref_or_id)
+        table._properties["type"] = "VIEW"
+        return table
+
+    mock_bigquery_client.get_table.side_effect = get_table
+
+    df = gbq.read_gbq(
+        "my-project.my_dataset.read_gbq_view",
+        credentials=mock_service_account_credentials,
+    )
+    assert df is not None
+
+    mock_bigquery_client.list_rows.assert_not_called()
+    query = mock_bigquery_client.query_and_wait.call_args[0][0]
+    assert query == "SELECT * FROM `my-project.my_dataset.read_gbq_view`"
+
+
 def test_read_gbq_with_list_rows_error_translates_exception(
     mock_bigquery_client, mock_service_account_credentials
 ):
