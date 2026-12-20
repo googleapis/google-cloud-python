@@ -278,7 +278,9 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
             sane defaults.
         refresh_status_codes (Sequence[int]): Which HTTP status codes indicate
             that credentials should be refreshed and the request should be
-            retried.
+            retried. A request with a streaming body (a file-like object or an
+            iterator) is not retried, because the body has already been
+            consumed. Its response is returned after refreshing the credentials.
         max_refresh_attempts (int): The maximum number of times to attempt to
             refresh the credentials and retry the request.
         default_host (Optional[str]): A host like "pubsub.googleapis.com".
@@ -463,6 +465,12 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
                 is True
             ):
                 self.credentials.refresh(self._request)
+
+            # The body was consumed by the first attempt, so retrying would send
+            # an empty one. Return the response and let the caller retry with a
+            # new body and the refreshed credentials.
+            if _helpers.is_streaming_payload(body):
+                return response
 
             # Recurse. Pass in the original headers, not our modified set.
             return self.urlopen(

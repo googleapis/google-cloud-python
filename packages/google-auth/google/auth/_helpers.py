@@ -16,6 +16,7 @@
 
 import base64
 import calendar
+import collections.abc
 import datetime
 import hashlib
 import json
@@ -382,6 +383,22 @@ def unpadded_urlsafe_b64encode(value):
         Union[str|bytes]: The encoded value
     """
     return base64.urlsafe_b64encode(value).rstrip(b"=")
+
+
+def is_streaming_payload(payload: Any) -> bool:
+    """Checks whether sending a request payload consumes it.
+
+    A file-like object or an iterator (for example, a generator) is exhausted
+    once it has been sent, so the same object can't be used to send the request
+    again.
+
+    Args:
+        payload (Any): The payload / body of the request.
+
+    Returns:
+        bool: True if the payload can only be sent once, False otherwise.
+    """
+    return isinstance(payload, collections.abc.Iterator) or hasattr(payload, "read")
 
 
 def is_python_3():
