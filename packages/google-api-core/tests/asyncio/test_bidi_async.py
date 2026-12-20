@@ -126,6 +126,50 @@ class Test_AsyncRequestQueueGenerator:
         with pytest.raises(StopAsyncIteration):
             assert await anext(aiter(generator))
 
+    async def test_stop_while_waiting(self):
+        q = asyncio.Queue()
+        call = mock.create_autospec(aio.Call, instance=True)
+        call.done.return_value = True
+
+        generator = bidi_async._AsyncRequestQueueGenerator(q)
+        generator.call = call
+
+        task = asyncio.ensure_future(anext(aiter(generator)))
+        await asyncio.sleep(0)
+        assert not task.done()
+
+        generator.stop()
+
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(task, timeout=1)
+
+        # The stopped generator must not take items meant for the next call.
+        await q.put(mock.sentinel.A)
+        assert await q.get() == mock.sentinel.A
+
+    async def test_stop_not_waiting(self):
+        q = asyncio.Queue()
+        await q.put(mock.sentinel.A)
+
+        generator = bidi_async._AsyncRequestQueueGenerator(q)
+        generator.stop()
+
+        with pytest.raises(StopAsyncIteration):
+            await anext(aiter(generator))
+
+        assert q.qsize() == 1
+
+    async def test_cancel_without_stop(self):
+        q = asyncio.Queue()
+        generator = bidi_async._AsyncRequestQueueGenerator(q)
+
+        task = asyncio.ensure_future(anext(aiter(generator)))
+        await asyncio.sleep(0)
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
 
 def make_async_rpc():
     """Makes a mock async RPC used to test Bidi classes."""
@@ -204,6 +248,50 @@ class TestAsyncBidiRpc:
 
         with pytest.raises(ValueError):
             await bidi_rpc.open()
+
+    @pytest.mark.asyncio
+    async def test_open_again_ends_previous_request_generator(self):
+        rpc, call = make_async_rpc()
+        bidi_rpc = bidi_async.AsyncBidiRpc(rpc)
+
+        await bidi_rpc.open()
+        old_generator = rpc.call_args.args[0]
+        old_task = asyncio.ensure_future(anext(aiter(old_generator)))
+        await asyncio.sleep(0)
+
+        # The call ends on its own, but the generator is still waiting.
+        call.done.return_value = True
+        assert not old_task.done()
+
+        await bidi_rpc.open()
+        new_generator = rpc.call_args.args[0]
+
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(old_task, timeout=1)
+
+        # Requests sent after reopening go to the new generator only.
+        await bidi_rpc.send(mock.sentinel.A)
+        assert await anext(aiter(new_generator)) == mock.sentinel.A
+
+    @pytest.mark.asyncio
+    async def test_open_again_after_previous_request_generator_exited(self):
+        rpc, call = make_async_rpc()
+        bidi_rpc = bidi_async.AsyncBidiRpc(rpc)
+
+        await bidi_rpc.open()
+        old_generator = rpc.call_args.args[0]
+        await bidi_rpc.send(mock.sentinel.A)
+        call.done.return_value = True
+
+        # The old generator takes the item, sees that the call is over, puts
+        # the item back and exits.
+        with pytest.raises(StopAsyncIteration):
+            await anext(aiter(old_generator))
+
+        await bidi_rpc.open()
+        new_generator = rpc.call_args.args[0]
+
+        assert await anext(aiter(new_generator)) == mock.sentinel.A
 
     @pytest.mark.asyncio
     async def test_open_error_call_error(self):
