@@ -1358,7 +1358,8 @@ def test_download_many_to_path_toctou_warns_even_when_sibling_raises(
     prefix = _upload_toctou_fixtures(
         shared_bucket, file_data, blobs_to_delete, ["sub/evil.txt"]
     )
-    blob_names = ["sub/evil.txt", "missing.txt"]
+    # Put failing sibling first to exercise first_failed_future deferral.
+    blob_names = ["missing.txt", "sub/evil.txt"]
 
     with tempfile.TemporaryDirectory() as root_tmp:
         dest = os.path.join(root_tmp, "dest")
@@ -1427,7 +1428,8 @@ def test_download_many_to_path_toctou_fifo(
         expected_bytes = sf.read()
 
     with tempfile.TemporaryDirectory() as dest:
-        os.mkfifo(os.path.join(dest, "pipe.txt"))
+        fifo_path = os.path.join(dest, "pipe.txt")
+        os.mkfifo(fifo_path)
         outcome = {}
 
         def _run():
@@ -1448,6 +1450,12 @@ def test_download_many_to_path_toctou_fifo(
         t.start()
         t.join(timeout=DEADLINE)
         if t.is_alive():
+            try:
+                unblock_fd = os.open(fifo_path, os.O_RDONLY | os.O_NONBLOCK)
+                os.close(unblock_fd)
+            except OSError:
+                pass
+            t.join(timeout=2.0)
             pytest.fail("download_many_to_path blocked on FIFO")
 
         results = outcome["results"]

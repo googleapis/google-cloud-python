@@ -2245,7 +2245,16 @@ def test_download_many_to_path_non_readable_search_only_dirs(
 @pytest.mark.parametrize(
     "worker_type", [transfer_manager.THREAD, transfer_manager.PROCESS]
 )
-def test_download_many_to_path_toctou_warns_when_sibling_raises(tmp_path, worker_type):
+@pytest.mark.parametrize(
+    "blob_names",
+    [
+        ["missing.txt", "sub/evil.txt"],
+        ["sub/evil.txt", "missing.txt"],
+    ],
+)
+def test_download_many_to_path_toctou_warns_when_sibling_raises(
+    tmp_path, worker_type, blob_names
+):
     """Case C14 (go/py-sdk-tt-cases): worker skip still warns when a sibling raises."""
     import shutil
     import warnings
@@ -2286,7 +2295,7 @@ def test_download_many_to_path_toctou_warns_when_sibling_raises(tmp_path, worker
             warnings.simplefilter("always")
             transfer_manager.download_many_to_path(
                 bucket,
-                ["sub/evil.txt", "missing.txt"],
+                blob_names,
                 destination_directory=str(dest),
                 create_directories=True,
                 raise_exception=True,
@@ -2297,6 +2306,30 @@ def test_download_many_to_path_toctou_warns_when_sibling_raises(tmp_path, worker
         assert victim.read_bytes() == b"ORIGINAL"
     finally:
         _remove_link(sub)
+
+
+def test_download_many_to_path_raises_first_exception_in_input_order(tmp_path):
+    """Case C14 (go/py-sdk-tt-cases): raises the first exception in input order."""
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    def _make_blob(name):
+        if name == "first.txt":
+            return _PickleableDownloadBlob(
+                b"", error=exceptions.Forbidden("first failure")
+            )
+        return _PickleableDownloadBlob(b"", error=exceptions.NotFound("second failure"))
+
+    bucket = _StubBucket(_make_blob)
+
+    with pytest.raises(exceptions.Forbidden, match="first failure"):
+        transfer_manager.download_many_to_path(
+            bucket,
+            ["first.txt", "second.txt"],
+            destination_directory=str(dest),
+            raise_exception=True,
+            worker_type=transfer_manager.THREAD,
+        )
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFOs only")
@@ -2335,6 +2368,13 @@ def test_download_many_to_path_fifo_skipped_with_warning(
     t.start()
     t.join(timeout=10.0)
     if t.is_alive():  # pragma: NO COVER
+        # Unblock any worker stuck opening the FIFO so ProcessPoolExecutor teardown exits cleanly.
+        try:
+            unblock_fd = os.open(str(fifo), os.O_RDONLY | os.O_NONBLOCK)
+            os.close(unblock_fd)
+        except OSError:
+            pass
+        t.join(timeout=2.0)
         pytest.fail("download_many_to_path blocked on FIFO")
 
     results = outcome["results"]

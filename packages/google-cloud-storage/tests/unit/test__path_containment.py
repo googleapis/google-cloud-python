@@ -1176,40 +1176,68 @@ def test_windows_volume_mount_point_at_or_above_root_allowed_while_junction_reje
             )
         return st
 
-    monkeypatch.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
-    monkeypatch.setattr(pc, "Path", type(tmp_path))
-    monkeypatch.setattr(pc.os, "name", "nt")
-    monkeypatch.setattr(pc.os, "lstat", _stat_with_mount_tag)
+    def _capture_exc(fn):
+        try:
+            fn()
+        except BaseException as err:
+            return err
+        return None  # pragma: NO COVER
 
-    # 1. Ancestor folder is a real Windows mounted volume (ismount == True) -> ALLOWED.
-    monkeypatch.setattr(
-        pc.os.path,
-        "ismount",
-        lambda p: os.path.abspath(str(p)) == os.path.abspath(str(mount_dir)),
-    )
-    root_id = pc.get_root_identity(str(root))
-    assert root_id is not None
-    pc.makedirs_within(str(root), str(root / "ok_dir"), expected_root_id=root_id)
     target = root / "ok_dir" / "file.txt"
-    with pc.open_for_write_within(
-        str(root), str(target), expected_root_id=root_id
-    ) as cf:
-        cf.file.write(b"mounted-vol-ok")
+    with monkeypatch.context() as mp:
+        mp.setattr(pc, "SAFE_OPEN_SUPPORTED", False)
+        mp.setattr(pc, "Path", type(tmp_path))
+        mp.setattr(pc.os, "name", "nt")
+        mp.setattr(pc.os, "lstat", _stat_with_mount_tag)
+
+        # 1. Ancestor folder is a real Windows mounted volume (ismount == True) -> ALLOWED.
+        mp.setattr(
+            pc.os.path,
+            "ismount",
+            lambda p: os.path.abspath(str(p)) == os.path.abspath(str(mount_dir)),
+        )
+        root_id = pc.get_root_identity(str(root))
+        pc.makedirs_within(str(root), str(root / "ok_dir"), expected_root_id=root_id)
+        with pc.open_for_write_within(
+            str(root), str(target), expected_root_id=root_id
+        ) as cf:
+            cf.file.write(b"mounted-vol-ok")
+
+        # 2. Root itself is a real Windows mounted volume (ismount == True) -> ALLOWED.
+        mount_root_id = pc.get_root_identity(str(mount_dir))
+        pc.makedirs_within(str(mount_dir), str(mount_dir))
+
+        # 3. Subdirectory BENEATH root with 0xA0000003 is ALWAYS REJECTED (even if ismount == True).
+        mp.setattr(pc.os.path, "ismount", lambda p: True)
+        sub_mount_err = _capture_exc(
+            lambda: pc.open_for_write_within(str(root), str(sub / "escaped.txt"))
+        )
+
+        # 4. Ancestor folder with 0xA0000003 and ismount == False (directory junction) -> REJECTED.
+        mp.setattr(pc.os.path, "ismount", lambda p: False)
+        junction_root_id = pc.get_root_identity(str(mount_dir))
+        junction_ancestor_err = _capture_exc(
+            lambda: pc.open_for_write_within(str(root), str(root / "blocked.txt"))
+        )
+        junction_root_err = _capture_exc(
+            lambda: pc.open_for_write_within(
+                str(mount_dir), str(mount_dir / "blocked.txt")
+            )
+        )
+
+        # 5. OSError from os.path.ismount inside get_root_identity returns None cleanly.
+        def _raise_oserror(_path):
+            raise OSError("ismount failed")
+
+        mp.setattr(pc.os.path, "ismount", _raise_oserror)
+        ismount_err_root_id = pc.get_root_identity(str(mount_dir))
+
+    # Run all assertions after monkeypatch.context() restores os.name on POSIX.
+    assert root_id is not None
     assert target.read_bytes() == b"mounted-vol-ok"
-
-    # 2. Root itself is a real Windows mounted volume (ismount == True) -> ALLOWED.
-    assert pc.get_root_identity(str(mount_dir)) is not None
-    pc.makedirs_within(str(mount_dir), str(mount_dir))
-
-    # 3. Subdirectory BENEATH root with 0xA0000003 is ALWAYS REJECTED (even if ismount == True).
-    monkeypatch.setattr(pc.os.path, "ismount", lambda p: True)
-    with pytest.raises(InvalidPathError):
-        pc.open_for_write_within(str(root), str(sub / "escaped.txt"))
-
-    # 4. Ancestor folder with 0xA0000003 and ismount == False (directory junction) -> REJECTED.
-    monkeypatch.setattr(pc.os.path, "ismount", lambda p: False)
-    assert pc.get_root_identity(str(mount_dir)) is None
-    with pytest.raises(InvalidPathError):
-        pc.open_for_write_within(str(root), str(root / "blocked.txt"))
-    with pytest.raises(InvalidPathError):
-        pc.open_for_write_within(str(mount_dir), str(mount_dir / "blocked.txt"))
+    assert mount_root_id is not None
+    assert isinstance(sub_mount_err, InvalidPathError)
+    assert junction_root_id is None
+    assert isinstance(junction_ancestor_err, InvalidPathError)
+    assert isinstance(junction_root_err, InvalidPathError)
+    assert ismount_err_root_id is None

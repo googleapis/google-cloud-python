@@ -158,11 +158,12 @@ def get_root_identity(root):
     root_str = str(root)
     try:
         st = os.lstat(root_str)
+        if _is_unsafe_reparse_point(st):
+            if not _is_windows_volume_mount(root_str):
+                return None
     except OSError:
         return None
-    is_mount = _is_windows_volume_mount(root_str)
-    is_bad_link = _is_unsafe_reparse_point(st) and not is_mount
-    if is_bad_link or not stat.S_ISDIR(st.st_mode):
+    if not stat.S_ISDIR(st.st_mode):
         return None
     if st.st_ino == 0:
         return None
