@@ -12,11 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Expand and validate URL path templates.
+"""Work with Google API resource names and HTTP paths.
 
-This module provides the :func:`expand` and :func:`validate` functions for
-interacting with Google-style URL `path templates`_ which are commonly used
-in Google APIs for `resource names`_.
+Both gRPC and REST clients use `path templates`_ to construct
+`resource names`_. Use :func:`expand` to substitute values without
+percent-encoding them and :func:`validate` to check whether a path
+matches a template.
+
+For HTTP requests, :func:`transcode` percent-encodes path variables.
 
 .. _path templates: https://github.com/googleapis/googleapis/blob
     /57e2d376ac7ef48681554204a3ba78a414f2c533/google/api/http.proto#L212
@@ -146,12 +149,18 @@ def _expand_variable_match(positional_vars, named_vars, match):
 def expand(tmpl, *args, **kwargs):
     """Expand a path template with the given variables.
 
+    This function is used by both gRPC and REST clients. HTTP-specific
+    percent-encoding is handled by :func:`transcode` before expansion.
+
     .. code-block:: python
 
+        >>> expand('projects/{project}/databases/{database}',
+        ...        project='my-project', database='(default)')
+        'projects/my-project/databases/(default)'
         >>> expand('users/*/messages/*', 'me', '123')
-        users/me/messages/123
+        'users/me/messages/123'
         >>> expand('/v1/{name=shelves/*/books/*}', name='shelves/1/books/3')
-        /v1/shelves/1/books/3
+        '/v1/shelves/1/books/3'
 
     Args:
         tmpl (str): The path template.
@@ -159,12 +168,11 @@ def expand(tmpl, *args, **kwargs):
         kwargs: The named variables for the path.
 
     Returns:
-        str: The expanded path
+        str: The expanded path.
 
     Raises:
-        ValueError: If a positional or named variable is required by the
-            template but not specified or if an unexpected template expression
-            is encountered.
+        ValueError: If a required variable is missing, a template expression
+            is unexpected, or a wildcard matches a ``.`` or ``..`` path segment.
     """
     replacer = functools.partial(_expand_variable_match, list(args), kwargs)
     return _VARIABLE_RE.sub(replacer, tmpl)
@@ -334,6 +342,7 @@ def transcode(http_options, message=None, **request_kwargs):
         ]
         bindings.append((uri_template, fields))
 
+        # Keep HTTP encoding here because gRPC clients also use expand().
         path_args = {
             field: get_field(transcoded_value, field, encode=True)
             for field, _ in fields
