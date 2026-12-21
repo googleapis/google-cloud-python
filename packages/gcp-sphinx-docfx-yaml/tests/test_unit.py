@@ -1440,16 +1440,16 @@ Values:
 
     @parameterized.expand(
         [
-            # What Sphinx 4.5.0 autodoc reports for an enum class across Python versions.
-            ["(value)"],  # minimal signature (legacy)
+            # Typical Sphinx autodoc signatures for an Enum class.
+            ["(value)"],  # Minimal (value)-only signature
             [
                 "(value, names=None, *, module=None, qualname=None, type=None,"
                 " start=1, boundary=None)"
-            ],  # with optional args
+            ],  # Full signature with None defaults
             [
                 "(value, names=<not given>, *values, module=None, qualname=None,"
                 " type=None, start=1, boundary=None)"
-            ],  # with sentinel default
+            ],  # Full signature where <not given> is Python's internal "no arg passed" sentinel
         ]
     )
     def test_enum_signature_and_datam(self, autodoc_signature):
