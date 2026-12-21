@@ -29,10 +29,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import (
     Any,
+    Callable,
     Deque,
     Dict,
     Iterator,
     List,
+    Mapping,
     Optional,
     Set,
     Tuple,
@@ -77,6 +79,11 @@ METRIC_STORAGE_CLIENT_ERRORS = "gcp.storage.client.errors"
 METRIC_STORAGE_SERVER_UNREACHED = "gcp.storage.client.server.unreached"
 
 _AMBIGUOUS_CLIENT_ABORT_ERRORS = {"CANCELLED", "TIMEOUT", "DEADLINE_EXCEEDED"}
+
+# Response headers that only a Cloud Storage frontend attaches.
+_HTTP_SERVER_REACHED_HEADERS = frozenset(
+    {"x-goog-gfe-service-time", "x-guploader-uploadid"}
+)
 
 _LATENCY_METRIC_NAMES = (
     METRIC_RPC_CLIENT_CALL_DURATION,
@@ -354,9 +361,38 @@ _HTTP_STATUS_TO_ERROR_TYPE: Dict[int, str] = {
 }
 
 
+def http_response_reached_server(response: Any) -> bool:
+    """Returns True if an HTTP ``response`` carries a Cloud Storage frontend header."""
+    headers = getattr(response, "headers", None)
+    if not isinstance(headers, Mapping):
+        return False
+    return any(
+        value
+        for name, value in headers.items()
+        if isinstance(name, str) and name.lower() in _HTTP_SERVER_REACHED_HEADERS
+    )
+
+
 def _is_valid_status_code(val: Any) -> bool:
     """Returns True if ``val`` is a valid HTTP error status code (int in 400..599)."""
     return isinstance(val, int) and not isinstance(val, bool) and 400 <= val < 600
+
+
+def _safe_exception_attr(exc: BaseException, attr_name: str, default: Any) -> Any:
+    """Reads ``attr_name`` from ``exc``, returning ``default`` if the read raises.
+
+    Exception classes can define properties that raise. Classification runs
+    while the caller's exception is being handled, so it must not replace it.
+    """
+    try:
+        return getattr(exc, attr_name, default)
+    except Exception as attr_exc:
+        logger.debug(
+            "Failed to read %s while traversing an exception chain: %s",
+            attr_name,
+            attr_exc,
+        )
+        return default
 
 
 def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
@@ -374,13 +410,13 @@ def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
             "reason",
             "original_exception",
         ):
-            nested = getattr(current, attr_name, None)
+            nested = _safe_exception_attr(current, attr_name, None)
             if isinstance(nested, BaseException) and id(nested) not in visited:
                 visited.add(id(nested))
                 queue.append(nested)
 
         for seq_attr in ("args", "errors"):
-            seq = getattr(current, seq_attr, ())
+            seq = _safe_exception_attr(current, seq_attr, ())
             if isinstance(seq, (tuple, list)):
                 for item in seq:
                     if isinstance(item, BaseException) and id(item) not in visited:
@@ -456,7 +492,7 @@ def classify_error_type(
     # 4. HTTP response status code on exception (checked before grpc_status_code so
     # HTTP 409 Conflict consistently maps to ABORTED across HTTP and Veneer metrics)
     for item in chain:
-        resp = getattr(item, "response", None)
+        resp = _safe_exception_attr(item, "response", None)
         resp_status = getattr(resp, "status_code", None)
         if _is_valid_status_code(resp_status):
             return _HTTP_STATUS_TO_ERROR_TYPE.get(resp_status, str(resp_status))
@@ -468,7 +504,7 @@ def classify_error_type(
 
     # 5. gRPC / GoogleAPICallError status code
     for item in chain:
-        grpc_code = getattr(item, "grpc_status_code", None)
+        grpc_code = _safe_exception_attr(item, "grpc_status_code", None)
         if grpc_code is not None:
             name = getattr(grpc_code, "name", None)
             if name:
@@ -476,7 +512,7 @@ def classify_error_type(
             return str(grpc_code)
 
         # Direct grpc.RpcError (has callable .code())
-        code_attr = getattr(item, "code", None)
+        code_attr = _safe_exception_attr(item, "code", None)
         if callable(code_attr):
             try:
                 rpc_status = code_attr()
@@ -517,30 +553,41 @@ def classify_error_type(
         if isinstance(item, (ConnectionRefusedError, ConnectionResetError)):
             return "CONNECTION_ERROR"
 
-    # 8. Timeouts (Note: urllib3.exceptions.NewConnectionError subclasses ConnectTimeoutError
-    # even for non-timeout connection failures, so exclude NewConnectionError here.)
+    # A connection that was never established, including a connect timeout,
+    # did not reach the server. Report it as CONNECTION_ERROR, not TIMEOUT, so
+    # it stays distinct from a read timeout, where the request may have been
+    # received. urllib3.exceptions.NewConnectionError subclasses
+    # ConnectTimeoutError, so it is matched here too.
     for item in chain:
-        if item.__class__.__name__ != "NewConnectionError":
-            if isinstance(
-                item,
-                (
-                    socket.timeout,
-                    TimeoutError,
-                    asyncio.TimeoutError,
-                    concurrent.futures.TimeoutError,
-                ),
-            ):
-                return "TIMEOUT"
-            if _is_subclass_by_module(
-                item.__class__,
-                "requests.exceptions",
-                {"Timeout", "ConnectTimeout", "ReadTimeout"},
-            ) or _is_subclass_by_module(
-                item.__class__,
-                "urllib3.exceptions",
-                {"TimeoutError", "ReadTimeoutError", "ConnectTimeoutError"},
-            ):
-                return "TIMEOUT"
+        if _is_subclass_by_module(
+            item.__class__, "requests.exceptions", {"ConnectTimeout"}
+        ) or _is_subclass_by_module(
+            item.__class__, "urllib3.exceptions", {"ConnectTimeoutError"}
+        ):
+            return "CONNECTION_ERROR"
+
+    # 8. Timeouts after the connection was established
+    for item in chain:
+        if isinstance(
+            item,
+            (
+                socket.timeout,
+                TimeoutError,
+                asyncio.TimeoutError,
+                concurrent.futures.TimeoutError,
+            ),
+        ):
+            return "TIMEOUT"
+        if _is_subclass_by_module(
+            item.__class__,
+            "requests.exceptions",
+            {"Timeout", "ReadTimeout"},
+        ) or _is_subclass_by_module(
+            item.__class__,
+            "urllib3.exceptions",
+            {"TimeoutError", "ReadTimeoutError"},
+        ):
+            return "TIMEOUT"
 
     # 9. Generic Connection / Network Transport Failure
     for item in chain:
@@ -887,7 +934,7 @@ def start_operation(
     try:
         yield state
     except BaseException as exc:
-        error_type = classify_error_type(exc)
+        error_type = safe_classify_error_type(exc)
         raise
     finally:
         state.finished = True
@@ -947,7 +994,7 @@ def handle_unrecorded_retryable_failure(
             network_path=network_path,
         )
     if will_retry:
-        current_op.mark_attempt_failed(classify_error_type(exc))
+        current_op.mark_attempt_failed(safe_classify_error_type(exc))
 
 
 def get_active_recorder(obj: Any) -> Optional["_MetricsRecorder"]:
@@ -1370,11 +1417,18 @@ class _MetricsRecorder:
         operation: Optional[str] = None,
         network_path: Optional[str] = None,
         op_state: Optional[_OperationState] = None,
+        received_response: bool = False,
     ) -> None:
-        """Records a request attempt that failed before reaching a GCS server."""
+        """Records a request attempt that did not reach a GCS server.
+
+        Without a response, client aborts and timeouts are ambiguous and are
+        skipped. Pass ``received_response=True`` when a response arrived without
+        any Cloud Storage frontend header (for example from a proxy); its
+        ``error_type`` then describes that response and is always counted.
+        """
         if not self.standard_enabled or self.meter is None:
             return
-        if error_type in _AMBIGUOUS_CLIENT_ABORT_ERRORS:
+        if not received_response and error_type in _AMBIGUOUS_CLIENT_ABORT_ERRORS:
             return
         active_op = op_state if op_state is not None else get_current_operation()
         raw_op = operation or (active_op.operation if active_op else None)
@@ -1400,3 +1454,95 @@ class _MetricsRecorder:
                     "Failed to force_flush custom MeterProvider during client shutdown: %s",
                     exc,
                 )
+
+
+def record_safely(record: Callable[..., None], *args: Any, **kwargs: Any) -> None:
+    """Calls a recorder method and logs, instead of raising, if it fails.
+
+    Use this for recording that runs after the user's operation has already
+    succeeded, where a metrics failure must not turn it into an error.
+    """
+    try:
+        record(*args, **kwargs)
+    except Exception as metrics_exc:
+        logger.debug(
+            "Failed to record metrics via %s: %s",
+            getattr(record, "__name__", "recorder"),
+            metrics_exc,
+        )
+
+
+def safe_classify_error_type(
+    exc: Optional[BaseException], status_code: Optional[int] = None
+) -> str:
+    """Classifies ``error.type`` and returns ``"UNKNOWN"`` if classification fails.
+
+    Transports call this while the caller's exception is being handled, so a
+    classification bug must not replace that exception.
+    """
+    try:
+        return classify_error_type(exc, status_code=status_code)
+    except Exception as metrics_exc:
+        logger.debug("Failed to classify error.type for metrics: %s", metrics_exc)
+        return "UNKNOWN"
+
+
+def _failed_while_reading_response(exc: BaseException) -> bool:
+    """Returns True if ``exc`` was raised while a response body was being read.
+
+    ``requests`` reads non-streamed bodies before it returns the response, so a
+    connection that drops mid-body raises without exposing the headers that
+    had already arrived.
+    """
+    for item in _iter_exception_chain(exc):
+        if (
+            isinstance(item, http.client.IncompleteRead)
+            or _is_subclass_by_module(
+                item.__class__,
+                "requests.exceptions",
+                {"ChunkedEncodingError", "ContentDecodingError"},
+            )
+            or _is_subclass_by_module(
+                item.__class__, "urllib3.exceptions", {"IncompleteRead", "DecodeError"}
+            )
+        ):
+            return True
+    return False
+
+
+def record_http_server_unreached(
+    recorder: "_MetricsRecorder",
+    response: Any,
+    error_type: str,
+    exc: Optional[BaseException] = None,
+) -> None:
+    """Records ``server.unreached`` for an HTTP attempt with no proof of reaching GCS.
+
+    An attempt reached GCS when its response carries a GFE or upload ID header.
+    Without a response, these cases are not counted because they do not show
+    that the server was unreached:
+
+    - local validation errors, which never left the client;
+    - interrupts such as ``KeyboardInterrupt``, which abort an in-flight request;
+    - failures while reading a response body, where headers had already arrived;
+    - client aborts and timeouts, which the recorder skips as ambiguous.
+
+    Recording failures are logged and never raised.
+    """
+    try:
+        if response is None:
+            if error_type == "CLIENT_VALIDATION_ERROR":
+                return
+            if exc is not None and (
+                not isinstance(exc, Exception) or _failed_while_reading_response(exc)
+            ):
+                return
+        elif http_response_reached_server(response):
+            return
+        recorder.record_server_unreached(
+            error_type=error_type,
+            network_path="cloudpath",
+            received_response=response is not None,
+        )
+    except Exception as metrics_exc:
+        logger.debug("Failed to record server.unreached metric: %s", metrics_exc)
