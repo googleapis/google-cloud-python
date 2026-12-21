@@ -1,0 +1,67 @@
+# TEMPORARY: Restore the production trigger, bot check and PR SHAs before merging.
+name: First release onboarding (test)
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    branches: [main]
+    paths:
+      - .github/workflows/first-release.yml
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  onboard:
+    if: >-
+      github.repository == 'googleapis/google-cloud-python' &&
+      github.head_ref == 'automate_release_onboarding_action_ci_first_release' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency: first-release-${{ github.event.pull_request.number }}
+    steps:
+      - name: Label first releases and post the onboarding checklist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          # Replay the manifest change from #19342, but write only to the triggering PR.
+          BASE_SHA: de88f74fcdfd24bf73545d69a9aac370ec122d3d
+          HEAD_SHA: bb23108ccdb4a3032959b3f42e25c7da94d6c34e
+        shell: bash
+        run: |
+          # Read both manifests without checking out or executing PR code.
+          manifest="repos/$GITHUB_REPOSITORY/contents/.release-please-individual-manifest.json"
+          base=$(gh api -H 'Accept: application/vnd.github.raw+json' "$manifest?ref=$BASE_SHA")
+          head=$(gh api -H 'Accept: application/vnd.github.raw+json' "$manifest?ref=$HEAD_SHA")
+          first_releases=$(jq -r --argjson base "$base" '
+            to_entries[] | select(.key | startswith("packages/") and (endswith("+FILLER") | not))
+            | select($base[.key] == "0.0.0" and .value == "0.1.0") | .key
+          ' <<< "$head")
+          if [[ -z "$first_releases" ]]; then
+            exit 0
+          fi
+
+          # A previous checklist means a maintainer may have already removed the label.
+          issue="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER"
+          existing=$(gh api --paginate "$issue/comments" --jq '
+            .[] | select(.user.login == "github-actions[bot]" and
+              (.body | contains("<!-- first-release-onboarding -->"))) | .id')
+          if [[ -n "$existing" ]]; then
+            exit 0
+          fi
+
+          gh api "$issue/labels" -f 'labels[]=do not merge' --silent
+          gh api "$issue/comments" -F body=@- --silent <<'EOF'
+          <!-- first-release-onboarding -->
+          > **Workflow test only.** No release or PyPI onboarding is needed for this PR.
+
+          **First release (0.1.0) — PyPI onboarding required**
+
+          Before merging:
+          - [ ] Complete PyPI onboarding for this library.
+          - [ ] Remove the `do not merge` label.
+
+          After the release is published:
+          - [ ] Move the library's release-please config and manifest entries from individual to bulk releases. Remove its `+FILLER` entry from the individual manifest. See [PR #19446](https://github.com/googleapis/google-cloud-python/pull/19446) for an example.
+          EOF
