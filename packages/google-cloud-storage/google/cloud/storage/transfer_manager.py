@@ -23,6 +23,7 @@ import io
 import os
 import pickle
 import struct
+import threading
 import uuid
 import warnings
 import weakref
@@ -75,6 +76,18 @@ _cached_clients = {}
 # Keys for `_cached_clients`, by Client. The entry of a Client goes away when
 # the Client is garbage collected.
 _client_cache_keys = weakref.WeakKeyDictionary()
+# Held while the key of a Client is looked up or created. It is reentrant, so
+# that code which interrupts the thread that holds it can take it again.
+_client_cache_keys_lock = threading.RLock()
+
+if hasattr(os, "register_at_fork"):  # pragma: no branch - not on Windows
+    # A fork waits for the lock. A forked child then does not get a lock that
+    # is held by a thread which does not exist in the child.
+    os.register_at_fork(
+        before=_client_cache_keys_lock.acquire,
+        after_in_parent=_client_cache_keys_lock.release,
+        after_in_child=_client_cache_keys_lock.release,
+    )
 
 
 def _deprecate_threads_param(func):
@@ -1384,10 +1397,12 @@ def _get_client_cache_key(cl):
     collected. `id()` is not used, because a new Client can get the `id()` of a
     collected one.
     """
-    key = _client_cache_keys.get(cl)
-    if key is None:
-        # `setdefault` keeps one key when two threads get here together.
-        key = _client_cache_keys.setdefault(cl, uuid.uuid4().hex)
+    with _client_cache_keys_lock:
+        key = _client_cache_keys.get(cl)
+        if key is None:
+            # `setdefault` keeps the key of a reentrant call that stored one
+            # after the lookup above.
+            key = _client_cache_keys.setdefault(cl, uuid.uuid4().hex)
     return key
 
 

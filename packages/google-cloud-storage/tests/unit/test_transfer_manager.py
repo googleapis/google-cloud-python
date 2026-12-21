@@ -12,10 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import concurrent.futures
 import gc
 import os
 import pickle
 import tempfile
+import threading
+import time
+import uuid
+import warnings
 
 import mock
 import pytest
@@ -1481,6 +1486,80 @@ def test__get_client_cache_key_is_dropped_with_the_client():
 
     assert key_ref() is None
     assert key_ref not in transfer_manager._client_cache_keys.keyrefs()
+
+
+def test__get_client_cache_key_w_concurrent_threads():
+    with mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True):
+        client = Client(project="project", credentials=AnonymousCredentials())
+
+    def slow_uuid4():
+        # Keeps the first thread busy while the other threads ask for the key.
+        time.sleep(0.05)
+        return uuid.uuid4()
+
+    with (
+        mock.patch.object(transfer_manager, "uuid") as patched_uuid,
+        concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor,
+    ):
+        patched_uuid.uuid4.side_effect = slow_uuid4
+        keys = set(executor.map(transfer_manager._get_client_cache_key, [client] * 8))
+
+    # One key is made for the Client, and every thread gets that key.
+    patched_uuid.uuid4.assert_called_once_with()
+    assert len(keys) == 1
+
+
+def test__client_cache_keys_lock_is_reentrant():
+    lock = transfer_manager._client_cache_keys_lock
+
+    with lock:
+        # A fork made by the thread that holds the lock takes it again.
+        assert lock.acquire(blocking=False)
+        lock.release()
+
+
+def _another_thread_can_take(lock):
+    """Returns whether a thread other than the calling one can take the lock."""
+
+    def take_and_release():
+        with lock:
+            pass
+
+    thread = threading.Thread(target=take_and_release, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    return not thread.is_alive()
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork")
+def test__client_cache_keys_lock_is_free_after_a_fork():
+    lock = transfer_manager._client_cache_keys_lock
+    lock_is_held = threading.Event()
+
+    def hold_lock():
+        with lock:
+            lock_is_held.set()
+            # The fork below waits until this thread releases the lock.
+            time.sleep(0.2)
+
+    holder = threading.Thread(target=hold_lock)
+    holder.start()
+    lock_is_held.wait()
+    with warnings.catch_warnings():
+        # Python 3.12+ warns about forking a process that has threads.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:  # pragma: NO COVER - the child exits without saving coverage
+        # The thread that held the lock does not exist in the child.
+        try:
+            os._exit(0 if _another_thread_can_take(lock) else 1)
+        finally:
+            os._exit(2)
+    holder.join()
+    _, status = os.waitpid(pid, 0)
+
+    assert os.waitstatus_to_exitcode(status) == 0
+    assert _another_thread_can_take(lock)
 
 
 def test__pickle_client_w_clients_that_share_an_id():
