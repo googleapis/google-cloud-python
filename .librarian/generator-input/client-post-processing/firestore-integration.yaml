@@ -617,7 +617,6 @@ replacements:
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List\[str\] = \[\]
     after: |
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
-          "aiounittest",
           "six",
           "freezegun",
       ]

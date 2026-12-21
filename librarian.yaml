@@ -35,8 +35,8 @@ tools:
     - name: ruff
       version: 0.14.14
     - name: synthtool
-      version: e643ce8e20f8fe237a31a1754524ba987de72875
-      package: gcp-synthtool@git+https://github.com/googleapis/synthtool@e643ce8e20f8fe237a31a1754524ba987de72875
+      version: ca4d2eeaa6df032fa6f2f83175db978cc933ccac
+      package: gcp-synthtool@git+https://github.com/googleapis/synthtool@ca4d2eeaa6df032fa6f2f83175db978cc933ccac
   protoc:
     version: "33.5"
     sha256: 24e58fb231d50306ee28491f33a170301e99540f7e29ca461e0e80fd1239f8d1
@@ -80,7 +80,7 @@ default:
     library_type: GAPIC_AUTO
 libraries:
   - name: bigquery-magics
-    version: 0.15.3
+    version: 0.15.4
     python:
       library_type: INTEGRATION
   - name: db-dtypes

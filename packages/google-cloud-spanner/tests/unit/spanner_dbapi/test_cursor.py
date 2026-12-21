@@ -560,6 +560,101 @@ class TestCursor(unittest.TestCase):
             with self.assertRaises(OperationalError):
                 cursor.execute(sql="sql")
 
+    def test_cursor_ddl_batch_execute_and_run(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        cursor.execute("START BATCH DDL")
+        self.assertTrue(connection.is_ddl_batch_active)
+        cursor.execute("CREATE TABLE t1 (id INT64) PRIMARY KEY (id)", ())
+        cursor.execute("RUN BATCH")
+
+        self.assertFalse(connection.is_ddl_batch_active)
+        mock_database.update_ddl.assert_called_once_with(
+            ["CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"]
+        )
+
+    def test_cursor_ddl_batch_rejects_query_parameters(self):
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        cursor.execute("START BATCH DDL")
+        for sql, args in (
+            ("CREATE TABLE t1 (id INT64) PRIMARY KEY (id)", [1]),
+            ("CREATE TABLE t1 (id INT64) PRIMARY KEY (id)", {"id": 1}),
+            ("CREATE TABLE t1 (s STRING(MAX) DEFAULT (%s)) PRIMARY KEY (s)", ["x"]),
+        ):
+            with self.subTest(args=args):
+                with self.assertRaisesRegex(
+                    ProgrammingError,
+                    "Query parameters are not allowed in batch DDL mode",
+                ):
+                    cursor.execute(sql, args)
+
+        self.assertTrue(connection.is_ddl_batch_active)
+        mock_database.update_ddl.assert_not_called()
+
+    def test_cursor_ddl_batch_rejects_non_ddl_executemany_and_snapshot(self):
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        cursor.execute("START BATCH DDL")
+        with self.assertRaisesRegex(
+            ProgrammingError, "Only DDL statements are allowed in batch DDL mode"
+        ):
+            cursor.execute("SELECT 1")
+        with self.assertRaisesRegex(
+            ProgrammingError, "Only DDL statements are allowed in batch DDL mode"
+        ):
+            cursor.executemany("INSERT INTO t1 (id) VALUES (%s)", [(1,)])
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Executing queries is not allowed while a DDL batch is active",
+        ):
+            cursor.run_sql_in_snapshot("SELECT 1")
+
+        self.assertTrue(connection.is_ddl_batch_active)
+        mock_database.update_ddl.assert_not_called()
+
+    def test_cursor_ddl_batch_statements_excluded_from_retry_helper(self):
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+
+        # A failed START BATCH DDL must not be recorded in TransactionRetryHelper.
+        connection.read_only = True
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when the connection is in read-only mode",
+        ):
+            cursor.execute("START BATCH DDL")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+        connection.read_only = False
+        cursor.execute("START BATCH DDL")
+        cursor.execute("CREATE TABLE t1 (id INT64) PRIMARY KEY (id)")
+        with self.assertRaisesRegex(
+            ProgrammingError, "Only DDL statements are allowed in batch DDL mode"
+        ):
+            cursor.execute("SELECT 1")
+        with self.assertRaisesRegex(
+            ProgrammingError, "Only DDL statements are allowed in batch DDL mode"
+        ):
+            cursor.executemany("INSERT INTO t1 (id) VALUES (%s)", [(1,)])
+        cursor.execute("RUN BATCH")
+
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
     @mock.patch("google.cloud.spanner_v1.Client")
     def test_executemany_on_closed_cursor(self, mock_client):
         from google.cloud.spanner_dbapi import InterfaceError, connect
