@@ -237,24 +237,26 @@ class TestSuiteShellScripts(unittest.TestCase):
             script_path = PACKAGE_DIR / script_name
             lines = script_path.read_text(encoding="utf-8").splitlines()
 
-            export_line = None
-            export_idx = None
+            env_lines = [
+                (idx, line)
+                for idx, line in enumerate(lines)
+                if "RUNNING_SPANNER_BACKEND_TESTS" in line
+            ]
             runtests_idx = None
             for idx, line in enumerate(lines):
-                if "RUNNING_SPANNER_BACKEND_TESTS" in line and export_idx is None:
-                    export_line = line
-                    export_idx = idx
                 if "runtests.py" in line and runtests_idx is None:
                     runtests_idx = idx
 
             with self.subTest(script=script_name, check="ordering"):
-                self.assertIsNotNone(
-                    export_line,
-                    f"{script_name} must export RUNNING_SPANNER_BACKEND_TESTS",
+                self.assertEqual(
+                    len(env_lines),
+                    1,
+                    f"{script_name} must set RUNNING_SPANNER_BACKEND_TESTS exactly once",
                 )
                 self.assertIsNotNone(runtests_idx)
-                self.assertLess(export_idx, runtests_idx)
+                self.assertLess(env_lines[0][0], runtests_idx)
 
+            export_line = env_lines[0][1]
             for label, env_val, expected in (
                 ("unset", None, "1"),
                 ("empty", "", "1"),
@@ -267,9 +269,9 @@ class TestSuiteShellScripts(unittest.TestCase):
                         env["RUNNING_SPANNER_BACKEND_TESTS"] = env_val
                     proc = subprocess.run(
                         [
-                            "bash",
+                            "sh",
                             "-c",
-                            f"{export_line}; printf '%s' \"$RUNNING_SPANNER_BACKEND_TESTS\"",
+                            f'{export_line}; sh -c \'printf "%s" "$RUNNING_SPANNER_BACKEND_TESTS"\'',
                         ],
                         env=env,
                         capture_output=True,

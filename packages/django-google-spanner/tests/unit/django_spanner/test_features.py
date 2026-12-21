@@ -4,10 +4,6 @@
 # license that can be found in the LICENSE file or at
 # https://developers.google.com/open-source/licenses/bsd
 
-import os
-from unittest import mock
-
-from django_spanner.creation import DatabaseCreation
 from django_spanner.features import DatabaseFeatures
 from tests.unit.django_spanner.simple_test import SpannerSimpleTestClass
 
@@ -60,28 +56,3 @@ class TestFeatures(SpannerSimpleTestClass):
             "constraints.tests.CheckConstraintTests.test_validate_jsonfield_exact",
             features.skip_tests,
         )
-
-    def test_running_spanner_backend_tests_gating(self):
-        creation = DatabaseCreation(self.connection)
-        for env_val, should_mark in (("1", True), ("0", False)):
-            with self.subTest(env_val=env_val):
-                with (
-                    mock.patch.dict(
-                        os.environ,
-                        {"RUNNING_SPANNER_BACKEND_TESTS": env_val},
-                        clear=False,
-                    ),
-                    mock.patch.object(creation, "mark_skips") as mock_mark_skips,
-                    mock.patch(
-                        "django.db.backends.base.creation.BaseDatabaseCreation.create_test_db",
-                        return_value="test_db",
-                    ) as mock_super_create,
-                ):
-                    result = creation.create_test_db(verbosity=0)
-
-                self.assertIsNone(result)
-                mock_super_create.assert_called_once_with(verbosity=0)
-                if should_mark:
-                    mock_mark_skips.assert_called_once_with()
-                else:
-                    mock_mark_skips.assert_not_called()

@@ -328,10 +328,11 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         # custom_lookups: Cloud Spanner uses MOD(x, y) rather than the %% modulo operator.
         "custom_lookups.tests.BilateralTransformTests.test_bilateral_order",
         "custom_lookups.tests.BilateralTransformTests.test_div3_bilateral_extract",
-        "custom_lookups.tests.BilateralTransformTests.test_transform_order_by",
         "custom_lookups.tests.LookupTests.test_basic_lookup",
         "custom_lookups.tests.LookupTests.test_div3_extract",
         "custom_lookups.tests.SubqueryTransformTests.test_subquery_usage",
+        # custom_lookups: LastDigitTransform casts to CHAR(2), which Cloud Spanner does not support.
+        "custom_lookups.tests.BilateralTransformTests.test_transform_order_by",
         # expressions_case: random primary keys break monotonic PK ordering assumptions.
         "expressions_case.tests.CaseDocumentationExamples.test_conditional_update_example",
         "expressions_case.tests.CaseDocumentationExamples.test_lookup_example",
