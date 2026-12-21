@@ -640,12 +640,24 @@ class TestConnection(unittest.TestCase):
         transaction_connection._transaction = mock_transaction
         transaction_connection._spanner_transaction_started = True
 
+        from google.cloud.spanner_dbapi.checksum import ChecksumIterator
+
         mock_rollback = mock.MagicMock()
         mock_transaction.rollback = mock_rollback
+
+        checksum_iterator = ChecksumIterator(iter([(1,)]), retry_callback=mock.Mock())
+        transaction_connection._transaction_helper.add_checksum_iterator_for_retry(
+            mock.Mock(), checksum_iterator
+        )
 
         transaction_connection.close()
 
         mock_rollback.assert_called_once_with()
+        self.assertEqual(
+            transaction_connection._transaction_helper._statement_result_details_list,
+            [],
+        )
+        self.assertIsNone(checksum_iterator._retry_callback)
         self.assertTrue(transaction_connection.is_closed)
 
         uncached_connection = connect(
@@ -660,6 +672,34 @@ class TestConnection(unittest.TestCase):
             uncached_connection.close()
         mock_uncached_clear.assert_called_once_with()
         self.assertTrue(uncached_connection.is_closed)
+
+    def test_mark_transaction_aborted_marks_registered_checksum_iterators(self):
+        from google.cloud.spanner_dbapi.checksum import ChecksumIterator
+
+        closed = False
+
+        def row_stream():
+            nonlocal closed
+            try:
+                yield (1,)
+                yield (2,)
+            finally:
+                closed = True
+
+        stream = row_stream()
+        checksum_iterator = ChecksumIterator(stream, retry_callback=mock.Mock())
+        self.assertEqual(next(checksum_iterator), (1,))
+
+        self._under_test._transaction_helper.add_checksum_iterator_for_retry(
+            mock.Mock(), checksum_iterator
+        )
+        cause = RetryAborted("concurrent modification")
+        self._under_test._mark_transaction_aborted(cause)
+
+        self.assertTrue(closed)
+        with self.assertRaises(OperationalError) as raised:
+            next(checksum_iterator)
+        self.assertIs(raised.exception.__cause__, cause)
 
     @mock.patch.object(warnings, "warn")
     def test_commit_with_spanner_transaction_not_started(self, mock_warn):
