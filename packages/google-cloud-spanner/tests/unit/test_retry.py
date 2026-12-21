@@ -771,6 +771,66 @@ class TestRetryHelpers(unittest.TestCase):
         self.assertEqual(rpc_call.call_count, 2)
         self.assertEqual(sleep_mock.call_count, 1)
 
+    def test_execute_unary_rpc_forwards_overrides_and_disables_inner_retry(
+        self,
+    ) -> None:
+        database = _RecordingDatabase(next_nth_request=31)
+        api = mock.MagicMock()
+        api.commit.return_value = "committed"
+        request = object()
+        span = object()
+
+        result = retry_module.execute_unary_rpc(
+            database,
+            api,
+            "commit",
+            request,
+            metadata=[("custom-header", "value")],
+            span=span,
+            retry=Retry(),
+            timeout=12.5,
+        )
+
+        self.assertEqual(result, "committed")
+        self.assertEqual(
+            database.augmentation_calls,
+            [(31, 1, [("custom-header", "value")], span)],
+        )
+        api.commit.assert_called_once_with(
+            request=request,
+            metadata=[
+                ("custom-header", "value"),
+                ("x-goog-spanner-request-id", "1.0.31.1"),
+            ],
+            retry=None,
+            timeout=mock.ANY,
+        )
+        passed_timeout = api.commit.call_args.kwargs["timeout"]
+        self.assertIsNotNone(passed_timeout)
+        self.assertGreater(passed_timeout, 0.0)
+        self.assertLessEqual(passed_timeout, 12.5)
+
+    def test_execute_unary_rpc_respects_retry_disabled_on_transient_error(self) -> None:
+        database = _RecordingDatabase(next_nth_request=32)
+        api = mock.MagicMock()
+        error = ServiceUnavailable("unavailable")
+        api.commit.side_effect = error
+
+        with self.assertRaises(ServiceUnavailable) as raised_context:
+            retry_module.execute_unary_rpc(
+                database,
+                api,
+                "commit",
+                object(),
+                retry=None,
+                timeout=None,
+            )
+
+        self.assertIs(raised_context.exception, error)
+        self.assertEqual(api.commit.call_count, 1)
+        self.assertIsNone(api.commit.call_args.kwargs["retry"])
+        self.assertIsNone(api.commit.call_args.kwargs["timeout"])
+
     def test_resolve_unary_retry_false_and_transport_default_false(self) -> None:
         api = mock.MagicMock()
         self.assertIsNone(

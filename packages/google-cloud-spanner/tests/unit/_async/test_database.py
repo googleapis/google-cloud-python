@@ -1739,6 +1739,7 @@ class TestDatabase(_BaseTest):
         from google.protobuf.struct_pb2 import Struct
 
         from google.cloud.spanner_v1 import (
+            BeginTransactionRequest,
             ExecuteSqlRequest,
             PartialResultSet,
             ResultSetStats,
@@ -1816,23 +1817,14 @@ class TestDatabase(_BaseTest):
             exclude_txn_from_change_streams=exclude_txn_from_change_streams,
         )
 
+        expected_begin_request = BeginTransactionRequest(
+            session=expected_session.name,
+            options=txn_options,
+        )
         if retried:
-            api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
-                metadata=[
-                    ("google-cloud-resource-prefix", database.name),
-                    ("x-goog-spanner-route-to-leader", "true"),
-                    (
-                        "x-goog-spanner-request-id",
-                        f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
-                    ),
-                ],
-            )
             self.assertEqual(api.begin_transaction.call_count, 2)
             api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
+                request=expected_begin_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),
                     ("x-goog-spanner-route-to-leader", "true"),
@@ -1842,24 +1834,13 @@ class TestDatabase(_BaseTest):
                         f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                     ),
                 ],
+                retry=None,
+                timeout=None,
             )
         else:
-            api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
-                metadata=[
-                    ("google-cloud-resource-prefix", database.name),
-                    ("x-goog-spanner-route-to-leader", "true"),
-                    (
-                        "x-goog-spanner-request-id",
-                        f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
-                    ),
-                ],
-            )
             self.assertEqual(api.begin_transaction.call_count, 1)
             api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
+                request=expected_begin_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),
                     ("x-goog-spanner-route-to-leader", "true"),
@@ -1868,6 +1849,8 @@ class TestDatabase(_BaseTest):
                         f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                     ),
                 ],
+                retry=None,
+                timeout=None,
             )
 
         if params:
@@ -3337,6 +3320,8 @@ class TestBatchCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -3390,6 +3375,8 @@ class TestBatchCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         database.logger.info.assert_called_once_with(
@@ -3446,6 +3433,8 @@ class TestBatchCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         database.logger.info.assert_not_called()
@@ -4648,6 +4637,7 @@ class TestMutationGroupsCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
         )
 
     @CrossSync.pytest
