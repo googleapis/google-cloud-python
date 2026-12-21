@@ -16,7 +16,6 @@ jobs:
     if: >-
       github.repository == 'googleapis/google-cloud-python' &&
       github.event.pull_request.user.login == 'release-please[bot]' &&
-      contains(github.event.pull_request.title, '0.1.0') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     concurrency: first-release-${{ github.event.pull_request.number }}
@@ -33,9 +32,11 @@ jobs:
           manifest="repos/$GITHUB_REPOSITORY/contents/.release-please-individual-manifest.json"
           base=$(gh api -H 'Accept: application/vnd.github.raw+json' "$manifest?ref=$BASE_SHA")
           head=$(gh api -H 'Accept: application/vnd.github.raw+json' "$manifest?ref=$HEAD_SHA")
+
+          # Librarian initializes new Python libraries at 0.0.0. Release-As can override the first release version.
           first_releases=$(jq -r --argjson base "$base" '
             to_entries[] | select(.key | startswith("packages/") and (endswith("+FILLER") | not))
-            | select($base[.key] == "0.0.0" and .value == "0.1.0") | .key
+            | select($base[.key] == "0.0.0" and .value != "0.0.0") | .key
           ' <<< "$head")
           if [[ -z "$first_releases" ]]; then
             exit 0
@@ -60,5 +61,5 @@ jobs:
           - [ ] Remove the `do not merge` label.
 
           After the release is published:
-          - [ ] Move the library to bulk releases. See [PR #19446](https://github.com/googleapis/google-cloud-python/pull/19446) for an example.
+          - [ ] If this is a generated library, move it to bulk releases. See [PR #19446](https://github.com/googleapis/google-cloud-python/pull/19446) for an example.
           EOF
