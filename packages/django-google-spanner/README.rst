@@ -70,7 +70,6 @@ The library supports `Django 5.2
 See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/django-google-spanner/setup.py>`_) or `PyPI <https://pypi.org/project/django-google-spanner/>`_ for supported Python versions.
 If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
 
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 .. code:: shell
 
