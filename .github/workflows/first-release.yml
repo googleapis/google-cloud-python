@@ -16,6 +16,7 @@ jobs:
     if: >-
       github.repository == 'googleapis/google-cloud-python' &&
       github.event.pull_request.user.login == 'release-please[bot]' &&
+      contains(github.event.pull_request.title, '0.1.0') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     concurrency: first-release-${{ github.event.pull_request.number }}
