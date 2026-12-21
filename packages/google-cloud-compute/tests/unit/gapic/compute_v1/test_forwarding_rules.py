@@ -50,6 +50,7 @@ from google.api_core import (
 )
 from google.api_core import exceptions as core_exceptions
 from google.api_core import retry as retries
+from google.api_core.universe import EmptyUniverseError
 from google.auth import credentials as ga_credentials
 from google.auth.exceptions import MutualTLSChannelError
 from google.oauth2 import service_account
@@ -59,7 +60,19 @@ from google.cloud.compute_v1.services.forwarding_rules import (
     pagers,
     transports,
 )
+from google.cloud.compute_v1.services.forwarding_rules.client import _observability
+from google.cloud.compute_v1.services.forwarding_rules.transports.base import (
+    _inherit_universe_in_client_options,
+)
 from google.cloud.compute_v1.types import compute
+
+try:
+    from google.api_core import version_header
+
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = True  # pragma: NO COVER
+except ImportError:  # pragma: NO COVER
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = False
+
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
@@ -167,6 +180,272 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_aggregated_list_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(
+            type(client.transport.aggregated_list), "__call__"
+        ) as call:
+            call.return_value = compute.ForwardingRuleAggregatedList()
+            client.aggregated_list()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_delete_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.delete), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.delete()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_get_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.get), "__call__") as call:
+            call.return_value = compute.ForwardingRule()
+            client.get()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_insert_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.insert), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.insert()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_list_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.list), "__call__") as call:
+            call.return_value = compute.ForwardingRuleList()
+            client.list()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_patch_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.patch), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.patch()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_set_labels_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.set_labels), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.set_labels()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_set_target_api_version_header(transport_name):
+    client = ForwardingRulesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.set_target), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.set_target()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
 
 
 @pytest.mark.parametrize(
@@ -985,7 +1264,6 @@ def test_aggregated_list_rest_required_fields(
             "maxResults",
             "orderBy",
             "pageToken",
-            "returnPartialSuccess",
             "serviceProjectNumber",
         )
     )
@@ -2188,7 +2466,6 @@ def test_list_rest_required_fields(request_type=compute.ListForwardingRulesReque
             "maxResults",
             "orderBy",
             "pageToken",
-            "returnPartialSuccess",
         )
     )
 
@@ -4005,12 +4282,15 @@ def test_get_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = compute.ForwardingRule(
             I_p_address="I_p_address_value",
+            I_p_addresses=["I_p_addresses_value"],
             I_p_protocol="I_p_protocol_value",
             all_ports=True,
             allow_global_access=True,
             allow_psc_global_access=True,
+            availability_group="availability_group_value",
             backend_service="backend_service_value",
             base_forwarding_rule="base_forwarding_rule_value",
+            child_forwarding_rules=["child_forwarding_rules_value"],
             creation_timestamp="creation_timestamp_value",
             description="description_value",
             external_managed_backend_bucket_migration_state="external_managed_backend_bucket_migration_state_value",
@@ -4027,6 +4307,7 @@ def test_get_rest_call_success(request_type):
             network="network_value",
             network_tier="network_tier_value",
             no_automate_dns_zone=True,
+            parent_forwarding_rule="parent_forwarding_rule_value",
             port_range="port_range_value",
             ports=["ports_value"],
             psc_connection_id=1793,
@@ -4056,12 +4337,15 @@ def test_get_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, compute.ForwardingRule)
     assert response.I_p_address == "I_p_address_value"
+    assert response.I_p_addresses == ["I_p_addresses_value"]
     assert response.I_p_protocol == "I_p_protocol_value"
     assert response.all_ports is True
     assert response.allow_global_access is True
     assert response.allow_psc_global_access is True
+    assert response.availability_group == "availability_group_value"
     assert response.backend_service == "backend_service_value"
     assert response.base_forwarding_rule == "base_forwarding_rule_value"
+    assert response.child_forwarding_rules == ["child_forwarding_rules_value"]
     assert response.creation_timestamp == "creation_timestamp_value"
     assert response.description == "description_value"
     assert (
@@ -4085,6 +4369,7 @@ def test_get_rest_call_success(request_type):
     assert response.network == "network_value"
     assert response.network_tier == "network_tier_value"
     assert response.no_automate_dns_zone is True
+    assert response.parent_forwarding_rule == "parent_forwarding_rule_value"
     assert response.port_range == "port_range_value"
     assert response.ports == ["ports_value"]
     assert response.psc_connection_id == 1793
@@ -4201,13 +4486,19 @@ def test_insert_rest_call_success(request_type):
     request_init = {"project": "sample1", "region": "sample2"}
     request_init["forwarding_rule_resource"] = {
         "I_p_address": "I_p_address_value",
+        "I_p_addresses": ["I_p_addresses_value1", "I_p_addresses_value2"],
         "I_p_protocol": "I_p_protocol_value",
         "all_ports": True,
         "allow_global_access": True,
         "allow_psc_global_access": True,
         "attached_extensions": [{"reference": "reference_value"}],
+        "availability_group": "availability_group_value",
         "backend_service": "backend_service_value",
         "base_forwarding_rule": "base_forwarding_rule_value",
+        "child_forwarding_rules": [
+            "child_forwarding_rules_value1",
+            "child_forwarding_rules_value2",
+        ],
         "creation_timestamp": "creation_timestamp_value",
         "description": "description_value",
         "external_managed_backend_bucket_migration_state": "external_managed_backend_bucket_migration_state_value",
@@ -4231,6 +4522,7 @@ def test_insert_rest_call_success(request_type):
         "network": "network_value",
         "network_tier": "network_tier_value",
         "no_automate_dns_zone": True,
+        "parent_forwarding_rule": "parent_forwarding_rule_value",
         "port_range": "port_range_value",
         "ports": ["ports_value1", "ports_value2"],
         "psc_connection_id": 1793,
@@ -4634,13 +4926,19 @@ def test_patch_rest_call_success(request_type):
     }
     request_init["forwarding_rule_resource"] = {
         "I_p_address": "I_p_address_value",
+        "I_p_addresses": ["I_p_addresses_value1", "I_p_addresses_value2"],
         "I_p_protocol": "I_p_protocol_value",
         "all_ports": True,
         "allow_global_access": True,
         "allow_psc_global_access": True,
         "attached_extensions": [{"reference": "reference_value"}],
+        "availability_group": "availability_group_value",
         "backend_service": "backend_service_value",
         "base_forwarding_rule": "base_forwarding_rule_value",
+        "child_forwarding_rules": [
+            "child_forwarding_rules_value1",
+            "child_forwarding_rules_value2",
+        ],
         "creation_timestamp": "creation_timestamp_value",
         "description": "description_value",
         "external_managed_backend_bucket_migration_state": "external_managed_backend_bucket_migration_state_value",
@@ -4664,6 +4962,7 @@ def test_patch_rest_call_success(request_type):
         "network": "network_value",
         "network_tier": "network_tier_value",
         "no_automate_dns_zone": True,
+        "parent_forwarding_rule": "parent_forwarding_rule_value",
         "port_range": "port_range_value",
         "ports": ["ports_value1", "ports_value2"],
         "psc_connection_id": 1793,
@@ -5639,6 +5938,36 @@ def test_forwarding_rules_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_forwarding_rules_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.ForwardingRulesTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_forwarding_rules_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -5652,6 +5981,27 @@ def test_forwarding_rules_auth_adc():
             ),
             quota_project_id=None,
         )
+
+
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        transports.ForwardingRulesRestTransport,
+    ],
+)
+def test_forwarding_rules_transport_auth_gdch_credentials(transport_class):
+    host = "https://language.com"
+    api_audience_tests = [None, "https://language2.com"]
+    api_audience_expect = [host, "https://language2.com"]
+    for t, e in zip(api_audience_tests, api_audience_expect):
+        with mock.patch.object(google.auth, "default", autospec=True) as adc:
+            gdch_mock = mock.MagicMock()
+            type(gdch_mock).with_gdch_audience = mock.PropertyMock(
+                return_value=gdch_mock
+            )
+            adc.return_value = (gdch_mock, None)
+            transport_class(host=host, api_audience=t)
+            gdch_mock.with_gdch_audience.assert_called_once_with(e)
 
 
 def test_forwarding_rules_http_transport_client_cert_source_for_mtls():
@@ -5934,3 +6284,655 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_forwarding_rules_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ForwardingRulesRestTransport
+        if is_concrete
+        else transports.ForwardingRulesTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_forwarding_rules_base_transport_client_options_none():
+    transport = transports.ForwardingRulesTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_forwarding_rules_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.ForwardingRulesTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_forwarding_rules_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.ForwardingRulesTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_forwarding_rules_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.ForwardingRulesTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_forwarding_rules_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.ForwardingRulesRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ForwardingRulesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.ForwardingRulesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_forwarding_rules_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.ForwardingRulesRestTransport
+        if is_concrete
+        else transports.ForwardingRulesTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_forwarding_rules_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.ForwardingRulesRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ForwardingRulesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.ForwardingRulesTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+EXTENDED_OPS_CUSTOM_UNIVERSE = "apis-tpclp.goog"
+EXTENDED_OPS_DEFAULT_UNIVERSE = "googleapis.com"
+EXTENDED_OPS_TRANSPORT_HOST = "custom.transport.test:443"
+EXTENDED_OPS_EXPLICIT_ENDPOINT = "explicit.options.test:443"
+EXTENDED_OPS_CREDENTIALS_FILE = "creds.json"
+EXTENDED_OPS_API_KEY = "test-api-key"
+
+
+@pytest.fixture
+def clean_universe_env(monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    monkeypatch.delenv("GOOGLE_API_USE_MTLS_ENDPOINT", raising=False)
+    return monkeypatch
+
+
+@pytest.fixture
+def mock_default_credentials():
+    with mock.patch.object(
+        google.auth,
+        "default",
+        autospec=True,
+        spec_set=True,
+        return_value=(ga_credentials.AnonymousCredentials(), None),
+    ) as patched:
+        yield patched
+
+
+@pytest.fixture(
+    params=[
+        pytest.param("rest", id="rest"),
+    ]
+)
+def extended_ops_transport_name(request):
+    return request.param
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(transports.ForwardingRulesRestTransport, id="rest"),
+    ]
+)
+def extended_ops_transport_class(request):
+    return request.param
+
+
+@pytest.mark.parametrize(
+    "env_value,raw_options,expected_universe,expected_endpoint",
+    [
+        pytest.param(
+            None,
+            client_options.ClientOptions(
+                universe_domain=EXTENDED_OPS_CUSTOM_UNIVERSE,
+                quota_project_id="qp-ext",
+            ),
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "compute.apis-tpclp.goog",
+            id="client_options_tpc",
+        ),
+        pytest.param(
+            None,
+            {"api_endpoint": EXTENDED_OPS_EXPLICIT_ENDPOINT},
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            EXTENDED_OPS_EXPLICIT_ENDPOINT,
+            id="dict_endpoint_only",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            None,
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "compute.apis-tpclp.goog",
+            id="env_universe_bound_at_init",
+        ),
+        pytest.param(
+            "",
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "compute.apis-tpclp.goog",
+            id="explicit_tpc_overrides_empty_env",
+        ),
+    ],
+)
+def test_forwarding_rules_extended_operations_region_operations_client_options_propagation(
+    clean_universe_env,
+    extended_ops_transport_name,
+    env_value,
+    raw_options,
+    expected_universe,
+    expected_endpoint,
+):
+    creds = ga_credentials.AnonymousCredentials()
+
+    with clean_universe_env.context() as mp:
+        if env_value is not None:
+            mp.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_value)
+        client = ForwardingRulesClient(
+            credentials=creds,
+            transport=extended_ops_transport_name,
+            client_options=raw_options,
+        )
+    op_client = client.transport._region_operations_client
+
+    assert client.transport._region_operations_client is op_client
+    assert op_client._transport._credentials is creds
+    assert op_client.universe_domain == expected_universe
+    assert op_client.api_endpoint == expected_endpoint
+
+
+def test_forwarding_rules_extended_operations_region_operations_clears_credentials_and_api_key(
+    clean_universe_env, mock_default_credentials, extended_ops_transport_name
+):
+    file_opts = client_options.ClientOptions(
+        credentials_file=EXTENDED_OPS_CREDENTIALS_FILE,
+        universe_domain=EXTENDED_OPS_CUSTOM_UNIVERSE,
+    )
+    key_opts = {
+        "api_key": EXTENDED_OPS_API_KEY,
+        "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+    }
+
+    with mock.patch.object(
+        google.auth,
+        "load_credentials_from_file",
+        autospec=True,
+        spec_set=True,
+        return_value=(ga_credentials.AnonymousCredentials(), None),
+    ):
+        client_file = ForwardingRulesClient(
+            transport=extended_ops_transport_name, client_options=file_opts
+        )
+    client_key = ForwardingRulesClient(
+        transport=extended_ops_transport_name, client_options=key_opts
+    )
+
+    assert (
+        client_file.transport._region_operations_client._client_options.credentials_file
+        is None
+    )
+    assert file_opts.credentials_file == EXTENDED_OPS_CREDENTIALS_FILE
+    assert (
+        client_key.transport._region_operations_client._client_options.api_key is None
+    )
+    assert key_opts["api_key"] == EXTENDED_OPS_API_KEY
+
+
+@pytest.mark.parametrize(
+    "host,client_options_arg,expected_endpoint",
+    [
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            None,
+            id="custom_host_tpc_dict",
+        ),
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            client_options.ClientOptions(),
+            None,
+            id="custom_host_empty_client_options",
+        ),
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            client_options.ClientOptions(api_endpoint=EXTENDED_OPS_EXPLICIT_ENDPOINT),
+            EXTENDED_OPS_EXPLICIT_ENDPOINT,
+            id="explicit_api_endpoint_overrides_host",
+        ),
+        pytest.param(
+            "https://compute.googleapis.com:443",
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            "compute.apis-tpclp.goog",
+            id="default_https_host_uses_tpc_endpoint",
+        ),
+    ],
+)
+def test_forwarding_rules_extended_operations_region_operations_direct_transport_options(
+    clean_universe_env,
+    extended_ops_transport_class,
+    host,
+    client_options_arg,
+    expected_endpoint,
+):
+    transport = extended_ops_transport_class(
+        host=host,
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=client_options_arg,
+    )
+
+    assert transport._region_operations_client.api_endpoint == (
+        expected_endpoint or transport.host
+    )
+
+
+def test_forwarding_rules_extended_operations_region_operations_direct_transport_blank_env_raises(
+    clean_universe_env, extended_ops_transport_class
+):
+    clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
+    t_blank_env = extended_ops_transport_class(
+        credentials=ga_credentials.AnonymousCredentials()
+    )
+    with pytest.raises(EmptyUniverseError):
+        _ = t_blank_env._region_operations_client
+
+
+def test_forwarding_rules_extended_operations_region_operations_prebuilt_and_callable_transport(
+    clean_universe_env, mock_default_credentials, extended_ops_transport_class
+):
+    creds = ga_credentials.AnonymousCredentials()
+    prebuilt = extended_ops_transport_class(
+        host=EXTENDED_OPS_TRANSPORT_HOST, credentials=creds
+    )
+    stale_op = prebuilt._region_operations_client
+
+    client_tpc = ForwardingRulesClient(
+        transport=prebuilt,
+        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+    )
+    assert client_tpc.transport._region_operations_client is not stale_op
+    assert client_tpc.transport._region_operations_client.api_endpoint == prebuilt.host
+
+    client_gdu = ForwardingRulesClient(
+        transport=prebuilt,
+        client_options={"api_endpoint": EXTENDED_OPS_EXPLICIT_ENDPOINT},
+    )
+    assert (
+        client_gdu.transport._region_operations_client.api_endpoint
+        == EXTENDED_OPS_EXPLICIT_ENDPOINT
+    )
+
+    configured = extended_ops_transport_class(
+        credentials=creds,
+        client_options={"universe_domain": EXTENDED_OPS_DEFAULT_UNIVERSE},
+    )
+    with clean_universe_env.context() as mp:
+        mp.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", EXTENDED_OPS_CUSTOM_UNIVERSE)
+        assert (
+            ForwardingRulesClient(
+                transport=configured
+            ).transport._region_operations_client.universe_domain
+            == EXTENDED_OPS_DEFAULT_UNIVERSE
+        )
+
+    autospec_t = mock.create_autospec(
+        extended_ops_transport_class, instance=True, spec_set=True
+    )
+    autospec_t.host = EXTENDED_OPS_TRANSPORT_HOST
+    ForwardingRulesClient(
+        transport=autospec_t,
+        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+    )
+    autospec_t._configure_extended_operations_client_options.assert_called_once()
+
+    real_t = extended_ops_transport_class(credentials=creds)
+    callable_client = ForwardingRulesClient(
+        transport=lambda **kwargs: real_t,
+        client_options={
+            "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "api_key": EXTENDED_OPS_API_KEY,
+        },
+    )
+    assert (
+        callable_client.transport._region_operations_client._client_options.api_key
+        is None
+    )
+
+
+def test_forwarding_rules_extended_operations_region_operations_custom_transport_and_helper_boundaries(
+    clean_universe_env,
+):
+    class CustomTransport(transports.ForwardingRulesTransport):
+        _configure_extended_operations_client_options = None
+
+        def __init__(self):
+            self._host = EXTENDED_OPS_TRANSPORT_HOST
+
+        @property
+        def kind(self) -> str:
+            return "custom"
+
+    custom_t = CustomTransport()
+    assert (
+        ForwardingRulesClient(
+            transport=custom_t,
+            client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+        ).transport
+        is custom_t
+    )
+    assert (
+        _inherit_universe_in_client_options(EXTENDED_OPS_DEFAULT_UNIVERSE, None) is None
+    )
+    unchanged = client_options.ClientOptions(quota_project_id="qp-1")
+    copied = _inherit_universe_in_client_options(
+        EXTENDED_OPS_DEFAULT_UNIVERSE, unchanged
+    )
+    assert copied is not unchanged
+    assert vars(copied) == vars(unchanged)
+    assert (
+        _inherit_universe_in_client_options(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            None,
+            parent_api_endpoint=EXTENDED_OPS_TRANSPORT_HOST,
+        ).api_endpoint
+        == EXTENDED_OPS_TRANSPORT_HOST
+    )
+    with pytest.raises(TypeError, match="ClientOptions instance, Mapping, or None"):
+        _inherit_universe_in_client_options(
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            "invalid",  # type: ignore[arg-type]
+        )

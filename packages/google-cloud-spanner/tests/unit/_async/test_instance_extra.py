@@ -13,8 +13,10 @@
 # limitations under the License.
 
 import unittest
+import warnings
 from unittest import mock
 
+from google.cloud.spanner_v1._async.database import Database
 from google.cloud.spanner_v1._async.instance import Instance
 
 
@@ -66,15 +68,116 @@ class TestInstanceExtra(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.client.database_admin_api.list_backups.called)
 
     async def test_database(self):
-        # coverage for lines 436-512
         db = await self.instance.database("db-id")
+        self.assertIsInstance(db, Database)
         self.assertEqual(db.database_id, "db-id")
 
-        # test with interceptors
-        from google.cloud.spanner_v1._async.testing.database_test import TestDatabase
+    async def test_database_enable_interceptors_in_tests_deprecated(self):
+        proto_descriptors = b"descriptors"
+        with warnings.catch_warnings(record=True) as recorded_warnings:
+            warnings.simplefilter("always")
+            omitted_database = await self.instance.database("db-id-default")
+            default_database = await self.instance.database(
+                "db-id",
+                enable_interceptors_in_tests=False,
+            )
+        self.assertEqual(
+            [
+                warning
+                for warning in recorded_warnings
+                if issubclass(warning.category, DeprecationWarning)
+            ],
+            [],
+        )
+        self.assertIs(type(omitted_database), Database)
+        self.assertIs(type(default_database), Database)
+        self.assertFalse(hasattr(default_database, "_interceptors"))
 
-        db2 = await self.instance.database("db-id-2", enable_interceptors_in_tests=True)
-        self.assertIsInstance(db2, TestDatabase)
+        pool = mock.MagicMock()
+        pool.database_role = None
+        pool.bind.return_value = None
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "enable_interceptors_in_tests is deprecated and is now a no-op.",
+        ) as warning_context:
+            database = await self.instance.database(
+                "db-id-2",
+                (),
+                pool,
+                None,
+                None,
+                None,
+                None,
+                False,
+                True,
+                proto_descriptors,
+            )
+
+        self.assertEqual(warning_context.filename, __file__)
+
+        self.assertIs(type(database), Database)
+        self.assertFalse(hasattr(database, "_interceptors"))
+        self.assertFalse(hasattr(database, "reset"))
+        self.assertEqual(database.database_id, "db-id-2")
+        self.assertEqual(database._proto_descriptors, proto_descriptors)
+        pool.bind.assert_called_once_with(database)
+
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "enable_interceptors_in_tests is deprecated and is now a no-op.",
+        ) as keyword_warning_context:
+            keyword_database = await self.instance.database(
+                "db-id-3",
+                enable_interceptors_in_tests=True,
+                proto_descriptors=proto_descriptors,
+            )
+
+        self.assertEqual(keyword_warning_context.filename, __file__)
+        self.assertIs(type(keyword_database), Database)
+        self.assertFalse(hasattr(keyword_database, "_interceptors"))
+        self.assertEqual(keyword_database._proto_descriptors, proto_descriptors)
+
+    async def test_database_pool_database_role(self):
+        pool = mock.MagicMock()
+        pool.database_role = "pool-role"
+        pool.bind.return_value = None
+
+        database = await self.instance.database("db-id", pool=pool)
+        self.assertIs(database._pool, pool)
+        self.assertEqual(pool.database_role, "pool-role")
+        pool.bind.assert_called_once_with(database)
+
+    async def test_database_pool_inherits_database_role(self):
+        pool = mock.MagicMock()
+        pool.database_role = None
+
+        def _mock_bind(db):
+            pool.database_role = pool.database_role or db.database_role
+
+        pool.bind.side_effect = _mock_bind
+
+        database = await self.instance.database(
+            "db-id", pool=pool, database_role="db-role"
+        )
+        self.assertEqual(database.database_role, "db-role")
+        self.assertEqual(pool.database_role, "db-role")
+        pool.bind.assert_called_once_with(database)
+
+    async def test_database_pool_database_role_precedence(self):
+        pool = mock.MagicMock()
+        pool.database_role = "pool-role"
+
+        def _mock_bind(db):
+            pool.database_role = pool.database_role or db.database_role
+
+        pool.bind.side_effect = _mock_bind
+
+        database = await self.instance.database(
+            "db-id", pool=pool, database_role="db-role"
+        )
+        self.assertEqual(database.database_role, "db-role")
+        self.assertEqual(pool.database_role, "pool-role")
+        pool.bind.assert_called_once_with(database)
 
     def test_backup(self):
         # coverage for lines 551-608
@@ -145,9 +248,113 @@ class TestInstanceExtra(unittest.IsolatedAsyncioTestCase):
 
     def test_copy(self):
         # coverage for lines 272-289
-        self.client.copy.return_value = self.client
+        copied_client = mock.MagicMock()
+        self.client.copy.return_value = copied_client
         inst_copy = self.instance.copy()
         self.assertEqual(inst_copy.instance_id, self.instance.instance_id)
+        self.client.copy.assert_called_once_with()
+        self.assertIs(inst_copy._client, copied_client)
+
+    async def test_copy_preserves_emulator_host_and_labels(self):
+        import grpc
+        from google.auth.credentials import AnonymousCredentials
+
+        from google.cloud.spanner_v1._async.client import Client
+        from tests._builders import hermetic_endpoint_env
+
+        emulator_cases = [
+            (
+                "emulator_env_with_labels",
+                {"SPANNER_EMULATOR_HOST": "localhost:9010"},
+                None,
+                None,
+                {"env": "test"},
+            ),
+            (
+                "anonymous_credentials_api_endpoint",
+                {},
+                AnonymousCredentials(),
+                {"api_endpoint": "localhost:9010"},
+                {"env": "anon"},
+            ),
+        ]
+
+        for case_name, row_env, creds, client_options, labels in emulator_cases:
+            with self.subTest(case=case_name):
+                transports = []
+                with hermetic_endpoint_env(row_env):
+                    try:
+                        client = Client(
+                            project="project-id",
+                            credentials=creds,
+                            client_options=client_options,
+                        )
+                        instance = client.instance("instance-id", labels=labels)
+                        copied_instance = instance.copy()
+                        self.assertEqual(
+                            copied_instance.emulator_host, "localhost:9010"
+                        )
+                        self.assertEqual(copied_instance.labels, labels)
+                        self.assertIsNot(copied_instance.labels, instance.labels)
+
+                        created = []
+                        real_aio_insecure_channel = grpc.aio.insecure_channel
+
+                        def _record_channel(target, *args, **kwargs):
+                            channel = real_aio_insecure_channel(target, *args, **kwargs)
+                            created.append((target, channel))
+                            return channel
+
+                        database = await copied_instance.database("db-id")
+                        with mock.patch.object(
+                            grpc.aio, "insecure_channel", side_effect=_record_channel
+                        ):
+                            api = database.spanner_api
+                        transports.append(api.transport)
+                        self.assertEqual(
+                            [target for target, _ in created], ["localhost:9010"]
+                        )
+                        self.assertIs(api.transport.grpc_channel, created[0][1])
+                    finally:
+                        for transport in transports:
+                            await transport.close()
+
+    def test_copy_copies_labels_without_aliasing(self):
+        cases = [
+            ("dict_labels", {"env": "test"}, {"env": "test"}),
+            ("empty_labels", {}, {}),
+            ("none_labels", None, {}),
+        ]
+
+        self.client.copy.return_value = self.client
+        for case_name, initial_labels, expected_labels in cases:
+            with self.subTest(case=case_name):
+                instance = Instance("instance-id", self.client)
+                instance.labels = initial_labels
+                copied_instance = instance.copy()
+                self.assertIsInstance(copied_instance.labels, dict)
+                self.assertEqual(copied_instance.labels, expected_labels)
+                self.assertIsNot(copied_instance.labels, initial_labels)
+
+    def test_copy_copies_reloaded_proto_labels_without_aliasing(self):
+        from google.cloud.spanner_admin_instance_v1 import Instance as InstancePB
+
+        self.client.copy.return_value = self.client
+        instance = Instance.from_pb(
+            InstancePB(
+                name="projects/project-id/instances/instance-id",
+                display_name="display-name",
+                labels={"env": "prod"},
+            ),
+            self.client,
+        )
+
+        copied_instance = instance.copy()
+
+        self.assertEqual(copied_instance.labels, {"env": "prod"})
+        self.assertIsInstance(copied_instance.labels, dict)
+        copied_instance.labels["env"] = "dev"
+        self.assertEqual(instance.labels["env"], "prod")
 
     async def test_init_validation(self):
         # coverage for lines 133-137

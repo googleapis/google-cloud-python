@@ -28,13 +28,13 @@ LINT_PATHS = ["google", "samples", "tests", "noxfile.py", "setup.py"]
 DEFAULT_PYTHON_VERSION = "3.14"
 
 ALL_PYTHON = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
 ]
+LOWEST_PYTHON = ALL_PYTHON[0]
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
@@ -50,14 +50,15 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.10", "3.14"]
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.11", "3.15"]
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     "pytest",
+    "pytest-xdist",
     "google-cloud-testutils",
 ]
 SYSTEM_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
-    "pytest-asyncio==0.21.2",
+    "pytest-asyncio>=0.26.0",
     "pytest-order==1.3.0",
     RUFF_VERSION,
     "pyyaml==6.0.2",
@@ -81,7 +82,6 @@ MYPY_CONFIG_FILE = next(
 
 # 'docfx' is excluded since it only needs to run in 'docs-presubmit'
 nox.options.sessions = [
-    "unit-3.10",
     "unit-3.11",
     "unit-3.12",
     "unit-3.13",
@@ -328,20 +328,34 @@ def system_emulated(session):
         os.killpg(os.getpgid(p.pid), signal.SIGKILL)
 
 
-# Run the system/emulator tests
+# Run the system/emulator/samples tests
 @nox.session(py="3.12")
 @nox.parametrize(
     "test_type",
-    ["system_default", "system_emulated"],
+    ["system_default", "system_emulated", "samples"],
 )
 def system(session, test_type):
-    """Run the system/emulator tests."""
-    # system and emulator tests
+    """Run the system/emulator/samples tests."""
+    # system, emulator, and sample tests
     test_map = {
         "system_default": system_default,
         "system_emulated": system_emulated,
+        "samples": samples,
     }
     test_map[test_type](session)
+
+
+def _has_xdist_arg(posargs):
+    return any(
+        arg == "-n"
+        or (
+            arg.startswith("-n")
+            and (arg[2:].isdigit() or arg[2:] in ("auto", "logical"))
+        )
+        or arg == "--numprocesses"
+        or arg.startswith("--numprocesses=")
+        for arg in posargs
+    )
 
 
 def system_default(session):
@@ -377,13 +391,59 @@ def system_default(session):
             *session.posargs,
         )
     if system_test_folder_exists:
+        in_emulator = bool(
+            session.env.get("BIGTABLE_EMULATOR_HOST")
+            or os.environ.get("BIGTABLE_EMULATOR_HOST")
+        )
+        has_xdist_arg = _has_xdist_arg(session.posargs)
+        xdist_args = (
+            [] if (in_emulator or has_xdist_arg) else ["-n", "8", "--dist=loadfile"]
+        )
         session.run(
             "py.test",
             "--quiet",
+            *xdist_args,
             f"--junitxml=system_{session.python}_sponge_log.xml",
             system_test_folder_path,
             *session.posargs,
         )
+
+
+@nox.session(python=DEFAULT_PYTHON_VERSION)
+def samples(session):
+    """Run the sample test suite."""
+    req_files = [
+        str(p.relative_to(CURRENT_DIRECTORY))
+        for p in sorted(CURRENT_DIRECTORY.glob("samples/**/requirements.txt"))
+        if "beam" not in p.parts
+    ]
+    req_args = [arg for req_file in req_files for arg in ("-r", req_file)]
+    session.install(
+        "google-cloud-testutils",
+        "mock",
+        "pytest",
+        "pytest-asyncio",
+        "pytest-xdist",
+        *req_args,
+    )
+    # Install the library from this checkout last so the samples exercise the
+    # code at HEAD rather than a released version. The samples' requirements.txt
+    # files intentionally leave google-cloud-bigtable unpinned for this reason.
+    session.install("-e", ".")
+
+    has_target = any(not arg.startswith("-") for arg in session.posargs)
+    target_paths = [] if has_target else [os.path.join("samples")]
+    has_xdist_arg = _has_xdist_arg(session.posargs)
+    xdist_args = [] if has_xdist_arg else ["-n", "8", "--dist=loadfile"]
+    session.run(
+        "py.test",
+        "--quiet",
+        *xdist_args,
+        f"--junitxml=samples_{session.python}_sponge_log.xml",
+        "--ignore=samples/legacy_client/beam",
+        *target_paths,
+        *session.posargs,
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -399,22 +459,20 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -434,16 +492,14 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
@@ -478,9 +534,6 @@ def docfx(session):
         os.path.join("docs", ""),
         os.path.join("docs", "_build", "html", ""),
     )
-    # Customization: Add extra sections to the table of contents for the Classic vs Async clients
-    session.install("pyyaml")
-    session.run("python", "docs/scripts/patch_devsite_toc.py")
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -584,14 +637,18 @@ def core_deps_from_source(session, protobuf_implementation):
     session.install("-e", ".")
 
     # Install dependencies for the unit test environment
-    unit_deps_all = UNIT_TEST_STANDARD_DEPENDENCIES + UNIT_TEST_EXTERNAL_DEPENDENCIES
+    unit_deps_all = (
+        UNIT_TEST_STANDARD_DEPENDENCIES
+        + UNIT_TEST_DEPENDENCIES
+        + UNIT_TEST_EXTERNAL_DEPENDENCIES
+    )
     session.install(*unit_deps_all)
 
     # Because we test minimum dependency versions on the minimum Python
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()

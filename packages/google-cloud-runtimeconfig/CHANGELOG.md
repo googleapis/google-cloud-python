@@ -4,6 +4,27 @@
 
 [1]: https://pypi.org/project/google-cloud-runtimeconfig/#history
 
+## [0.37.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.3...google-cloud-runtimeconfig-v0.37.4) (2026-12-15)
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [0.37.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.2...google-cloud-runtimeconfig-v0.37.3) (2026-12-10)
+
+
+### Features
+
+* **runtimeconfig:** support custom universe domains in Client and Connection ([#19233](https://github.com/googleapis/google-cloud-python/issues/19233)) ([5a9db31](https://github.com/googleapis/google-cloud-python/commit/5a9db319d4287be067d1c8e04f6b38a9dbd2ea5e))
+
+## [0.37.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.1...google-cloud-runtimeconfig-v0.37.2) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
 ## [0.37.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.0...google-cloud-runtimeconfig-v0.37.1) (2026-08-21)
 
 

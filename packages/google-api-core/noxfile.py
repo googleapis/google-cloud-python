@@ -14,7 +14,7 @@
 
 # Helpful notes for local usage:
 #   unset PYENV_VERSION
-#   pyenv local 3.14.1 3.13.10 3.12.11 3.11.4 3.10.12
+#   pyenv local 3.14.1 3.13.10 3.12.11 3.11.4
 #   PIP_INDEX_URL=https://pypi.org/simple nox
 
 from __future__ import absolute_import
@@ -29,11 +29,12 @@ import unittest
 import nox
 
 RUFF_VERSION = "ruff==0.14.14"
+PYTEST_VERSION = "pytest"
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
-ALL_PYTHON = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+ALL_PYTHON = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
@@ -220,7 +221,7 @@ def default(
         unittest.skip("The pre-release session cannot be run without grpc")
 
     session.install(
-        "pytest",
+        PYTEST_VERSION,
         "pytest-cov",
         "pytest-mock",
         "pytest-xdist",
@@ -391,7 +392,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -406,7 +407,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -426,7 +427,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

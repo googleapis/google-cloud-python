@@ -73,6 +73,7 @@ from google.cloud.datastream_v1.services.datastream import (
     pagers,
     transports,
 )
+from google.cloud.datastream_v1.services.datastream.client import _observability
 from google.cloud.datastream_v1.types import datastream, datastream_resources
 
 CRED_INFO_JSON = {
@@ -987,6 +988,210 @@ def test_datastream_client_client_options_from_dict():
             always_use_jwt_access=True,
             api_audience=None,
         )
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_datastream_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.DatastreamGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = DatastreamClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_datastream_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.DatastreamGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.DatastreamGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_datastream_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.DatastreamGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DatastreamGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_datastream_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.DatastreamGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_datastream_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.DatastreamGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.DatastreamGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_datastream_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.DatastreamGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DatastreamGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_datastream_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.DatastreamGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.DatastreamGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
 
 
 @pytest.mark.parametrize(
@@ -17708,6 +17913,14 @@ def test_create_connection_profile_rest_call_success(request_type):
             "username": "username_value",
             "password": "password_value",
             "database": "database_value",
+            "ssl_config": {
+                "encryption_not_enforced": {},
+                "basic_encryption": {},
+                "encryption_and_server_validation": {
+                    "ca_certificate": "ca_certificate_value",
+                    "server_certificate_hostname": "server_certificate_hostname_value",
+                },
+            },
             "secret_manager_stored_password": "secret_manager_stored_password_value",
         },
         "salesforce_profile": {
@@ -17742,6 +17955,36 @@ def test_create_connection_profile_rest_call_success(request_type):
             },
             "srv_connection_format": {},
             "standard_connection_format": {"direct_connection": True},
+            "additional_options": {},
+        },
+        "spanner_profile": {"database": "database_value", "host": "host_value"},
+        "dataverse_profile": {
+            "tenant_id": "tenant_id_value",
+            "environment_url": "environment_url_value",
+            "oauth_client_credentials": {
+                "client_id": "client_id_value",
+                "client_secret": {
+                    "raw_value": "raw_value_value",
+                    "secret_version": "secret_version_value",
+                },
+            },
+        },
+        "salesforce_marketing_cloud_profile": {
+            "subdomain": "subdomain_value",
+            "oauth_client_credentials": {},
+        },
+        "service_now_profile": {
+            "instance": "instance_value",
+            "user_password_credentials": {"username": "username_value", "password": {}},
+            "oauth_client_credentials": {},
+        },
+        "workday_profile": {
+            "host": "host_value",
+            "tenant": "tenant_value",
+            "oauth_refresh_token_credentials": {
+                "oauth_client_credentials": {},
+                "refresh_token": {},
+            },
         },
         "static_service_ip_connectivity": {},
         "forward_ssh_connectivity": {
@@ -18031,6 +18274,14 @@ def test_update_connection_profile_rest_call_success(request_type):
             "username": "username_value",
             "password": "password_value",
             "database": "database_value",
+            "ssl_config": {
+                "encryption_not_enforced": {},
+                "basic_encryption": {},
+                "encryption_and_server_validation": {
+                    "ca_certificate": "ca_certificate_value",
+                    "server_certificate_hostname": "server_certificate_hostname_value",
+                },
+            },
             "secret_manager_stored_password": "secret_manager_stored_password_value",
         },
         "salesforce_profile": {
@@ -18065,6 +18316,36 @@ def test_update_connection_profile_rest_call_success(request_type):
             },
             "srv_connection_format": {},
             "standard_connection_format": {"direct_connection": True},
+            "additional_options": {},
+        },
+        "spanner_profile": {"database": "database_value", "host": "host_value"},
+        "dataverse_profile": {
+            "tenant_id": "tenant_id_value",
+            "environment_url": "environment_url_value",
+            "oauth_client_credentials": {
+                "client_id": "client_id_value",
+                "client_secret": {
+                    "raw_value": "raw_value_value",
+                    "secret_version": "secret_version_value",
+                },
+            },
+        },
+        "salesforce_marketing_cloud_profile": {
+            "subdomain": "subdomain_value",
+            "oauth_client_credentials": {},
+        },
+        "service_now_profile": {
+            "instance": "instance_value",
+            "user_password_credentials": {"username": "username_value", "password": {}},
+            "oauth_client_credentials": {},
+        },
+        "workday_profile": {
+            "host": "host_value",
+            "tenant": "tenant_value",
+            "oauth_refresh_token_credentials": {
+                "oauth_client_credentials": {},
+                "refresh_token": {},
+            },
         },
         "static_service_ip_connectivity": {},
         "forward_ssh_connectivity": {
@@ -18942,7 +19223,12 @@ def test_create_stream_rest_call_success(request_type):
                 "max_concurrent_cdc_tasks": 2550,
                 "max_concurrent_backfill_tasks": 3076,
                 "transaction_logs": {},
-                "change_tables": {},
+                "change_tables": {
+                    "ddl_config": {
+                        "auto_create_new_capture_instance_on_ddl": True,
+                        "auto_delete_old_capture_instance": True,
+                    }
+                },
             },
             "salesforce_source_config": {
                 "include_objects": {
@@ -18978,6 +19264,70 @@ def test_create_stream_rest_call_success(request_type):
                 },
                 "exclude_objects": {},
                 "max_concurrent_backfill_tasks": 3076,
+                "json_mode": 1,
+            },
+            "spanner_source_config": {
+                "change_stream_name": "change_stream_name_value",
+                "spanner_rpc_priority": 1,
+                "fgac_role": "fgac_role_value",
+                "max_concurrent_cdc_tasks": 2550,
+                "max_concurrent_backfill_tasks": 3076,
+                "include_objects": {
+                    "schemas": [
+                        {
+                            "schema": "schema_value",
+                            "tables": [
+                                {
+                                    "table": "table_value",
+                                    "columns": [
+                                        {
+                                            "column": "column_value",
+                                            "data_type": "data_type_value",
+                                            "is_primary_key": True,
+                                            "ordinal_position": 1725,
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ]
+                },
+                "exclude_objects": {},
+                "backfill_data_boost_enabled": True,
+            },
+            "dataverse_source_config": {
+                "include_objects": {
+                    "objects": [
+                        {
+                            "object_name": "object_name_value",
+                            "properties": [
+                                {
+                                    "property_name": "property_name_value",
+                                    "properties": {},
+                                    "primary_key": True,
+                                }
+                            ],
+                        }
+                    ]
+                },
+                "exclude_objects": {},
+                "polling_interval": {},
+            },
+            "salesforce_marketing_cloud_source_config": {
+                "include_objects": {},
+                "exclude_objects": {},
+                "polling_interval": {},
+                "full_refresh_polling_interval": {},
+            },
+            "service_now_source_config": {
+                "include_objects": {},
+                "exclude_objects": {},
+                "polling_interval": {},
+            },
+            "workday_source_config": {
+                "include_objects": {},
+                "exclude_objects": {},
+                "polling_interval": {},
             },
         },
         "destination_config": {
@@ -19019,6 +19369,8 @@ def test_create_stream_rest_call_success(request_type):
             "sql_server_excluded_objects": {},
             "salesforce_excluded_objects": {},
             "mongodb_excluded_objects": {},
+            "spanner_excluded_objects": {},
+            "saas_excluded_objects": {},
         },
         "backfill_none": {},
         "errors": [
@@ -19034,6 +19386,62 @@ def test_create_stream_rest_call_success(request_type):
         "last_recovery_time": {},
         "satisfies_pzs": True,
         "satisfies_pzi": True,
+        "rule_sets": [
+            {
+                "customization_rules": [
+                    {
+                        "bigquery_partitioning": {
+                            "integer_range_partition": {
+                                "column": "column_value",
+                                "start": 558,
+                                "end": 311,
+                                "interval": 869,
+                            },
+                            "time_unit_partition": {
+                                "column": "column_value",
+                                "partitioning_time_granularity": 1,
+                            },
+                            "ingestion_time_partition": {
+                                "partitioning_time_granularity": 1
+                            },
+                            "require_partition_filter": True,
+                        },
+                        "bigquery_clustering": {
+                            "columns": ["columns_value1", "columns_value2"]
+                        },
+                    }
+                ],
+                "object_filter": {
+                    "source_object_identifier": {
+                        "oracle_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                        "mysql_identifier": {
+                            "database": "database_value",
+                            "table": "table_value",
+                        },
+                        "postgresql_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                        "sql_server_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                        "salesforce_identifier": {"object_name": "object_name_value"},
+                        "mongodb_identifier": {
+                            "database": "database_value",
+                            "collection": "collection_value",
+                        },
+                        "spanner_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                    }
+                },
+            }
+        ],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -19366,7 +19774,12 @@ def test_update_stream_rest_call_success(request_type):
                 "max_concurrent_cdc_tasks": 2550,
                 "max_concurrent_backfill_tasks": 3076,
                 "transaction_logs": {},
-                "change_tables": {},
+                "change_tables": {
+                    "ddl_config": {
+                        "auto_create_new_capture_instance_on_ddl": True,
+                        "auto_delete_old_capture_instance": True,
+                    }
+                },
             },
             "salesforce_source_config": {
                 "include_objects": {
@@ -19402,6 +19815,70 @@ def test_update_stream_rest_call_success(request_type):
                 },
                 "exclude_objects": {},
                 "max_concurrent_backfill_tasks": 3076,
+                "json_mode": 1,
+            },
+            "spanner_source_config": {
+                "change_stream_name": "change_stream_name_value",
+                "spanner_rpc_priority": 1,
+                "fgac_role": "fgac_role_value",
+                "max_concurrent_cdc_tasks": 2550,
+                "max_concurrent_backfill_tasks": 3076,
+                "include_objects": {
+                    "schemas": [
+                        {
+                            "schema": "schema_value",
+                            "tables": [
+                                {
+                                    "table": "table_value",
+                                    "columns": [
+                                        {
+                                            "column": "column_value",
+                                            "data_type": "data_type_value",
+                                            "is_primary_key": True,
+                                            "ordinal_position": 1725,
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ]
+                },
+                "exclude_objects": {},
+                "backfill_data_boost_enabled": True,
+            },
+            "dataverse_source_config": {
+                "include_objects": {
+                    "objects": [
+                        {
+                            "object_name": "object_name_value",
+                            "properties": [
+                                {
+                                    "property_name": "property_name_value",
+                                    "properties": {},
+                                    "primary_key": True,
+                                }
+                            ],
+                        }
+                    ]
+                },
+                "exclude_objects": {},
+                "polling_interval": {},
+            },
+            "salesforce_marketing_cloud_source_config": {
+                "include_objects": {},
+                "exclude_objects": {},
+                "polling_interval": {},
+                "full_refresh_polling_interval": {},
+            },
+            "service_now_source_config": {
+                "include_objects": {},
+                "exclude_objects": {},
+                "polling_interval": {},
+            },
+            "workday_source_config": {
+                "include_objects": {},
+                "exclude_objects": {},
+                "polling_interval": {},
             },
         },
         "destination_config": {
@@ -19443,6 +19920,8 @@ def test_update_stream_rest_call_success(request_type):
             "sql_server_excluded_objects": {},
             "salesforce_excluded_objects": {},
             "mongodb_excluded_objects": {},
+            "spanner_excluded_objects": {},
+            "saas_excluded_objects": {},
         },
         "backfill_none": {},
         "errors": [
@@ -19458,6 +19937,62 @@ def test_update_stream_rest_call_success(request_type):
         "last_recovery_time": {},
         "satisfies_pzs": True,
         "satisfies_pzi": True,
+        "rule_sets": [
+            {
+                "customization_rules": [
+                    {
+                        "bigquery_partitioning": {
+                            "integer_range_partition": {
+                                "column": "column_value",
+                                "start": 558,
+                                "end": 311,
+                                "interval": 869,
+                            },
+                            "time_unit_partition": {
+                                "column": "column_value",
+                                "partitioning_time_granularity": 1,
+                            },
+                            "ingestion_time_partition": {
+                                "partitioning_time_granularity": 1
+                            },
+                            "require_partition_filter": True,
+                        },
+                        "bigquery_clustering": {
+                            "columns": ["columns_value1", "columns_value2"]
+                        },
+                    }
+                ],
+                "object_filter": {
+                    "source_object_identifier": {
+                        "oracle_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                        "mysql_identifier": {
+                            "database": "database_value",
+                            "table": "table_value",
+                        },
+                        "postgresql_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                        "sql_server_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                        "salesforce_identifier": {"object_name": "object_name_value"},
+                        "mongodb_identifier": {
+                            "database": "database_value",
+                            "collection": "collection_value",
+                        },
+                        "spanner_identifier": {
+                            "schema": "schema_value",
+                            "table": "table_value",
+                        },
+                    }
+                },
+            }
+        ],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -21949,6 +22484,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = DatastreamClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -22008,6 +22571,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = DatastreamClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_cancel_operation_rest_bad_request(
@@ -22073,6 +22664,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = DatastreamClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -22134,6 +22753,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = DatastreamClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -22199,6 +22846,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = DatastreamClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -22260,6 +22935,34 @@ def test_list_operations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.ListOperationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = DatastreamClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
 
 
 def test_initialize_client_w_rest():
@@ -22935,6 +23638,36 @@ def test_datastream_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_datastream_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.DatastreamTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_datastream_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -23233,6 +23966,8 @@ def test_datastream_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_datastream_grpc_asyncio_transport_channel():
@@ -23246,6 +23981,8 @@ def test_datastream_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -23403,10 +24140,36 @@ def test_parse_connection_profile_path():
     assert expected == actual
 
 
-def test_network_attachment_path():
+def test_database_path():
     project = "cuttlefish"
-    region = "mussel"
-    network_attachment = "winkle"
+    instance = "mussel"
+    database = "winkle"
+    expected = "projects/{project}/instances/{instance}/databases/{database}".format(
+        project=project,
+        instance=instance,
+        database=database,
+    )
+    actual = DatastreamClient.database_path(project, instance, database)
+    assert expected == actual
+
+
+def test_parse_database_path():
+    expected = {
+        "project": "nautilus",
+        "instance": "scallop",
+        "database": "abalone",
+    }
+    path = DatastreamClient.database_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = DatastreamClient.parse_database_path(path)
+    assert expected == actual
+
+
+def test_network_attachment_path():
+    project = "squid"
+    region = "clam"
+    network_attachment = "whelk"
     expected = "projects/{project}/regions/{region}/networkAttachments/{network_attachment}".format(
         project=project,
         region=region,
@@ -23420,9 +24183,9 @@ def test_network_attachment_path():
 
 def test_parse_network_attachment_path():
     expected = {
-        "project": "nautilus",
-        "region": "scallop",
-        "network_attachment": "abalone",
+        "project": "octopus",
+        "region": "oyster",
+        "network_attachment": "nudibranch",
     }
     path = DatastreamClient.network_attachment_path(**expected)
 
@@ -23432,8 +24195,8 @@ def test_parse_network_attachment_path():
 
 
 def test_networks_path():
-    project = "squid"
-    network = "clam"
+    project = "cuttlefish"
+    network = "mussel"
     expected = "projects/{project}/global/networks/{network}".format(
         project=project,
         network=network,
@@ -23444,8 +24207,8 @@ def test_networks_path():
 
 def test_parse_networks_path():
     expected = {
-        "project": "whelk",
-        "network": "octopus",
+        "project": "winkle",
+        "network": "nautilus",
     }
     path = DatastreamClient.networks_path(**expected)
 
@@ -23455,9 +24218,9 @@ def test_parse_networks_path():
 
 
 def test_private_connection_path():
-    project = "oyster"
-    location = "nudibranch"
-    private_connection = "cuttlefish"
+    project = "scallop"
+    location = "abalone"
+    private_connection = "squid"
     expected = "projects/{project}/locations/{location}/privateConnections/{private_connection}".format(
         project=project,
         location=location,
@@ -23471,9 +24234,9 @@ def test_private_connection_path():
 
 def test_parse_private_connection_path():
     expected = {
-        "project": "mussel",
-        "location": "winkle",
-        "private_connection": "nautilus",
+        "project": "clam",
+        "location": "whelk",
+        "private_connection": "octopus",
     }
     path = DatastreamClient.private_connection_path(**expected)
 
@@ -23483,10 +24246,10 @@ def test_parse_private_connection_path():
 
 
 def test_route_path():
-    project = "scallop"
-    location = "abalone"
-    private_connection = "squid"
-    route = "clam"
+    project = "oyster"
+    location = "nudibranch"
+    private_connection = "cuttlefish"
+    route = "mussel"
     expected = "projects/{project}/locations/{location}/privateConnections/{private_connection}/routes/{route}".format(
         project=project,
         location=location,
@@ -23499,10 +24262,10 @@ def test_route_path():
 
 def test_parse_route_path():
     expected = {
-        "project": "whelk",
-        "location": "octopus",
-        "private_connection": "oyster",
-        "route": "nudibranch",
+        "project": "winkle",
+        "location": "nautilus",
+        "private_connection": "scallop",
+        "route": "abalone",
     }
     path = DatastreamClient.route_path(**expected)
 
@@ -23512,9 +24275,9 @@ def test_parse_route_path():
 
 
 def test_stream_path():
-    project = "cuttlefish"
-    location = "mussel"
-    stream = "winkle"
+    project = "squid"
+    location = "clam"
+    stream = "whelk"
     expected = "projects/{project}/locations/{location}/streams/{stream}".format(
         project=project,
         location=location,
@@ -23526,9 +24289,9 @@ def test_stream_path():
 
 def test_parse_stream_path():
     expected = {
-        "project": "nautilus",
-        "location": "scallop",
-        "stream": "abalone",
+        "project": "octopus",
+        "location": "oyster",
+        "stream": "nudibranch",
     }
     path = DatastreamClient.stream_path(**expected)
 
@@ -23538,10 +24301,10 @@ def test_parse_stream_path():
 
 
 def test_stream_object_path():
-    project = "squid"
-    location = "clam"
-    stream = "whelk"
-    object = "octopus"
+    project = "cuttlefish"
+    location = "mussel"
+    stream = "winkle"
+    object = "nautilus"
     expected = "projects/{project}/locations/{location}/streams/{stream}/objects/{object}".format(
         project=project,
         location=location,
@@ -23554,10 +24317,10 @@ def test_stream_object_path():
 
 def test_parse_stream_object_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
-        "stream": "cuttlefish",
-        "object": "mussel",
+        "project": "scallop",
+        "location": "abalone",
+        "stream": "squid",
+        "object": "clam",
     }
     path = DatastreamClient.stream_object_path(**expected)
 
@@ -23567,7 +24330,7 @@ def test_parse_stream_object_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "winkle"
+    billing_account = "whelk"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -23577,7 +24340,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nautilus",
+        "billing_account": "octopus",
     }
     path = DatastreamClient.common_billing_account_path(**expected)
 
@@ -23587,7 +24350,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "scallop"
+    folder = "oyster"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -23597,7 +24360,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "abalone",
+        "folder": "nudibranch",
     }
     path = DatastreamClient.common_folder_path(**expected)
 
@@ -23607,7 +24370,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "squid"
+    organization = "cuttlefish"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -23617,7 +24380,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "clam",
+        "organization": "mussel",
     }
     path = DatastreamClient.common_organization_path(**expected)
 
@@ -23627,7 +24390,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "whelk"
+    project = "winkle"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -23637,7 +24400,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "octopus",
+        "project": "nautilus",
     }
     path = DatastreamClient.common_project_path(**expected)
 
@@ -23647,8 +24410,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "oyster"
-    location = "nudibranch"
+    project = "scallop"
+    location = "abalone"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -23659,8 +24422,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
+        "project": "squid",
+        "location": "clam",
     }
     path = DatastreamClient.common_location_path(**expected)
 
@@ -24831,3 +25594,344 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_datastream_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DatastreamGrpcTransport
+        if is_concrete
+        else transports.DatastreamTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_datastream_base_transport_client_options_none():
+    transport = transports.DatastreamTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_datastream_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.DatastreamTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_datastream_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.DatastreamTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_datastream_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.DatastreamTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_datastream_base_transport_wrap_method_older_api_core_fallbacks(monkeypatch):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.DatastreamGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DatastreamTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DatastreamTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_datastream_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DatastreamGrpcAsyncIOTransport
+        if is_concrete
+        else transports.DatastreamTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_datastream_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.DatastreamGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DatastreamTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DatastreamTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

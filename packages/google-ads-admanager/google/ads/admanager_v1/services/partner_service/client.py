@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -626,18 +627,36 @@ class PartnerServiceClient(metaclass=PartnerServiceClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., PartnerServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -701,7 +720,7 @@ class PartnerServiceClient(metaclass=PartnerServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.GetPartnerRequest, dict]):
-                The request object. Request object for [GetPartner][] method.
+                The request object. Request object for ``GetPartner`` method.
             name (str):
                 Required. The resource name of the
                 [Partner][google.ads.admanager.v1.Partner]. Format:
@@ -817,10 +836,10 @@ class PartnerServiceClient(metaclass=PartnerServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.ListPartnersRequest, dict]):
-                The request object. Request object for [ListPartners][] method.
+                The request object. Request object for ``ListPartners`` method.
             parent (str):
                 Required. The parent, which owns this collection of
-                [Partner][google.ads.admanager.v1.Partner]s. Format:
+                [Partners][google.ads.admanager.v1.Partner]. Format:
                 ``networks/{network_code}``
 
                 This corresponds to the ``parent`` field
@@ -836,9 +855,7 @@ class PartnerServiceClient(metaclass=PartnerServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.services.partner_service.pagers.ListPartnersPager:
-                Response object for
-                   [ListPartnersRequest][google.ads.admanager.v1.ListPartnersRequest]
-                   containing matching
+                Response object for ListPartnersRequest containing matching
                    [Partner][google.ads.admanager.v1.Partner] objects.
 
                 Iterating over this object will yield results and
@@ -941,7 +958,7 @@ class PartnerServiceClient(metaclass=PartnerServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.UpdatePartnerRequest, dict]):
-                The request object. Request object for [UpdatePartner][] method.
+                The request object. Request object for ``UpdatePartner`` method.
             partner (google.ads.admanager_v1.types.Partner):
                 Required. The [Partner][google.ads.admanager.v1.Partner]
                 to update.
@@ -1076,14 +1093,13 @@ class PartnerServiceClient(metaclass=PartnerServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchUpdatePartnersRequest, dict]):
-                The request object. Request object for [BatchUpdatePartners][] method.
+                The request object. Request object for ``BatchUpdatePartners`` method.
             parent (str):
                 Required. The parent resource where
-                [Partner][google.ads.admanager.v1.Partner]s will be
+                [Partners][google.ads.admanager.v1.Partner] will be
                 updated. Format: ``networks/{network_code}`` The parent
-                field in the
-                [UpdatePartnerRequest][google.ads.admanager.v1.UpdatePartnerRequest]
-                must match this field.
+                field in the ``UpdatePartnerRequest`` must match this
+                field.
 
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1106,7 +1122,7 @@ class PartnerServiceClient(metaclass=PartnerServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.types.BatchUpdatePartnersResponse:
-                Response object for [BatchUpdatePartners][] method.
+                Response object for BatchUpdatePartners method.
         """
         # Create or coerce a protobuf request object.
         # - Quick check: If we got a request object, we should *not* have

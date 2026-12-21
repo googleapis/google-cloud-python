@@ -21,7 +21,7 @@ release_status = "Development Status :: 5 - Production/Stable"
 # (django_spanner/__init__.py currently enforces SUPPORTED_DJANGO_VERSIONS = [(6, 0), (5, 2)])
 dependencies = [
     "sqlparse >= 0.3.0",
-    "google-cloud-spanner >= 3.70.0",
+    "google-cloud-spanner >= 3.72.2",
     "django >= 5.2, < 6.1",
 ]
 extras = {
@@ -66,7 +66,6 @@ setup(
         "Intended Audience :: Developers",
         "License :: OSI Approved :: BSD License",
         "Operating System :: OS Independent",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
@@ -78,5 +77,5 @@ setup(
         "Framework :: Django :: 6.0",
     ],
     extras_require=extras,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
 )

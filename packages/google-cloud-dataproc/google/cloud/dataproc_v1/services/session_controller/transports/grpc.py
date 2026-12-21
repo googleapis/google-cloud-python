@@ -17,12 +17,13 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers, operations_v1
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
@@ -33,9 +34,22 @@ from google.iam.v1 import (
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.dataproc_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.dataproc_v1._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.dataproc_v1.types import sessions
 
 from .base import DEFAULT_CLIENT_INFO, SessionControllerTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -144,6 +158,10 @@ class SessionControllerGrpcTransport(SessionControllerTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -194,6 +212,12 @@ class SessionControllerGrpcTransport(SessionControllerTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -217,6 +241,7 @@ class SessionControllerGrpcTransport(SessionControllerTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -250,6 +275,7 @@ class SessionControllerGrpcTransport(SessionControllerTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -270,6 +296,30 @@ class SessionControllerGrpcTransport(SessionControllerTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -478,6 +528,734 @@ class SessionControllerGrpcTransport(SessionControllerTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["delete_session"]
+
+    @property
+    def search_session_spark_applications(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationsRequest],
+        sessions.SearchSessionSparkApplicationsResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        applications method over gRPC.
+
+        Obtain high level information and list of Spark
+        Applications corresponding to a session
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationsRequest],
+                    ~.SearchSessionSparkApplicationsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_applications" not in self._stubs:
+            self._stubs["search_session_spark_applications"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplications",
+                    request_serializer=sessions.SearchSessionSparkApplicationsRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationsResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_applications"]
+
+    @property
+    def access_session_spark_application(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationRequest],
+        sessions.AccessSessionSparkApplicationResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application method over gRPC.
+
+        Obtain high level information corresponding to a
+        single Spark Application.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationRequest],
+                    ~.AccessSessionSparkApplicationResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application" not in self._stubs:
+            self._stubs["access_session_spark_application"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplication",
+                    request_serializer=sessions.AccessSessionSparkApplicationRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application"]
+
+    @property
+    def search_session_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationJobsRequest],
+        sessions.SearchSessionSparkApplicationJobsResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application jobs method over gRPC.
+
+        Obtain list of spark jobs corresponding to a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationJobsRequest],
+                    ~.SearchSessionSparkApplicationJobsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_jobs" not in self._stubs:
+            self._stubs["search_session_spark_application_jobs"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationJobs",
+                    request_serializer=sessions.SearchSessionSparkApplicationJobsRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationJobsResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_jobs"]
+
+    @property
+    def access_session_spark_application_job(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationJobRequest],
+        sessions.AccessSessionSparkApplicationJobResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application job method over gRPC.
+
+        Obtain data corresponding to a spark job for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationJobRequest],
+                    ~.AccessSessionSparkApplicationJobResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application_job" not in self._stubs:
+            self._stubs["access_session_spark_application_job"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationJob",
+                    request_serializer=sessions.AccessSessionSparkApplicationJobRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationJobResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application_job"]
+
+    @property
+    def search_session_spark_application_stages(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStagesRequest],
+        sessions.SearchSessionSparkApplicationStagesResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application stages method over gRPC.
+
+        Obtain data corresponding to stages for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationStagesRequest],
+                    ~.SearchSessionSparkApplicationStagesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_stages" not in self._stubs:
+            self._stubs["search_session_spark_application_stages"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationStages",
+                    request_serializer=sessions.SearchSessionSparkApplicationStagesRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationStagesResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_stages"]
+
+    @property
+    def search_session_spark_application_stage_attempts(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStageAttemptsRequest],
+        sessions.SearchSessionSparkApplicationStageAttemptsResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application stage attempts method over gRPC.
+
+        Obtain data corresponding to a spark stage attempts
+        for a Spark Application.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationStageAttemptsRequest],
+                    ~.SearchSessionSparkApplicationStageAttemptsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_stage_attempts" not in self._stubs:
+            self._stubs["search_session_spark_application_stage_attempts"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationStageAttempts",
+                    request_serializer=sessions.SearchSessionSparkApplicationStageAttemptsRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationStageAttemptsResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_stage_attempts"]
+
+    @property
+    def access_session_spark_application_stage_attempt(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationStageAttemptRequest],
+        sessions.AccessSessionSparkApplicationStageAttemptResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application stage attempt method over gRPC.
+
+        Obtain data corresponding to a spark stage attempt
+        for a Spark Application.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationStageAttemptRequest],
+                    ~.AccessSessionSparkApplicationStageAttemptResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application_stage_attempt" not in self._stubs:
+            self._stubs["access_session_spark_application_stage_attempt"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationStageAttempt",
+                    request_serializer=sessions.AccessSessionSparkApplicationStageAttemptRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationStageAttemptResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application_stage_attempt"]
+
+    @property
+    def search_session_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStageAttemptTasksRequest],
+        sessions.SearchSessionSparkApplicationStageAttemptTasksResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application stage attempt tasks method over gRPC.
+
+        Obtain data corresponding to tasks for a spark stage
+        attempt for a Spark Application.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationStageAttemptTasksRequest],
+                    ~.SearchSessionSparkApplicationStageAttemptTasksResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_stage_attempt_tasks" not in self._stubs:
+            self._stubs["search_session_spark_application_stage_attempt_tasks"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationStageAttemptTasks",
+                    request_serializer=sessions.SearchSessionSparkApplicationStageAttemptTasksRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_stage_attempt_tasks"]
+
+    @property
+    def search_session_spark_application_executors(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationExecutorsRequest],
+        sessions.SearchSessionSparkApplicationExecutorsResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application executors method over gRPC.
+
+        Obtain data corresponding to executors for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationExecutorsRequest],
+                    ~.SearchSessionSparkApplicationExecutorsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_executors" not in self._stubs:
+            self._stubs["search_session_spark_application_executors"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationExecutors",
+                    request_serializer=sessions.SearchSessionSparkApplicationExecutorsRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationExecutorsResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_executors"]
+
+    @property
+    def search_session_spark_application_executor_stage_summary(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest],
+        sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application executor stage summary method over gRPC.
+
+        Obtain executor summary with respect to a spark stage
+        attempt.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationExecutorStageSummaryRequest],
+                    ~.SearchSessionSparkApplicationExecutorStageSummaryResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_executor_stage_summary" not in self._stubs:
+            self._stubs["search_session_spark_application_executor_stage_summary"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationExecutorStageSummary",
+                    request_serializer=sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_executor_stage_summary"]
+
+    @property
+    def search_session_spark_application_sql_queries(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationSqlQueriesRequest],
+        sessions.SearchSessionSparkApplicationSqlQueriesResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application sql queries method over gRPC.
+
+        Obtain data corresponding to SQL Queries for a Spark
+        Application.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationSqlQueriesRequest],
+                    ~.SearchSessionSparkApplicationSqlQueriesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_sql_queries" not in self._stubs:
+            self._stubs["search_session_spark_application_sql_queries"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationSqlQueries",
+                    request_serializer=sessions.SearchSessionSparkApplicationSqlQueriesRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationSqlQueriesResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_sql_queries"]
+
+    @property
+    def access_session_spark_application_sql_query(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationSqlQueryRequest],
+        sessions.AccessSessionSparkApplicationSqlQueryResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application sql query method over gRPC.
+
+        Obtain data corresponding to a particular SQL Query
+        for a Spark Application.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationSqlQueryRequest],
+                    ~.AccessSessionSparkApplicationSqlQueryResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application_sql_query" not in self._stubs:
+            self._stubs["access_session_spark_application_sql_query"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationSqlQuery",
+                    request_serializer=sessions.AccessSessionSparkApplicationSqlQueryRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationSqlQueryResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application_sql_query"]
+
+    @property
+    def access_session_spark_application_sql_spark_plan_graph(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest],
+        sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application sql spark plan graph method over gRPC.
+
+        Obtain Spark Plan Graph for a Spark Application SQL
+        execution. Limits the number of clusters returned as
+        part of the graph to 10000.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationSqlSparkPlanGraphRequest],
+                    ~.AccessSessionSparkApplicationSqlSparkPlanGraphResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application_sql_spark_plan_graph" not in self._stubs:
+            self._stubs["access_session_spark_application_sql_spark_plan_graph"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationSqlSparkPlanGraph",
+                    request_serializer=sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application_sql_spark_plan_graph"]
+
+    @property
+    def access_session_spark_application_stage_rdd_operation_graph(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest],
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application stage rdd operation graph method over gRPC.
+
+        Obtain RDD operation graph for a Spark Application
+        Stage. Limits the number of clusters returned as part of
+        the graph to 10000.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationStageRddOperationGraphRequest],
+                    ~.AccessSessionSparkApplicationStageRddOperationGraphResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if (
+            "access_session_spark_application_stage_rdd_operation_graph"
+            not in self._stubs
+        ):
+            self._stubs[
+                "access_session_spark_application_stage_rdd_operation_graph"
+            ] = self._logged_channel.unary_unary(
+                "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationStageRddOperationGraph",
+                request_serializer=sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest.serialize,
+                response_deserializer=sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse.deserialize,
+            )
+        return self._stubs["access_session_spark_application_stage_rdd_operation_graph"]
+
+    @property
+    def access_session_spark_application_environment_info(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationEnvironmentInfoRequest],
+        sessions.AccessSessionSparkApplicationEnvironmentInfoResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application environment info method over gRPC.
+
+        Obtain environment details for a Spark Application
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationEnvironmentInfoRequest],
+                    ~.AccessSessionSparkApplicationEnvironmentInfoResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application_environment_info" not in self._stubs:
+            self._stubs["access_session_spark_application_environment_info"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationEnvironmentInfo",
+                    request_serializer=sessions.AccessSessionSparkApplicationEnvironmentInfoRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationEnvironmentInfoResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application_environment_info"]
+
+    @property
+    def summarize_session_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationJobsRequest],
+        sessions.SummarizeSessionSparkApplicationJobsResponse,
+    ]:
+        r"""Return a callable for the summarize session spark
+        application jobs method over gRPC.
+
+        Obtain summary of Jobs for a Spark Application
+
+        Returns:
+            Callable[[~.SummarizeSessionSparkApplicationJobsRequest],
+                    ~.SummarizeSessionSparkApplicationJobsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_session_spark_application_jobs" not in self._stubs:
+            self._stubs["summarize_session_spark_application_jobs"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SummarizeSessionSparkApplicationJobs",
+                    request_serializer=sessions.SummarizeSessionSparkApplicationJobsRequest.serialize,
+                    response_deserializer=sessions.SummarizeSessionSparkApplicationJobsResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_session_spark_application_jobs"]
+
+    @property
+    def summarize_session_spark_application_stages(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationStagesRequest],
+        sessions.SummarizeSessionSparkApplicationStagesResponse,
+    ]:
+        r"""Return a callable for the summarize session spark
+        application stages method over gRPC.
+
+        Obtain summary of Stages for a Spark Application
+
+        Returns:
+            Callable[[~.SummarizeSessionSparkApplicationStagesRequest],
+                    ~.SummarizeSessionSparkApplicationStagesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_session_spark_application_stages" not in self._stubs:
+            self._stubs["summarize_session_spark_application_stages"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SummarizeSessionSparkApplicationStages",
+                    request_serializer=sessions.SummarizeSessionSparkApplicationStagesRequest.serialize,
+                    response_deserializer=sessions.SummarizeSessionSparkApplicationStagesResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_session_spark_application_stages"]
+
+    @property
+    def summarize_session_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest],
+        sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse,
+    ]:
+        r"""Return a callable for the summarize session spark
+        application stage attempt tasks method over gRPC.
+
+        Obtain summary of Tasks for a Spark Application Stage
+        Attempt
+
+        Returns:
+            Callable[[~.SummarizeSessionSparkApplicationStageAttemptTasksRequest],
+                    ~.SummarizeSessionSparkApplicationStageAttemptTasksResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_session_spark_application_stage_attempt_tasks" not in self._stubs:
+            self._stubs["summarize_session_spark_application_stage_attempt_tasks"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SummarizeSessionSparkApplicationStageAttemptTasks",
+                    request_serializer=sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest.serialize,
+                    response_deserializer=sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_session_spark_application_stage_attempt_tasks"]
+
+    @property
+    def summarize_session_spark_application_executors(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationExecutorsRequest],
+        sessions.SummarizeSessionSparkApplicationExecutorsResponse,
+    ]:
+        r"""Return a callable for the summarize session spark
+        application executors method over gRPC.
+
+        Obtain summary of Executor Summary for a Spark
+        Application
+
+        Returns:
+            Callable[[~.SummarizeSessionSparkApplicationExecutorsRequest],
+                    ~.SummarizeSessionSparkApplicationExecutorsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "summarize_session_spark_application_executors" not in self._stubs:
+            self._stubs["summarize_session_spark_application_executors"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SummarizeSessionSparkApplicationExecutors",
+                    request_serializer=sessions.SummarizeSessionSparkApplicationExecutorsRequest.serialize,
+                    response_deserializer=sessions.SummarizeSessionSparkApplicationExecutorsResponse.deserialize,
+                )
+            )
+        return self._stubs["summarize_session_spark_application_executors"]
+
+    @property
+    def search_session_spark_application_native_sql_queries(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest],
+        sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse,
+    ]:
+        r"""Return a callable for the search session spark
+        application native sql queries method over gRPC.
+
+        Obtain data corresponding to Native SQL Queries for a
+        Spark Application.
+
+        Returns:
+            Callable[[~.SearchSessionSparkApplicationNativeSqlQueriesRequest],
+                    ~.SearchSessionSparkApplicationNativeSqlQueriesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_session_spark_application_native_sql_queries" not in self._stubs:
+            self._stubs["search_session_spark_application_native_sql_queries"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/SearchSessionSparkApplicationNativeSqlQueries",
+                    request_serializer=sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest.serialize,
+                    response_deserializer=sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.deserialize,
+                )
+            )
+        return self._stubs["search_session_spark_application_native_sql_queries"]
+
+    @property
+    def access_session_spark_application_native_sql_query(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationNativeSqlQueryRequest],
+        sessions.AccessSessionSparkApplicationNativeSqlQueryResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application native sql query method over gRPC.
+
+        Obtain data corresponding to a particular Native SQL
+        Query for a Spark Application.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationNativeSqlQueryRequest],
+                    ~.AccessSessionSparkApplicationNativeSqlQueryResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application_native_sql_query" not in self._stubs:
+            self._stubs["access_session_spark_application_native_sql_query"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationNativeSqlQuery",
+                    request_serializer=sessions.AccessSessionSparkApplicationNativeSqlQueryRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationNativeSqlQueryResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application_native_sql_query"]
+
+    @property
+    def access_session_spark_application_native_build_info(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationNativeBuildInfoRequest],
+        sessions.AccessSessionSparkApplicationNativeBuildInfoResponse,
+    ]:
+        r"""Return a callable for the access session spark
+        application native build info method over gRPC.
+
+        Obtain data corresponding to Native Build Information
+        for a Spark Application.
+
+        Returns:
+            Callable[[~.AccessSessionSparkApplicationNativeBuildInfoRequest],
+                    ~.AccessSessionSparkApplicationNativeBuildInfoResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "access_session_spark_application_native_build_info" not in self._stubs:
+            self._stubs["access_session_spark_application_native_build_info"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataproc.v1.SessionController/AccessSessionSparkApplicationNativeBuildInfo",
+                    request_serializer=sessions.AccessSessionSparkApplicationNativeBuildInfoRequest.serialize,
+                    response_deserializer=sessions.AccessSessionSparkApplicationNativeBuildInfoResponse.deserialize,
+                )
+            )
+        return self._stubs["access_session_spark_application_native_build_info"]
 
     def close(self):
         self._logged_channel.close()

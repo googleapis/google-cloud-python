@@ -7,7 +7,7 @@ substitutions:
   _FILE_SIZE_MIB: "10240"
   _CHUNK_SIZE_KIB: "102400"
   _ROUNDS: "3"
-  _BUCKET_TYPE: "zonal"
+  _BUCKET_TYPE: "rapid"
   _ZONAL_BUCKET: "gcs-read-bench-zb-us-west4-a"
   _REGIONAL_BUCKET: "gcs-read-bench-rb-us-west4"
   _PR_NUMBER: ""
@@ -85,7 +85,7 @@ steps:
         echo "Executing benchmark test suite directly on VM via SSH..."
         set +e
         gcloud compute ssh "${_VM_NAME}" --zone="${_ZONE}" --internal-ip --ssh-key-file=/workspace/.ssh/google_compute_engine \
-          --command="tar -xzf google-cloud-storage.tar.gz && cd google-cloud-storage && ulimit -n ${_ULIMIT}; PROCESSES=${_PROCESSES} COROS=${_COROS} FILE_SIZE_MIB=${_FILE_SIZE_MIB} CHUNK_SIZE_KIB=${_CHUNK_SIZE_KIB} ROUNDS=${_ROUNDS} BUCKET_TYPE=${_BUCKET_TYPE} ZONAL_BUCKET=${_ZONAL_BUCKET} REGIONAL_BUCKET=${_REGIONAL_BUCKET} bash cloudbuild/run_benchmark_tests.sh"
+          --command="tar -xzf google-cloud-storage.tar.gz && cd google-cloud-storage && ulimit -n ${_ULIMIT}; PROCESSES=${_PROCESSES} COROS=${_COROS} FILE_SIZE_MIB=${_FILE_SIZE_MIB} CHUNK_SIZE_KIB=${_CHUNK_SIZE_KIB} ROUNDS=${_ROUNDS} BUCKET_TYPE=${_BUCKET_TYPE} RAPID_BUCKET=${_ZONAL_BUCKET} REGIONAL_BUCKET=${_REGIONAL_BUCKET} bash cloudbuild/run_benchmark_tests.sh"
         TEST_EXIT_CODE=$?
         set -e
 
@@ -100,13 +100,22 @@ steps:
       - "generate-ssh-key"
       - "package-code"
 
-  # Step 4: Display benchmark performance summary table in Cloud Build logs
+  # Step 3: Display benchmark performance summary table in Cloud Build logs
   - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
     id: "display-benchmark-results"
-    entrypoint: "python3"
+    entrypoint: "bash"
     args:
-      - "packages/google-cloud-storage/cloudbuild/display_benchmark_results.py"
-      - "/workspace/report/bench_result.json"
+      - "-c"
+      - |
+        set -euo pipefail
+        GCLOUD_PYTHON="$$(gcloud info --quiet --format='value(basic.python_location)')"
+        if [[ -z "$${GCLOUD_PYTHON}" || ! -x "$${GCLOUD_PYTHON}" ]]; then
+          echo "ERROR: Unable to locate executable gcloud bundled Python (got '$${GCLOUD_PYTHON}')." >&2
+          exit 1
+        fi
+        exec "$${GCLOUD_PYTHON}" \
+          packages/google-cloud-storage/cloudbuild/display_benchmark_results.py \
+          /workspace/report/bench_result.json
     waitFor:
       - "run-benchmark-on-vm"
 

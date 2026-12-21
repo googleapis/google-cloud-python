@@ -35,7 +35,9 @@ def _make_client(*args, **kwargs):
 def _make_credentials():
     import google.auth.credentials
 
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+    return mock.Mock(
+        spec=google.auth.credentials.Credentials, universe_domain="googleapis.com"
+    )
 
 
 def _make_default_client(*args, **kwargs):
@@ -149,6 +151,28 @@ def test_client__firestore_api_property(database):
         firestore_client.FirestoreClient,
         firestore_client,
     )
+
+
+def test_client_sends_client_info_in_api_client_header():
+    from google.api_core.gapic_v1.client_info import ClientInfo
+    from google.auth.credentials import AnonymousCredentials
+
+    from google.cloud.firestore_v1.types import firestore
+
+    client_info = ClientInfo(user_agent="my-library/1.2.3")
+    client = _make_client(
+        project=PROJECT, credentials=AnonymousCredentials(), client_info=client_info
+    )
+    transport = client._firestore_api.transport
+
+    # Mock the call within the gRPC stub, so the metadata it is given is what
+    # would go on the wire.
+    with mock.patch.object(type(transport.commit), "__call__") as call:
+        call.return_value = firestore.CommitResponse()
+        client.document("users", "alice").delete()
+
+    _, _, kwargs = call.mock_calls[0]
+    assert ("x-goog-api-client", client_info.to_user_agent()) in kwargs["metadata"]
 
 
 @pytest.mark.parametrize("database", [None, DEFAULT_DATABASE, "somedb"])

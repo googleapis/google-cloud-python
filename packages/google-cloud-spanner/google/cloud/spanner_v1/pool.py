@@ -28,6 +28,7 @@ from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_v1._helpers import (
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
+    _resource_info_from_database,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import (
     add_span_event,
@@ -84,23 +85,19 @@ class AbstractSessionPool(object):
     :param database_role: (Optional) user-assigned database_role for the session."""
 
     _database = None
+    _explicit_database_role = None
 
     def __init__(self, labels=None, database_role=None):
         if labels is None:
             labels = {}
         self._labels = labels
         self._database_role = database_role
+        self._explicit_database_role = database_role
 
     @property
     def _resource_info(self):
         """Resource information for metrics labels."""
-        if self._database is None:
-            return None
-        return {
-            "project": self._database._instance._client.project,
-            "instance": self._database._instance.instance_id,
-            "database": self._database.database_id,
-        }
+        return _resource_info_from_database(self._database)
 
     @property
     def labels(self):

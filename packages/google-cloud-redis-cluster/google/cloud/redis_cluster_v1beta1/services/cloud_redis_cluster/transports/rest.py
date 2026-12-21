@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -30,7 +31,10 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
-from google.cloud.redis_cluster_v1beta1._compat import transcode_request
+from google.cloud.redis_cluster_v1beta1._compat import (
+    trace_http_request,
+    transcode_request,
+)
 from google.cloud.redis_cluster_v1beta1.types import cloud_redis_cluster
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -74,6 +78,22 @@ class CloudRedisClusterRestInterceptor:
 
     .. code-block:: python
         class MyCustomCloudRedisClusterInterceptor(CloudRedisClusterRestInterceptor):
+            def pre_add_auth_token(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_add_auth_token(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_add_token_auth_user(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_add_token_auth_user(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_backup_cluster(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -82,11 +102,35 @@ class CloudRedisClusterRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_acl_policy(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_create_cluster(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_create_cluster(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_delete_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_acl_policy(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_delete_auth_token(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_auth_token(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -106,11 +150,43 @@ class CloudRedisClusterRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_delete_token_auth_user(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_delete_token_auth_user(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_export_backup(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_export_backup(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_acl_policy(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_acl_policy_revision(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_acl_policy_revision(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_auth_token(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_auth_token(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -154,6 +230,38 @@ class CloudRedisClusterRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_token_auth_user(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_token_auth_user(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_acl_policies(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_acl_policies(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_acl_policy_revisions(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_acl_policy_revisions(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_auth_tokens(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_auth_tokens(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_backup_collections(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -178,11 +286,27 @@ class CloudRedisClusterRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_token_auth_users(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_token_auth_users(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_reschedule_cluster_maintenance(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_reschedule_cluster_maintenance(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_acl_policy(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_acl_policy(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -199,6 +323,103 @@ class CloudRedisClusterRestInterceptor:
 
 
     """
+
+    def pre_add_auth_token(
+        self,
+        request: cloud_redis_cluster.AddAuthTokenRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.AddAuthTokenRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for add_auth_token
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_add_auth_token(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for add_auth_token
+
+        DEPRECATED. Please use the `post_add_auth_token_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_add_auth_token` interceptor runs
+        before the `post_add_auth_token_with_metadata` interceptor.
+        """
+        return response
+
+    def post_add_auth_token_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for add_auth_token
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_add_auth_token_with_metadata`
+        interceptor in new development instead of the `post_add_auth_token` interceptor.
+        When both interceptors are used, this `post_add_auth_token_with_metadata` interceptor runs after the
+        `post_add_auth_token` interceptor. The (possibly modified) response returned by
+        `post_add_auth_token` will be passed to
+        `post_add_auth_token_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_add_token_auth_user(
+        self,
+        request: cloud_redis_cluster.AddTokenAuthUserRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.AddTokenAuthUserRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for add_token_auth_user
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_add_token_auth_user(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for add_token_auth_user
+
+        DEPRECATED. Please use the `post_add_token_auth_user_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_add_token_auth_user` interceptor runs
+        before the `post_add_token_auth_user_with_metadata` interceptor.
+        """
+        return response
+
+    def post_add_token_auth_user_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for add_token_auth_user
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_add_token_auth_user_with_metadata`
+        interceptor in new development instead of the `post_add_token_auth_user` interceptor.
+        When both interceptors are used, this `post_add_token_auth_user_with_metadata` interceptor runs after the
+        `post_add_token_auth_user` interceptor. The (possibly modified) response returned by
+        `post_add_token_auth_user` will be passed to
+        `post_add_token_auth_user_with_metadata`.
+        """
+        return response, metadata
 
     def pre_backup_cluster(
         self,
@@ -249,6 +470,55 @@ class CloudRedisClusterRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_acl_policy(
+        self,
+        request: cloud_redis_cluster.CreateAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.CreateAclPolicyRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_create_acl_policy(
+        self, response: cloud_redis_cluster.AclPolicy
+    ) -> cloud_redis_cluster.AclPolicy:
+        """Post-rpc interceptor for create_acl_policy
+
+        DEPRECATED. Please use the `post_create_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_create_acl_policy` interceptor runs
+        before the `post_create_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_acl_policy_with_metadata(
+        self,
+        response: cloud_redis_cluster.AclPolicy,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[cloud_redis_cluster.AclPolicy, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_create_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_create_acl_policy` interceptor.
+        When both interceptors are used, this `post_create_acl_policy_with_metadata` interceptor runs after the
+        `post_create_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_create_acl_policy` will be passed to
+        `post_create_acl_policy_with_metadata`.
+        """
+        return response, metadata
+
     def pre_create_cluster(
         self,
         request: cloud_redis_cluster.CreateClusterRequest,
@@ -295,6 +565,104 @@ class CloudRedisClusterRestInterceptor:
         `post_create_cluster` interceptor. The (possibly modified) response returned by
         `post_create_cluster` will be passed to
         `post_create_cluster_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_delete_acl_policy(
+        self,
+        request: cloud_redis_cluster.DeleteAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.DeleteAclPolicyRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_delete_acl_policy(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_acl_policy
+
+        DEPRECATED. Please use the `post_delete_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_delete_acl_policy` interceptor runs
+        before the `post_delete_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_acl_policy_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_delete_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_delete_acl_policy` interceptor.
+        When both interceptors are used, this `post_delete_acl_policy_with_metadata` interceptor runs after the
+        `post_delete_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_delete_acl_policy` will be passed to
+        `post_delete_acl_policy_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_delete_auth_token(
+        self,
+        request: cloud_redis_cluster.DeleteAuthTokenRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.DeleteAuthTokenRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_auth_token
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_delete_auth_token(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_auth_token
+
+        DEPRECATED. Please use the `post_delete_auth_token_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_delete_auth_token` interceptor runs
+        before the `post_delete_auth_token_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_auth_token_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_auth_token
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_delete_auth_token_with_metadata`
+        interceptor in new development instead of the `post_delete_auth_token` interceptor.
+        When both interceptors are used, this `post_delete_auth_token_with_metadata` interceptor runs after the
+        `post_delete_auth_token` interceptor. The (possibly modified) response returned by
+        `post_delete_auth_token` will be passed to
+        `post_delete_auth_token_with_metadata`.
         """
         return response, metadata
 
@@ -395,6 +763,55 @@ class CloudRedisClusterRestInterceptor:
         """
         return response, metadata
 
+    def pre_delete_token_auth_user(
+        self,
+        request: cloud_redis_cluster.DeleteTokenAuthUserRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.DeleteTokenAuthUserRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_token_auth_user
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_delete_token_auth_user(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for delete_token_auth_user
+
+        DEPRECATED. Please use the `post_delete_token_auth_user_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_delete_token_auth_user` interceptor runs
+        before the `post_delete_token_auth_user_with_metadata` interceptor.
+        """
+        return response
+
+    def post_delete_token_auth_user_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for delete_token_auth_user
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_delete_token_auth_user_with_metadata`
+        interceptor in new development instead of the `post_delete_token_auth_user` interceptor.
+        When both interceptors are used, this `post_delete_token_auth_user_with_metadata` interceptor runs after the
+        `post_delete_token_auth_user` interceptor. The (possibly modified) response returned by
+        `post_delete_token_auth_user` will be passed to
+        `post_delete_token_auth_user_with_metadata`.
+        """
+        return response, metadata
+
     def pre_export_backup(
         self,
         request: cloud_redis_cluster.ExportBackupRequest,
@@ -440,6 +857,153 @@ class CloudRedisClusterRestInterceptor:
         `post_export_backup` interceptor. The (possibly modified) response returned by
         `post_export_backup` will be passed to
         `post_export_backup_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_acl_policy(
+        self,
+        request: cloud_redis_cluster.GetAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.GetAclPolicyRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_get_acl_policy(
+        self, response: cloud_redis_cluster.AclPolicy
+    ) -> cloud_redis_cluster.AclPolicy:
+        """Post-rpc interceptor for get_acl_policy
+
+        DEPRECATED. Please use the `post_get_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_get_acl_policy` interceptor runs
+        before the `post_get_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_acl_policy_with_metadata(
+        self,
+        response: cloud_redis_cluster.AclPolicy,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[cloud_redis_cluster.AclPolicy, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_get_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_get_acl_policy` interceptor.
+        When both interceptors are used, this `post_get_acl_policy_with_metadata` interceptor runs after the
+        `post_get_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_get_acl_policy` will be passed to
+        `post_get_acl_policy_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_acl_policy_revision(
+        self,
+        request: cloud_redis_cluster.GetAclPolicyRevisionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.GetAclPolicyRevisionRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_acl_policy_revision
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_get_acl_policy_revision(
+        self, response: cloud_redis_cluster.AclPolicyRevision
+    ) -> cloud_redis_cluster.AclPolicyRevision:
+        """Post-rpc interceptor for get_acl_policy_revision
+
+        DEPRECATED. Please use the `post_get_acl_policy_revision_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_get_acl_policy_revision` interceptor runs
+        before the `post_get_acl_policy_revision_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_acl_policy_revision_with_metadata(
+        self,
+        response: cloud_redis_cluster.AclPolicyRevision,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.AclPolicyRevision, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for get_acl_policy_revision
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_get_acl_policy_revision_with_metadata`
+        interceptor in new development instead of the `post_get_acl_policy_revision` interceptor.
+        When both interceptors are used, this `post_get_acl_policy_revision_with_metadata` interceptor runs after the
+        `post_get_acl_policy_revision` interceptor. The (possibly modified) response returned by
+        `post_get_acl_policy_revision` will be passed to
+        `post_get_acl_policy_revision_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_auth_token(
+        self,
+        request: cloud_redis_cluster.GetAuthTokenRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.GetAuthTokenRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_auth_token
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_get_auth_token(
+        self, response: cloud_redis_cluster.AuthToken
+    ) -> cloud_redis_cluster.AuthToken:
+        """Post-rpc interceptor for get_auth_token
+
+        DEPRECATED. Please use the `post_get_auth_token_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_get_auth_token` interceptor runs
+        before the `post_get_auth_token_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_auth_token_with_metadata(
+        self,
+        response: cloud_redis_cluster.AuthToken,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[cloud_redis_cluster.AuthToken, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_auth_token
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_get_auth_token_with_metadata`
+        interceptor in new development instead of the `post_get_auth_token` interceptor.
+        When both interceptors are used, this `post_get_auth_token_with_metadata` interceptor runs after the
+        `post_get_auth_token` interceptor. The (possibly modified) response returned by
+        `post_get_auth_token` will be passed to
+        `post_get_auth_token_with_metadata`.
         """
         return response, metadata
 
@@ -694,6 +1258,213 @@ class CloudRedisClusterRestInterceptor:
         """
         return response, metadata
 
+    def pre_get_token_auth_user(
+        self,
+        request: cloud_redis_cluster.GetTokenAuthUserRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.GetTokenAuthUserRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_token_auth_user
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_get_token_auth_user(
+        self, response: cloud_redis_cluster.TokenAuthUser
+    ) -> cloud_redis_cluster.TokenAuthUser:
+        """Post-rpc interceptor for get_token_auth_user
+
+        DEPRECATED. Please use the `post_get_token_auth_user_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_get_token_auth_user` interceptor runs
+        before the `post_get_token_auth_user_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_token_auth_user_with_metadata(
+        self,
+        response: cloud_redis_cluster.TokenAuthUser,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.TokenAuthUser, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for get_token_auth_user
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_get_token_auth_user_with_metadata`
+        interceptor in new development instead of the `post_get_token_auth_user` interceptor.
+        When both interceptors are used, this `post_get_token_auth_user_with_metadata` interceptor runs after the
+        `post_get_token_auth_user` interceptor. The (possibly modified) response returned by
+        `post_get_token_auth_user` will be passed to
+        `post_get_token_auth_user_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_acl_policies(
+        self,
+        request: cloud_redis_cluster.ListAclPoliciesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListAclPoliciesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_acl_policies
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_list_acl_policies(
+        self, response: cloud_redis_cluster.ListAclPoliciesResponse
+    ) -> cloud_redis_cluster.ListAclPoliciesResponse:
+        """Post-rpc interceptor for list_acl_policies
+
+        DEPRECATED. Please use the `post_list_acl_policies_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_list_acl_policies` interceptor runs
+        before the `post_list_acl_policies_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_acl_policies_with_metadata(
+        self,
+        response: cloud_redis_cluster.ListAclPoliciesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListAclPoliciesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_acl_policies
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_list_acl_policies_with_metadata`
+        interceptor in new development instead of the `post_list_acl_policies` interceptor.
+        When both interceptors are used, this `post_list_acl_policies_with_metadata` interceptor runs after the
+        `post_list_acl_policies` interceptor. The (possibly modified) response returned by
+        `post_list_acl_policies` will be passed to
+        `post_list_acl_policies_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_acl_policy_revisions(
+        self,
+        request: cloud_redis_cluster.ListAclPolicyRevisionsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListAclPolicyRevisionsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_acl_policy_revisions
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_list_acl_policy_revisions(
+        self, response: cloud_redis_cluster.ListAclPolicyRevisionsResponse
+    ) -> cloud_redis_cluster.ListAclPolicyRevisionsResponse:
+        """Post-rpc interceptor for list_acl_policy_revisions
+
+        DEPRECATED. Please use the `post_list_acl_policy_revisions_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_list_acl_policy_revisions` interceptor runs
+        before the `post_list_acl_policy_revisions_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_acl_policy_revisions_with_metadata(
+        self,
+        response: cloud_redis_cluster.ListAclPolicyRevisionsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListAclPolicyRevisionsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_acl_policy_revisions
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_list_acl_policy_revisions_with_metadata`
+        interceptor in new development instead of the `post_list_acl_policy_revisions` interceptor.
+        When both interceptors are used, this `post_list_acl_policy_revisions_with_metadata` interceptor runs after the
+        `post_list_acl_policy_revisions` interceptor. The (possibly modified) response returned by
+        `post_list_acl_policy_revisions` will be passed to
+        `post_list_acl_policy_revisions_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_auth_tokens(
+        self,
+        request: cloud_redis_cluster.ListAuthTokensRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListAuthTokensRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_auth_tokens
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_list_auth_tokens(
+        self, response: cloud_redis_cluster.ListAuthTokensResponse
+    ) -> cloud_redis_cluster.ListAuthTokensResponse:
+        """Post-rpc interceptor for list_auth_tokens
+
+        DEPRECATED. Please use the `post_list_auth_tokens_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_list_auth_tokens` interceptor runs
+        before the `post_list_auth_tokens_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_auth_tokens_with_metadata(
+        self,
+        response: cloud_redis_cluster.ListAuthTokensResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListAuthTokensResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_auth_tokens
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_list_auth_tokens_with_metadata`
+        interceptor in new development instead of the `post_list_auth_tokens` interceptor.
+        When both interceptors are used, this `post_list_auth_tokens_with_metadata` interceptor runs after the
+        `post_list_auth_tokens` interceptor. The (possibly modified) response returned by
+        `post_list_auth_tokens` will be passed to
+        `post_list_auth_tokens_with_metadata`.
+        """
+        return response, metadata
+
     def pre_list_backup_collections(
         self,
         request: cloud_redis_cluster.ListBackupCollectionsRequest,
@@ -847,6 +1618,58 @@ class CloudRedisClusterRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_token_auth_users(
+        self,
+        request: cloud_redis_cluster.ListTokenAuthUsersRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListTokenAuthUsersRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_token_auth_users
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_list_token_auth_users(
+        self, response: cloud_redis_cluster.ListTokenAuthUsersResponse
+    ) -> cloud_redis_cluster.ListTokenAuthUsersResponse:
+        """Post-rpc interceptor for list_token_auth_users
+
+        DEPRECATED. Please use the `post_list_token_auth_users_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_list_token_auth_users` interceptor runs
+        before the `post_list_token_auth_users_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_token_auth_users_with_metadata(
+        self,
+        response: cloud_redis_cluster.ListTokenAuthUsersResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.ListTokenAuthUsersResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_token_auth_users
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_list_token_auth_users_with_metadata`
+        interceptor in new development instead of the `post_list_token_auth_users` interceptor.
+        When both interceptors are used, this `post_list_token_auth_users_with_metadata` interceptor runs after the
+        `post_list_token_auth_users` interceptor. The (possibly modified) response returned by
+        `post_list_token_auth_users` will be passed to
+        `post_list_token_auth_users_with_metadata`.
+        """
+        return response, metadata
+
     def pre_reschedule_cluster_maintenance(
         self,
         request: cloud_redis_cluster.RescheduleClusterMaintenanceRequest,
@@ -893,6 +1716,55 @@ class CloudRedisClusterRestInterceptor:
         `post_reschedule_cluster_maintenance` interceptor. The (possibly modified) response returned by
         `post_reschedule_cluster_maintenance` will be passed to
         `post_reschedule_cluster_maintenance_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_acl_policy(
+        self,
+        request: cloud_redis_cluster.UpdateAclPolicyRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        cloud_redis_cluster.UpdateAclPolicyRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_acl_policy
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CloudRedisCluster server.
+        """
+        return request, metadata
+
+    def post_update_acl_policy(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for update_acl_policy
+
+        DEPRECATED. Please use the `post_update_acl_policy_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CloudRedisCluster server but before
+        it is returned to user code. This `post_update_acl_policy` interceptor runs
+        before the `post_update_acl_policy_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_acl_policy_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_acl_policy
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CloudRedisCluster server but before it is returned to user code.
+
+        We recommend only using this `post_update_acl_policy_with_metadata`
+        interceptor in new development instead of the `post_update_acl_policy` interceptor.
+        When both interceptors are used, this `post_update_acl_policy_with_metadata` interceptor runs after the
+        `post_update_acl_policy` interceptor. The (possibly modified) response returned by
+        `post_update_acl_policy` will be passed to
+        `post_update_acl_policy_with_metadata`.
         """
         return response, metadata
 
@@ -1097,6 +1969,7 @@ class CloudRedisClusterRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: CloudRedisClusterRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
@@ -1144,6 +2017,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[CloudRedisClusterRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -1183,6 +2058,9 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -1195,6 +2073,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -1257,6 +2137,335 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
         # Return the client from cache.
         return self._operations_client
 
+    class _AddAuthToken(
+        _BaseCloudRedisClusterRestTransport._BaseAddAuthToken, CloudRedisClusterRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.AddAuthToken")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.AddAuthTokenRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the add auth token method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.AddAuthTokenRequest):
+                    The request object. Request message for [AddAuthToken][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseAddAuthToken._get_http_options()
+            request, metadata = self._interceptor.pre_add_auth_token(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseAddAuthToken,
+                    "_BaseAddAuthToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.AddAuthToken",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "AddAuthToken",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._AddAuthToken._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_add_auth_token(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_add_auth_token_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.add_auth_token",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "AddAuthToken",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AddTokenAuthUser(
+        _BaseCloudRedisClusterRestTransport._BaseAddTokenAuthUser,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.AddTokenAuthUser")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.AddTokenAuthUserRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the add token auth user method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.AddTokenAuthUserRequest):
+                    The request object. Request message for [AddTokenAuthUser][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseAddTokenAuthUser._get_http_options()
+            request, metadata = self._interceptor.pre_add_token_auth_user(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseAddTokenAuthUser,
+                    "_BaseAddTokenAuthUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.AddTokenAuthUser",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "AddTokenAuthUser",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._AddTokenAuthUser._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_add_token_auth_user(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_add_token_auth_user_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.add_token_auth_user",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "AddTokenAuthUser",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _BackupCluster(
         _BaseCloudRedisClusterRestTransport._BaseBackupCluster,
         CloudRedisClusterRestStub,
@@ -1273,19 +2482,35 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1365,6 +2590,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1375,7 +2602,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_backup_cluster(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_backup_cluster_with_metadata(
@@ -1404,6 +2630,171 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 )
             return resp
 
+    class _CreateAclPolicy(
+        _BaseCloudRedisClusterRestTransport._BaseCreateAclPolicy,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.CreateAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.CreateAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.AclPolicy:
+            r"""Call the create acl policy method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.CreateAclPolicyRequest):
+                    The request object. Request for ``CreateAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.AclPolicy:
+                    The ACL policy resource.
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseCreateAclPolicy._get_http_options()
+            request, metadata = self._interceptor.pre_create_acl_policy(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseCreateAclPolicy,
+                    "_BaseCreateAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.CreateAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "CreateAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._CreateAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.AclPolicy()
+            pb_resp = cloud_redis_cluster.AclPolicy.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_create_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cloud_redis_cluster.AclPolicy.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.create_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "CreateAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _CreateCluster(
         _BaseCloudRedisClusterRestTransport._BaseCreateCluster,
         CloudRedisClusterRestStub,
@@ -1420,19 +2811,35 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1512,6 +2919,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1522,7 +2931,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_cluster(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_cluster_with_metadata(
@@ -1551,6 +2959,334 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 )
             return resp
 
+    class _DeleteAclPolicy(
+        _BaseCloudRedisClusterRestTransport._BaseDeleteAclPolicy,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.DeleteAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.DeleteAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete acl policy method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.DeleteAclPolicyRequest):
+                    The request object. Request for ``DeleteAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseDeleteAclPolicy._get_http_options()
+            request, metadata = self._interceptor.pre_delete_acl_policy(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseDeleteAclPolicy,
+                    "_BaseDeleteAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.DeleteAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "DeleteAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._DeleteAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_delete_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.delete_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "DeleteAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _DeleteAuthToken(
+        _BaseCloudRedisClusterRestTransport._BaseDeleteAuthToken,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.DeleteAuthToken")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.DeleteAuthTokenRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete auth token method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.DeleteAuthTokenRequest):
+                    The request object. Request message for [DeleteAuthToken][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseDeleteAuthToken._get_http_options()
+            request, metadata = self._interceptor.pre_delete_auth_token(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseDeleteAuthToken,
+                    "_BaseDeleteAuthToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.DeleteAuthToken",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "DeleteAuthToken",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._DeleteAuthToken._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_delete_auth_token(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_auth_token_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.delete_auth_token",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "DeleteAuthToken",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteBackup(
         _BaseCloudRedisClusterRestTransport._BaseDeleteBackup, CloudRedisClusterRestStub
     ):
@@ -1566,18 +3302,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1656,6 +3408,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1666,7 +3420,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_backup(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_backup_with_metadata(
@@ -1711,18 +3464,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1801,6 +3570,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1811,7 +3582,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_delete_cluster(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_delete_cluster_with_metadata(
@@ -1840,6 +3610,172 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 )
             return resp
 
+    class _DeleteTokenAuthUser(
+        _BaseCloudRedisClusterRestTransport._BaseDeleteTokenAuthUser,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.DeleteTokenAuthUser")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.DeleteTokenAuthUserRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the delete token auth user method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.DeleteTokenAuthUserRequest):
+                    The request object. Request message for [DeleteTokenAuthUser][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseDeleteTokenAuthUser._get_http_options()
+            request, metadata = self._interceptor.pre_delete_token_auth_user(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseDeleteTokenAuthUser,
+                    "_BaseDeleteTokenAuthUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.DeleteTokenAuthUser",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "DeleteTokenAuthUser",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudRedisClusterRestTransport._DeleteTokenAuthUser._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_delete_token_auth_user(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_delete_token_auth_user_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.delete_token_auth_user",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "DeleteTokenAuthUser",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ExportBackup(
         _BaseCloudRedisClusterRestTransport._BaseExportBackup, CloudRedisClusterRestStub
     ):
@@ -1855,19 +3791,35 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1947,6 +3899,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1957,7 +3911,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_export_backup(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_export_backup_with_metadata(
@@ -1986,6 +3939,493 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 )
             return resp
 
+    class _GetAclPolicy(
+        _BaseCloudRedisClusterRestTransport._BaseGetAclPolicy, CloudRedisClusterRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.GetAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.GetAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.AclPolicy:
+            r"""Call the get acl policy method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.GetAclPolicyRequest):
+                    The request object. Request for ``GetAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.AclPolicy:
+                    The ACL policy resource.
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseGetAclPolicy._get_http_options()
+            request, metadata = self._interceptor.pre_get_acl_policy(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseGetAclPolicy,
+                    "_BaseGetAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.GetAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._GetAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.AclPolicy()
+            pb_resp = cloud_redis_cluster.AclPolicy.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cloud_redis_cluster.AclPolicy.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.get_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAclPolicyRevision(
+        _BaseCloudRedisClusterRestTransport._BaseGetAclPolicyRevision,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.GetAclPolicyRevision")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.GetAclPolicyRevisionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.AclPolicyRevision:
+            r"""Call the get acl policy revision method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.GetAclPolicyRevisionRequest):
+                    The request object. Request for ``GetAclPolicyRevision``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.AclPolicyRevision:
+                    The ACL policy revision resource.
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseGetAclPolicyRevision._get_http_options()
+            request, metadata = self._interceptor.pre_get_acl_policy_revision(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseGetAclPolicyRevision,
+                    "_BaseGetAclPolicyRevision__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.GetAclPolicyRevision",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetAclPolicyRevision",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudRedisClusterRestTransport._GetAclPolicyRevision._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.AclPolicyRevision()
+            pb_resp = cloud_redis_cluster.AclPolicyRevision.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_acl_policy_revision(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_acl_policy_revision_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cloud_redis_cluster.AclPolicyRevision.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.get_acl_policy_revision",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetAclPolicyRevision",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetAuthToken(
+        _BaseCloudRedisClusterRestTransport._BaseGetAuthToken, CloudRedisClusterRestStub
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.GetAuthToken")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.GetAuthTokenRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.AuthToken:
+            r"""Call the get auth token method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.GetAuthTokenRequest):
+                    The request object. Request message for [GetAuthToken][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.AuthToken:
+                    Auth token for the cluster.
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseGetAuthToken._get_http_options()
+            request, metadata = self._interceptor.pre_get_auth_token(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseGetAuthToken,
+                    "_BaseGetAuthToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.GetAuthToken",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetAuthToken",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._GetAuthToken._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.AuthToken()
+            pb_resp = cloud_redis_cluster.AuthToken.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_auth_token(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_auth_token_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cloud_redis_cluster.AuthToken.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.get_auth_token",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetAuthToken",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetBackup(
         _BaseCloudRedisClusterRestTransport._BaseGetBackup, CloudRedisClusterRestStub
     ):
@@ -2001,18 +4441,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2090,6 +4546,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2102,7 +4560,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.Backup.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_backup(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_backup_with_metadata(
@@ -2147,18 +4604,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2237,6 +4710,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2250,7 +4725,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.BackupCollection.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_backup_collection(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_backup_collection_with_metadata(
@@ -2296,18 +4770,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2385,6 +4875,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2397,7 +4889,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.Cluster.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_cluster(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_cluster_with_metadata(
@@ -2442,18 +4933,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2533,6 +5040,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2545,7 +5054,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.CertificateAuthority.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_cluster_certificate_authority(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -2596,18 +5104,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2689,6 +5213,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2701,7 +5227,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.SharedRegionalCertificateAuthority.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_shared_regional_certificate_authority(
                 resp
             )
@@ -2738,6 +5263,672 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 )
             return resp
 
+    class _GetTokenAuthUser(
+        _BaseCloudRedisClusterRestTransport._BaseGetTokenAuthUser,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.GetTokenAuthUser")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.GetTokenAuthUserRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.TokenAuthUser:
+            r"""Call the get token auth user method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.GetTokenAuthUserRequest):
+                    The request object. Request message for [GetTokenAuthUser][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.TokenAuthUser:
+                    Represents a token based auth user
+                for the cluster.
+
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseGetTokenAuthUser._get_http_options()
+            request, metadata = self._interceptor.pre_get_token_auth_user(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseGetTokenAuthUser,
+                    "_BaseGetTokenAuthUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.GetTokenAuthUser",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetTokenAuthUser",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._GetTokenAuthUser._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.TokenAuthUser()
+            pb_resp = cloud_redis_cluster.TokenAuthUser.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_token_auth_user(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_token_auth_user_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = cloud_redis_cluster.TokenAuthUser.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.get_token_auth_user",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "GetTokenAuthUser",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAclPolicies(
+        _BaseCloudRedisClusterRestTransport._BaseListAclPolicies,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.ListAclPolicies")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.ListAclPoliciesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.ListAclPoliciesResponse:
+            r"""Call the list acl policies method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.ListAclPoliciesRequest):
+                    The request object. Request for ``ListAclPolicies``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.ListAclPoliciesResponse:
+                    Response for ``ListAclPolicies``.
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseListAclPolicies._get_http_options()
+            request, metadata = self._interceptor.pre_list_acl_policies(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseListAclPolicies,
+                    "_BaseListAclPolicies__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.ListAclPolicies",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListAclPolicies",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._ListAclPolicies._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.ListAclPoliciesResponse()
+            pb_resp = cloud_redis_cluster.ListAclPoliciesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_acl_policies(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_acl_policies_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        cloud_redis_cluster.ListAclPoliciesResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.list_acl_policies",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListAclPolicies",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAclPolicyRevisions(
+        _BaseCloudRedisClusterRestTransport._BaseListAclPolicyRevisions,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.ListAclPolicyRevisions")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.ListAclPolicyRevisionsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.ListAclPolicyRevisionsResponse:
+            r"""Call the list acl policy revisions method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.ListAclPolicyRevisionsRequest):
+                    The request object. Request for ``ListAclPolicyRevisions``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.ListAclPolicyRevisionsResponse:
+                    Response for ``ListAclPolicyRevisions``.
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseListAclPolicyRevisions._get_http_options()
+            request, metadata = self._interceptor.pre_list_acl_policy_revisions(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseListAclPolicyRevisions,
+                    "_BaseListAclPolicyRevisions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.ListAclPolicyRevisions",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListAclPolicyRevisions",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                CloudRedisClusterRestTransport._ListAclPolicyRevisions._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.ListAclPolicyRevisionsResponse()
+            pb_resp = cloud_redis_cluster.ListAclPolicyRevisionsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_acl_policy_revisions(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_acl_policy_revisions_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        cloud_redis_cluster.ListAclPolicyRevisionsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.list_acl_policy_revisions",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListAclPolicyRevisions",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListAuthTokens(
+        _BaseCloudRedisClusterRestTransport._BaseListAuthTokens,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.ListAuthTokens")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.ListAuthTokensRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.ListAuthTokensResponse:
+            r"""Call the list auth tokens method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.ListAuthTokensRequest):
+                    The request object. Request message for [ListAuthTokens][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.ListAuthTokensResponse:
+                    Response message for [ListAuthTokens][].
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseListAuthTokens._get_http_options()
+            request, metadata = self._interceptor.pre_list_auth_tokens(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseListAuthTokens,
+                    "_BaseListAuthTokens__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.ListAuthTokens",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListAuthTokens",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._ListAuthTokens._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.ListAuthTokensResponse()
+            pb_resp = cloud_redis_cluster.ListAuthTokensResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_auth_tokens(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_auth_tokens_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        cloud_redis_cluster.ListAuthTokensResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.list_auth_tokens",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListAuthTokens",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListBackupCollections(
         _BaseCloudRedisClusterRestTransport._BaseListBackupCollections,
         CloudRedisClusterRestStub,
@@ -2754,18 +5945,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2844,6 +6051,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2857,7 +6066,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.ListBackupCollectionsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_backup_collections(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_backup_collections_with_metadata(
@@ -2905,18 +6113,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2994,6 +6218,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3006,7 +6232,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.ListBackupsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_backups(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_backups_with_metadata(
@@ -3052,18 +6277,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3139,6 +6380,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3151,7 +6394,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             pb_resp = cloud_redis_cluster.ListClustersResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_clusters(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_clusters_with_metadata(
@@ -3182,6 +6424,171 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 )
             return resp
 
+    class _ListTokenAuthUsers(
+        _BaseCloudRedisClusterRestTransport._BaseListTokenAuthUsers,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.ListTokenAuthUsers")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.ListTokenAuthUsersRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> cloud_redis_cluster.ListTokenAuthUsersResponse:
+            r"""Call the list token auth users method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.ListTokenAuthUsersRequest):
+                    The request object. Request message for [ListTokenAuthUsers][].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.cloud_redis_cluster.ListTokenAuthUsersResponse:
+                    Response message for [ListTokenAuthUsers][].
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseListTokenAuthUsers._get_http_options()
+            request, metadata = self._interceptor.pre_list_token_auth_users(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseListTokenAuthUsers,
+                    "_BaseListTokenAuthUsers__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.ListTokenAuthUsers",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListTokenAuthUsers",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._ListTokenAuthUsers._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = cloud_redis_cluster.ListTokenAuthUsersResponse()
+            pb_resp = cloud_redis_cluster.ListTokenAuthUsersResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_token_auth_users(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_token_auth_users_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        cloud_redis_cluster.ListTokenAuthUsersResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.list_token_auth_users",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "ListTokenAuthUsers",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _RescheduleClusterMaintenance(
         _BaseCloudRedisClusterRestTransport._BaseRescheduleClusterMaintenance,
         CloudRedisClusterRestStub,
@@ -3198,19 +6605,35 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3294,6 +6717,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3304,7 +6729,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_reschedule_cluster_maintenance(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -3335,6 +6759,172 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 )
             return resp
 
+    class _UpdateAclPolicy(
+        _BaseCloudRedisClusterRestTransport._BaseUpdateAclPolicy,
+        CloudRedisClusterRestStub,
+    ):
+        def __hash__(self):
+            return hash("CloudRedisClusterRestTransport.UpdateAclPolicy")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: cloud_redis_cluster.UpdateAclPolicyRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the update acl policy method over HTTP.
+
+            Args:
+                request (~.cloud_redis_cluster.UpdateAclPolicyRequest):
+                    The request object. Request for ``UpdateAclPolicy``.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = _BaseCloudRedisClusterRestTransport._BaseUpdateAclPolicy._get_http_options()
+            request, metadata = self._interceptor.pre_update_acl_policy(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCloudRedisClusterRestTransport._BaseUpdateAclPolicy,
+                    "_BaseUpdateAclPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.UpdateAclPolicy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "UpdateAclPolicy",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CloudRedisClusterRestTransport._UpdateAclPolicy._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_acl_policy(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_acl_policy_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.redis.cluster_v1beta1.CloudRedisClusterClient.update_acl_policy",
+                    extra={
+                        "serviceName": "google.cloud.redis.cluster.v1beta1.CloudRedisCluster",
+                        "rpcName": "UpdateAclPolicy",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateCluster(
         _BaseCloudRedisClusterRestTransport._BaseUpdateCluster,
         CloudRedisClusterRestStub,
@@ -3351,19 +6941,35 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3443,6 +7049,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3453,7 +7061,6 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             # Return the response
             resp = operations_pb2.Operation()
             json_format.Parse(response.content, resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_cluster(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_cluster_with_metadata(
@@ -3483,12 +7090,60 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             return resp
 
     @property
+    def add_auth_token(
+        self,
+    ) -> Callable[[cloud_redis_cluster.AddAuthTokenRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AddAuthToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def add_token_auth_user(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.AddTokenAuthUserRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AddTokenAuthUser(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
     def backup_cluster(
         self,
     ) -> Callable[[cloud_redis_cluster.BackupClusterRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._BackupCluster(self._session, self._host, self._interceptor)  # type: ignore
+        return self._BackupCluster(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def create_acl_policy(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.CreateAclPolicyRequest], cloud_redis_cluster.AclPolicy
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_cluster(
@@ -3496,7 +7151,42 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ) -> Callable[[cloud_redis_cluster.CreateClusterRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateCluster(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateCluster(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_acl_policy(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.DeleteAclPolicyRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_auth_token(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.DeleteAuthTokenRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteAuthToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_backup(
@@ -3504,7 +7194,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ) -> Callable[[cloud_redis_cluster.DeleteBackupRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteBackup(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteBackup(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_cluster(
@@ -3512,7 +7207,27 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ) -> Callable[[cloud_redis_cluster.DeleteClusterRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteCluster(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteCluster(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_token_auth_user(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.DeleteTokenAuthUserRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteTokenAuthUser(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def export_backup(
@@ -3520,7 +7235,58 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ) -> Callable[[cloud_redis_cluster.ExportBackupRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ExportBackup(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ExportBackup(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_acl_policy(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.GetAclPolicyRequest], cloud_redis_cluster.AclPolicy
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_acl_policy_revision(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.GetAclPolicyRevisionRequest],
+        cloud_redis_cluster.AclPolicyRevision,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAclPolicyRevision(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_auth_token(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.GetAuthTokenRequest], cloud_redis_cluster.AuthToken
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetAuthToken(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_backup(
@@ -3528,7 +7294,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ) -> Callable[[cloud_redis_cluster.GetBackupRequest], cloud_redis_cluster.Backup]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetBackup(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetBackup(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_backup_collection(
@@ -3539,7 +7310,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetBackupCollection(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetBackupCollection(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_cluster(
@@ -3547,7 +7323,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ) -> Callable[[cloud_redis_cluster.GetClusterRequest], cloud_redis_cluster.Cluster]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetCluster(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetCluster(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_cluster_certificate_authority(
@@ -3559,7 +7340,10 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetClusterCertificateAuthority(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -3572,7 +7356,73 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._GetSharedRegionalCertificateAuthority(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_token_auth_user(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.GetTokenAuthUserRequest], cloud_redis_cluster.TokenAuthUser
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetTokenAuthUser(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_acl_policies(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.ListAclPoliciesRequest],
+        cloud_redis_cluster.ListAclPoliciesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAclPolicies(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_acl_policy_revisions(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.ListAclPolicyRevisionsRequest],
+        cloud_redis_cluster.ListAclPolicyRevisionsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAclPolicyRevisions(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_auth_tokens(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.ListAuthTokensRequest],
+        cloud_redis_cluster.ListAuthTokensResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListAuthTokens(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -3584,7 +7434,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListBackupCollections(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListBackupCollections(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_backups(
@@ -3595,7 +7450,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListBackups(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListBackups(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_clusters(
@@ -3606,7 +7466,28 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListClusters(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListClusters(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_token_auth_users(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.ListTokenAuthUsersRequest],
+        cloud_redis_cluster.ListTokenAuthUsersResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListTokenAuthUsers(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def reschedule_cluster_maintenance(
@@ -3618,7 +7499,25 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._RescheduleClusterMaintenance(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_acl_policy(
+        self,
+    ) -> Callable[
+        [cloud_redis_cluster.UpdateAclPolicyRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateAclPolicy(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -3627,11 +7526,21 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
     ) -> Callable[[cloud_redis_cluster.UpdateClusterRequest], operations_pb2.Operation]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateCluster(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateCluster(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_location(self):
-        return self._GetLocation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLocation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetLocation(
         _BaseCloudRedisClusterRestTransport._BaseGetLocation, CloudRedisClusterRestStub
@@ -3648,18 +7557,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3736,6 +7661,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3772,7 +7699,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
 
     @property
     def list_locations(self):
-        return self._ListLocations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLocations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListLocations(
         _BaseCloudRedisClusterRestTransport._BaseListLocations,
@@ -3790,18 +7722,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -3876,6 +7824,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -3912,7 +7862,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
 
     @property
     def cancel_operation(self):
-        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _CancelOperation(
         _BaseCloudRedisClusterRestTransport._BaseCancelOperation,
@@ -3930,18 +7885,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4015,6 +7986,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4026,7 +7999,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
 
     @property
     def delete_operation(self):
-        return self._DeleteOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _DeleteOperation(
         _BaseCloudRedisClusterRestTransport._BaseDeleteOperation,
@@ -4044,18 +8022,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4129,6 +8123,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4140,7 +8136,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseCloudRedisClusterRestTransport._BaseGetOperation, CloudRedisClusterRestStub
@@ -4157,18 +8158,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4243,6 +8260,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -4279,7 +8298,12 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
 
     @property
     def list_operations(self):
-        return self._ListOperations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListOperations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListOperations(
         _BaseCloudRedisClusterRestTransport._BaseListOperations,
@@ -4297,18 +8321,34 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -4383,6 +8423,8 @@ class CloudRedisClusterRestTransport(_BaseCloudRedisClusterRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

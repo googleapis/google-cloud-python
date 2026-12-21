@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.discoveryengine_v1 import gapic_version as package_version
 from google.cloud.discoveryengine_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -178,6 +179,28 @@ class CompletionServiceClient(metaclass=CompletionServiceClientMeta):
         return self._transport
 
     @staticmethod
+    def completion_config_path(
+        project: str,
+        location: str,
+        data_store: str,
+    ) -> str:
+        """Returns a fully-qualified completion_config string."""
+        return "projects/{project}/locations/{location}/dataStores/{data_store}/completionConfig".format(
+            project=project,
+            location=location,
+            data_store=data_store,
+        )
+
+    @staticmethod
+    def parse_completion_config_path(path: str) -> Dict[str, str]:
+        """Parses a completion_config path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/dataStores/(?P<data_store>.+?)/completionConfig$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def data_store_path(
         project: str,
         location: str,
@@ -195,6 +218,32 @@ class CompletionServiceClient(metaclass=CompletionServiceClientMeta):
         """Parses a data_store path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/dataStores/(?P<data_store>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def document_path(
+        project: str,
+        location: str,
+        data_store: str,
+        branch: str,
+        document: str,
+    ) -> str:
+        """Returns a fully-qualified document string."""
+        return "projects/{project}/locations/{location}/dataStores/{data_store}/branches/{branch}/documents/{document}".format(
+            project=project,
+            location=location,
+            data_store=data_store,
+            branch=branch,
+            document=document,
+        )
+
+    @staticmethod
+    def parse_document_path(path: str) -> Dict[str, str]:
+        """Parses a document path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/dataStores/(?P<data_store>.+?)/branches/(?P<branch>.+?)/documents/(?P<document>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -567,18 +616,36 @@ class CompletionServiceClient(metaclass=CompletionServiceClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., CompletionServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -676,6 +743,98 @@ class CompletionServiceClient(metaclass=CompletionServiceClientMeta):
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata(
                 (("data_store", request.data_store),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def advanced_complete_query(
+        self,
+        request: Optional[
+            Union[completion_service.AdvancedCompleteQueryRequest, dict]
+        ] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> completion_service.AdvancedCompleteQueryResponse:
+        r"""Completes the user input with advanced keyword
+        suggestions.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import discoveryengine_v1
+
+            def sample_advanced_complete_query():
+                # Create a client
+                client = discoveryengine_v1.CompletionServiceClient()
+
+                # Initialize request argument(s)
+                request = discoveryengine_v1.AdvancedCompleteQueryRequest(
+                    completion_config="completion_config_value",
+                    query="query_value",
+                )
+
+                # Make the request
+                response = client.advanced_complete_query(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.discoveryengine_v1.types.AdvancedCompleteQueryRequest, dict]):
+                The request object. Request message for
+                [CompletionService.AdvancedCompleteQuery][google.cloud.discoveryengine.v1.CompletionService.AdvancedCompleteQuery]
+                method. .
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.discoveryengine_v1.types.AdvancedCompleteQueryResponse:
+                Response message for
+                   [CompletionService.AdvancedCompleteQuery][google.cloud.discoveryengine.v1.CompletionService.AdvancedCompleteQuery]
+                   method.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, completion_service.AdvancedCompleteQueryRequest):
+            request = completion_service.AdvancedCompleteQueryRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.advanced_complete_query]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("completion_config", request.completion_config),)
             ),
         )
 
@@ -1089,7 +1248,9 @@ class CompletionServiceClient(metaclass=CompletionServiceClientMeta):
 
                 The result type for the operation will be :class:`google.cloud.discoveryengine_v1.types.PurgeCompletionSuggestionsResponse` Response message for
                    [CompletionService.PurgeCompletionSuggestions][google.cloud.discoveryengine.v1.CompletionService.PurgeCompletionSuggestions]
-                   method.
+                   method. If the long running operation is successfully
+                   done, then this message is returned by the
+                   google.longrunning.Operations.response field.
 
         """
         # Create or coerce a protobuf request object.

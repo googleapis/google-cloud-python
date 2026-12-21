@@ -356,7 +356,9 @@ def test_table_mutate_rows_retries_timeout(data_table, rows_to_delete):
         rows_to_delete.append(row_2)
         row_2.set_cell(COLUMN_FAMILY_ID1, COL_NAME1, CELL_VAL1, timestamp=timestamp)
 
-        statuses = data_table.mutate_rows([row, row_2])
+        statuses = data_table.mutate_rows(
+            [row, row_2], retry=DEFAULT_RETRY.with_deadline(2.0)
+        )
         assert statuses[0].code == Code.OK
         assert statuses[1].code == Code.DEADLINE_EXCEEDED
 
@@ -940,10 +942,10 @@ def test_table_read_rows_retry_timeout_mid_stream(
 
     # Shorten the deadline so the timeout test is shorter.
     data_table_read_rows_retry_tests._table_impl.default_read_rows_operation_timeout = (
-        10.0
+        2.0
     )
     rows_data = data_table_read_rows_retry_tests.read_rows(
-        retry=DEFAULT_RETRY_READ_ROWS.with_deadline(10.0)
+        retry=DEFAULT_RETRY_READ_ROWS.with_deadline(2.0)
     )
     with pytest.raises(exceptions.RetryError):
         rows_data.consume_all()
@@ -971,10 +973,10 @@ def test_table_read_rows_retry_timeout_establishing_stream(
 
     # Shorten the deadline so the timeout test is shorter.
     data_table_read_rows_retry_tests._table_impl.default_read_rows_operation_timeout = (
-        10.0
+        2.0
     )
     rows_data = data_table_read_rows_retry_tests.read_rows(
-        retry=DEFAULT_RETRY_READ_ROWS.with_deadline(10.0)
+        retry=DEFAULT_RETRY_READ_ROWS.with_deadline(2.0)
     )
     with pytest.raises(exceptions.RetryError):
         rows_data.consume_all()
@@ -1249,3 +1251,134 @@ def test_mutations_batcher_threading(data_table, rows_to_delete):
                 time.sleep(0.01)
     # ensure all mutations were sent
     assert len(all_results) == num_sent
+
+
+def test_mutations_batcher_exceptions(data_table, rows_to_delete):
+    """Test the mutations batcher exception handling"""
+    import mock
+    from google.api_core import exceptions as core_exceptions
+    from google.rpc import code_pb2, status_pb2
+
+    from google.cloud.bigtable.batcher import MutationsBatcher, MutationsBatchError
+    from google.cloud.bigtable_v2 import MutateRowsResponse
+
+    num_sent = 5
+
+    error_response = [
+        MutateRowsResponse(
+            entries=[
+                MutateRowsResponse.Entry(
+                    index=i,
+                    status=status_pb2.Status(
+                        code=code_pb2.INTERNAL,
+                        message="Test error",
+                    ),
+                )
+                for i in range(num_sent)
+            ]
+        )
+    ]
+
+    # Simulate only failures
+    with pytest.raises(MutationsBatchError):
+        with mock.patch.object(
+            data_table._instance._client.table_data_client, "mutate_rows"
+        ) as mutate_mock:
+            mutate_mock.side_effect = [error_response] * 100000
+            with MutationsBatcher(
+                data_table,
+                flush_count=10,
+                flush_interval=1,
+            ) as batcher:
+                for i in range(num_sent):
+                    row = data_table.direct_row("row{}".format(i))
+                    row.set_cell(
+                        COLUMN_FAMILY_ID1, COL_NAME1, "val{}".format(i).encode("utf-8")
+                    )
+                    rows_to_delete.append(row)
+                    batcher.mutate(row)
+                batcher.flush()
+
+    # Test that exceptions are only raised on close.
+    with mock.patch.object(
+        data_table._instance._client.table_data_client, "mutate_rows"
+    ) as mutate_mock:
+        mutate_mock.side_effect = [error_response] * 100000
+        batcher = MutationsBatcher(
+            data_table,
+            flush_count=10,
+            flush_interval=1,
+        )
+        for i in range(num_sent):
+            row = data_table.direct_row("row{}".format(i))
+            row.set_cell(
+                COLUMN_FAMILY_ID1, COL_NAME1, "val{}".format(i).encode("utf-8")
+            )
+            rows_to_delete.append(row)
+            batcher.mutate(row)
+        batcher.flush()
+
+        with pytest.raises(MutationsBatchError):
+            batcher.close()
+
+    # Test RPC-level error.
+    with pytest.raises(MutationsBatchError) as exc_info:
+        with mock.patch.object(
+            data_table._instance._client.table_data_client, "mutate_rows"
+        ) as mutate_mock:
+            mutate_mock.side_effect = core_exceptions.InternalServerError(
+                "Test RPC error"
+            )
+            with MutationsBatcher(
+                data_table,
+                flush_count=10,
+                flush_interval=1,
+            ) as batcher:
+                for i in range(num_sent):
+                    row = data_table.direct_row("row{}".format(i))
+                    row.set_cell(
+                        COLUMN_FAMILY_ID1, COL_NAME1, "val{}".format(i).encode("utf-8")
+                    )
+                    rows_to_delete.append(row)
+                    batcher.mutate(row)
+                batcher.flush()
+    assert len(exc_info.value.exc) == num_sent
+
+
+def test_mutations_batcher_manual_flush(data_table, rows_to_delete):
+    """Test the mutations batcher manual flush"""
+    import mock
+    from google.rpc import code_pb2, status_pb2
+
+    from google.cloud.bigtable.batcher import MutationsBatcher
+
+    num_batches = 5
+    batch_size = 4
+    callback = mock.MagicMock()
+
+    with MutationsBatcher(
+        data_table,
+        flush_count=500,
+        flush_interval=5,
+        batch_completed_callback=callback,
+    ) as batcher:
+        for i in range(num_batches):
+            for j in range(batch_size):
+                num = i * batch_size + j
+                row = data_table.direct_row(f"row{num}".encode("utf-8"))
+                row.set_cell(COLUMN_FAMILY_ID1, COL_NAME1, f"val{num}".encode("utf-8"))
+                rows_to_delete.append(row)
+                batcher.mutate(row)
+            batcher.flush()
+            callback.assert_called_with(
+                [status_pb2.Status(code=code_pb2.OK)] * batch_size
+            )
+
+    # ensure all mutations were sent
+    rows = data_table.read_rows()
+    rows.consume_all()
+    for row_num in range(0, num_batches * batch_size):
+        row = rows.rows[f"row{row_num}".encode("utf-8")]
+        assert row.cells[COLUMN_FAMILY_ID1][COL_NAME1][
+            0
+        ].value == f"val{row_num}".encode("utf-8")

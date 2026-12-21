@@ -4,6 +4,34 @@
 
 [1]: https://pypi.org/project/google-cloud-pubsub/#history
 
+## [2.44.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.44.0...google-cloud-pubsub-v2.44.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **pubsub:** always pass on_fatal_exception to BackgroundConsumer ([#19448](https://github.com/googleapis/google-cloud-python/issues/19448)) ([43a6318](https://github.com/googleapis/google-cloud-python/commit/43a63180866bc4fbf8c0cd9784bd58e1c6af7489))
+
+## [2.44.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.43.0...google-cloud-pubsub-v2.44.0) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [2.43.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.42.0...google-cloud-pubsub-v2.43.0) (2026-10-15)
+
+
+### Features
+
+* update API sources and regenerate ([#18699](https://github.com/googleapis/google-cloud-python/issues/18699)) ([1aa57db](https://github.com/googleapis/google-cloud-python/commit/1aa57db6309e47e1a0505be80ed0443d2ca5a4d0))
+
+## [2.42.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.41.0...google-cloud-pubsub-v2.42.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
 ## [2.41.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.40.0...google-cloud-pubsub-v2.41.0) (2026-09-17)
 
 

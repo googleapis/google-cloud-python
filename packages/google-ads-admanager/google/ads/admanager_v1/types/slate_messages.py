@@ -52,7 +52,9 @@ class Slate(proto.Message):
             This field is a member of `oneof`_ ``_display_name``.
         status (google.ads.admanager_v1.types.SlateStatusEnum.SlateStatus):
             Output only. The status of this Slate. Slates are created in
-            the [SlateStatus.ACTIVE][] state.
+            the
+            [SlateStatusEnum.SlateStatus.ACTIVE][google.ads.admanager.v1.SlateStatusEnum.SlateStatus.ACTIVE]
+            state.
 
             This field is a member of `oneof`_ ``_status``.
         transcode_status (google.ads.admanager_v1.types.VideoTranscodeStatusEnum.VideoTranscodeStatus):
@@ -60,6 +62,11 @@ class Slate(proto.Message):
             of the current slate.
 
             This field is a member of `oneof`_ ``_transcode_status``.
+        hevc_transcode_status (google.ads.admanager_v1.types.VideoTranscodeStatusEnum.VideoTranscodeStatus):
+            Output only. Server side HEVC transcoding
+            status of the current slate.
+
+            This field is a member of `oneof`_ ``_hevc_transcode_status``.
         video_source_url (str):
             Optional. The location of the original asset
             if publisher provided and slate is externally
@@ -89,6 +96,12 @@ class Slate(proto.Message):
     transcode_status: video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus = proto.Field(
         proto.ENUM,
         number=4,
+        optional=True,
+        enum=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus,
+    )
+    hevc_transcode_status: video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus = proto.Field(
+        proto.ENUM,
+        number=13,
         optional=True,
         enum=video_transcode_status_enum.VideoTranscodeStatusEnum.VideoTranscodeStatus,
     )

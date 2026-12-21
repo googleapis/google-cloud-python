@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -616,18 +617,36 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., ViewabilityProviderServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -695,7 +714,7 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Args:
             request (Union[google.ads.admanager_v1.types.GetViewabilityProviderRequest, dict]):
-                The request object. Request object for [GetViewabilityProvider][] method.
+                The request object. Request object for ``GetViewabilityProvider`` method.
             name (str):
                 Required. The resource name of the
                 [ViewabilityProvider][google.ads.admanager.v1.ViewabilityProvider].
@@ -816,10 +835,10 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Args:
             request (Union[google.ads.admanager_v1.types.ListViewabilityProvidersRequest, dict]):
-                The request object. Request object for [ListViewabilityProviders][] method.
+                The request object. Request object for ``ListViewabilityProviders`` method.
             parent (str):
                 Required. The parent, which owns this collection of
-                [ViewabilityProvider][google.ads.admanager.v1.ViewabilityProvider]s.
+                [ViewabilityProviders][google.ads.admanager.v1.ViewabilityProvider].
                 Format: ``networks/{network_code}``
 
                 This corresponds to the ``parent`` field
@@ -835,7 +854,7 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Returns:
             google.ads.admanager_v1.services.viewability_provider_service.pagers.ListViewabilityProvidersPager:
-                Response object for [ListViewabilityProviders][] containing matching
+                Response object for ListViewabilityProviders containing matching
                    [ViewabilityProvider][google.ads.admanager.v1.ViewabilityProvider]
                    objects.
 
@@ -952,7 +971,7 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Args:
             request (Union[google.ads.admanager_v1.types.CreateViewabilityProviderRequest, dict]):
-                The request object. Request object for [CreateViewabilityProvider][] method.
+                The request object. Request object for ``CreateViewabilityProvider`` method.
             parent (str):
                 Required. The parent resource where this
                 [ViewabilityProvider][google.ads.admanager.v1.ViewabilityProvider]
@@ -1095,11 +1114,11 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchCreateViewabilityProvidersRequest, dict]):
-                The request object. Request object for [BatchCreateViewabilityProviders][]
+                The request object. Request object for ``BatchCreateViewabilityProviders``
                 method.
             parent (str):
                 Required. The parent resource where
-                [ViewabilityProvider][google.ads.admanager.v1.ViewabilityProvider]s
+                [ViewabilityProviders][google.ads.admanager.v1.ViewabilityProvider]
                 will be created. Format: ``networks/{network_code}`` The
                 parent field in the CreateViewabilityProviderRequest
                 must match this field.
@@ -1126,7 +1145,7 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Returns:
             google.ads.admanager_v1.types.BatchCreateViewabilityProvidersResponse:
-                Response object for [BatchCreateViewabilityProviders][]
+                Response object for BatchCreateViewabilityProviders
                 method.
 
         """
@@ -1231,7 +1250,7 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Args:
             request (Union[google.ads.admanager_v1.types.UpdateViewabilityProviderRequest, dict]):
-                The request object. Request object for [UpdateViewabilityProvider][] method.
+                The request object. Request object for ``UpdateViewabilityProvider`` method.
             viewability_provider (google.ads.admanager_v1.types.ViewabilityProvider):
                 Required. The
                 [ViewabilityProvider][google.ads.admanager.v1.ViewabilityProvider]
@@ -1377,11 +1396,11 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchUpdateViewabilityProvidersRequest, dict]):
-                The request object. Request object for [BatchUpdateViewabilityProviders][]
+                The request object. Request object for ``BatchUpdateViewabilityProviders``
                 method.
             parent (str):
                 Required. The parent resource where
-                [ViewabilityProvider][google.ads.admanager.v1.ViewabilityProvider]s
+                [ViewabilityProviders][google.ads.admanager.v1.ViewabilityProvider]
                 will be updated. Format: ``networks/{network_code}`` The
                 parent field in the UpdateViewabilityProviderRequest
                 must match this field.
@@ -1408,7 +1427,7 @@ class ViewabilityProviderServiceClient(metaclass=ViewabilityProviderServiceClien
 
         Returns:
             google.ads.admanager_v1.types.BatchUpdateViewabilityProvidersResponse:
-                Response object for [BatchUpdateViewabilityProviders][]
+                Response object for BatchUpdateViewabilityProviders
                 method.
 
         """

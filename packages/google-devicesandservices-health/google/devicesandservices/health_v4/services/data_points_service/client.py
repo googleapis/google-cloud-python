@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.devicesandservices.health_v4 import gapic_version as package_version
 from google.devicesandservices.health_v4._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -585,18 +586,36 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., DataPointsServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -667,6 +686,18 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
 
                 Format:
                 ``users/{user}/dataTypes/{data_type}/dataPoints/{data_point}``
+
+                Examples:
+                ---------
+
+                ``users/me/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+                ``users/1234567890/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+                The ``{user}`` can be either the alias ``me`` or the
+                authenticated user's numeric Health User ID (retrieved
+                via
+                [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
                 See
                 [DataPoint.name][google.devicesandservices.health.v4.DataPoint.name]
@@ -777,10 +808,17 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
             parent (str):
                 Required. Parent data type of the Data Point collection.
 
-                Format: ``users/me/dataTypes/{data_type}``, e.g.:
+                Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
 
                 - ``users/me/dataTypes/steps``
+                - ``users/1234567890/dataTypes/steps``
                 - ``users/me/dataTypes/weight``
+                - ``users/1234567890/dataTypes/weight``
+
+                The ``{user}`` can be either the alias ``me`` or the
+                authenticated user's numeric Health User ID (retrieved
+                via
+                [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
                 For a list of the supported data types see the
                 [DataPoint
@@ -912,8 +950,17 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
                 data point.
             parent (str):
                 Required. The parent resource name where the data point
-                will be created. Format:
-                ``users/{user}/dataTypes/{data_type}``
+                will be created.
+
+                Format: ``users/{user}/dataTypes/{data_type}``, e.g.:
+
+                - ``users/me/dataTypes/steps``
+                - ``users/1234567890/dataTypes/steps``
+
+                The ``{user}`` can be either the alias ``me`` or the
+                authenticated user's numeric Health User ID (retrieved
+                via
+                [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1049,6 +1096,18 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
 
                 Format:
                 ``users/{user}/dataTypes/{data_type}/dataPoints/{data_point}``
+
+                Examples:
+                ---------
+
+                ``users/me/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+                ``users/1234567890/dataTypes/sleep/dataPoints/a1b2c3d4-e5f6-7890-1234-567890abcdef``
+
+                The ``{user}`` can be either the alias ``me`` or the
+                authenticated user's numeric Health User ID (retrieved
+                via
+                [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
 
                 This corresponds to the ``data_point`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1433,7 +1492,7 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
         retry: OptionalRetry = gapic_v1.method.DEFAULT,
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-    ) -> data_points.DailyRollUpDataPointsResponse:
+    ) -> pagers.DailyRollUpDataPointsPager:
         r"""Roll up data points over civil time intervals for
         supported data types.
 
@@ -1458,10 +1517,11 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
                 )
 
                 # Make the request
-                response = client.daily_roll_up_data_points(request=request)
+                page_result = client.daily_roll_up_data_points(request=request)
 
                 # Handle the response
-                print(response)
+                for response in page_result:
+                    print(response)
 
         Args:
             request (Union[google.devicesandservices.health_v4.types.DailyRollUpDataPointsRequest, dict]):
@@ -1476,9 +1536,12 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
                 be of type `bytes`.
 
         Returns:
-            google.devicesandservices.health_v4.types.DailyRollUpDataPointsResponse:
+            google.devicesandservices.health_v4.services.data_points_service.pagers.DailyRollUpDataPointsPager:
                 Response containing the list of
                 rolled up data points.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
 
         """
         # Create or coerce a protobuf request object.
@@ -1510,6 +1573,17 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
             metadata=metadata,
         )
 
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.DailyRollUpDataPointsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
         # Done; return the response.
         return response
 
@@ -1527,8 +1601,12 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
         **IMPORTANT:** HTTP clients must append ``?alt=media`` to the
         request URL to download the raw TCX file.
 
-        Example:
+        Examples:
+        ---------
+
         ``https://health.googleapis.com/v4/users/me/dataTypes/exercise/dataPoints/EXERCISE_ID:exportExerciseTcx?alt=media``
+
+        ``https://health.googleapis.com/v4/users/1234567890/dataTypes/exercise/dataPoints/EXERCISE_ID:exportExerciseTcx?alt=media``
 
         Without ``alt=media``, the server returns a JSON response
         (``ExportExerciseTcxResponse``) which is intended primarily for
@@ -1577,12 +1655,18 @@ class DataPointsServiceClient(metaclass=DataPointsServiceClientMeta):
 
                 Format:
                 ``users/{user}/dataTypes/exercise/dataPoints/{data_point}``
-                Example:
-                ``users/me/dataTypes/exercise/dataPoints/2026443605080188808``
 
-                The ``{user}`` is the alias ``"me"`` currently. Future
-                versions may support user IDs. The ``{data_point}`` ID
-                maps to the exercise ID, which is a long integer.
+                Examples:
+
+                - ``users/me/dataTypes/exercise/dataPoints/2026443605080188808``
+                - ``users/1234567890/dataTypes/exercise/dataPoints/2026443605080188808``
+
+                The ``{user}`` can be either the alias ``me`` or the
+                authenticated user's numeric Health User ID (retrieved
+                via
+                [GetIdentity][google.devicesandservices.health.v4.HealthProfileService.GetIdentity]).
+                The ``{data_point}`` ID maps to the exercise ID, which
+                is a long integer.
 
                 This corresponds to the ``name`` field
                 on the ``request`` instance; if ``request`` is provided, this

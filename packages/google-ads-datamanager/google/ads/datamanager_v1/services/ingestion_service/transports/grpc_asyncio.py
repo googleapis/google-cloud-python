@@ -13,16 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async
 from google.api_core import retry_async as retries
@@ -31,6 +40,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.ads.datamanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.ads.datamanager_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.ads.datamanager_v1.types import ingestion_service
 
 from .base import DEFAULT_CLIENT_INFO, IngestionServiceTransport
@@ -188,6 +204,10 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -239,6 +259,12 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -261,6 +287,7 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -293,6 +320,7 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -314,12 +342,29 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -461,6 +506,74 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
         return self._stubs["ingest_events"]
 
     @property
+    def ingest_users(
+        self,
+    ) -> Callable[
+        [ingestion_service.IngestUsersRequest],
+        Awaitable[ingestion_service.IngestUsersResponse],
+    ]:
+        r"""Return a callable for the ingest users method over gRPC.
+
+        Uploads a list of users to the provided destinations. Unlike
+        [IngestAudienceMembers][google.ads.datamanager.v1.IngestionService.IngestAudienceMembers]
+        (which adds users to specific advertiser audience lists for
+        targeting), ``IngestUsers`` ingests account level identity
+        linkage data (for example, user identifiers linked to mobile
+        IDs) independent of specific audience segments.
+
+        This feature is only available to accounts on an allowlist.
+
+        Returns:
+            Callable[[~.IngestUsersRequest],
+                    Awaitable[~.IngestUsersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "ingest_users" not in self._stubs:
+            self._stubs["ingest_users"] = self._logged_channel.unary_unary(
+                "/google.ads.datamanager.v1.IngestionService/IngestUsers",
+                request_serializer=ingestion_service.IngestUsersRequest.serialize,
+                response_deserializer=ingestion_service.IngestUsersResponse.deserialize,
+            )
+        return self._stubs["ingest_users"]
+
+    @property
+    def remove_users(
+        self,
+    ) -> Callable[
+        [ingestion_service.RemoveUsersRequest],
+        Awaitable[ingestion_service.RemoveUsersResponse],
+    ]:
+        r"""Return a callable for the remove users method over gRPC.
+
+        Removes a list of users from the provided
+        destinations.
+        This feature is only available to accounts on an
+        allowlist.
+
+        Returns:
+            Callable[[~.RemoveUsersRequest],
+                    Awaitable[~.RemoveUsersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "remove_users" not in self._stubs:
+            self._stubs["remove_users"] = self._logged_channel.unary_unary(
+                "/google.ads.datamanager.v1.IngestionService/RemoveUsers",
+                request_serializer=ingestion_service.RemoveUsersRequest.serialize,
+                response_deserializer=ingestion_service.RemoveUsersResponse.deserialize,
+            )
+        return self._stubs["remove_users"]
+
+    @property
     def ingest_ad_events(
         self,
     ) -> Callable[
@@ -473,6 +586,16 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
         resources to Google Analytics.
 
         This feature is only available to accounts on an allowlist.
+
+        Authorization Headers:
+
+        This method also requires the following header to define how the
+        API authorizes access for the request:
+
+        - ``login-account``: (Required) The resource name of the Data
+          Partner account where the Google Account of the credentials is
+          a user. Format:
+          ``accountTypes/DATA_PARTNER/accounts/{loginAccountId}``
 
         Returns:
             Callable[[~.IngestAdEventsRequest],
@@ -522,9 +645,12 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
         return self._stubs["retrieve_request_status"]
 
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.ingest_audience_members: self._wrap_method(
+            self.ingest_audience_members: self._wrap_async_method(
                 self.ingest_audience_members,
                 default_retry=retries.AsyncRetry(
                     initial=5.0,
@@ -538,8 +664,9 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
                 ),
                 default_timeout=120.0,
                 client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/IngestAudienceMembers",
             ),
-            self.remove_audience_members: self._wrap_method(
+            self.remove_audience_members: self._wrap_async_method(
                 self.remove_audience_members,
                 default_retry=retries.AsyncRetry(
                     initial=5.0,
@@ -553,13 +680,15 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
                 ),
                 default_timeout=120.0,
                 client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/RemoveAudienceMembers",
             ),
-            self.remove_all_audience_members: self._wrap_method(
+            self.remove_all_audience_members: self._wrap_async_method(
                 self.remove_all_audience_members,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/RemoveAllAudienceMembers",
             ),
-            self.ingest_events: self._wrap_method(
+            self.ingest_events: self._wrap_async_method(
                 self.ingest_events,
                 default_retry=retries.AsyncRetry(
                     initial=5.0,
@@ -573,13 +702,47 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
                 ),
                 default_timeout=120.0,
                 client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/IngestEvents",
             ),
-            self.ingest_ad_events: self._wrap_method(
+            self.ingest_users: self._wrap_async_method(
+                self.ingest_users,
+                default_retry=retries.AsyncRetry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=120.0,
+                ),
+                default_timeout=120.0,
+                client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/IngestUsers",
+            ),
+            self.remove_users: self._wrap_async_method(
+                self.remove_users,
+                default_retry=retries.AsyncRetry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=120.0,
+                ),
+                default_timeout=120.0,
+                client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/RemoveUsers",
+            ),
+            self.ingest_ad_events: self._wrap_async_method(
                 self.ingest_ad_events,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/IngestAdEvents",
             ),
-            self.retrieve_request_status: self._wrap_method(
+            self.retrieve_request_status: self._wrap_async_method(
                 self.retrieve_request_status,
                 default_retry=retries.AsyncRetry(
                     initial=5.0,
@@ -593,13 +756,9 @@ class IngestionServiceGrpcAsyncIOTransport(IngestionServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.ads.datamanager.v1.IngestionService/RetrieveRequestStatus",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

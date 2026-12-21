@@ -23,6 +23,7 @@ import nox
 BLACK_VERSION = "black[jupyter]==23.7.0"
 ISORT_VERSION = "isort==5.11.0"
 RUFF_VERSION = "ruff==0.14.14"
+PYTEST_VERSION = "pytest"
 
 LINT_PATHS = ["docs", "proto", "tests", "noxfile.py", "setup.py"]
 
@@ -39,10 +40,9 @@ MYPY_CONFIG_FILE = next(
 )
 
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 
 PYTHON_VERSIONS = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -64,7 +64,7 @@ def unit(session, implementation):
     )
 
     session.env["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = implementation
-    session.install("coverage", "pytest", "pytest-cov", "pytz")
+    session.install("coverage", PYTEST_VERSION, "pytest-cov", "pytz")
     session.install("-e", ".[testing]", "-c", constraints_path)
 
     # TODO(https://github.com/googleapis/proto-plus-python/issues/403): re-enable `-W=error`
@@ -100,7 +100,7 @@ def prerelease_deps(session, implementation):
     session.env["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = implementation
 
     # Install test environment dependencies
-    session.install("coverage", "pytest", "pytest-cov", "pytz")
+    session.install("coverage", PYTEST_VERSION, "pytest-cov", "pytz")
 
     # Install the package without dependencies
     session.install("-e", ".", "--no-deps")
@@ -157,7 +157,7 @@ def core_deps_from_source(session, implementation):
     session.env["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = implementation
 
     # Install test environment dependencies
-    session.install("coverage", "pytest", "pytest-cov", "pytz")
+    session.install("coverage", PYTEST_VERSION, "pytest-cov", "pytz")
 
     # Install the package without dependencies
     session.install("-e", ".", "--no-deps")
@@ -218,7 +218,7 @@ def core_deps_from_source(session, implementation):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs."""
 
@@ -232,7 +232,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "sphinx_rtd_theme",
     )
     session.install(".")
@@ -251,7 +251,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

@@ -1,26 +1,43 @@
 import asyncio
 import inspect
+import os
 import time
+from typing import Any, Optional
 
 from google.api_core.exceptions import Aborted
 
 
-async def _delay_until_retry(exc, deadline, attempts, default_retry_delay=None):
-    from google.cloud.spanner_v1._helpers import _get_retry_delay
+async def _delay_until_retry(
+    exc: Any,
+    deadline: float,
+    attempts: int,
+    default_retry_delay: Optional[float] = None,
+    delay: Optional[float] = None,
+) -> None:
+    from google.cloud.spanner_v1._helpers import (
+        _MAX_RETRY_DELAY_SECS,
+        _get_retry_delay,
+    )
 
-    cause = exc.errors[0] if hasattr(exc, "errors") and exc.errors else exc
     now = time.time()
     if now >= deadline:
         raise exc
 
-    delay = _get_retry_delay(cause, attempts, default_retry_delay)
-    if now + delay > deadline:
-        raise exc
+    if delay is None:
+        delay = _get_retry_delay(exc, attempts, default_retry_delay=default_retry_delay)
+    if delay is not None:
+        if now + delay > deadline:
+            raise exc
 
-    await asyncio.sleep(delay)
+        sleep_delay = min(delay, _MAX_RETRY_DELAY_SECS)
+        if sleep_delay > 0:
+            await asyncio.sleep(sleep_delay)
 
 
 async def _retry_on_aborted_exception(func, deadline, default_retry_delay=None):
+    from google.cloud.spanner_v1._helpers import _validate_default_retry_delay
+
+    default_retry_delay = _validate_default_retry_delay(default_retry_delay)
     attempts = 0
     while True:
         try:
@@ -178,3 +195,44 @@ def _create_experimental_host_transport(
         client_key,
         interceptors=interceptors,
     )
+
+
+_PENDING_DRAIN_TASKS = set()
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_PENDING_DRAIN_TASKS.clear)
+
+
+def _drain_stream(iterator):
+    """Drain an async stream iterator to EOF in the background.
+
+    Called when PartialResultSet.last is True to allow the caller to return immediately
+    while consuming trailing gRPC metadata so the stream terminates cleanly with status OK.
+    """
+    if iterator is None:
+        return
+
+    async def _drain():
+        try:
+            async for _ in iterator:
+                pass
+        except asyncio.CancelledError:
+            if hasattr(iterator, "cancel"):
+                try:
+                    iterator.cancel()
+                except Exception:
+                    pass
+            raise
+        except Exception:
+            pass
+
+    try:
+        task = asyncio.create_task(_drain())
+        _PENDING_DRAIN_TASKS.add(task)
+        task.add_done_callback(_PENDING_DRAIN_TASKS.discard)
+    except RuntimeError:
+        # Event loop may be closed or not running.
+        if hasattr(iterator, "cancel"):
+            try:
+                iterator.cancel()
+            except Exception:
+                pass

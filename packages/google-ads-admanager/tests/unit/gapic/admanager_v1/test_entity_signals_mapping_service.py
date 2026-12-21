@@ -59,6 +59,9 @@ from google.ads.admanager_v1.services.entity_signals_mapping_service import (
     pagers,
     transports,
 )
+from google.ads.admanager_v1.services.entity_signals_mapping_service.client import (
+    _observability,
+)
 from google.ads.admanager_v1.types import (
     entity_signals_mapping_messages,
     entity_signals_mapping_service,
@@ -1520,7 +1523,7 @@ def test_create_entity_signals_mapping_rest_flattened():
         mock_args = dict(
             parent="parent_value",
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
         )
         mock_args.update(sample_request)
@@ -1562,7 +1565,7 @@ def test_create_entity_signals_mapping_rest_flattened_error(transport: str = "re
             entity_signals_mapping_service.CreateEntitySignalsMappingRequest(),
             parent="parent_value",
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
         )
 
@@ -1705,7 +1708,7 @@ def test_update_entity_signals_mapping_rest_flattened():
         # get truthy value for each flattened field
         mock_args = dict(
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
             update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
         )
@@ -1748,7 +1751,7 @@ def test_update_entity_signals_mapping_rest_flattened_error(transport: str = "re
         client.update_entity_signals_mapping(
             entity_signals_mapping_service.UpdateEntitySignalsMappingRequest(),
             entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                audience_segment_id=1980
+                audience_segment="audience_segment_value"
             ),
             update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
         )
@@ -2094,7 +2097,7 @@ def test_batch_update_entity_signals_mappings_rest_flattened():
             requests=[
                 entity_signals_mapping_service.UpdateEntitySignalsMappingRequest(
                     entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                        audience_segment_id=1980
+                        audience_segment="audience_segment_value"
                     )
                 )
             ],
@@ -2145,7 +2148,7 @@ def test_batch_update_entity_signals_mappings_rest_flattened_error(
             requests=[
                 entity_signals_mapping_service.UpdateEntitySignalsMappingRequest(
                     entity_signals_mapping=entity_signals_mapping_messages.EntitySignalsMapping(
-                        audience_segment_id=1980
+                        audience_segment="audience_segment_value"
                     )
                 )
             ],
@@ -2281,9 +2284,8 @@ def test_get_entity_signals_mapping_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = entity_signals_mapping_messages.EntitySignalsMapping(
             name="name_value",
-            entity_signals_mapping_id=2660,
-            taxonomy_category_ids=[2267],
-            audience_segment_id=1980,
+            taxonomy_categories=["taxonomy_categories_value"],
+            audience_segment="audience_segment_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -2303,8 +2305,7 @@ def test_get_entity_signals_mapping_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, entity_signals_mapping_messages.EntitySignalsMapping)
     assert response.name == "name_value"
-    assert response.entity_signals_mapping_id == 2660
-    assert response.taxonomy_category_ids == [2267]
+    assert response.taxonomy_categories == ["taxonomy_categories_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -2568,12 +2569,14 @@ def test_create_entity_signals_mapping_rest_call_success(request_type):
     # send a request that will satisfy transcoding
     request_init = {"parent": "networks/sample1"}
     request_init["entity_signals_mapping"] = {
-        "audience_segment_id": 1980,
-        "content_bundle_id": 1792,
-        "custom_targeting_value_id": 2663,
+        "audience_segment": "audience_segment_value",
+        "content_bundle": "content_bundle_value",
+        "custom_targeting_value": "custom_targeting_value_value",
         "name": "name_value",
-        "entity_signals_mapping_id": 2660,
-        "taxonomy_category_ids": [2268, 2269],
+        "taxonomy_categories": [
+            "taxonomy_categories_value1",
+            "taxonomy_categories_value2",
+        ],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -2655,9 +2658,8 @@ def test_create_entity_signals_mapping_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = entity_signals_mapping_messages.EntitySignalsMapping(
             name="name_value",
-            entity_signals_mapping_id=2660,
-            taxonomy_category_ids=[2267],
-            audience_segment_id=1980,
+            taxonomy_categories=["taxonomy_categories_value"],
+            audience_segment="audience_segment_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -2677,8 +2679,7 @@ def test_create_entity_signals_mapping_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, entity_signals_mapping_messages.EntitySignalsMapping)
     assert response.name == "name_value"
-    assert response.entity_signals_mapping_id == 2660
-    assert response.taxonomy_category_ids == [2267]
+    assert response.taxonomy_categories == ["taxonomy_categories_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -2804,12 +2805,14 @@ def test_update_entity_signals_mapping_rest_call_success(request_type):
         }
     }
     request_init["entity_signals_mapping"] = {
-        "audience_segment_id": 1980,
-        "content_bundle_id": 1792,
-        "custom_targeting_value_id": 2663,
+        "audience_segment": "audience_segment_value",
+        "content_bundle": "content_bundle_value",
+        "custom_targeting_value": "custom_targeting_value_value",
         "name": "networks/sample1/entitySignalsMappings/sample2",
-        "entity_signals_mapping_id": 2660,
-        "taxonomy_category_ids": [2268, 2269],
+        "taxonomy_categories": [
+            "taxonomy_categories_value1",
+            "taxonomy_categories_value2",
+        ],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -2891,9 +2894,8 @@ def test_update_entity_signals_mapping_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = entity_signals_mapping_messages.EntitySignalsMapping(
             name="name_value",
-            entity_signals_mapping_id=2660,
-            taxonomy_category_ids=[2267],
-            audience_segment_id=1980,
+            taxonomy_categories=["taxonomy_categories_value"],
+            audience_segment="audience_segment_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -2913,8 +2915,7 @@ def test_update_entity_signals_mapping_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, entity_signals_mapping_messages.EntitySignalsMapping)
     assert response.name == "name_value"
-    assert response.entity_signals_mapping_id == 2660
-    assert response.taxonomy_category_ids == [2267]
+    assert response.taxonomy_categories == ["taxonomy_categories_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -3354,6 +3355,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = EntitySignalsMappingServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_get_operation_rest_bad_request(
     request_type=operations_pb2.GetOperationRequest,
 ):
@@ -3415,6 +3444,34 @@ def test_get_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = EntitySignalsMappingServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
 
 
 def test_initialize_client_w_rest():
@@ -3642,6 +3699,38 @@ def test_entity_signals_mapping_service_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_entity_signals_mapping_service_base_transport_ignore_credentials(
+    host, expected_host
+):
+    class IgnoreCredsTransport(transports.EntitySignalsMappingServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_entity_signals_mapping_service_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -3655,6 +3744,29 @@ def test_entity_signals_mapping_service_auth_adc():
             ),
             quota_project_id=None,
         )
+
+
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        transports.EntitySignalsMappingServiceRestTransport,
+    ],
+)
+def test_entity_signals_mapping_service_transport_auth_gdch_credentials(
+    transport_class,
+):
+    host = "https://language.com"
+    api_audience_tests = [None, "https://language2.com"]
+    api_audience_expect = [host, "https://language2.com"]
+    for t, e in zip(api_audience_tests, api_audience_expect):
+        with mock.patch.object(google.auth, "default", autospec=True) as adc:
+            gdch_mock = mock.MagicMock()
+            type(gdch_mock).with_gdch_audience = mock.PropertyMock(
+                return_value=gdch_mock
+            )
+            adc.return_value = (gdch_mock, None)
+            transport_class(host=host, api_audience=t)
+            gdch_mock.with_gdch_audience.assert_called_once_with(e)
 
 
 def test_entity_signals_mapping_service_http_transport_client_cert_source_for_mtls():
@@ -3749,6 +3861,83 @@ def test_entity_signals_mapping_service_client_transport_session_collision(
     assert session1 != session2
 
 
+def test_audience_segment_path():
+    network_code = "squid"
+    audience_segment = "clam"
+    expected = "networks/{network_code}/audienceSegments/{audience_segment}".format(
+        network_code=network_code,
+        audience_segment=audience_segment,
+    )
+    actual = EntitySignalsMappingServiceClient.audience_segment_path(
+        network_code, audience_segment
+    )
+    assert expected == actual
+
+
+def test_parse_audience_segment_path():
+    expected = {
+        "network_code": "whelk",
+        "audience_segment": "octopus",
+    }
+    path = EntitySignalsMappingServiceClient.audience_segment_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = EntitySignalsMappingServiceClient.parse_audience_segment_path(path)
+    assert expected == actual
+
+
+def test_content_bundle_path():
+    network_code = "oyster"
+    content_bundle = "nudibranch"
+    expected = "networks/{network_code}/contentBundles/{content_bundle}".format(
+        network_code=network_code,
+        content_bundle=content_bundle,
+    )
+    actual = EntitySignalsMappingServiceClient.content_bundle_path(
+        network_code, content_bundle
+    )
+    assert expected == actual
+
+
+def test_parse_content_bundle_path():
+    expected = {
+        "network_code": "cuttlefish",
+        "content_bundle": "mussel",
+    }
+    path = EntitySignalsMappingServiceClient.content_bundle_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = EntitySignalsMappingServiceClient.parse_content_bundle_path(path)
+    assert expected == actual
+
+
+def test_custom_targeting_value_path():
+    network_code = "winkle"
+    custom_targeting_value = "nautilus"
+    expected = (
+        "networks/{network_code}/customTargetingValues/{custom_targeting_value}".format(
+            network_code=network_code,
+            custom_targeting_value=custom_targeting_value,
+        )
+    )
+    actual = EntitySignalsMappingServiceClient.custom_targeting_value_path(
+        network_code, custom_targeting_value
+    )
+    assert expected == actual
+
+
+def test_parse_custom_targeting_value_path():
+    expected = {
+        "network_code": "scallop",
+        "custom_targeting_value": "abalone",
+    }
+    path = EntitySignalsMappingServiceClient.custom_targeting_value_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = EntitySignalsMappingServiceClient.parse_custom_targeting_value_path(path)
+    assert expected == actual
+
+
 def test_entity_signals_mapping_path():
     network_code = "squid"
     entity_signals_mapping = "clam"
@@ -3796,8 +3985,33 @@ def test_parse_network_path():
     assert expected == actual
 
 
+def test_taxonomy_category_path():
+    network_code = "cuttlefish"
+    taxonomy_category = "mussel"
+    expected = "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
+        network_code=network_code,
+        taxonomy_category=taxonomy_category,
+    )
+    actual = EntitySignalsMappingServiceClient.taxonomy_category_path(
+        network_code, taxonomy_category
+    )
+    assert expected == actual
+
+
+def test_parse_taxonomy_category_path():
+    expected = {
+        "network_code": "winkle",
+        "taxonomy_category": "nautilus",
+    }
+    path = EntitySignalsMappingServiceClient.taxonomy_category_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = EntitySignalsMappingServiceClient.parse_taxonomy_category_path(path)
+    assert expected == actual
+
+
 def test_common_billing_account_path():
-    billing_account = "cuttlefish"
+    billing_account = "scallop"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -3809,7 +4023,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "mussel",
+        "billing_account": "abalone",
     }
     path = EntitySignalsMappingServiceClient.common_billing_account_path(**expected)
 
@@ -3819,7 +4033,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "winkle"
+    folder = "squid"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -3829,7 +4043,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nautilus",
+        "folder": "clam",
     }
     path = EntitySignalsMappingServiceClient.common_folder_path(**expected)
 
@@ -3839,7 +4053,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "scallop"
+    organization = "whelk"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -3849,7 +4063,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "abalone",
+        "organization": "octopus",
     }
     path = EntitySignalsMappingServiceClient.common_organization_path(**expected)
 
@@ -3859,7 +4073,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "squid"
+    project = "oyster"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -3869,7 +4083,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "clam",
+        "project": "nudibranch",
     }
     path = EntitySignalsMappingServiceClient.common_project_path(**expected)
 
@@ -3879,8 +4093,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "whelk"
-    location = "octopus"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -3891,8 +4105,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = EntitySignalsMappingServiceClient.common_location_path(**expected)
 
@@ -3985,3 +4199,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_entity_signals_mapping_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.EntitySignalsMappingServiceRestTransport
+        if is_concrete
+        else transports.EntitySignalsMappingServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_entity_signals_mapping_service_base_transport_client_options_none():
+    transport = transports.EntitySignalsMappingServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_entity_signals_mapping_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.EntitySignalsMappingServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_entity_signals_mapping_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.EntitySignalsMappingServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_entity_signals_mapping_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.EntitySignalsMappingServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_entity_signals_mapping_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.EntitySignalsMappingServiceRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.EntitySignalsMappingServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.EntitySignalsMappingServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_entity_signals_mapping_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.EntitySignalsMappingServiceRestTransport
+        if is_concrete
+        else transports.EntitySignalsMappingServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_entity_signals_mapping_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.EntitySignalsMappingServiceRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.EntitySignalsMappingServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.EntitySignalsMappingServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

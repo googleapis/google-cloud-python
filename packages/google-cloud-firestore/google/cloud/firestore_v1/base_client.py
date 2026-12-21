@@ -39,12 +39,15 @@ from typing import (
     Tuple,
     Type,
     Union,
+    cast,
 )
 
 import google.api_core.client_options
 import google.api_core.path_template
+import google.protobuf
 import grpc  # type: ignore
 from google.api_core import retry as retries
+from google.api_core import universe
 from google.api_core.gapic_v1 import client_info
 from google.auth.credentials import AnonymousCredentials
 from google.cloud.client import ClientWithProject  # type: ignore
@@ -75,7 +78,14 @@ _BAD_DOC_TEMPLATE: str = (
 )
 _ACTIVE_TXN: str = "There is already an active transaction."
 _INACTIVE_TXN: str = "There is no active transaction."
-_CLIENT_INFO: Any = client_info.ClientInfo(client_library_version=__version__)
+# ``gapic/`` and ``pb/`` repeat what the generated transport reports when it is
+# given no client info, so this default only adds ``gccl/`` to the
+# ``x-goog-api-client`` header.
+_CLIENT_INFO: Any = client_info.ClientInfo(
+    client_library_version=__version__,
+    gapic_version=__version__,
+    protobuf_runtime_version=google.protobuf.__version__,
+)
 _FIRESTORE_EMULATOR_HOST: str = "FIRESTORE_EMULATOR_HOST"
 _GRPC_MSG_SIZE_OPTIONS: List[Tuple[str, int]] = [
     ("grpc.max_send_message_length", -1),
@@ -124,6 +134,9 @@ class BaseClient(ClientWithProject):
     _firestore_api_internal = None
     _database_string_internal = None
     _rpc_metadata_internal = None
+    # The base class declares this as Optional[str]; the constructor here
+    # always resolves it to a string.
+    _universe_domain: str
 
     def __init__(
         self,
@@ -156,6 +169,8 @@ class BaseClient(ClientWithProject):
             client_options=client_options,
             _http=None,
         )
+        if client_info is None:
+            client_info = _CLIENT_INFO
         self._client_info = client_info
         if client_options:
             if isinstance(client_options, dict):
@@ -163,6 +178,12 @@ class BaseClient(ClientWithProject):
                     client_options
                 )
         self._client_options = client_options
+
+        self._universe_domain = _helpers._resolve_client_universe(self._client_options)
+        if self._emulator_host is None:
+            _helpers._validate_credentials_universe(
+                self._universe_domain, self._credentials
+            )
 
         self._database = database
 
@@ -178,16 +199,27 @@ class BaseClient(ClientWithProject):
             if self._emulator_host is not None:
                 channel = self._emulator_channel(transport)
             else:
+                _helpers._validate_credentials_universe(
+                    self.universe_domain, self._credentials
+                )
                 channel = transport.create_channel(
                     self._target,
                     credentials=self._credentials,
                     options=_DEFAULT_CHANNEL_OPTIONS,
                 )
 
-            self._transport = transport(host=self._target, channel=channel)
+            self._transport = transport(
+                host=self._target,
+                channel=channel,
+                client_info=self._client_info,
+            )
 
+            client_options = _helpers._inherit_universe_in_client_options(
+                self.universe_domain,
+                self._client_options,
+            )
             self._firestore_api_internal = client_class(
-                transport=self._transport, client_options=self._client_options
+                transport=self._transport, client_options=client_options
             )
             client_module._client_info = self._client_info
 
@@ -233,8 +265,18 @@ class BaseClient(ClientWithProject):
             return self._emulator_host
         elif self._client_options and self._client_options.api_endpoint:
             return self._client_options.api_endpoint
+        elif self._universe_domain != universe.DEFAULT_UNIVERSE:
+            return client_class._DEFAULT_ENDPOINT_TEMPLATE.format(
+                UNIVERSE_DOMAIN=self._universe_domain
+            )
         else:
             return client_class.DEFAULT_ENDPOINT
+
+    @property
+    def universe_domain(self) -> str:
+        """The universe domain used by the client."""
+        # __init__ always assigns a non-empty str; base Client types it Optional[str].
+        return cast(str, self._universe_domain)
 
     @property
     def _target(self):

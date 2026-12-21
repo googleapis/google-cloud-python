@@ -25,6 +25,7 @@ In the hierarchy of API concepts
 """
 
 __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.client"
+import copy
 import logging
 import os
 import threading
@@ -69,9 +70,10 @@ else:
     )
 
 
+from google.cloud.spanner_v1._async._database_dialect import _DatabaseDialectCache
 from google.cloud.spanner_v1._async.instance import Instance
 from google.cloud.spanner_v1._helpers import (
-    AtomicCounter,
+    _lazy_property,
     _merge_query_options,
     _metadata_with_prefix,
     _validate_client_context,
@@ -101,6 +103,7 @@ _CLIENT_INFO = client_info.ClientInfo(client_library_version=__version__)
 
 EMULATOR_ENV_VAR = "SPANNER_EMULATOR_HOST"
 SPANNER_DISABLE_BUILTIN_METRICS_ENV_VAR = "SPANNER_DISABLE_BUILTIN_METRICS"
+SPANNER_MONITORING_HOST_ENV_VAR = "SPANNER_MONITORING_HOST"
 LOG_CLIENT_OPTIONS_ENV_VAR = "GOOGLE_CLOUD_SPANNER_ENABLE_LOG_CLIENT_OPTIONS"
 _EMULATOR_HOST_HTTP_SCHEME = (
     "%s contains a http scheme. When used with a scheme it may cause gRPC's "
@@ -134,11 +137,15 @@ def _get_spanner_enable_builtin_metrics_env():
     return os.getenv(SPANNER_DISABLE_BUILTIN_METRICS_ENV_VAR) != "true"
 
 
+def _get_spanner_monitoring_host_env():
+    return os.getenv(SPANNER_MONITORING_HOST_ENV_VAR)
+
+
 def _get_spanner_log_client_options_env():
     return os.getenv(LOG_CLIENT_OPTIONS_ENV_VAR, "false").lower() == "true"
 
 
-def _initialize_metrics(project, credentials):
+def _initialize_metrics(project, credentials, emulator_host=None, client_options=None):
     """
     Initializes the Spanner built-in metrics.
 
@@ -151,13 +158,41 @@ def _initialize_metrics(project, credentials):
             if not _metrics_monitor_initialized:
                 meter_provider = metrics.NoOpMeterProvider()
                 try:
-                    if not _get_spanner_emulator_host():
+                    if isinstance(client_options, dict):
+                        client_options = google.api_core.client_options.from_dict(
+                            client_options
+                        )
+                    monitoring_host = _get_spanner_monitoring_host_env()
+                    # Skip metrics export when a custom Spanner api_endpoint is
+                    # set unless SPANNER_MONITORING_HOST is explicitly provided.
+                    has_custom_endpoint = bool(
+                        getattr(client_options, "api_endpoint", None)
+                    )
+                    if (
+                        not _get_spanner_emulator_host()
+                        and not emulator_host
+                        and not isinstance(credentials, AnonymousCredentials)
+                        and (not has_custom_endpoint or monitoring_host)
+                    ):
+                        # Only forward universe_domain (and explicit monitoring host).
+                        universe_domain = getattr(
+                            client_options, "universe_domain", None
+                        )
+                        monitoring_options = (
+                            google.api_core.client_options.ClientOptions(
+                                api_endpoint=monitoring_host or None,
+                                universe_domain=universe_domain,
+                            )
+                            if monitoring_host or universe_domain
+                            else None
+                        )
                         meter_provider = MeterProvider(
                             metric_readers=[
                                 PeriodicExportingMetricReader(
                                     CloudMonitoringMetricsExporter(
                                         project_id=project,
                                         credentials=credentials,
+                                        client_options=monitoring_options,
                                     ),
                                     export_interval_millis=METRIC_EXPORT_INTERVAL_MS,
                                 ),
@@ -280,8 +315,6 @@ class Client(ClientWithProject):
 
     SCOPE = (SPANNER_ADMIN_SCOPE,)
     """The scopes required for Google Cloud Spanner."""
-
-    NTH_CLIENT = AtomicCounter()
 
     def __init__(
         self,
@@ -412,12 +445,18 @@ class Client(ClientWithProject):
             "http://" in self._emulator_host or "https://" in self._emulator_host
         ):
             warnings.warn(_EMULATOR_HOST_HTTP_SCHEME)
+        self._disable_builtin_metrics = disable_builtin_metrics
         if (
             _get_spanner_enable_builtin_metrics_env()
             and not disable_builtin_metrics
             and HAS_GOOGLE_CLOUD_MONITORING_INSTALLED
         ):
-            _initialize_metrics(project, credentials)
+            _initialize_metrics(
+                self.project,
+                self._credentials,
+                self._emulator_host,
+                client_options=self._client_options,
+            )
         else:
             SpannerMetricsTracerFactory(enabled=False)
 
@@ -431,8 +470,7 @@ class Client(ClientWithProject):
                 "default_transaction_options must be an instance of DefaultTransactionOptions"
             )
         self._default_transaction_options = default_transaction_options
-        self._nth_client_id = Client.NTH_CLIENT.increment()
-        self._nth_request = AtomicCounter(0)
+        self._database_dialect_cache = _DatabaseDialectCache()
 
         self._host = "spanner.googleapis.com"
         if self._emulator_host:
@@ -464,10 +502,6 @@ class Client(ClientWithProject):
             self._observability_options,
             _get_spanner_enable_builtin_metrics_env(),
         )
-
-    @property
-    def _next_nth_request(self):
-        return self._nth_request.increment()
 
     @property
     def credentials(self):
@@ -506,125 +540,119 @@ class Client(ClientWithProject):
         """
         return "projects/" + self.project
 
-    @property
+    @_lazy_property("_instance_admin_api")
     def instance_admin_api(self):
         """Helper for session-related API calls."""
-        if self._instance_admin_api is None:
-            if self._emulator_host is not None:
-                if CrossSync.is_async:
-                    channel = grpc.aio.insecure_channel(self._emulator_host)
-                else:
-                    channel = grpc.insecure_channel(self._emulator_host)
-                transport = InstanceAdminGrpcTransport(channel=channel)
-                self._instance_admin_api = InstanceAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
-                )
-
-            elif self._instance_type == "omni":
-                from google.cloud.spanner_v1._async._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_async,
-                )
-                from google.cloud.spanner_v1._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
-                )
-
-                if CrossSync.is_async:
-                    transport = _create_spanner_omni_transport_async(
-                        InstanceAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                else:
-                    transport = _create_spanner_omni_transport_sync(
-                        InstanceAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                self._instance_admin_api = InstanceAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
-                )
+        if self._emulator_host is not None:
+            if CrossSync.is_async:
+                channel = grpc.aio.insecure_channel(self._emulator_host)
             else:
-                self._instance_admin_api = InstanceAdminClient(
+                channel = grpc.insecure_channel(self._emulator_host)
+            transport = InstanceAdminGrpcTransport(channel=channel)
+            return InstanceAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
+
+        if self._instance_type == "omni":
+            from google.cloud.spanner_v1._async._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_async,
+            )
+            from google.cloud.spanner_v1._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
+            )
+
+            if CrossSync.is_async:
+                transport = _create_spanner_omni_transport_async(
+                    InstanceAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
                     credentials=self.credentials,
-                    client_info=self._client_info,
-                    client_options=self._client_options,
                 )
 
-        return self._instance_admin_api
+            else:
+                transport = _create_spanner_omni_transport_sync(
+                    InstanceAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
+                    credentials=self.credentials,
+                )
 
-    @property
+            return InstanceAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
+
+        return InstanceAdminClient(
+            credentials=self.credentials,
+            client_info=self._client_info,
+            client_options=self._client_options,
+        )
+
+    @_lazy_property("_database_admin_api")
     def database_admin_api(self):
         """Helper for session-related API calls."""
-        if self._database_admin_api is None:
-            if self._emulator_host is not None:
-                if CrossSync.is_async:
-                    channel = grpc.aio.insecure_channel(self._emulator_host)
-                else:
-                    channel = grpc.insecure_channel(self._emulator_host)
-                transport = DatabaseAdminGrpcTransport(channel=channel)
-                self._database_admin_api = DatabaseAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
-                )
+        if self._emulator_host is not None:
+            if CrossSync.is_async:
+                channel = grpc.aio.insecure_channel(self._emulator_host)
+            else:
+                channel = grpc.insecure_channel(self._emulator_host)
+            transport = DatabaseAdminGrpcTransport(channel=channel)
+            return DatabaseAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
 
-            elif self._instance_type == "omni":
-                from google.cloud.spanner_v1._async._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_async,
-                )
-                from google.cloud.spanner_v1._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
-                )
+        if self._instance_type == "omni":
+            from google.cloud.spanner_v1._async._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_async,
+            )
+            from google.cloud.spanner_v1._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
+            )
 
-                if CrossSync.is_async:
-                    transport = _create_spanner_omni_transport_async(
-                        DatabaseAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                else:
-                    transport = _create_spanner_omni_transport_sync(
-                        DatabaseAdminGrpcTransport,
-                        self._host,
-                        self._use_plain_text,
-                        self._ca_certificate,
-                        self._client_certificate,
-                        self._client_key,
-                        credentials=self.credentials,
-                    )
-
-                self._database_admin_api = DatabaseAdminClient(
-                    client_info=self._client_info,
-                    client_options=self._client_options,
-                    transport=transport,
+            if CrossSync.is_async:
+                transport = _create_spanner_omni_transport_async(
+                    DatabaseAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
+                    credentials=self.credentials,
                 )
 
             else:
-                self._database_admin_api = DatabaseAdminClient(
+                transport = _create_spanner_omni_transport_sync(
+                    DatabaseAdminGrpcTransport,
+                    self._host,
+                    self._use_plain_text,
+                    self._ca_certificate,
+                    self._client_certificate,
+                    self._client_key,
                     credentials=self.credentials,
-                    client_info=self._client_info,
-                    client_options=self._client_options,
                 )
-        return self._database_admin_api
+
+            return DatabaseAdminClient(
+                client_info=self._client_info,
+                client_options=self._client_options,
+                transport=transport,
+            )
+
+        return DatabaseAdminClient(
+            credentials=self.credentials,
+            client_info=self._client_info,
+            client_options=self._client_options,
+        )
 
     @property
     def route_to_leader_enabled(self):
@@ -666,16 +694,58 @@ class Client(ClientWithProject):
         """
         return self._directed_read_options
 
-    def copy(self):
+    def copy(self) -> "Client":
         """Make a copy of this client.
 
-        Copies the local data stored as simple types but does not copy the
-        current state of any open connections with the Cloud Bigtable API.
+        Copies local client configuration (including ``client_options``,
+        ``client_info``, ``query_options``, ``route_to_leader_enabled``,
+        ``directed_read_options``, ``observability_options``,
+        ``default_transaction_options``, ``disable_builtin_metrics``,
+        ``client_context``, ``instance_type``, and TLS settings) without
+        copying open RPC connections. Clears ``credentials_file`` and
+        ``api_key`` on the copied ``client_options`` because resolved
+        credentials are passed directly.
 
         :rtype: :class:`.Client`
         :returns: A copy of the current client.
         """
-        return self.__class__(project=self.project, credentials=self._credentials)
+        if not self._client_options:
+            client_options = None
+        else:
+            client_options = copy.copy(self._client_options)
+
+        if client_options is not None:
+            # Resolved self._credentials is forwarded directly; keeping
+            # credentials_file or api_key would raise DuplicateCredentialArgs.
+            client_options.credentials_file = None
+            client_options.api_key = None
+
+        if self._instance_type == "omni":
+            if client_options is None:
+                client_options = google.api_core.client_options.ClientOptions(
+                    api_endpoint=self._host
+                )
+            else:
+                client_options.api_endpoint = self._host
+
+        return self.__class__(
+            project=self.project,
+            credentials=self._credentials,
+            client_info=self._client_info,
+            client_options=client_options,
+            query_options=self._query_options,
+            route_to_leader_enabled=self._route_to_leader_enabled,
+            directed_read_options=copy.copy(self._directed_read_options),
+            observability_options=copy.copy(self._observability_options),
+            default_transaction_options=self._default_transaction_options,
+            disable_builtin_metrics=self._disable_builtin_metrics,
+            client_context=self._client_context,
+            instance_type=self._instance_type,
+            use_plain_text=self._use_plain_text,
+            ca_certificate=self._ca_certificate,
+            client_certificate=self._client_certificate,
+            client_key=self._client_key,
+        )
 
     @CrossSync.convert
     async def list_instance_configs(self, page_size=None):

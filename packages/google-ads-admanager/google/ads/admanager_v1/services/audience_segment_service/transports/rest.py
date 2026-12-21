@@ -20,6 +20,7 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -29,7 +30,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
-from google.ads.admanager_v1._compat import transcode_request
+from google.ads.admanager_v1._compat import trace_http_request, transcode_request
 from google.ads.admanager_v1.types import (
     audience_segment_messages,
     audience_segment_service,
@@ -124,6 +125,14 @@ class AudienceSegmentServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_batch_update_audience_segments(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_batch_update_audience_segments(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_create_audience_segment(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -145,6 +154,14 @@ class AudienceSegmentServiceRestInterceptor:
                 return request, metadata
 
             def post_list_audience_segments(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_audience_segment(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_audience_segment(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -466,6 +483,58 @@ class AudienceSegmentServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_batch_update_audience_segments(
+        self,
+        request: audience_segment_service.BatchUpdateAudienceSegmentsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        audience_segment_service.BatchUpdateAudienceSegmentsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for batch_update_audience_segments
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AudienceSegmentService server.
+        """
+        return request, metadata
+
+    def post_batch_update_audience_segments(
+        self, response: audience_segment_service.BatchUpdateAudienceSegmentsResponse
+    ) -> audience_segment_service.BatchUpdateAudienceSegmentsResponse:
+        """Post-rpc interceptor for batch_update_audience_segments
+
+        DEPRECATED. Please use the `post_batch_update_audience_segments_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AudienceSegmentService server but before
+        it is returned to user code. This `post_batch_update_audience_segments` interceptor runs
+        before the `post_batch_update_audience_segments_with_metadata` interceptor.
+        """
+        return response
+
+    def post_batch_update_audience_segments_with_metadata(
+        self,
+        response: audience_segment_service.BatchUpdateAudienceSegmentsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        audience_segment_service.BatchUpdateAudienceSegmentsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for batch_update_audience_segments
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AudienceSegmentService server but before it is returned to user code.
+
+        We recommend only using this `post_batch_update_audience_segments_with_metadata`
+        interceptor in new development instead of the `post_batch_update_audience_segments` interceptor.
+        When both interceptors are used, this `post_batch_update_audience_segments_with_metadata` interceptor runs after the
+        `post_batch_update_audience_segments` interceptor. The (possibly modified) response returned by
+        `post_batch_update_audience_segments` will be passed to
+        `post_batch_update_audience_segments_with_metadata`.
+        """
+        return response, metadata
+
     def pre_create_audience_segment(
         self,
         request: audience_segment_service.CreateAudienceSegmentRequest,
@@ -622,6 +691,58 @@ class AudienceSegmentServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_update_audience_segment(
+        self,
+        request: audience_segment_service.UpdateAudienceSegmentRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        audience_segment_service.UpdateAudienceSegmentRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_audience_segment
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AudienceSegmentService server.
+        """
+        return request, metadata
+
+    def post_update_audience_segment(
+        self, response: audience_segment_messages.AudienceSegment
+    ) -> audience_segment_messages.AudienceSegment:
+        """Post-rpc interceptor for update_audience_segment
+
+        DEPRECATED. Please use the `post_update_audience_segment_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AudienceSegmentService server but before
+        it is returned to user code. This `post_update_audience_segment` interceptor runs
+        before the `post_update_audience_segment_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_audience_segment_with_metadata(
+        self,
+        response: audience_segment_messages.AudienceSegment,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        audience_segment_messages.AudienceSegment,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for update_audience_segment
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AudienceSegmentService server but before it is returned to user code.
+
+        We recommend only using this `post_update_audience_segment_with_metadata`
+        interceptor in new development instead of the `post_update_audience_segment` interceptor.
+        When both interceptors are used, this `post_update_audience_segment_with_metadata` interceptor runs after the
+        `post_update_audience_segment` interceptor. The (possibly modified) response returned by
+        `post_update_audience_segment` will be passed to
+        `post_update_audience_segment_with_metadata`.
+        """
+        return response, metadata
+
     def pre_cancel_operation(
         self,
         request: operations_pb2.CancelOperationRequest,
@@ -676,6 +797,7 @@ class AudienceSegmentServiceRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: AudienceSegmentServiceRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTransport):
@@ -704,6 +826,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
         url_scheme: str = "https",
         interceptor: Optional[AudienceSegmentServiceRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -743,6 +867,9 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -755,6 +882,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -782,19 +911,35 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -877,6 +1022,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -891,7 +1038,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_activate_audience_segments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -942,19 +1088,35 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1037,6 +1199,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1051,7 +1215,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_approve_audience_segments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1102,19 +1265,35 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1197,6 +1376,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1211,7 +1392,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_create_audience_segments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1262,19 +1442,35 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1359,6 +1555,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1375,7 +1573,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_deactivate_audience_segments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1426,19 +1623,35 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1521,6 +1734,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1535,7 +1750,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_populate_audience_segments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1586,19 +1800,35 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1681,6 +1911,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1695,7 +1927,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             )
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_batch_reject_audience_segments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = (
@@ -1728,6 +1959,183 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 )
             return resp
 
+    class _BatchUpdateAudienceSegments(
+        _BaseAudienceSegmentServiceRestTransport._BaseBatchUpdateAudienceSegments,
+        AudienceSegmentServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "AudienceSegmentServiceRestTransport.BatchUpdateAudienceSegments"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: audience_segment_service.BatchUpdateAudienceSegmentsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> audience_segment_service.BatchUpdateAudienceSegmentsResponse:
+            r"""Call the batch update audience
+            segments method over HTTP.
+
+                Args:
+                    request (~.audience_segment_service.BatchUpdateAudienceSegmentsRequest):
+                        The request object. Request object for ``BatchUpdateAudienceSegments``
+                    method.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.audience_segment_service.BatchUpdateAudienceSegmentsResponse:
+                        Response object for ``BatchUpdateAudienceSegments``
+                    method.
+
+            """
+
+            http_options = _BaseAudienceSegmentServiceRestTransport._BaseBatchUpdateAudienceSegments._get_http_options()
+            request, metadata = self._interceptor.pre_batch_update_audience_segments(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAudienceSegmentServiceRestTransport._BaseBatchUpdateAudienceSegments,
+                    "_BaseBatchUpdateAudienceSegments__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.AudienceSegmentServiceClient.BatchUpdateAudienceSegments",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.AudienceSegmentService",
+                        "rpcName": "BatchUpdateAudienceSegments",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AudienceSegmentServiceRestTransport._BatchUpdateAudienceSegments._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = audience_segment_service.BatchUpdateAudienceSegmentsResponse()
+            pb_resp = audience_segment_service.BatchUpdateAudienceSegmentsResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_batch_update_audience_segments(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_batch_update_audience_segments_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = audience_segment_service.BatchUpdateAudienceSegmentsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.AudienceSegmentServiceClient.batch_update_audience_segments",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.AudienceSegmentService",
+                        "rpcName": "BatchUpdateAudienceSegments",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _CreateAudienceSegment(
         _BaseAudienceSegmentServiceRestTransport._BaseCreateAudienceSegment,
         AudienceSegmentServiceRestStub,
@@ -1744,19 +2152,35 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1835,6 +2259,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1847,7 +2273,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             pb_resp = audience_segment_messages.AudienceSegment.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_audience_segment(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_audience_segment_with_metadata(
@@ -1894,18 +2319,34 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1984,6 +2425,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1997,7 +2440,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             pb_resp = audience_segment_messages.AudienceSegment.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_audience_segment(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_audience_segment_with_metadata(
@@ -2044,18 +2486,34 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2136,6 +2594,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2149,7 +2609,6 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             pb_resp = audience_segment_service.ListAudienceSegmentsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_audience_segments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_audience_segments_with_metadata(
@@ -2182,6 +2641,173 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 )
             return resp
 
+    class _UpdateAudienceSegment(
+        _BaseAudienceSegmentServiceRestTransport._BaseUpdateAudienceSegment,
+        AudienceSegmentServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AudienceSegmentServiceRestTransport.UpdateAudienceSegment")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: audience_segment_service.UpdateAudienceSegmentRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> audience_segment_messages.AudienceSegment:
+            r"""Call the update audience segment method over HTTP.
+
+            Args:
+                request (~.audience_segment_service.UpdateAudienceSegmentRequest):
+                    The request object. Request object for ``UpdateAudienceSegment`` method.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.audience_segment_messages.AudienceSegment:
+                    The ``AudienceSegment`` resource.
+            """
+
+            http_options = _BaseAudienceSegmentServiceRestTransport._BaseUpdateAudienceSegment._get_http_options()
+            request, metadata = self._interceptor.pre_update_audience_segment(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAudienceSegmentServiceRestTransport._BaseUpdateAudienceSegment,
+                    "_BaseUpdateAudienceSegment__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.ads.admanager_v1.AudienceSegmentServiceClient.UpdateAudienceSegment",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.AudienceSegmentService",
+                        "rpcName": "UpdateAudienceSegment",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AudienceSegmentServiceRestTransport._UpdateAudienceSegment._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = audience_segment_messages.AudienceSegment()
+            pb_resp = audience_segment_messages.AudienceSegment.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_audience_segment(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_audience_segment_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        audience_segment_messages.AudienceSegment.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.ads.admanager_v1.AudienceSegmentServiceClient.update_audience_segment",
+                    extra={
+                        "serviceName": "google.ads.admanager.v1.AudienceSegmentService",
+                        "rpcName": "UpdateAudienceSegment",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     @property
     def batch_activate_audience_segments(
         self,
@@ -2192,7 +2818,10 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchActivateAudienceSegments(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2205,7 +2834,10 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchApproveAudienceSegments(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2218,7 +2850,10 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchCreateAudienceSegments(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2231,7 +2866,10 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchDeactivateAudienceSegments(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2244,7 +2882,10 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchPopulateAudienceSegments(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2257,7 +2898,26 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._BatchRejectAudienceSegments(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def batch_update_audience_segments(
+        self,
+    ) -> Callable[
+        [audience_segment_service.BatchUpdateAudienceSegmentsRequest],
+        audience_segment_service.BatchUpdateAudienceSegmentsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._BatchUpdateAudienceSegments(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2269,7 +2929,12 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateAudienceSegment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateAudienceSegment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_audience_segment(
@@ -2280,7 +2945,12 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetAudienceSegment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetAudienceSegment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_audience_segments(
@@ -2291,11 +2961,37 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListAudienceSegments(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListAudienceSegments(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_audience_segment(
+        self,
+    ) -> Callable[
+        [audience_segment_service.UpdateAudienceSegmentRequest],
+        audience_segment_messages.AudienceSegment,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateAudienceSegment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def cancel_operation(self):
-        return self._CancelOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CancelOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _CancelOperation(
         _BaseAudienceSegmentServiceRestTransport._BaseCancelOperation,
@@ -2313,18 +3009,34 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2399,6 +3111,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2411,7 +3125,12 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
 
     @property
     def get_operation(self):
-        return self._GetOperation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetOperation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetOperation(
         _BaseAudienceSegmentServiceRestTransport._BaseGetOperation,
@@ -2429,18 +3148,34 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2515,6 +3250,8 @@ class AudienceSegmentServiceRestTransport(_BaseAudienceSegmentServiceRestTranspo
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

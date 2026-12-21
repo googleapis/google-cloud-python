@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -626,18 +627,36 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., CompanyServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -701,7 +720,7 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.GetCompanyRequest, dict]):
-                The request object. Request object for [GetCompany][] method.
+                The request object. Request object for ``GetCompany`` method.
             name (str):
                 Required. The resource name of the Company. Format:
                 ``networks/{network_code}/companies/{company_id}``
@@ -807,10 +826,11 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.ListCompaniesRequest, dict]):
-                The request object. Request object for [ListCompanies][] method.
+                The request object. Request object for ``ListCompanies`` method.
             parent (str):
                 Required. The parent, which owns this collection of
-                [Companies][]. Format: ``networks/{network_code}``
+                [Companies][google.ads.admanager.v1.Company]. Format:
+                ``networks/{network_code}``
 
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -825,9 +845,7 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.services.company_service.pagers.ListCompaniesPager:
-                Response object for
-                   [ListCompaniesRequest][google.ads.admanager.v1.ListCompaniesRequest]
-                   containing matching
+                Response object for ListCompaniesRequest containing matching
                    [Company][google.ads.admanager.v1.Company] objects.
 
                 Iterating over this object will yield results and
@@ -931,7 +949,7 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.CreateCompanyRequest, dict]):
-                The request object. Request object for [CreateCompany][] method.
+                The request object. Request object for ``CreateCompany`` method.
             parent (str):
                 Required. The parent resource where this
                 [Company][google.ads.admanager.v1.Company] will be
@@ -1055,12 +1073,12 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchCreateCompaniesRequest, dict]):
-                The request object. Request object for [BatchCreateCompanies][] method.
+                The request object. Request object for ``BatchCreateCompanies`` method.
             parent (str):
-                Required. The parent resource where [Companies][] will
-                be created. Format: ``networks/{network_code}`` The
-                parent field in the CreateCompanyRequest must match this
-                field.
+                Required. The parent resource where
+                [Companies][google.ads.admanager.v1.Company] will be
+                created. Format: ``networks/{network_code}`` The parent
+                field in the CreateCompanyRequest must match this field.
 
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1083,7 +1101,7 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.types.BatchCreateCompaniesResponse:
-                Response object for [BatchCreateCompanies][] method.
+                Response object for BatchCreateCompanies method.
         """
         # Create or coerce a protobuf request object.
         # - Quick check: If we got a request object, we should *not* have
@@ -1172,7 +1190,7 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.UpdateCompanyRequest, dict]):
-                The request object. Request object for [UpdateCompany][] method.
+                The request object. Request object for ``UpdateCompany`` method.
             company (google.ads.admanager_v1.types.Company):
                 Required. The [Company][google.ads.admanager.v1.Company]
                 to update.
@@ -1298,12 +1316,12 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchUpdateCompaniesRequest, dict]):
-                The request object. Request object for [BatchUpdateCompanies][] method.
+                The request object. Request object for ``BatchUpdateCompanies`` method.
             parent (str):
-                Required. The parent resource where [Companies][] will
-                be updated. Format: ``networks/{network_code}`` The
-                parent field in the UpdateCompanyRequest must match this
-                field.
+                Required. The parent resource where
+                [Companies][google.ads.admanager.v1.Company] will be
+                updated. Format: ``networks/{network_code}`` The parent
+                field in the UpdateCompanyRequest must match this field.
 
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1326,7 +1344,7 @@ class CompanyServiceClient(metaclass=CompanyServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.types.BatchUpdateCompaniesResponse:
-                Response object for [BatchUpdateCompanies][] method.
+                Response object for BatchUpdateCompanies method.
         """
         # Create or coerce a protobuf request object.
         # - Quick check: If we got a request object, we should *not* have

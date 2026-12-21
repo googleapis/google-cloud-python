@@ -21,6 +21,7 @@ import dataclasses
 import glob
 import os
 import re
+from collections.abc import Mapping
 from functools import cached_property
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Type, Union
 
@@ -169,6 +170,7 @@ def _get_batch_process_metadata(
     operation_name: str,
     location: Optional[str] = None,
     timeout: Optional[float] = None,
+    client_options: Optional[Union[ClientOptions, Mapping[str, Any]]] = None,
 ) -> documentai.BatchProcessMetadata:
     r"""Get `BatchProcessMetadata` from a `batch_process_documents()` long-running operation.
 
@@ -183,6 +185,10 @@ def _get_batch_process_metadata(
         timeout (float):
             Optional. Default None. Time in seconds to wait for operation to complete.
             If None, will wait indefinitely.
+
+        client_options (Optional[Union[ClientOptions, Mapping[str, Any]]]):
+            Optional. Custom client options (such as ``universe_domain`` or
+            ``api_endpoint``) for ``DocumentProcessorServiceClient``.
     Returns:
         documentai.BatchProcessMetadata:
             Metadata from batch process.
@@ -202,8 +208,8 @@ def _get_batch_process_metadata(
 
     client = documentai.DocumentProcessorServiceClient(
         client_info=gcs_utilities._get_client_info(module="get_batch_process_metadata"),
-        client_options=ClientOptions(
-            api_endpoint=f"{location}-documentai.googleapis.com"
+        client_options=gcs_utilities._get_documentai_client_options(
+            location=location, client_options=client_options
         ),
     )
 
@@ -618,6 +624,7 @@ class Document:
         location: str,  # pylint: disable=unused-argument
         operation_name: str,
         timeout: Optional[float] = None,
+        client_options: Optional[Union[ClientOptions, Mapping[str, Any]]] = None,
     ) -> List["Document"]:
         r"""Loads Documents from Cloud Storage, using the operation name returned from `batch_process_documents()`.
 
@@ -644,6 +651,10 @@ class Document:
                 Optional. Default None. Time in seconds to wait for operation to complete.
                 If None, will wait indefinitely.
 
+            client_options (Optional[Union[ClientOptions, Mapping[str, Any]]]):
+                Optional. Custom client options (such as ``universe_domain`` or
+                ``api_endpoint``) for ``DocumentProcessorServiceClient``.
+
         Returns:
             List[Document]:
                 A list of wrapped documents from gcs. Each document corresponds to an input file.
@@ -653,6 +664,7 @@ class Document:
                 operation_name=operation_name,
                 location=location,
                 timeout=timeout,
+                client_options=client_options,
             )
         )
 

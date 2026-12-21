@@ -49,7 +49,7 @@ replacements:
           "grpcio >= 1.59.0, < 2.0.0",
     count: 1
   - paths: [
-      "packages/google-cloud-logging/testing/constraints-3.10.txt"
+      "packages/google-cloud-logging/testing/constraints-3.11.txt"
     ]
     before: |
       google-auth==2.14.1
@@ -452,6 +452,22 @@ replacements:
           "types",
       )
     count: 1
+  - paths: [
+      packages/google-cloud-logging/noxfile.py
+    ]
+    before: 'RUFF_VERSION = "ruff==0\.14\.14"\n\nLINT_PATHS ='
+    after: |-
+      RUFF_VERSION = "ruff==0.14.14"
+      PYTEST_VERSION = "pytest"
+
+      LINT_PATHS =
+    count: 1
+  - paths: [
+      packages/google-cloud-logging/noxfile.py
+    ]
+    before: '"pytest",'
+    after: 'PYTEST_VERSION,'
+    count: 2
   - paths: [
       packages/google-cloud-logging/noxfile.py
     ]

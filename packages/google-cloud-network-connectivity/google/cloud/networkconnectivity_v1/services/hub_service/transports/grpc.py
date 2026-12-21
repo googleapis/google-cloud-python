@@ -17,12 +17,13 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers, operations_v1
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
@@ -34,10 +35,23 @@ from google.iam.v1 import (
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.networkconnectivity_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.networkconnectivity_v1._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.networkconnectivity_v1.types import hub
 from google.cloud.networkconnectivity_v1.types import hub as gcn_hub
 
 from .base import DEFAULT_CLIENT_INFO, HubServiceTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -148,6 +162,10 @@ class HubServiceGrpcTransport(HubServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -198,6 +216,12 @@ class HubServiceGrpcTransport(HubServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -221,6 +245,7 @@ class HubServiceGrpcTransport(HubServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -254,6 +279,7 @@ class HubServiceGrpcTransport(HubServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -274,6 +300,30 @@ class HubServiceGrpcTransport(HubServiceTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -948,6 +998,152 @@ class HubServiceGrpcTransport(HubServiceTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["update_group"]
+
+    @property
+    def create_gateway_advertised_route(
+        self,
+    ) -> Callable[[hub.CreateGatewayAdvertisedRouteRequest], operations_pb2.Operation]:
+        r"""Return a callable for the create gateway advertised
+        route method over gRPC.
+
+        Create a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.CreateGatewayAdvertisedRouteRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_gateway_advertised_route" not in self._stubs:
+            self._stubs["create_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/CreateGatewayAdvertisedRoute",
+                    request_serializer=hub.CreateGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_gateway_advertised_route"]
+
+    @property
+    def get_gateway_advertised_route(
+        self,
+    ) -> Callable[[hub.GetGatewayAdvertisedRouteRequest], hub.GatewayAdvertisedRoute]:
+        r"""Return a callable for the get gateway advertised route method over gRPC.
+
+        Get a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.GetGatewayAdvertisedRouteRequest],
+                    ~.GatewayAdvertisedRoute]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_gateway_advertised_route" not in self._stubs:
+            self._stubs["get_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/GetGatewayAdvertisedRoute",
+                    request_serializer=hub.GetGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=hub.GatewayAdvertisedRoute.deserialize,
+                )
+            )
+        return self._stubs["get_gateway_advertised_route"]
+
+    @property
+    def list_gateway_advertised_routes(
+        self,
+    ) -> Callable[
+        [hub.ListGatewayAdvertisedRoutesRequest],
+        hub.ListGatewayAdvertisedRoutesResponse,
+    ]:
+        r"""Return a callable for the list gateway advertised routes method over gRPC.
+
+        List GatewayAdvertisedRoutes
+
+        Returns:
+            Callable[[~.ListGatewayAdvertisedRoutesRequest],
+                    ~.ListGatewayAdvertisedRoutesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_gateway_advertised_routes" not in self._stubs:
+            self._stubs["list_gateway_advertised_routes"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/ListGatewayAdvertisedRoutes",
+                    request_serializer=hub.ListGatewayAdvertisedRoutesRequest.serialize,
+                    response_deserializer=hub.ListGatewayAdvertisedRoutesResponse.deserialize,
+                )
+            )
+        return self._stubs["list_gateway_advertised_routes"]
+
+    @property
+    def update_gateway_advertised_route(
+        self,
+    ) -> Callable[[hub.UpdateGatewayAdvertisedRouteRequest], operations_pb2.Operation]:
+        r"""Return a callable for the update gateway advertised
+        route method over gRPC.
+
+        Update a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.UpdateGatewayAdvertisedRouteRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_gateway_advertised_route" not in self._stubs:
+            self._stubs["update_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/UpdateGatewayAdvertisedRoute",
+                    request_serializer=hub.UpdateGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_gateway_advertised_route"]
+
+    @property
+    def delete_gateway_advertised_route(
+        self,
+    ) -> Callable[[hub.DeleteGatewayAdvertisedRouteRequest], operations_pb2.Operation]:
+        r"""Return a callable for the delete gateway advertised
+        route method over gRPC.
+
+        Delete a GatewayAdvertisedRoute
+
+        Returns:
+            Callable[[~.DeleteGatewayAdvertisedRouteRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_gateway_advertised_route" not in self._stubs:
+            self._stubs["delete_gateway_advertised_route"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.networkconnectivity.v1.HubService/DeleteGatewayAdvertisedRoute",
+                    request_serializer=hub.DeleteGatewayAdvertisedRouteRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_gateway_advertised_route"]
 
     def close(self):
         self._logged_channel.close()

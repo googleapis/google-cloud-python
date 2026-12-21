@@ -72,6 +72,9 @@ from google.cloud.securitycenter_v2.services.security_center import (
     pagers,
     transports,
 )
+from google.cloud.securitycenter_v2.services.security_center.client import (
+    _observability,
+)
 from google.cloud.securitycenter_v2.types import (
     access,
     affected_resources,
@@ -1069,6 +1072,210 @@ def test_security_center_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_security_center_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.SecurityCenterGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = SecurityCenterClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_security_center_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.SecurityCenterGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.SecurityCenterGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_security_center_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.SecurityCenterGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.SecurityCenterGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_security_center_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.SecurityCenterGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_security_center_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.SecurityCenterGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.SecurityCenterGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_security_center_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.SecurityCenterGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.SecurityCenterGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_security_center_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.SecurityCenterGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.SecurityCenterGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1900,6 +2107,7 @@ def test_create_big_query_export(request_type, transport: str = "grpc"):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
         response = client.create_big_query_export(request)
 
@@ -1917,6 +2125,7 @@ def test_create_big_query_export(request_type, transport: str = "grpc"):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_big_query_export_non_empty_request_with_auto_populated_field():
@@ -2067,6 +2276,7 @@ async def test_create_big_query_export_async(
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.create_big_query_export(request)
@@ -2085,6 +2295,7 @@ async def test_create_big_query_export_async(
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_big_query_export_field_headers():
@@ -2998,6 +3209,7 @@ def test_create_notification_config(request_type, transport: str = "grpc"):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
         response = client.create_notification_config(request)
 
@@ -3013,6 +3225,7 @@ def test_create_notification_config(request_type, transport: str = "grpc"):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_notification_config_non_empty_request_with_auto_populated_field():
@@ -3161,6 +3374,7 @@ async def test_create_notification_config_async(
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.create_notification_config(request)
@@ -3177,6 +3391,7 @@ async def test_create_notification_config_async(
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_notification_config_field_headers():
@@ -4995,6 +5210,7 @@ def test_get_big_query_export(request_type, transport: str = "grpc"):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
         response = client.get_big_query_export(request)
 
@@ -5012,6 +5228,7 @@ def test_get_big_query_export(request_type, transport: str = "grpc"):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_big_query_export_non_empty_request_with_auto_populated_field():
@@ -5159,6 +5376,7 @@ async def test_get_big_query_export_async(
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.get_big_query_export(request)
@@ -5177,6 +5395,7 @@ async def test_get_big_query_export_async(
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_big_query_export_field_headers():
@@ -6673,6 +6892,7 @@ def test_get_notification_config(request_type, transport: str = "grpc"):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
         response = client.get_notification_config(request)
 
@@ -6688,6 +6908,7 @@ def test_get_notification_config(request_type, transport: str = "grpc"):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_notification_config_non_empty_request_with_auto_populated_field():
@@ -6834,6 +7055,7 @@ async def test_get_notification_config_async(
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.get_notification_config(request)
@@ -6850,6 +7072,7 @@ async def test_get_notification_config_async(
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_notification_config_field_headers():
@@ -14075,6 +14298,7 @@ def test_update_big_query_export(request_type, transport: str = "grpc"):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
         response = client.update_big_query_export(request)
 
@@ -14092,6 +14316,7 @@ def test_update_big_query_export(request_type, transport: str = "grpc"):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_big_query_export_non_empty_request_with_auto_populated_field():
@@ -14236,6 +14461,7 @@ async def test_update_big_query_export_async(
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.update_big_query_export(request)
@@ -14254,6 +14480,7 @@ async def test_update_big_query_export_async(
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_big_query_export_field_headers():
@@ -15496,6 +15723,7 @@ def test_update_notification_config(request_type, transport: str = "grpc"):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
         response = client.update_notification_config(request)
 
@@ -15511,6 +15739,7 @@ def test_update_notification_config(request_type, transport: str = "grpc"):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_notification_config_non_empty_request_with_auto_populated_field():
@@ -15653,6 +15882,7 @@ async def test_update_notification_config_async(
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.update_notification_config(request)
@@ -15669,6 +15899,7 @@ async def test_update_notification_config_async(
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_notification_config_field_headers():
@@ -26149,6 +26380,7 @@ async def test_create_big_query_export_empty_call_grpc_asyncio():
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.create_big_query_export(request=None)
@@ -26252,6 +26484,7 @@ async def test_create_notification_config_empty_call_grpc_asyncio():
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.create_notification_config(request=None)
@@ -26410,6 +26643,7 @@ async def test_get_big_query_export_empty_call_grpc_asyncio():
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.get_big_query_export(request=None)
@@ -26558,6 +26792,7 @@ async def test_get_notification_config_empty_call_grpc_asyncio():
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.get_notification_config(request=None)
@@ -27040,6 +27275,7 @@ async def test_update_big_query_export_empty_call_grpc_asyncio():
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.update_big_query_export(request=None)
@@ -27176,6 +27412,7 @@ async def test_update_notification_config_empty_call_grpc_asyncio():
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.update_notification_config(request=None)
@@ -28177,6 +28414,7 @@ def test_create_big_query_export_rest_call_success(request_type):
         "update_time": {},
         "most_recent_editor": "most_recent_editor_value",
         "principal": "principal_value",
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -28259,6 +28497,7 @@ def test_create_big_query_export_rest_call_success(request_type):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -28281,6 +28520,7 @@ def test_create_big_query_export_rest_call_success(request_type):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -29258,6 +29498,7 @@ def test_create_notification_config_rest_call_success(request_type):
         "service_account": "service_account_value",
         "streaming_config": {"filter": "filter_value"},
         "update_time": {"seconds": 751, "nanos": 543},
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -29338,6 +29579,7 @@ def test_create_notification_config_rest_call_success(request_type):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -29358,6 +29600,7 @@ def test_create_notification_config_rest_call_success(request_type):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -30143,6 +30386,7 @@ def test_get_big_query_export_rest_call_success(request_type):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -30165,6 +30409,7 @@ def test_get_big_query_export_rest_call_success(request_type):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -30838,6 +31083,7 @@ def test_get_notification_config_rest_call_success(request_type):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -30858,6 +31104,7 @@ def test_get_notification_config_rest_call_success(request_type):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -33081,6 +33328,7 @@ def test_update_big_query_export_rest_call_success(request_type):
         "update_time": {},
         "most_recent_editor": "most_recent_editor_value",
         "principal": "principal_value",
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -33163,6 +33411,7 @@ def test_update_big_query_export_rest_call_success(request_type):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -33185,6 +33434,7 @@ def test_update_big_query_export_rest_call_success(request_type):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -34418,6 +34668,7 @@ def test_update_notification_config_rest_call_success(request_type):
         "service_account": "service_account_value",
         "streaming_config": {"filter": "filter_value"},
         "update_time": {"seconds": 751, "nanos": 543},
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -34498,6 +34749,7 @@ def test_update_notification_config_rest_call_success(request_type):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -34518,6 +34770,7 @@ def test_update_notification_config_rest_call_success(request_type):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -35323,6 +35576,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = SecurityCenterClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -35384,6 +35665,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = SecurityCenterClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -35449,6 +35758,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = SecurityCenterClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -35510,6 +35847,34 @@ def test_list_operations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.ListOperationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = SecurityCenterClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
 
 
 def test_initialize_client_w_rest():
@@ -36929,6 +37294,36 @@ def test_security_center_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_security_center_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.SecurityCenterTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_security_center_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -37272,6 +37667,8 @@ def test_security_center_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_security_center_grpc_asyncio_transport_channel():
@@ -37285,6 +37682,8 @@ def test_security_center_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -38714,3 +39113,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_security_center_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.SecurityCenterGrpcTransport
+        if is_concrete
+        else transports.SecurityCenterTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_security_center_base_transport_client_options_none():
+    transport = transports.SecurityCenterTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_security_center_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.SecurityCenterTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_security_center_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.SecurityCenterTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_security_center_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.SecurityCenterTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_security_center_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.SecurityCenterGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.SecurityCenterTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.SecurityCenterTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_security_center_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.SecurityCenterGrpcAsyncIOTransport
+        if is_concrete
+        else transports.SecurityCenterTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_security_center_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.SecurityCenterGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.SecurityCenterTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.SecurityCenterTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

@@ -17,7 +17,6 @@ Pandas Data Types for SQL systems (BigQuery, Spanner)
 
 import datetime
 import re
-import warnings
 from typing import Optional, Union
 
 import numpy
@@ -104,11 +103,8 @@ class TimeArray(core.BaseDatetimeArray):
             r"(?::(?P<seconds>\d+)"
             r"(?:\.(?P<fraction>\d*))?)?)?\s*$"
         ).match,
-    ) -> Optional[numpy.datetime64]:
-        if isinstance(scalar, numpy.datetime64):
-            return scalar
-
-        # Convert pyarrow values to datetime.time.
+    ) -> numpy.datetime64 | None:
+        # Convert pyarrow values to pandas.Timestamp (or None for nulls).
         if isinstance(scalar, (pyarrow.Time32Scalar, pyarrow.Time64Scalar)):
             scalar = (
                 scalar.cast(pyarrow.time64("ns"))
@@ -117,9 +113,16 @@ class TimeArray(core.BaseDatetimeArray):
                 .as_py()
             )
 
+        # Check isna before numpy.datetime64 so non-ns NaT values normalize to ns.
         if pandas.isna(scalar):
             return numpy.datetime64("NaT", "ns")
-        if isinstance(scalar, datetime.time):
+        if isinstance(scalar, numpy.datetime64):
+            scalar = pandas.Timestamp(scalar)
+        if isinstance(scalar, (datetime.time, pandas.Timestamp)):
+            # datetime.time lacks .nanosecond; rebuild on 1970-01-01 to strip dates.
+            nanosecond = (
+                scalar.nanosecond if isinstance(scalar, pandas.Timestamp) else 0
+            )
             return pandas.Timestamp(
                 year=1970,
                 month=1,
@@ -128,10 +131,9 @@ class TimeArray(core.BaseDatetimeArray):
                 minute=scalar.minute,
                 second=scalar.second,
                 microsecond=scalar.microsecond,
+                nanosecond=nanosecond,
             ).to_datetime64()
-        elif isinstance(scalar, pandas.Timestamp):
-            return scalar.to_datetime64()
-        elif isinstance(scalar, str):
+        if isinstance(scalar, str):
             # iso string
             parsed = match_fn(scalar)
             if not parsed:
@@ -336,24 +338,6 @@ class DateArray(core.BaseDatetimeArray):
 
         return super().__sub__(other)  # type: ignore[misc]
 
-
-def _check_python_version():
-    """Checks the runtime Python version and issues a warning if needed."""
-    import sys
-
-    if sys.version_info < (3, 10):
-        warnings.warn(
-            "The python-bigquery library as well as the python-db-dtypes-pandas library no "
-            "longer supports Python 3.7, 3.8, and 3.9. "
-            f"Your Python version is {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}. We "
-            "recommend that you update soon to ensure ongoing support. For "
-            "more details, see: [Google Cloud Client Libraries Supported Python Versions policy](https://cloud.google.com/python/docs/supported-python-versions)",
-            FutureWarning,
-            stacklevel=2,  # Point warning to the caller of __init__
-        )
-
-
-_check_python_version()
 
 __all__ = [
     "__version__",

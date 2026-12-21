@@ -15,21 +15,29 @@
 """Cloud Spanner DB-API Connection class unit tests."""
 
 import datetime
+import os
+import re
+import sys
 import unittest
 import warnings
+from collections.abc import Sequence
+from typing import Optional
 
 import mock
 import pytest
+from google.api_core.exceptions import Aborted
 from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.spanner_admin_database_v1 import DatabaseDialect
 from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
+from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.connection import CLIENT_TRANSACTION_NOT_STARTED_WARNING
 from google.cloud.spanner_dbapi.exceptions import (
     InterfaceError,
     OperationalError,
     ProgrammingError,
+    RetryAborted,
 )
 from google.cloud.spanner_dbapi.parsed_statement import (
     AutocommitDmlMode,
@@ -38,8 +46,13 @@ from google.cloud.spanner_dbapi.parsed_statement import (
     Statement,
     StatementType,
 )
+from google.cloud.spanner_v1 import TransactionOptions
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
-from tests._builders import build_connection, build_session
+from tests._builders import (
+    build_connection,
+    build_scoped_credentials,
+    build_session,
+)
 
 PROJECT = "test-project"
 INSTANCE = "test-instance"
@@ -48,7 +61,31 @@ USER_AGENT = "user-agent"
 
 
 class TestConnection(unittest.TestCase):
+    _DDL_STATEMENT = "CREATE TABLE t (id INT64) PRIMARY KEY (id)"
+    _UTC_TIMESTAMP = datetime.datetime(
+        2021, 9, 20, 12, 30, tzinfo=datetime.timezone.utc
+    )
+    _SECOND_UTC_TIMESTAMP = datetime.datetime(
+        2021, 9, 22, 0, 0, tzinfo=datetime.timezone.utc
+    )
+    _STALENESS_DURATION = datetime.timedelta(seconds=15)
+    _READ_ONLY_ACTIVE_TRANSACTION_ERROR = re.escape(
+        "Connection read/write mode can't be changed while a transaction is in progress. "
+        "Commit or rollback the current transaction and try again."
+    )
+    _STALENESS_INVALID_ERROR = re.escape(
+        "Expected one of the following staleness options: "
+        "read_timestamp, min_read_timestamp, max_staleness, exact_staleness."
+    )
+    _STALENESS_ACTIVE_TRANSACTION_ERROR = re.escape(
+        "`staleness` option can't be changed while a transaction is in progress. "
+        "Commit or rollback the current transaction and try again."
+    )
+
     def setUp(self):
+        from google.cloud.spanner_dbapi import close_client_cache
+
+        self.addCleanup(close_client_cache)
         self._under_test = self._make_connection()
 
     def _get_client_info(self):
@@ -72,28 +109,230 @@ class TestConnection(unittest.TestCase):
         database = instance.database(DATABASE, database_dialect=database_dialect)
         return Connection(instance, database, **kwargs)
 
-    @mock.patch("google.cloud.spanner_dbapi.connection.Connection.commit")
-    def test_autocommit_setter_transaction_not_started(self, mock_commit):
+    @staticmethod
+    def _make_set_autocommit_dml_mode_statement(mode_name: str) -> ParsedStatement:
+        """Build a parsed client-side SET AUTOCOMMIT_DML_MODE statement."""
+        return ParsedStatement(
+            StatementType.CLIENT_SIDE,
+            Statement(f"SET AUTOCOMMIT_DML_MODE = '{mode_name}'"),
+            ClientSideStatementType.SET_AUTOCOMMIT_DML_MODE,
+            [mode_name],
+        )
+
+    def _assert_autocommit_transition(
+        self,
+        mock_commit: mock.MagicMock,
+        *,
+        initial: bool,
+        target: bool,
+        mark_begin: bool = False,
+        transaction_started: bool = False,
+        ddl_statements: Sequence[str] = (),
+        expect_commit: bool = False,
+    ) -> None:
+        mock_commit.reset_mock()
         connection = self._make_connection()
+        if initial:
+            connection.autocommit = True
+        if mark_begin:
+            connection.begin()
+        connection._spanner_transaction_started = transaction_started
+        connection._ddl_statements = list(ddl_statements)
+
+        connection.autocommit = target
+
+        if expect_commit:
+            mock_commit.assert_called_once_with()
+        else:
+            mock_commit.assert_not_called()
+        self.assertIs(connection.autocommit, target)
+
+    def _assert_read_only_active_transaction_guard(
+        self, connection: Connection, *, initial: bool
+    ) -> None:
+        toggled = not initial
+        self.assertIs(connection.read_only, initial)
+        connection._spanner_transaction_started = True
+        with self.assertRaisesRegex(
+            ValueError, self._READ_ONLY_ACTIVE_TRANSACTION_ERROR
+        ):
+            connection.read_only = toggled
+        self.assertIs(connection.read_only, initial)
+
+        # Setting read_only to its existing value while active is a no-op.
+        connection.read_only = initial
+        self.assertIs(connection.read_only, initial)
+
+        connection._spanner_transaction_started = False
+        connection.read_only = toggled
+        self.assertIs(connection.read_only, toggled)
+
+    def _assert_checkout_inactive(
+        self,
+        method_name: str,
+        cases: Sequence[tuple[str, bool, bool, bool]],
+    ) -> None:
+        for label, read_only, autocommit, mark_begin in cases:
+            with self.subTest(label=label):
+                connection = self._make_connection(read_only=read_only)
+                connection.autocommit = autocommit
+                if mark_begin:
+                    connection.begin()
+                session_checkout = mock.MagicMock()
+                connection._session_checkout = session_checkout
+
+                self.assertIsNone(getattr(connection, method_name)())
+                session_checkout.assert_not_called()
+
+    def _assert_autocommit_transaction_warning(
+        self,
+        mock_warn: mock.MagicMock,
+        *,
+        method_name: str,
+        ignore_warnings: Optional[bool] = None,
+        mark_begin: bool = False,
+        expect_warning: bool,
+    ) -> None:
+        mock_warn.reset_mock()
+        kwargs = (
+            {}
+            if ignore_warnings is None
+            else {"ignore_transaction_warnings": ignore_warnings}
+        )
+        connection = self._make_connection(**kwargs)
+        connection.autocommit = True
+        if mark_begin:
+            connection.begin()
+
+        getattr(connection, method_name)()
+
+        if expect_warning:
+            mock_warn.assert_called_once_with(
+                CLIENT_TRANSACTION_NOT_STARTED_WARNING,
+                UserWarning,
+                stacklevel=2,
+            )
+        else:
+            mock_warn.assert_not_called()
+
+    def _assert_set_autocommit_dml_mode_rejected(
+        self,
+        expected_exception: type[Exception],
+        expected_message: str,
+    ) -> None:
+        with self.assertRaisesRegex(expected_exception, re.escape(expected_message)):
+            self._under_test.set_autocommit_dml_mode(
+                AutocommitDmlMode.PARTITIONED_NON_ATOMIC
+            )
+
+        self.assertEqual(
+            self._under_test.autocommit_dml_mode, AutocommitDmlMode.TRANSACTIONAL
+        )
+
+    @mock.patch("google.cloud.spanner_dbapi.connection.Connection.commit")
+    def test_autocommit_setter_transaction_not_started(
+        self, mock_commit: mock.MagicMock
+    ) -> None:
+        connection = self._make_connection()
+        self.assertFalse(connection.autocommit)
 
         connection.autocommit = True
 
         mock_commit.assert_not_called()
-        self.assertTrue(connection._autocommit)
+        self.assertTrue(connection.autocommit)
 
         connection.autocommit = False
         mock_commit.assert_not_called()
-        self.assertFalse(connection._autocommit)
+        self.assertFalse(connection.autocommit)
 
     @mock.patch("google.cloud.spanner_dbapi.connection.Connection.commit")
-    def test_autocommit_setter_transaction_started(self, mock_commit):
-        connection = self._make_connection()
-        connection._spanner_transaction_started = True
+    def test_autocommit_setter_transaction_started(
+        self, mock_commit: mock.MagicMock
+    ) -> None:
+        self._assert_autocommit_transition(
+            mock_commit,
+            initial=False,
+            target=True,
+            transaction_started=True,
+            expect_commit=True,
+        )
 
-        connection.autocommit = True
+    @mock.patch("google.cloud.spanner_dbapi.connection.Connection.commit")
+    def test_autocommit_setter_with_pending_ddl_statements(
+        self, mock_commit: mock.MagicMock
+    ) -> None:
+        self._assert_autocommit_transition(
+            mock_commit,
+            initial=False,
+            target=True,
+            ddl_statements=(self._DDL_STATEMENT,),
+            expect_commit=True,
+        )
 
-        mock_commit.assert_called_once()
-        self.assertTrue(connection._autocommit)
+    @mock.patch("google.cloud.spanner_dbapi.connection.Connection.commit")
+    def test_autocommit_setter_transition_matrix(
+        self, mock_commit: mock.MagicMock
+    ) -> None:
+        pending_ddl = (self._DDL_STATEMENT,)
+        scenarios = [
+            ("false_to_true_txn_and_ddl", False, True, False, True, pending_ddl, True),
+            ("false_to_true_begin_only", False, True, True, False, (), False),
+            ("false_to_false_started_txn", False, False, False, True, (), False),
+            (
+                "false_to_false_pending_ddl",
+                False,
+                False,
+                False,
+                False,
+                pending_ddl,
+                False,
+            ),
+            ("true_to_true_started_txn", True, True, True, True, (), False),
+            ("true_to_true_pending_ddl", True, True, True, False, pending_ddl, False),
+            ("true_to_false_started_txn", True, False, True, True, (), False),
+            ("true_to_false_pending_ddl", True, False, True, False, pending_ddl, False),
+        ]
+        for (
+            label,
+            initial,
+            target,
+            mark_begin,
+            transaction_started,
+            ddl_statements,
+            expect_commit,
+        ) in scenarios:
+            with self.subTest(label=label):
+                self._assert_autocommit_transition(
+                    mock_commit,
+                    initial=initial,
+                    target=target,
+                    mark_begin=mark_begin,
+                    transaction_started=transaction_started,
+                    ddl_statements=ddl_statements,
+                    expect_commit=expect_commit,
+                )
+
+    @mock.patch("google.cloud.spanner_dbapi.connection.Connection.commit")
+    def test_autocommit_setter_commit_failure_preserves_false(
+        self, mock_commit: mock.MagicMock
+    ) -> None:
+        mock_commit.side_effect = OperationalError("commit failed")
+        scenarios = [
+            ("started_transaction", True, ()),
+            ("pending_ddl", False, (self._DDL_STATEMENT,)),
+        ]
+        for label, transaction_started, ddl_statements in scenarios:
+            with self.subTest(label=label):
+                mock_commit.reset_mock()
+                connection = self._make_connection()
+                connection._spanner_transaction_started = transaction_started
+                connection._ddl_statements = list(ddl_statements)
+
+                with self.assertRaisesRegex(OperationalError, "^commit failed$"):
+                    connection.autocommit = True
+
+                mock_commit.assert_called_once_with()
+                self.assertFalse(connection.autocommit)
 
     def test_property_database(self):
         from google.cloud.spanner_v1.database import Database
@@ -125,25 +364,24 @@ class TestConnection(unittest.TestCase):
         self.assertIsInstance(connection.database, Database)
         self.assertEqual(connection.current_schema, "public")
 
-    def test_read_only_connection(self):
+    def test_read_only_connection(self) -> None:
         connection = self._make_connection(read_only=True)
-        self.assertTrue(connection.read_only)
+        self._assert_read_only_active_transaction_guard(connection, initial=True)
 
-        connection._spanner_transaction_started = True
-        with self.assertRaisesRegex(
-            ValueError,
-            "Connection read/write mode can't be changed while a transaction is in progress. "
-            "Commit or rollback the current transaction and try again.",
-        ):
-            connection.read_only = False
+    def test_read_only_default_and_read_write_transitions(self) -> None:
+        default_connection = self._make_connection()
+        self.assertIs(default_connection.read_only, False)
 
-        # Verify that we can set the value to the same value as it already has.
+        connection = self._make_connection(read_only=False)
+        self.assertIs(connection.read_only, False)
+
+        # Changing read_only is permitted after begin() until a Spanner RPC starts.
+        connection.begin()
         connection.read_only = True
-        self.assertTrue(connection.read_only)
-
-        connection._spanner_transaction_started = False
+        self.assertIs(connection.read_only, True)
         connection.read_only = False
-        self.assertFalse(connection.read_only)
+
+        self._assert_read_only_active_transaction_guard(connection, initial=False)
 
     def test_property_data_boost_enabled(self):
         connection = self._make_connection()
@@ -214,8 +452,8 @@ class TestConnection(unittest.TestCase):
         with pytest.raises(ValueError):
             connection._release_session()
 
-    def test_transaction_checkout(self):
-        connection = Connection(INSTANCE, DATABASE)
+    def test_transaction_checkout(self) -> None:
+        connection = self._make_connection()
         mock_checkout = mock.MagicMock(autospec=True)
         connection._session_checkout = mock_checkout
 
@@ -229,8 +467,91 @@ class TestConnection(unittest.TestCase):
 
         self.assertEqual(connection.transaction_checkout(), mock_transaction)
 
-        connection._autocommit = True
+        connection._spanner_transaction_started = False
+        connection.autocommit = True
         self.assertIsNone(connection.transaction_checkout())
+        mock_checkout.assert_called_once_with()
+
+        # Without an explicit begin(), autocommit returns None even if a transaction
+        # flag is set.
+        connection._spanner_transaction_started = True
+        self.assertIsNone(connection.transaction_checkout())
+        mock_checkout.assert_called_once_with()
+
+    def test_transaction_checkout_mode_matrix(self) -> None:
+        active_cases = [
+            ("read_write_non_autocommit_no_begin", False, False),
+            ("read_write_non_autocommit_with_begin", False, True),
+            ("read_write_autocommit_with_begin", True, True),
+        ]
+        for label, autocommit, mark_begin in active_cases:
+            with self.subTest(label=label):
+                connection = self._make_connection(read_only=False)
+                connection.autocommit = autocommit
+                if mark_begin:
+                    connection.begin()
+                mock_session = mock.MagicMock()
+                expected_transaction = mock.MagicMock()
+                mock_session.transaction.return_value = expected_transaction
+                session_checkout = mock.MagicMock(return_value=mock_session)
+                connection._session_checkout = session_checkout
+
+                self.assertIs(connection.transaction_checkout(), expected_transaction)
+                self.assertIs(connection.transaction_checkout(), expected_transaction)
+                session_checkout.assert_called_once_with()
+                mock_session.transaction.assert_called_once_with()
+
+        self._assert_checkout_inactive(
+            "transaction_checkout",
+            [
+                ("read_only_non_autocommit", True, False, False),
+                ("read_only_non_autocommit_with_begin", True, False, True),
+                ("read_only_autocommit_no_begin", True, True, False),
+                ("read_only_autocommit_with_begin", True, True, True),
+                ("read_write_autocommit_no_begin", False, True, False),
+            ],
+        )
+
+    def test_snapshot_checkout_mode_matrix(self) -> None:
+        active_cases = [
+            ("read_only_non_autocommit_no_begin", False, False),
+            ("read_only_non_autocommit_with_begin", False, True),
+            ("read_only_autocommit_with_begin", True, True),
+        ]
+        for label, autocommit, mark_begin in active_cases:
+            with self.subTest(label=label):
+                connection = self._make_connection(read_only=True)
+                connection.autocommit = autocommit
+                if mark_begin:
+                    connection.begin()
+                mock_session = mock.MagicMock()
+                session_checkout = mock.MagicMock(return_value=mock_session)
+                connection._session_checkout = session_checkout
+
+                with mock.patch(
+                    "google.cloud.spanner_dbapi.connection.Snapshot"
+                ) as mock_snapshot_class:
+                    first_snapshot = connection.snapshot_checkout()
+                    second_snapshot = connection.snapshot_checkout()
+
+                self.assertIs(first_snapshot, mock_snapshot_class.return_value)
+                self.assertIs(second_snapshot, first_snapshot)
+                session_checkout.assert_called_once_with()
+                mock_snapshot_class.assert_called_once_with(
+                    mock_session, multi_use=True
+                )
+                first_snapshot.begin.assert_called_once_with()
+
+        self._assert_checkout_inactive(
+            "snapshot_checkout",
+            [
+                ("read_write_non_autocommit", False, False, False),
+                ("read_write_non_autocommit_with_begin", False, False, True),
+                ("read_write_autocommit_no_begin", False, True, False),
+                ("read_write_autocommit_with_begin", False, True, True),
+                ("read_only_autocommit_no_begin", True, True, False),
+            ],
+        )
 
     def test_transaction_checkout_does_not_call_begin(self):
         """transaction_checkout must not call Transaction.begin().
@@ -292,30 +613,53 @@ class TestConnection(unittest.TestCase):
         )
 
         self.assertFalse(connection.is_closed)
+        self.assertFalse(connection._own_pool)
 
-        connection.close()
+        with mock.patch.object(
+            connection.database._sessions_manager._pool, "clear"
+        ) as mock_pool_clear:
+            connection.close()
+        mock_pool_clear.assert_not_called()
 
         self.assertTrue(connection.is_closed)
 
-        with self.assertRaises(InterfaceError):
+        with self.assertRaisesRegex(InterfaceError, "Connection is already closed"):
             connection.cursor()
 
+        # Closing an already-closed connection is a no-op.
+        connection.close()
+
+        transaction_connection = connect(
+            "test-instance",
+            "test-database",
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": "none"},
+        )
         mock_transaction = mock.MagicMock()
-        connection._transaction = mock_transaction
-        connection._spanner_transaction_started = True
+        transaction_connection._transaction = mock_transaction
+        transaction_connection._spanner_transaction_started = True
 
         mock_rollback = mock.MagicMock()
         mock_transaction.rollback = mock_rollback
 
-        connection.close()
+        transaction_connection.close()
 
         mock_rollback.assert_called_once_with()
+        self.assertTrue(transaction_connection.is_closed)
 
-        connection._transaction = mock.MagicMock()
-        connection._own_pool = False
-        connection.close()
-
-        self.assertTrue(connection.is_closed)
+        uncached_connection = connect(
+            "test-instance",
+            "test-database",
+            client=self._under_test.spanner_client,
+        )
+        self.assertTrue(uncached_connection._own_pool)
+        with mock.patch.object(
+            uncached_connection.database._sessions_manager._pool, "clear"
+        ) as mock_uncached_clear:
+            uncached_connection.close()
+        mock_uncached_clear.assert_called_once_with()
+        self.assertTrue(uncached_connection.is_closed)
 
     @mock.patch.object(warnings, "warn")
     def test_commit_with_spanner_transaction_not_started(self, mock_warn):
@@ -344,28 +688,375 @@ class TestConnection(unittest.TestCase):
         mock_release.assert_called_once_with()
         self.assertEqual(len(transaction_helper._statement_result_details_list), 0)
 
-    @mock.patch.object(warnings, "warn")
-    def test_commit_in_autocommit_mode(self, mock_warn):
-        self._under_test._autocommit = True
-
-        self._under_test.commit()
-
-        mock_warn.assert_called_once_with(
-            CLIENT_TRANSACTION_NOT_STARTED_WARNING, UserWarning, stacklevel=2
+    def test_commit_with_failing_ddl_resets_connection(self):
+        connection = self._under_test
+        connection._spanner_transaction_started = True
+        connection._ddl_statements = ["CREATE TABLE t (id INT64) PRIMARY KEY (id)"]
+        connection.database.update_ddl = mock.MagicMock(
+            side_effect=Exception("DDL execution failed")
         )
 
-    @mock.patch.object(warnings, "warn")
-    def test_commit_in_autocommit_mode_with_ignore_warnings(self, mock_warn):
-        conn = self._make_connection(
-            DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED,
-            ignore_transaction_warnings=True,
+        with mock.patch.object(
+            connection, "_reset_post_commit_or_rollback"
+        ) as mock_reset:
+            with pytest.raises(Exception, match="DDL execution failed"):
+                connection.commit()
+
+        mock_reset.assert_called_once()
+
+    def test_commit_ddl_aborted_propagates_without_retry(self):
+        """Defensive hardening: Spanner DDL does not normally return Aborted,
+        but if one is raised during DDL flushing, commit() must propagate it
+        directly without retrying, without committing an active RW transaction,
+        and with best-effort rollback of any active RW transaction.
+        """
+        for has_active_transaction, rollback_fails in (
+            (False, False),
+            (True, False),
+            (True, True),
+        ):
+            with self.subTest(
+                has_active_transaction=has_active_transaction,
+                rollback_fails=rollback_fails,
+            ):
+                connection = self._make_connection()
+                mock_transaction = mock.MagicMock()
+                if rollback_fails:
+                    mock_transaction.rollback.side_effect = RuntimeError(
+                        "rollback failed"
+                    )
+                if has_active_transaction:
+                    connection._spanner_transaction_started = True
+                    connection._transaction = mock_transaction
+                connection._ddl_statements = [
+                    "CREATE TABLE t (id INT64) PRIMARY KEY (id)"
+                ]
+                connection.database.update_ddl = mock.MagicMock(
+                    side_effect=Aborted("Concurrent DDL update")
+                )
+
+                with (
+                    mock.patch.object(
+                        connection._transaction_helper, "retry_transaction"
+                    ) as mock_retry,
+                    mock.patch.object(
+                        connection,
+                        "_reset_post_commit_or_rollback",
+                        wraps=connection._reset_post_commit_or_rollback,
+                    ) as mock_reset,
+                ):
+                    with self.assertRaisesRegex(Aborted, "Concurrent DDL update"):
+                        connection.commit()
+
+                mock_retry.assert_not_called()
+                mock_reset.assert_called_once_with()
+                self.assertEqual(connection._ddl_statements, [])
+                if has_active_transaction:
+                    mock_transaction.commit.assert_not_called()
+                    mock_transaction.rollback.assert_called_once_with()
+
+    def test_commit_aborted_retries_iteratively_past_recursion_limit(self):
+        total_aborts = sys.getrecursionlimit() + 100
+        connection = self._make_connection()
+        connection._spanner_transaction_started = True
+        commit_calls = 0
+
+        def make_transaction(transaction_id: bytes) -> mock.MagicMock:
+            transaction = mock.MagicMock()
+            transaction._transaction_id = transaction_id
+            transaction._multiplexed_session_previous_transaction_id = None
+
+            def fake_commit() -> None:
+                nonlocal commit_calls
+                commit_calls += 1
+                if commit_calls <= total_aborts:
+                    raise Aborted(f"commit aborted #{commit_calls}")
+
+            transaction.commit.side_effect = fake_commit
+            return transaction
+
+        connection._transaction = make_transaction(b"tx-0")
+        mock_session = mock.MagicMock()
+        mock_session.transaction.side_effect = lambda **_kwargs: make_transaction(b"")
+        connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+        def fake_replay() -> None:
+            connection._transaction = make_transaction(f"tx-{commit_calls}".encode())
+            connection._spanner_transaction_started = True
+
+        with (
+            mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.MAX_INTERNAL_RETRIES",
+                total_aborts + 5,
+            ),
+            mock.patch(
+                "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+            ) as mock_sleep,
+            mock.patch.object(
+                connection._transaction_helper,
+                "_replay_statements",
+                side_effect=fake_replay,
+            ),
+            mock.patch.object(
+                connection,
+                "run_prior_DDL_statements",
+                wraps=connection.run_prior_DDL_statements,
+            ) as mock_ddl,
+            mock.patch.object(
+                connection,
+                "_reset_post_commit_or_rollback",
+                wraps=connection._reset_post_commit_or_rollback,
+            ) as mock_reset,
+        ):
+            connection.commit()
+
+        self.assertEqual(commit_calls, total_aborts + 1)
+        self.assertEqual(mock_sleep.call_count, total_aborts)
+        mock_ddl.assert_called_once_with()
+        mock_reset.assert_called_once_with()
+
+    def test_commit_aborted_when_replay_does_not_restart_transaction_raises_retry_aborted(
+        self,
+    ):
+        cases = [
+            ("not_started", None, None),
+            ("unbegun_retry_transaction", b"tx-1", None),
+            ("empty_retry_transaction_id", b"tx-1", b""),
+        ]
+        for (
+            case_name,
+            aborted_transaction_id,
+            retry_transaction_id,
+        ) in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = True
+                mock_transaction = mock.MagicMock()
+                mock_transaction._transaction_id = aborted_transaction_id
+                mock_transaction._multiplexed_session_previous_transaction_id = None
+                mock_transaction.commit.side_effect = Aborted("commit aborted")
+                connection._transaction = mock_transaction
+
+                unbegun_retry_transaction = mock.MagicMock()
+                unbegun_retry_transaction._transaction_id = retry_transaction_id
+                mock_session = mock.MagicMock()
+                mock_session.is_multiplexed = True
+                mock_session.transaction.return_value = unbegun_retry_transaction
+                connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+                with (
+                    mock.patch(
+                        "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+                    ) as mock_sleep,
+                    mock.patch.object(
+                        connection._transaction_helper,
+                        "_replay_statements",
+                    ),
+                    mock.patch.object(
+                        connection,
+                        "_reset_post_commit_or_rollback",
+                        wraps=connection._reset_post_commit_or_rollback,
+                    ) as mock_reset,
+                ):
+                    with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                        connection.commit()
+
+                mock_transaction.commit.assert_called_once_with()
+                unbegun_retry_transaction.commit.assert_not_called()
+                mock_sleep.assert_called_once()
+                mock_reset.assert_called_once_with()
+
+    def test_rollback_uncommitted_transaction_guards(self):
+        cases = [
+            ("not_started", False, False, True, False),
+            ("read_only", True, True, True, False),
+            ("no_transaction", True, False, False, False),
+            ("active_rw", True, False, True, True),
+        ]
+        for (
+            case_name,
+            started,
+            read_only,
+            has_transaction,
+            should_rollback,
+        ) in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = started
+                connection._read_only = read_only
+                mock_transaction = mock.MagicMock() if has_transaction else None
+                connection._transaction = mock_transaction
+
+                connection._rollback_uncommitted_transaction()
+
+                if should_rollback:
+                    mock_transaction.rollback.assert_called_once_with()
+                    self.assertFalse(connection._spanner_transaction_started)
+                    self.assertIsNone(connection._transaction)
+                else:
+                    if mock_transaction is not None:
+                        mock_transaction.rollback.assert_not_called()
+                    self.assertEqual(connection._spanner_transaction_started, started)
+
+    def test_transaction_checkout_never_passes_previous_transaction_id(self):
+        for is_multiplexed in (True, False):
+            with self.subTest(is_multiplexed=is_multiplexed):
+                connection = self._make_connection()
+                mock_session = mock.MagicMock()
+                mock_session.is_multiplexed = is_multiplexed
+                mock_transaction = mock.MagicMock()
+                mock_session.transaction.return_value = mock_transaction
+                connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+                transaction = connection.transaction_checkout()
+
+                self.assertIs(transaction, mock_transaction)
+                mock_session.transaction.assert_called_once_with()
+
+    def test_internal_transaction_checkout_previous_transaction_id_matrix(self):
+        cases = [
+            (b"tx-prev", {"_previous_transaction_id": b"tx-prev"}),
+            (b"", {}),
+            (None, {}),
+        ]
+        for previous_id, expected_kwargs in cases:
+            with self.subTest(previous_id=previous_id):
+                connection = self._make_connection()
+                mock_session = mock.MagicMock()
+                mock_transaction = mock.MagicMock()
+                mock_session.transaction.return_value = mock_transaction
+                connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+                transaction = connection._transaction_checkout(
+                    previous_transaction_id=previous_id
+                )
+
+                self.assertIs(transaction, mock_transaction)
+                mock_session.transaction.assert_called_once_with(**expected_kwargs)
+
+    def test_reset_for_retry_returns_transaction_id_and_preserves_client_state(self):
+        connection = self._make_connection()
+        connection._spanner_transaction_started = True
+        connection._transaction_begin_marked = True
+        connection._transaction_isolation_level = (
+            TransactionOptions.IsolationLevel.REPEATABLE_READ
         )
-        assert conn._ignore_transaction_warnings
-        conn._autocommit = True
+        connection._batch_mode = BatchMode.DML
+        connection._transaction = mock.Mock(
+            _transaction_id=b"tx-1",
+            _multiplexed_session_previous_transaction_id=b"tx-0",
+        )
 
-        conn.commit()
+        previous_transaction_id = connection._reset_for_retry()
 
-        assert not mock_warn.warn.called
+        self.assertEqual(previous_transaction_id, b"tx-1")
+        self.assertIsNone(connection._transaction)
+        self.assertFalse(connection._spanner_transaction_started)
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(
+            connection._transaction_isolation_level,
+            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+        )
+        self.assertEqual(connection._batch_mode, BatchMode.NONE)
+
+    def test_reset_for_retry_falls_back_to_carried_over_previous_transaction_id(self):
+        connection = self._make_connection()
+        connection._spanner_transaction_started = True
+        connection._transaction = mock.Mock(
+            _transaction_id=None,
+            _multiplexed_session_previous_transaction_id=b"tx-prev",
+        )
+
+        previous_transaction_id = connection._reset_for_retry()
+
+        self.assertEqual(previous_transaction_id, b"tx-prev")
+        self.assertIsNone(connection._transaction)
+
+    def test_reset_for_retry_returns_none_for_missing_or_empty_transaction_ids(self):
+        cases = [
+            ("no_transaction", None),
+            (
+                "none_ids",
+                mock.Mock(
+                    _transaction_id=None,
+                    _multiplexed_session_previous_transaction_id=None,
+                ),
+            ),
+            (
+                "empty_bytes",
+                mock.Mock(
+                    _transaction_id=b"",
+                    _multiplexed_session_previous_transaction_id=b"",
+                ),
+            ),
+        ]
+        for case_name, transaction in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = True
+                connection._transaction = transaction
+                self.assertIsNone(connection._reset_for_retry())
+                self.assertIsNone(connection._transaction)
+
+    def test_reset_for_retry_ignores_inactive_or_read_only_transaction(self):
+        cases = [
+            ("not_started", False, False),
+            ("read_only", True, True),
+        ]
+        for case_name, started, read_only in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._spanner_transaction_started = started
+                connection._read_only = read_only
+                connection._transaction = mock.Mock(
+                    _transaction_id=b"tx-stale",
+                    _multiplexed_session_previous_transaction_id=b"tx-prev",
+                )
+
+                self.assertIsNone(connection._reset_for_retry())
+                self.assertFalse(connection._spanner_transaction_started)
+                self.assertIsNone(connection._transaction)
+
+    def test_mark_transaction_aborted_only_persists_error_in_rw_transaction(self):
+        cases = [
+            ("active_rw", False, False, True),
+            ("autocommit", True, False, False),
+            ("read_only", False, True, False),
+        ]
+        for case_name, autocommit, read_only, expects_error in cases:
+            with self.subTest(case=case_name):
+                connection = self._make_connection()
+                connection._autocommit = autocommit
+                connection._read_only = read_only
+                connection._spanner_transaction_started = True
+                connection._transaction = mock.MagicMock()
+                error = Aborted("aborted")
+
+                connection._mark_transaction_aborted(error)
+
+                self.assertFalse(connection._spanner_transaction_started)
+                self.assertIsNone(connection._transaction)
+                if expects_error:
+                    self.assertIs(connection._aborted_transaction_error, error)
+                else:
+                    self.assertIsNone(connection._aborted_transaction_error)
+
+    @mock.patch("google.cloud.spanner_dbapi.connection.warnings.warn")
+    def test_commit_in_autocommit_mode(self, mock_warn: mock.MagicMock) -> None:
+        self._assert_autocommit_transaction_warning(
+            mock_warn, method_name="commit", expect_warning=True
+        )
+
+    @mock.patch("google.cloud.spanner_dbapi.connection.warnings.warn")
+    def test_commit_in_autocommit_mode_with_ignore_warnings(
+        self, mock_warn: mock.MagicMock
+    ) -> None:
+        self._assert_autocommit_transaction_warning(
+            mock_warn,
+            method_name="commit",
+            ignore_warnings=True,
+            expect_warning=False,
+        )
 
     def test_commit_database_error(self):
         from google.cloud.spanner_dbapi import Connection
@@ -395,24 +1086,45 @@ class TestConnection(unittest.TestCase):
         mock_transaction.rollback = mock_rollback
         transaction_helper = self._under_test._transaction_helper
         transaction_helper._statement_result_details_list = [{}, {}]
+        self._under_test._ddl_statements = [
+            "CREATE TABLE t (id INT64) PRIMARY KEY (id)"
+        ]
         with mock.patch(
             "google.cloud.spanner_dbapi.connection.Connection._release_session"
         ) as mock_release:
             self._under_test.rollback()
 
         self.assertEqual(len(transaction_helper._statement_result_details_list), 0)
+        self.assertEqual(self._under_test._ddl_statements, [])
         mock_rollback.assert_called_once_with()
         mock_release.assert_called_once_with()
 
-    @mock.patch.object(warnings, "warn")
-    def test_rollback_in_autocommit_mode(self, mock_warn):
-        self._under_test._autocommit = True
-
-        self._under_test.rollback()
-
-        mock_warn.assert_called_once_with(
-            CLIENT_TRANSACTION_NOT_STARTED_WARNING, UserWarning, stacklevel=2
+    @mock.patch("google.cloud.spanner_dbapi.connection.warnings.warn")
+    def test_rollback_in_autocommit_mode(self, mock_warn: mock.MagicMock) -> None:
+        self._assert_autocommit_transaction_warning(
+            mock_warn, method_name="rollback", expect_warning=True
         )
+
+    @mock.patch("google.cloud.spanner_dbapi.connection.warnings.warn")
+    def test_commit_and_rollback_in_autocommit_mode_warning_matrix(
+        self, mock_warn: mock.MagicMock
+    ) -> None:
+        cases = [
+            ("commit_ignore_false", "commit", False, False, True),
+            ("rollback_ignore_false", "rollback", False, False, True),
+            ("rollback_ignore_true", "rollback", True, False, False),
+            ("commit_explicit_begin", "commit", False, True, False),
+            ("rollback_explicit_begin", "rollback", False, True, False),
+        ]
+        for label, method_name, ignore_warnings, mark_begin, expect_warning in cases:
+            with self.subTest(label=label):
+                self._assert_autocommit_transaction_warning(
+                    mock_warn,
+                    method_name=method_name,
+                    ignore_warnings=ignore_warnings,
+                    mark_begin=mark_begin,
+                    expect_warning=expect_warning,
+                )
 
     def test_start_batch_dml_batch_mode_active(self):
         self._under_test._batch_mode = BatchMode.DML
@@ -480,6 +1192,32 @@ class TestConnection(unittest.TestCase):
         self.assertEqual(self._under_test._batch_mode, BatchMode.NONE)
         self.assertEqual(self._under_test._batch_dml_executor, None)
 
+    def test_run_batch_read_only_set_after_start(self):
+        for autocommit in (True, False):
+            with self.subTest(autocommit=autocommit):
+                connection = self._make_connection()
+                connection.autocommit = autocommit
+                connection.transaction_checkout = mock.Mock()
+                cursor = connection.cursor()
+                connection.start_batch_dml(cursor)
+                connection.execute_batch_dml_statement(
+                    ParsedStatement(
+                        StatementType.INSERT, Statement("INSERT INTO t (c) VALUES (1)")
+                    )
+                )
+                connection.read_only = True
+
+                with mock.patch.object(
+                    connection.database, "run_in_transaction"
+                ) as run_in_transaction:
+                    with self.assertRaisesRegex(ProgrammingError, "read-only mode"):
+                        connection.run_batch()
+
+                run_in_transaction.assert_not_called()
+                connection.transaction_checkout.assert_not_called()
+                self.assertEqual(connection._batch_mode, BatchMode.NONE)
+                self.assertIsNone(connection._batch_dml_executor)
+
     @mock.patch(
         "google.cloud.spanner_dbapi.batch_dml_executor.BatchDmlExecutor", autospec=True
     )
@@ -502,60 +1240,358 @@ class TestConnection(unittest.TestCase):
         self.assertEqual(self._under_test._batch_mode, BatchMode.NONE)
         self.assertEqual(self._under_test._batch_dml_executor, None)
 
-    def test_set_autocommit_dml_mode_with_autocommit_false(self):
-        self._under_test.autocommit = False
-        parsed_statement = ParsedStatement(
-            StatementType.CLIENT_SIDE,
-            Statement("sql"),
-            ClientSideStatementType.SET_AUTOCOMMIT_DML_MODE,
-            ["PARTITIONED_NON_ATOMIC"],
+    def test_start_batch_ddl_rejects_closed_connection(self):
+        connection = self._make_connection()
+        connection.close()
+        with self.assertRaisesRegex(InterfaceError, "Connection is already closed"):
+            connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_missing_database(self):
+        no_database_connection = Connection(mock.MagicMock(), database=None)
+        with self.assertRaisesRegex(
+            ValueError, "Database needs to be passed for this operation"
+        ):
+            no_database_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_when_batch_already_active(self):
+        ddl_connection = self._make_connection()
+        ddl_connection.start_batch_ddl()
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a batch is already active",
+        ):
+            ddl_connection.start_batch_ddl()
+
+        dml_connection = self._make_connection()
+        dml_connection.start_batch_dml(dml_connection.cursor())
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a batch is already active",
+        ):
+            dml_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_read_only_connection(self):
+        read_only_connection = self._make_connection()
+        read_only_connection.read_only = True
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when the connection is in read-only mode",
+        ):
+            read_only_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_begun_or_active_transaction(self):
+        begun_connection = self._make_connection()
+        begun_connection.begin()
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a transaction has begun",
+        ):
+            begun_connection.start_batch_ddl()
+
+        started_transaction_connection = self._make_connection()
+        started_transaction_connection._spanner_transaction_started = True
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch while a transaction is active",
+        ):
+            started_transaction_connection.start_batch_ddl()
+
+        aborted_transaction_connection = self._make_connection()
+        aborted_transaction_connection._mark_transaction_aborted(
+            RuntimeError("aborted")
+        )
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch while a transaction is active",
+        ):
+            aborted_transaction_connection.start_batch_ddl()
+
+    def test_execute_batch_ddl_statement_requires_ddl_batch(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(
+            ProgrammingError, "Cannot execute statement when the BatchMode is not DDL"
+        ):
+            connection._execute_batch_ddl_statement(
+                "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+            )
+
+    def test_ddl_batch_run_and_abort_lifecycle(self):
+        connection = self._make_connection()
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertFalse(connection.is_dml_batch_active)
+
+        connection.start_batch_ddl()
+        self.assertTrue(connection.is_ddl_batch_active)
+        self.assertFalse(connection.is_dml_batch_active)
+
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
         )
 
-        with self.assertRaises(ProgrammingError):
-            self._under_test._set_autocommit_dml_mode(parsed_statement)
+        with mock.patch.object(connection.database, "update_ddl") as mock_update_ddl:
+            connection.abort_batch()
+            self.assertFalse(connection.is_ddl_batch_active)
+            self.assertIsNone(connection._batch_ddl_executor)
+            mock_update_ddl.assert_not_called()
 
-    def test_set_autocommit_dml_mode_with_readonly(self):
+            connection.start_batch_ddl()
+            connection._execute_batch_ddl_statement(
+                "CREATE TABLE t2 (id INT64) PRIMARY KEY (id)"
+            )
+            self.assertIsNone(connection.run_batch())
+            self.assertFalse(connection.is_ddl_batch_active)
+            self.assertIsNone(connection._batch_ddl_executor)
+            mock_update_ddl.assert_called_once_with(
+                ["CREATE TABLE t2 (id INT64) PRIMARY KEY (id)"]
+            )
+            mock_update_ddl.return_value.result.assert_called_once_with()
+
+    def test_close_clears_active_ddl_batch(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t3 (id INT64) PRIMARY KEY (id)"
+        )
+        connection.close()
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
+    def test_is_dml_batch_active_property(self):
+        dml_connection = self._make_connection()
+        dml_connection.start_batch_dml(dml_connection.cursor())
+        self.assertTrue(dml_connection.is_dml_batch_active)
+        self.assertFalse(dml_connection.is_ddl_batch_active)
+        dml_connection.abort_batch()
+        self.assertFalse(dml_connection.is_dml_batch_active)
+
+    def test_ddl_batch_blocks_autocommit_and_read_only_setters(self):
+        connection = self._make_connection()
+        connection.autocommit = True
+        connection.start_batch_ddl()
+
+        for target in (True, False):
+            with self.assertRaisesRegex(
+                ProgrammingError,
+                "Setting autocommit is not allowed while a DDL batch is active",
+            ):
+                connection.autocommit = target
+            with self.assertRaisesRegex(
+                ProgrammingError,
+                "Setting read_only is not allowed while a DDL batch is active",
+            ):
+                connection.read_only = target
+        self.assertTrue(connection.autocommit)
+        self.assertFalse(connection.read_only)
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_ddl_batch_blocks_transaction_operations(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+
+        self.assertFalse(connection._client_transaction_started)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Beginning a new transaction is not allowed while a DDL batch is active",
+        ):
+            connection.begin()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Transaction checkout is not allowed while a DDL batch is active",
+        ):
+            connection.transaction_checkout()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Snapshot checkout is not allowed while a DDL batch is active",
+        ):
+            connection.snapshot_checkout()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Transaction checkout is not allowed while a DDL batch is active",
+        ):
+            connection.run_statement(Statement("SELECT 1"))
+
+        with self.assertRaisesRegex(
+            ProgrammingError, "Commit is not allowed while a DDL batch is active"
+        ):
+            connection.commit()
+
+        with self.assertRaisesRegex(
+            ProgrammingError, "Rollback is not allowed while a DDL batch is active"
+        ):
+            connection.rollback()
+
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_ddl_batch_blocks_partition_operations(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+
+        partition_parsed = ParsedStatement(
+            StatementType.CLIENT_SIDE,
+            Statement("PARTITION SELECT 1"),
+            client_side_statement_params=["SELECT 1"],
+        )
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Partitioned query is not allowed while a DDL batch is active",
+        ):
+            connection.partition_query(partition_parsed)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Partitioned query is not allowed while a DDL batch is active",
+        ):
+            connection.run_partitioned_query(partition_parsed)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Running a partition is not allowed while a DDL batch is active",
+        ):
+            connection.run_partition("encoded-partition-id")
+
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_context_exit_aborts_active_ddl_batch_on_exception(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            with connection:
+                connection.start_batch_ddl()
+                connection._execute_batch_ddl_statement(
+                    "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+                )
+                raise RuntimeError("boom")
+
+        self.assertTrue(connection.is_closed)
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
+    def test_context_exit_rejects_active_ddl_batch_without_exception(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(
+            ProgrammingError, "Commit is not allowed while a DDL batch is active"
+        ):
+            with connection:
+                connection.start_batch_ddl()
+
+        self.assertTrue(connection.is_closed)
+        self.assertFalse(connection.is_ddl_batch_active)
+
+    def test_mark_transaction_aborted_and_reset_for_retry_clear_batch_executors(self):
+        aborted_dml_connection = self._make_connection()
+        aborted_dml_connection.start_batch_dml(aborted_dml_connection.cursor())
+        aborted_dml_connection._mark_transaction_aborted(RuntimeError("aborted"))
+        self.assertFalse(aborted_dml_connection.is_dml_batch_active)
+        self.assertIsNone(aborted_dml_connection._batch_dml_executor)
+        self.assertIsNone(aborted_dml_connection._batch_ddl_executor)
+
+        retried_dml_connection = self._make_connection()
+        retried_dml_connection.start_batch_dml(retried_dml_connection.cursor())
+        retried_dml_connection._reset_for_retry()
+        self.assertFalse(retried_dml_connection.is_dml_batch_active)
+        self.assertIsNone(retried_dml_connection._batch_dml_executor)
+        self.assertIsNone(retried_dml_connection._batch_ddl_executor)
+
+    def test_run_batch_ddl_failure_clears_batch_state(self):
+        from google.api_core.exceptions import InvalidArgument
+
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+        )
+
+        with mock.patch.object(
+            connection.database,
+            "update_ddl",
+            side_effect=InvalidArgument("Bad DDL syntax"),
+        ):
+            with self.assertRaisesRegex(ProgrammingError, "Bad DDL syntax"):
+                connection.run_batch()
+
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
+    def test_set_autocommit_dml_mode_with_autocommit_false(self) -> None:
+        self.assertEqual(
+            self._under_test.autocommit_dml_mode, AutocommitDmlMode.TRANSACTIONAL
+        )
+        self._under_test.autocommit = False
+        self._assert_set_autocommit_dml_mode_rejected(
+            ProgrammingError,
+            "Cannot set autocommit DML mode while not in autocommit mode "
+            "or while a transaction is active.",
+        )
+
+    def test_set_autocommit_dml_mode_with_explicit_begin_in_autocommit(self) -> None:
+        self._under_test.autocommit = True
+        self._under_test.begin()
+        self._assert_set_autocommit_dml_mode_rejected(
+            ProgrammingError,
+            "Cannot set autocommit DML mode while not in autocommit mode "
+            "or while a transaction is active.",
+        )
+
+    def test_set_autocommit_dml_mode_with_readonly(self) -> None:
         self._under_test.autocommit = True
         self._under_test.read_only = True
-        parsed_statement = ParsedStatement(
-            StatementType.CLIENT_SIDE,
-            Statement("sql"),
-            ClientSideStatementType.SET_AUTOCOMMIT_DML_MODE,
-            ["PARTITIONED_NON_ATOMIC"],
+        self._assert_set_autocommit_dml_mode_rejected(
+            ProgrammingError,
+            "Cannot set autocommit DML mode for a read-only connection.",
         )
 
-        with self.assertRaises(ProgrammingError):
+    def test_set_autocommit_dml_mode_with_batch_mode(self) -> None:
+        self._under_test.autocommit = True
+        self._under_test.start_batch_dml(self._under_test.cursor())
+        self._assert_set_autocommit_dml_mode_rejected(
+            ProgrammingError,
+            "Cannot set autocommit DML mode while in a batch.",
+        )
+
+    def test_set_autocommit_dml_mode_when_closed(self) -> None:
+        self._under_test.autocommit = True
+        self._under_test.close()
+        parsed_statement = self._make_set_autocommit_dml_mode_statement(
+            "PARTITIONED_NON_ATOMIC"
+        )
+        with self.assertRaisesRegex(InterfaceError, "^Connection is already closed$"):
             self._under_test._set_autocommit_dml_mode(parsed_statement)
 
-    def test_set_autocommit_dml_mode_with_batch_mode(self):
+        self.assertEqual(
+            self._under_test.autocommit_dml_mode, AutocommitDmlMode.TRANSACTIONAL
+        )
+
+    def test_set_autocommit_dml_mode(self) -> None:
+        self.assertEqual(
+            self._under_test.autocommit_dml_mode, AutocommitDmlMode.TRANSACTIONAL
+        )
         self._under_test.autocommit = True
-        parsed_statement = ParsedStatement(
-            StatementType.CLIENT_SIDE,
-            Statement("sql"),
-            ClientSideStatementType.SET_AUTOCOMMIT_DML_MODE,
-            ["PARTITIONED_NON_ATOMIC"],
+
+        self._under_test._set_autocommit_dml_mode(
+            self._make_set_autocommit_dml_mode_statement("partitioned_non_atomic")
+        )
+        self.assertEqual(
+            self._under_test.autocommit_dml_mode,
+            AutocommitDmlMode.PARTITIONED_NON_ATOMIC,
         )
 
-        self._under_test._set_autocommit_dml_mode(parsed_statement)
-
-        assert (
-            self._under_test.autocommit_dml_mode
-            == AutocommitDmlMode.PARTITIONED_NON_ATOMIC
+        self._under_test._set_autocommit_dml_mode(
+            self._make_set_autocommit_dml_mode_statement("TRANSACTIONAL")
+        )
+        self.assertEqual(
+            self._under_test.autocommit_dml_mode,
+            AutocommitDmlMode.TRANSACTIONAL,
         )
 
-    def test_set_autocommit_dml_mode(self):
-        self._under_test.autocommit = True
-        parsed_statement = ParsedStatement(
-            StatementType.CLIENT_SIDE,
-            Statement("sql"),
-            ClientSideStatementType.SET_AUTOCOMMIT_DML_MODE,
-            ["PARTITIONED_NON_ATOMIC"],
+        self._under_test.set_autocommit_dml_mode(
+            AutocommitDmlMode.PARTITIONED_NON_ATOMIC
         )
-
-        self._under_test._set_autocommit_dml_mode(parsed_statement)
-        assert (
-            self._under_test.autocommit_dml_mode
-            == AutocommitDmlMode.PARTITIONED_NON_ATOMIC
+        self.assertEqual(
+            self._under_test.autocommit_dml_mode,
+            AutocommitDmlMode.PARTITIONED_NON_ATOMIC,
         )
 
     @mock.patch("google.cloud.spanner_v1.database.Database", autospec=True)
@@ -695,29 +1731,95 @@ class TestConnection(unittest.TestCase):
         with self.assertRaises(InterfaceError):
             connection.validate()
 
-    def test_staleness_invalid_value(self):
-        """Check that `staleness` property accepts only correct values."""
-        connection = self._make_connection()
+    def test_staleness_default_valid_options_and_reset(self) -> None:
+        """Check default staleness, all four valid timestamp bounds, and reset to None."""
+        valid_options = [
+            {"read_timestamp": self._UTC_TIMESTAMP},
+            {"min_read_timestamp": self._UTC_TIMESTAMP},
+            {"max_staleness": self._STALENESS_DURATION},
+            {"exact_staleness": self._STALENESS_DURATION},
+        ]
+        for staleness_option in valid_options:
+            with self.subTest(staleness_option=staleness_option):
+                connection = self._make_connection()
+                self.assertEqual(connection.staleness, {})
+                connection.staleness = staleness_option
+                self.assertEqual(connection.staleness, staleness_option)
+                connection.staleness = None
+                self.assertEqual(connection.staleness, {})
 
-        # incorrect staleness type
-        with self.assertRaises(ValueError):
-            connection.staleness = {"something": 4}
+    def test_staleness_invalid_value(self) -> None:
+        """Check that `staleness` accepts only a single recognized timestamp bound."""
+        initial_staleness = {"read_timestamp": self._UTC_TIMESTAMP}
+        invalid_options = [
+            ("unknown_key", {"something": 4}),
+            ("empty_dict", {}),
+            (
+                "multiple_valid_keys",
+                {
+                    "read_timestamp": self._UTC_TIMESTAMP,
+                    "max_staleness": self._STALENESS_DURATION,
+                },
+            ),
+        ]
+        for label, invalid_option in invalid_options:
+            with self.subTest(label=label):
+                connection = self._make_connection()
+                connection.staleness = initial_staleness
+                with self.assertRaisesRegex(ValueError, self._STALENESS_INVALID_ERROR):
+                    connection.staleness = invalid_option
+                self.assertEqual(connection.staleness, initial_staleness)
 
-        # no expected staleness types
-        with self.assertRaises(ValueError):
-            connection.staleness = {}
+    def test_staleness_inside_transaction(self) -> None:
+        """Check that `staleness` cannot change while a transaction is in progress."""
+        initial_staleness = {"read_timestamp": self._UTC_TIMESTAMP}
+        rejected_updates = [
+            ("unset_to_value", None, initial_staleness, {}),
+            (
+                "different_value_same_key",
+                initial_staleness,
+                {"read_timestamp": self._SECOND_UTC_TIMESTAMP},
+                initial_staleness,
+            ),
+            (
+                "different_key",
+                initial_staleness,
+                {"exact_staleness": self._STALENESS_DURATION},
+                initial_staleness,
+            ),
+            ("clear_to_none", initial_staleness, None, initial_staleness),
+        ]
+        for (
+            label,
+            initial_value,
+            candidate_value,
+            expected_remaining,
+        ) in rejected_updates:
+            with self.subTest(label=label):
+                connection = self._make_connection()
+                if initial_value is not None:
+                    connection.staleness = initial_value
+                connection._spanner_transaction_started = True
 
-    def test_staleness_inside_transaction(self):
-        """
-        Check that it's impossible to change the `staleness`
-        option if a transaction is in progress.
-        """
+                with self.assertRaisesRegex(
+                    ValueError, self._STALENESS_ACTIVE_TRANSACTION_ERROR
+                ):
+                    connection.staleness = candidate_value
+                self.assertEqual(connection.staleness, expected_remaining)
+
         connection = self._make_connection()
         connection._spanner_transaction_started = True
-        connection._transaction = mock.Mock()
+        # Assigning None while already unset is a no-op.
+        connection.staleness = None
+        self.assertEqual(connection.staleness, {})
 
-        with self.assertRaises(ValueError):
-            connection.staleness = {"read_timestamp": datetime.datetime(2021, 9, 21)}
+        connection._spanner_transaction_started = False
+        connection.staleness = {"exact_staleness": self._STALENESS_DURATION}
+        self.assertEqual(
+            connection.staleness, {"exact_staleness": self._STALENESS_DURATION}
+        )
+        connection.staleness = None
+        self.assertEqual(connection.staleness, {})
 
     def test_staleness_inside_transaction_same_value(self):
         """
@@ -943,6 +2045,59 @@ class TestConnection(unittest.TestCase):
         self.assertIn(
             "instance_type must be one of 'cloud' or 'omni'", str(ctx.exception)
         )
+
+    def test_connect_non_omni_client_options_end_to_end(self):
+        from google.api_core.client_options import ClientOptions
+
+        from google.cloud.spanner_dbapi import connect
+
+        credentials = build_scoped_credentials()
+        env_patch = {"SPANNER_DISABLE_BUILTIN_METRICS": "true"}
+
+        with mock.patch.dict(os.environ, env_patch, clear=False):
+            os.environ.pop("SPANNER_EMULATOR_HOST", None)
+
+            conn_universe = connect(
+                "test-instance",
+                project="test-project",
+                credentials=credentials,
+                client_options=ClientOptions(universe_domain="custom-universe.test"),
+            )
+            self.assertEqual(
+                conn_universe.spanner_client._client_options.universe_domain,
+                "custom-universe.test",
+            )
+            self.assertEqual(
+                conn_universe.spanner_client._host, "spanner.googleapis.com"
+            )
+            self.assertNotIn("client_options", conn_universe._connection_variables)
+
+            conn_endpoint = connect(
+                "test-instance",
+                project="test-project",
+                credentials=credentials,
+                client_options={
+                    "universe_domain": "custom-universe.test",
+                    "api_endpoint": "spanner.custom-universe.test:443",
+                },
+            )
+            self.assertEqual(
+                conn_endpoint.spanner_client._client_options.universe_domain,
+                "custom-universe.test",
+            )
+            self.assertEqual(
+                conn_endpoint.spanner_client._host,
+                "spanner.custom-universe.test:443",
+            )
+            self.assertNotIn("client_options", conn_endpoint._connection_variables)
+
+            with self.assertRaisesRegex(ValueError, r"does not accept.*unknown_option"):
+                connect(
+                    "test-instance",
+                    project="test-project",
+                    credentials=credentials,
+                    client_options={"unknown_option": "value"},
+                )
 
     def test_partition_query_data_boost_enabled(self):
         from google.cloud.spanner_dbapi.parse_utils import classify_statement

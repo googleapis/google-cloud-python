@@ -32,6 +32,8 @@ from google.apps.chat_v1.types import (
 )
 from google.apps.chat_v1.types import attachment as gc_attachment
 from google.apps.chat_v1.types import deletion_metadata as gc_deletion_metadata
+from google.apps.chat_v1.types import elements as gc_elements
+from google.apps.chat_v1.types import icon as gc_icon
 from google.apps.chat_v1.types import markup_syntax as gc_markup_syntax
 from google.apps.chat_v1.types import matched_url as gc_matched_url
 from google.apps.chat_v1.types import slash_command as gc_slash_command
@@ -46,6 +48,7 @@ __protobuf__ = proto.module(
         "QuotedMessageSnapshot",
         "ForwardedMetadata",
         "Thread",
+        "ThreadMetadata",
         "ActionResponse",
         "AccessoryWidget",
         "GetMessageRequest",
@@ -58,6 +61,8 @@ __protobuf__ = proto.module(
         "DialogAction",
         "Dialog",
         "CardWithId",
+        "ReplaceMessageCardsRequest",
+        "ReplaceMessageCardsResponse",
         "SearchMessagesRequest",
         "SearchMessagesResponse",
         "SearchMessageResult",
@@ -90,9 +95,12 @@ class Message(proto.Message):
             Output only. The user who created the message. If your Chat
             app `authenticates as a
             user <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__,
-            the output populates the
+            the output only populates the
             `user <https://developers.google.com/workspace/chat/api/reference/rest/v1/User>`__
-            ``name`` and ``type``.
+            ``name`` and ``type`` fields for both internal and external
+            users, unless they are members of the space or have a prior
+            affinity, like a direct message (DM) conversation, with the
+            calling user.
         create_time (google.protobuf.timestamp_pb2.Timestamp):
             Optional. Immutable. For spaces created in
             Chat, the time at which the message was created.
@@ -280,6 +288,25 @@ class Message(proto.Message):
             Creating a message with accessory widgets requires [app
             authentication]
             (https://developers.google.com/workspace/chat/authenticate-authorize-chat-app).
+        elements (google.apps.chat_v1.types.Elements):
+            Optional. Additional message components, including inline
+            ``citations`` (where each citation is associated with a
+            specific portion of the message text) and ``cited_sources``
+            (which are general references used to generate the response
+            and are not directly linked to specific segments of the
+            text).
+
+            On input, provide ``elements`` when creating or updating a
+            message. On output, both ``citations`` and ``cited_sources``
+            are populated when reading a message that contains them.
+            Callers can read structured citation metadata from
+            ``elements``, while ``formatted_text`` also includes inline
+            citation tags or source links depending on
+            ``markup_syntax``.
+
+            These differ from ``annotations``, which are output-only and
+            offer supplementary information tied to message fragments or
+            the entire message text.
         markup_syntax (google.apps.chat_v1.types.MarkupSyntax):
             Optional. Specifies how the server interprets the message
             ``text`` field content.
@@ -415,6 +442,11 @@ class Message(proto.Message):
         proto.MESSAGE,
         number=44,
         message="AccessoryWidget",
+    )
+    elements: gc_elements.Elements = proto.Field(
+        proto.MESSAGE,
+        number=45,
+        message=gc_elements.Elements,
     )
     markup_syntax: gc_markup_syntax.MarkupSyntax = proto.Field(
         proto.ENUM,
@@ -630,6 +662,11 @@ class Thread(proto.Message):
             key, the messages are posted in different threads. To reply
             in a thread created by a person or another Chat app, specify
             the thread ``name`` field instead.
+        thread_metadata (google.apps.chat_v1.types.ThreadMetadata):
+            Optional. Thread metadata for rendering and managing this
+            thread as a session. For details, see `Organize
+            conversations into
+            sessions <https://developers.google.com/workspace/chat/sessions>`__.
     """
 
     name: str = proto.Field(
@@ -639,6 +676,44 @@ class Thread(proto.Message):
     thread_key: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+    thread_metadata: "ThreadMetadata" = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message="ThreadMetadata",
+    )
+
+
+class ThreadMetadata(proto.Message):
+    r"""Thread metadata used to render and manage a session in Google
+    Chat. Only applicable to agentic features enabled apps.
+
+    Attributes:
+        title (str):
+            Optional. Title of the thread. A title
+            describing the session's topic.
+            The maximum length is 1024 characters.
+
+            If not specified, it defaults to the first
+            message in the session.
+        icon (google.apps.chat_v1.types.Icon):
+            Optional. Icon of the thread. An icon displayed next to the
+            session title.
+
+            Only material icons are supported. If not specified, it
+            defaults to the
+            `Notes <https://fonts.google.com/icons?selected=Material+Symbols+Outlined:notes>`__
+            Material Icon.
+    """
+
+    title: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    icon: gc_icon.Icon = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=gc_icon.Icon,
     )
 
 
@@ -1315,6 +1390,8 @@ class CardWithId(proto.Message):
             message.
         card (google.apps.card_v1.types.Card):
             A card. Maximum size is 32 KB.
+        owner_user (google.apps.chat_v1.types.User):
+            Output only. The app that owns the card.
     """
 
     card_id: str = proto.Field(
@@ -1326,6 +1403,42 @@ class CardWithId(proto.Message):
         number=2,
         message=gac_card.Card,
     )
+    owner_user: user.User = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=user.User,
+    )
+
+
+class ReplaceMessageCardsRequest(proto.Message):
+    r"""Request message for ReplaceMessageCards API method.
+
+    Attributes:
+        name (str):
+            Required. The resource name of the message.
+
+            Format: ``spaces/{space}/messages/{message}``
+        cards_v2 (MutableSequence[google.apps.chat_v1.types.CardWithId]):
+            Optional. An array of
+            `cards <https://developers.google.com/workspace/chat/api/reference/rest/v1/cards>`__
+            to be included in the message. These cards will replace the
+            existing cards of the message. If empty, the original cards
+            included in the message will be cleared.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    cards_v2: MutableSequence["CardWithId"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=2,
+        message="CardWithId",
+    )
+
+
+class ReplaceMessageCardsResponse(proto.Message):
+    r"""Response message for ReplaceMessageCards API."""
 
 
 class SearchMessagesRequest(proto.Message):

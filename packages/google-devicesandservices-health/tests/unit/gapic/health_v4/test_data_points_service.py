@@ -68,6 +68,9 @@ from google.devicesandservices.health_v4.services.data_points_service import (
     pagers,
     transports,
 )
+from google.devicesandservices.health_v4.services.data_points_service.client import (
+    _observability,
+)
 from google.devicesandservices.health_v4.types import (
     data_coordinates,
     data_model,
@@ -1034,6 +1037,210 @@ def test_data_points_service_client_client_options_from_dict():
         )
 
 
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_data_points_service_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.DataPointsServiceGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = DataPointsServiceClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_data_points_service_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.DataPointsServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.DataPointsServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_data_points_service_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.DataPointsServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DataPointsServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_data_points_service_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.DataPointsServiceGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_data_points_service_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.DataPointsServiceGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.DataPointsServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_data_points_service_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.DataPointsServiceGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DataPointsServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_data_points_service_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.DataPointsServiceGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.DataPointsServiceGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
+
+
 @pytest.mark.parametrize(
     "client_class,transport_class,transport_name,grpc_helpers",
     [
@@ -1095,8 +1302,10 @@ def test_data_points_service_client_create_channel_credentials_file(
             default_scopes=(
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.ecg.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.irn.readonly",
                 "https://www.googleapis.com/auth/googlehealth.location.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.writeonly",
@@ -1493,6 +1702,7 @@ def test_list_data_points_non_empty_request_with_auto_populated_field():
         parent="parent_value",
         page_token="page_token_value",
         filter="filter_value",
+        data_source_family="data_source_family_value",
     )
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -1507,6 +1717,7 @@ def test_list_data_points_non_empty_request_with_auto_populated_field():
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
+            data_source_family="data_source_family_value",
         )
         assert args[0] == request_msg
 
@@ -3949,7 +4160,9 @@ def test_daily_roll_up_data_points(request_type, transport: str = "grpc"):
         type(client.transport.daily_roll_up_data_points), "__call__"
     ) as call:
         # Designate an appropriate return value for the call.
-        call.return_value = data_points.DailyRollUpDataPointsResponse()
+        call.return_value = data_points.DailyRollUpDataPointsResponse(
+            next_page_token="next_page_token_value",
+        )
         response = client.daily_roll_up_data_points(request)
 
         # Establish that the underlying gRPC stub method was called.
@@ -3959,7 +4172,8 @@ def test_daily_roll_up_data_points(request_type, transport: str = "grpc"):
         assert args[0] == request
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, data_points.DailyRollUpDataPointsResponse)
+    assert isinstance(response, pagers.DailyRollUpDataPointsPager)
+    assert response.next_page_token == "next_page_token_value"
 
 
 def test_daily_roll_up_data_points_non_empty_request_with_auto_populated_field():
@@ -4105,7 +4319,9 @@ async def test_daily_roll_up_data_points_async(
     ) as call:
         # Designate an appropriate return value for the call.
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            data_points.DailyRollUpDataPointsResponse()
+            data_points.DailyRollUpDataPointsResponse(
+                next_page_token="next_page_token_value",
+            )
         )
         response = await client.daily_roll_up_data_points(request)
 
@@ -4116,7 +4332,8 @@ async def test_daily_roll_up_data_points_async(
         assert args[0] == request
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, data_points.DailyRollUpDataPointsResponse)
+    assert isinstance(response, pagers.DailyRollUpDataPointsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
 
 
 def test_daily_roll_up_data_points_field_headers():
@@ -4182,6 +4399,211 @@ async def test_daily_roll_up_data_points_field_headers_async():
         "x-goog-request-params",
         "parent=parent_value",
     ) in kw["metadata"]
+
+
+def test_daily_roll_up_data_points_pager(transport_name: str = "grpc"):
+    client = DataPointsServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.daily_roll_up_data_points), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="abc",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[],
+                next_page_token="def",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="ghi",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.daily_roll_up_data_points(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, data_points.DailyRollupDataPoint) for i in results)
+
+
+def test_daily_roll_up_data_points_pages(transport_name: str = "grpc"):
+    client = DataPointsServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.daily_roll_up_data_points), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="abc",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[],
+                next_page_token="def",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="ghi",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.daily_roll_up_data_points(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_daily_roll_up_data_points_async_pager():
+    client = DataPointsServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.daily_roll_up_data_points),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="abc",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[],
+                next_page_token="def",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="ghi",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.daily_roll_up_data_points(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, data_points.DailyRollupDataPoint) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_daily_roll_up_data_points_async_pages():
+    client = DataPointsServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.daily_roll_up_data_points),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="abc",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[],
+                next_page_token="def",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="ghi",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.daily_roll_up_data_points(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
 
 
 @pytest.mark.parametrize(
@@ -4764,6 +5186,7 @@ def test_list_data_points_rest_required_fields(
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
+            "dataSourceFamily",
             "filter",
             "pageSize",
             "pageToken",
@@ -5912,6 +6335,72 @@ def test_daily_roll_up_data_points_rest_required_fields(
             assert sorted(expected_params) == sorted(actual_params)
 
 
+def test_daily_roll_up_data_points_rest_pager(transport: str = "rest"):
+    client = DataPointsServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="abc",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[],
+                next_page_token="def",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                ],
+                next_page_token="ghi",
+            ),
+            data_points.DailyRollUpDataPointsResponse(
+                rollup_data_points=[
+                    data_points.DailyRollupDataPoint(),
+                    data_points.DailyRollupDataPoint(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            data_points.DailyRollUpDataPointsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "users/sample1/dataTypes/sample2"}
+
+        pager = client.daily_roll_up_data_points(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, data_points.DailyRollupDataPoint) for i in results)
+
+        pages = list(client.daily_roll_up_data_points(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
 def test_export_exercise_tcx_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -6603,7 +7092,9 @@ async def test_daily_roll_up_data_points_empty_call_grpc_asyncio():
     ) as call:
         # Designate an appropriate return value for the call.
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            data_points.DailyRollUpDataPointsResponse()
+            data_points.DailyRollUpDataPointsResponse(
+                next_page_token="next_page_token_value",
+            )
         )
         await client.daily_roll_up_data_points(request=None)
 
@@ -7105,6 +7596,7 @@ def test_create_data_point_rest_call_success(request_type):
             "sample_time": {},
             "root_mean_square_of_successive_differences_milliseconds": 0.5830000000000001,
             "standard_deviation_milliseconds": 0.32880000000000004,
+            "metadata": {"high_frequency_power": 0.2141, "low_frequency_power": 0.2063},
         },
         "daily_sleep_temperature_derivations": {
             "date": {},
@@ -7276,7 +7768,7 @@ def test_create_data_point_rest_call_success(request_type):
             "notes": "notes_value",
         },
         "menstrual_period": {"interval": {}, "notes": "notes_value"},
-        "ovulation_test": {"sample_time": {}, "result": 1},
+        "ovulation_test": {"sample_time": {}, "result": 1, "test_type": 1},
         "symptoms": {"sample_time": {}, "symptoms": [1]},
         "moods": {"sample_time": {}, "moods": [1], "valences": [1]},
         "name": "name_value",
@@ -7646,6 +8138,7 @@ def test_update_data_point_rest_call_success(request_type):
             "sample_time": {},
             "root_mean_square_of_successive_differences_milliseconds": 0.5830000000000001,
             "standard_deviation_milliseconds": 0.32880000000000004,
+            "metadata": {"high_frequency_power": 0.2141, "low_frequency_power": 0.2063},
         },
         "daily_sleep_temperature_derivations": {
             "date": {},
@@ -7817,7 +8310,7 @@ def test_update_data_point_rest_call_success(request_type):
             "notes": "notes_value",
         },
         "menstrual_period": {"interval": {}, "notes": "notes_value"},
-        "ovulation_test": {"sample_time": {}, "result": 1},
+        "ovulation_test": {"sample_time": {}, "result": 1, "test_type": 1},
         "symptoms": {"sample_time": {}, "symptoms": [1]},
         "moods": {"sample_time": {}, "moods": [1], "valences": [1]},
         "name": "users/sample1/dataTypes/sample2/dataPoints/sample3",
@@ -8432,7 +8925,9 @@ def test_daily_roll_up_data_points_rest_call_success(request_type):
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(type(client.transport._session), "request") as req:
         # Designate an appropriate value for the returned response.
-        return_value = data_points.DailyRollUpDataPointsResponse()
+        return_value = data_points.DailyRollUpDataPointsResponse(
+            next_page_token="next_page_token_value",
+        )
 
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
@@ -8447,7 +8942,8 @@ def test_daily_roll_up_data_points_rest_call_success(request_type):
         response = client.daily_roll_up_data_points(request)
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, data_points.DailyRollUpDataPointsResponse)
+    assert isinstance(response, pagers.DailyRollUpDataPointsPager)
+    assert response.next_page_token == "next_page_token_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -8952,8 +9448,10 @@ def test_data_points_service_base_transport_with_credentials_file():
             default_scopes=(
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.ecg.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.irn.readonly",
                 "https://www.googleapis.com/auth/googlehealth.location.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.writeonly",
@@ -8983,6 +9481,36 @@ def test_data_points_service_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_data_points_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.DataPointsServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_data_points_service_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -8993,8 +9521,10 @@ def test_data_points_service_auth_adc():
             default_scopes=(
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.ecg.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.irn.readonly",
                 "https://www.googleapis.com/auth/googlehealth.location.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.writeonly",
@@ -9028,8 +9558,10 @@ def test_data_points_service_transport_auth_adc(transport_class):
             default_scopes=(
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.ecg.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.irn.readonly",
                 "https://www.googleapis.com/auth/googlehealth.location.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.writeonly",
@@ -9096,8 +9628,10 @@ def test_data_points_service_transport_create_channel(transport_class, grpc_help
             default_scopes=(
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
                 "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.ecg.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
                 "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly",
+                "https://www.googleapis.com/auth/googlehealth.irn.readonly",
                 "https://www.googleapis.com/auth/googlehealth.location.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.readonly",
                 "https://www.googleapis.com/auth/googlehealth.logged_symptoms.writeonly",
@@ -9280,6 +9814,8 @@ def test_data_points_service_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_data_points_service_grpc_asyncio_transport_channel():
@@ -9293,6 +9829,8 @@ def test_data_points_service_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -9693,3 +10231,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_data_points_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DataPointsServiceGrpcTransport
+        if is_concrete
+        else transports.DataPointsServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_data_points_service_base_transport_client_options_none():
+    transport = transports.DataPointsServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_data_points_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.DataPointsServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_data_points_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.DataPointsServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_data_points_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.DataPointsServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_data_points_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.DataPointsServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DataPointsServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DataPointsServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_data_points_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DataPointsServiceGrpcAsyncIOTransport
+        if is_concrete
+        else transports.DataPointsServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_data_points_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.DataPointsServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DataPointsServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DataPointsServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
