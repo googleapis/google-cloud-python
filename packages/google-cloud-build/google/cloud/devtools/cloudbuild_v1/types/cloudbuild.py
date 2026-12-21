@@ -21,11 +21,14 @@ import google.api.httpbody_pb2 as httpbody_pb2  # type: ignore
 import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+import google.rpc.status_pb2 as status_pb2  # type: ignore
 import proto  # type: ignore
 
 __protobuf__ = proto.module(
     package="google.devtools.cloudbuild.v1",
     manifest={
+        "EventType",
+        "MachineSeries",
         "GetDefaultServiceAccountRequest",
         "DefaultServiceAccount",
         "RetryBuildRequest",
@@ -36,14 +39,19 @@ __protobuf__ = proto.module(
         "StorageSourceManifest",
         "ConnectedRepository",
         "Source",
+        "DeveloperConnectConfig",
         "BuiltImage",
         "UploadedPythonPackage",
         "UploadedMavenArtifact",
         "UploadedGoModule",
         "UploadedNpmPackage",
+        "UploadedGenericArtifact",
         "BuildStep",
+        "StepResult",
         "Volume",
         "Results",
+        "BuildResourceUsage",
+        "BuildStepResults",
         "ArtifactResult",
         "Build",
         "Dependency",
@@ -71,9 +79,11 @@ __protobuf__ = proto.module(
         "GitFileSource",
         "BuildTrigger",
         "RepositoryEventConfig",
+        "DeveloperConnectEventConfig",
         "GitHubEventsConfig",
         "PubsubConfig",
         "WebhookConfig",
+        "BitbucketServerTriggerConfig",
         "PullRequestFilter",
         "PushFilter",
         "CreateBuildTriggerRequest",
@@ -83,10 +93,36 @@ __protobuf__ = proto.module(
         "DeleteBuildTriggerRequest",
         "UpdateBuildTriggerRequest",
         "BuildOptions",
+        "WebhookRequest",
+        "RegionalWebhookRequest",
         "ReceiveTriggerWebhookRequest",
         "ReceiveTriggerWebhookResponse",
+        "BitbucketServerConfig",
+        "BitbucketServerSecrets",
+        "CreateBitbucketServerConfigRequest",
+        "UpdateBitbucketServerConfigRequest",
+        "GetBitbucketServerConfigRequest",
+        "ListBitbucketServerConfigsRequest",
+        "ListBitbucketServerConfigsResponse",
+        "RemoveBitbucketServerConnectedRepositoryRequest",
+        "DeleteBitbucketServerConfigRequest",
+        "BatchCreateBitbucketServerConnectedRepositoriesRequest",
+        "CreateBitbucketServerConnectedRepositoryRequest",
+        "BatchCreateBitbucketServerConnectedRepositoriesResponse",
+        "BitbucketServerConnectedRepository",
+        "BatchCreateBitbucketServerConnectedRepositoriesResponseMetadata",
+        "BitbucketServerRepositoryId",
+        "BitbucketServerRepository",
+        "ListBitbucketServerRepositoriesRequest",
+        "ListBitbucketServerRepositoriesResponse",
         "GitHubEnterpriseConfig",
         "GitHubEnterpriseSecrets",
+        "CreateGitHubEnterpriseConfigRequest",
+        "UpdateGitHubEnterpriseConfigRequest",
+        "GetGitHubEnterpriseConfigRequest",
+        "ListGithubEnterpriseConfigsRequest",
+        "ListGithubEnterpriseConfigsResponse",
+        "DeleteGitHubEnterpriseConfigRequest",
         "WorkerPool",
         "PrivatePoolV1Config",
         "CreateWorkerPoolRequest",
@@ -98,8 +134,66 @@ __protobuf__ = proto.module(
         "CreateWorkerPoolOperationMetadata",
         "UpdateWorkerPoolOperationMetadata",
         "DeleteWorkerPoolOperationMetadata",
+        "CreateGitHubEnterpriseConfigOperationMetadata",
+        "UpdateGitHubEnterpriseConfigOperationMetadata",
+        "DeleteGitHubEnterpriseConfigOperationMetadata",
+        "ProcessAppManifestCallbackOperationMetadata",
+        "CreateBitbucketServerConfigOperationMetadata",
+        "UpdateBitbucketServerConfigOperationMetadata",
+        "DeleteBitbucketServerConfigOperationMetadata",
     },
 )
+
+
+class EventType(proto.Enum):
+    r"""EventType represents the type of event to which
+    a BuildTrigger responds.
+
+    Values:
+        EVENT_TYPE_UNSPECIFIED (0):
+            EVENT_TYPE_UNSPECIFIED event_types are ignored.
+        REPO (1):
+            REPO corresponds to the supported VCS
+            integrations.
+        WEBHOOK (2):
+            WEBHOOK corresponds to webhook triggers.
+        PUBSUB (3):
+            PUBSUB corresponds to pubsub triggers.
+        MANUAL (4):
+            MANUAL corresponds to manual-only invoked
+            triggers.
+    """
+
+    EVENT_TYPE_UNSPECIFIED = 0
+    REPO = 1
+    WEBHOOK = 2
+    PUBSUB = 3
+    MANUAL = 4
+
+
+class MachineSeries(proto.Enum):
+    r"""A collection of VM machine types. Each series includes all machine
+    generations and processor variants for that machine type. For
+    example, ``MACHINE_SERIES_N`` includes N4 (Intel), N4D (AMD), N4A
+    (Axion), and older generations like N2 and N2D.
+
+    This enum is not frozen; new values may be added in the future.
+
+    Values:
+        MACHINE_SERIES_UNSPECIFIED (0):
+            Should not be used.
+        MACHINE_SERIES_E (1):
+            Cost-optimized machines such as E2.
+        MACHINE_SERIES_N (2):
+            General-purpose machines such as N4.
+        MACHINE_SERIES_C (3):
+            Performance-optimized machines such as C4.
+    """
+
+    MACHINE_SERIES_UNSPECIFIED = 0
+    MACHINE_SERIES_E = 1
+    MACHINE_SERIES_N = 2
+    MACHINE_SERIES_C = 3
 
 
 class GetDefaultServiceAccountRequest(proto.Message):
@@ -125,7 +219,7 @@ class DefaultServiceAccount(proto.Message):
     Attributes:
         name (str):
             Identifier. Format:
-            ``projects/{project}/locations/{location}/defaultServiceAccount``
+            ``projects/{project}/locations/{location}/defaultServiceAccount``.
         service_account_email (str):
             Output only. The email address of the service account
             identity that will be used for a build by default.
@@ -512,6 +606,11 @@ class Source(proto.Message):
             resource.
 
             This field is a member of `oneof`_ ``source``.
+        developer_connect_config (google.cloud.devtools.cloudbuild_v1.types.DeveloperConnectConfig):
+            If provided, get the source from this
+            Developer Connect config.
+
+            This field is a member of `oneof`_ ``source``.
     """
 
     storage_source: "StorageSource" = proto.Field(
@@ -544,6 +643,44 @@ class Source(proto.Message):
         oneof="source",
         message="ConnectedRepository",
     )
+    developer_connect_config: "DeveloperConnectConfig" = proto.Field(
+        proto.MESSAGE,
+        number=10,
+        oneof="source",
+        message="DeveloperConnectConfig",
+    )
+
+
+class DeveloperConnectConfig(proto.Message):
+    r"""This config defines the location of a source through
+    Developer Connect.
+
+    Attributes:
+        git_repository_link (str):
+            Required. The Developer Connect Git repository link,
+            formatted as
+            ``projects/*/locations/*/connections/*/gitRepositoryLink/*``.
+        dir_ (str):
+            Required. Directory, relative to the source
+            root, in which to run the build.
+        revision (str):
+            Required. The revision to fetch from the Git
+            repository such as a branch, a tag, a commit
+            SHA, or any Git ref.
+    """
+
+    git_repository_link: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    dir_: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    revision: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class BuiltImage(proto.Message):
@@ -561,7 +698,31 @@ class BuiltImage(proto.Message):
         artifact_registry_package (str):
             Output only. Path to the artifact in Artifact
             Registry.
+        oci_media_type (google.cloud.devtools.cloudbuild_v1.types.BuiltImage.OCIMediaType):
+            Output only. The OCI media type of the
+            artifact. Non-OCI images, such as Docker images,
+            will have an unspecified value.
     """
+
+    class OCIMediaType(proto.Enum):
+        r"""Possible values for the OCI media type of the artifact.
+        See https://specs.opencontainers.org/image-spec/media-types/ for
+        more details.
+
+        Values:
+            OCI_MEDIA_TYPE_UNSPECIFIED (0):
+                Default value.
+            IMAGE_MANIFEST (1):
+                The artifact is an image manifest, which
+                represents a single image with all its layers.
+            IMAGE_INDEX (2):
+                The artifact is an image index, which can
+                contain a list of image manifests.
+        """
+
+        OCI_MEDIA_TYPE_UNSPECIFIED = 0
+        IMAGE_MANIFEST = 1
+        IMAGE_INDEX = 2
 
     name: str = proto.Field(
         proto.STRING,
@@ -579,6 +740,11 @@ class BuiltImage(proto.Message):
     artifact_registry_package: str = proto.Field(
         proto.STRING,
         number=5,
+    )
+    oci_media_type: OCIMediaType = proto.Field(
+        proto.ENUM,
+        number=6,
+        enum=OCIMediaType,
     )
 
 
@@ -729,6 +895,54 @@ class UploadedNpmPackage(proto.Message):
     )
 
 
+class UploadedGenericArtifact(proto.Message):
+    r"""A generic artifact uploaded to Artifact Registry using the
+    GenericArtifact directive.
+
+    Attributes:
+        uri (str):
+            Output only. URI of the uploaded artifact.
+            Ex:
+            projects/p1/locations/us/repositories/r1/packages/p1/versions/v1
+        artifact_fingerprint (google.cloud.devtools.cloudbuild_v1.types.FileHashes):
+            Output only. The hash of the whole artifact.
+        file_hashes (MutableMapping[str, google.cloud.devtools.cloudbuild_v1.types.FileHashes]):
+            Output only. The file hashes that make up the
+            generic artifact.
+        push_timing (google.cloud.devtools.cloudbuild_v1.types.TimeSpan):
+            Output only. Stores timing information for
+            pushing the specified artifact.
+        artifact_registry_package (str):
+            Output only. Path to the artifact in Artifact
+            Registry.
+    """
+
+    uri: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    artifact_fingerprint: "FileHashes" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="FileHashes",
+    )
+    file_hashes: MutableMapping[str, "FileHashes"] = proto.MapField(
+        proto.STRING,
+        proto.MESSAGE,
+        number=3,
+        message="FileHashes",
+    )
+    push_timing: "TimeSpan" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message="TimeSpan",
+    )
+    artifact_registry_package: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+
+
 class BuildStep(proto.Message):
     r"""A step in the build pipeline.
 
@@ -854,6 +1068,8 @@ class BuildStep(proto.Message):
             option in BuildOption.
 
             This field is a member of `oneof`_ ``_automap_substitutions``.
+        results (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.StepResult]):
+            Declaration of results for this build step.
     """
 
     name: str = proto.Field(
@@ -934,6 +1150,39 @@ class BuildStep(proto.Message):
         number=20,
         optional=True,
     )
+    results: MutableSequence["StepResult"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=21,
+        message="StepResult",
+    )
+
+
+class StepResult(proto.Message):
+    r"""StepResult is the declaration of a result for a build step.
+
+    Attributes:
+        name (str):
+            Required. The name of the result.
+        attestation_content (str):
+            Optional. The content of the attestation to
+            be generated.
+        attestation_type (str):
+            Optional. The type of attestation to be
+            generated.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    attestation_content: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    attestation_type: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class Volume(proto.Message):
@@ -996,6 +1245,8 @@ class Results(proto.Message):
             ``$BUILDER_OUTPUT/output``. Only the first 50KB of data is
             stored. Note that the ``$BUILDER_OUTPUT`` variable is
             read-only and can't be substituted.
+        build_step_results (MutableMapping[str, google.cloud.devtools.cloudbuild_v1.types.BuildStepResults]):
+            Results for build steps. step_id -> <key, value>
         artifact_timing (google.cloud.devtools.cloudbuild_v1.types.TimeSpan):
             Time to push all non-container artifacts to
             Cloud Storage.
@@ -1011,6 +1262,12 @@ class Results(proto.Message):
         npm_packages (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.UploadedNpmPackage]):
             Npm packages uploaded to Artifact Registry at
             the end of the build.
+        generic_artifacts (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.UploadedGenericArtifact]):
+            Output only. Generic artifacts uploaded to
+            Artifact Registry at the end of the build.
+        resource_usage (google.cloud.devtools.cloudbuild_v1.types.BuildResourceUsage):
+            Output only. Aggregated metrics for the
+            build.
     """
 
     images: MutableSequence["BuiltImage"] = proto.RepeatedField(
@@ -1033,6 +1290,12 @@ class Results(proto.Message):
     build_step_outputs: MutableSequence[bytes] = proto.RepeatedField(
         proto.BYTES,
         number=6,
+    )
+    build_step_results: MutableMapping[str, "BuildStepResults"] = proto.MapField(
+        proto.STRING,
+        proto.MESSAGE,
+        number=15,
+        message="BuildStepResults",
     )
     artifact_timing: "TimeSpan" = proto.Field(
         proto.MESSAGE,
@@ -1058,6 +1321,80 @@ class Results(proto.Message):
         proto.MESSAGE,
         number=12,
         message="UploadedNpmPackage",
+    )
+    generic_artifacts: MutableSequence["UploadedGenericArtifact"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=17,
+        message="UploadedGenericArtifact",
+    )
+    resource_usage: "BuildResourceUsage" = proto.Field(
+        proto.MESSAGE,
+        number=18,
+        message="BuildResourceUsage",
+    )
+
+
+class BuildResourceUsage(proto.Message):
+    r"""Aggregated/summary metrics over the entire build lifecycle.
+
+    Attributes:
+        total_cpu_duration (google.protobuf.duration_pb2.Duration):
+            Output only. Total CPU execution time
+            consumed across all cores during build
+            execution.
+        average_cpu_utilization (float):
+            Output only. The average CPU utilization ratio across all
+            vCPUs over the duration of the build, expressed as a
+            fraction in the range [0.0, 1.0].
+        peak_cpu_utilization (float):
+            Output only. The highest CPU utilization ratio across all
+            vCPUs observed over the duration of the build, expressed as
+            a fraction in the range [0.0, 1.0].
+        average_memory_utilization (float):
+            Output only. The average memory utilization ratio over the
+            duration of the build, expressed as a fraction in the range
+            [0.0, 1.0].
+        peak_memory_utilization (float):
+            Output only. The highest memory utilization ratio observed
+            over the duration of the build, expressed as a fraction in
+            the range [0.0, 1.0].
+    """
+
+    total_cpu_duration: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=duration_pb2.Duration,
+    )
+    average_cpu_utilization: float = proto.Field(
+        proto.FLOAT,
+        number=2,
+    )
+    peak_cpu_utilization: float = proto.Field(
+        proto.FLOAT,
+        number=3,
+    )
+    average_memory_utilization: float = proto.Field(
+        proto.FLOAT,
+        number=4,
+    )
+    peak_memory_utilization: float = proto.Field(
+        proto.FLOAT,
+        number=5,
+    )
+
+
+class BuildStepResults(proto.Message):
+    r"""Results for a build step.
+
+    Attributes:
+        results (MutableMapping[str, str]):
+            Results for a build step.
+    """
+
+    results: MutableMapping[str, str] = proto.MapField(
+        proto.STRING,
+        proto.STRING,
+        number=1,
     )
 
 
@@ -1542,7 +1879,34 @@ class Dependency(proto.Message):
             dependency.
 
             This field is a member of `oneof`_ ``dep``.
+        generic_artifact (google.cloud.devtools.cloudbuild_v1.types.Dependency.GenericArtifactDependency):
+            Represents a generic artifact as a build
+            dependency.
+
+            This field is a member of `oneof`_ ``dep``.
     """
+
+    class GenericArtifactDependency(proto.Message):
+        r"""Represents a generic artifact as a build dependency.
+
+        Attributes:
+            resource (str):
+                Required. The location to download the
+                artifact files from. Ex:
+                projects/p1/locations/us/repositories/r1/packages/p1/versions/v1
+            dest_path (str):
+                Optional. Where the artifact files should be placed on the
+                worker. Required when specified in ``Build.dependencies``.
+        """
+
+        resource: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        dest_path: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
 
     class GitSourceDependency(proto.Message):
         r"""Represents a git repository as a build dependency.
@@ -1640,6 +2004,12 @@ class Dependency(proto.Message):
         number=2,
         oneof="dep",
         message=GitSourceDependency,
+    )
+    generic_artifact: GenericArtifactDependency = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="dep",
+        message=GenericArtifactDependency,
     )
 
 
@@ -1752,6 +2122,25 @@ class Artifacts(proto.Message):
 
             If any packages fail to be pushed, the build is
             marked FAILURE.
+        oci (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.Artifacts.Oci]):
+            Optional. A list of OCI images to be uploaded
+            to Artifact Registry upon successful completion
+            of all build steps.
+
+            OCI images in the specified paths will be
+            uploaded to the specified Artifact Registry
+            repository using the builder service account's
+            credentials.
+
+            If any images fail to be pushed, the build is
+            marked FAILURE.
+        generic_artifacts (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.Artifacts.GenericArtifact]):
+            Optional. A list of generic artifacts to be
+            uploaded to Artifact Registry upon successful
+            completion of all build steps.
+
+            If any artifacts fail to be pushed, the build is
+            marked FAILURE.
     """
 
     class ArtifactObjects(proto.Message):
@@ -1817,6 +2206,12 @@ class Artifacts(proto.Message):
             version (str):
                 Maven ``version`` value used when uploading the artifact to
                 Artifact Registry.
+            deploy_folder (str):
+                Optional. Path to a folder containing the files to upload to
+                Artifact Registry. This can be either an absolute path, e.g.
+                ``/workspace/my-app/target/``, or a relative path from
+                /workspace, e.g. ``my-app/target/``. This field is mutually
+                exclusive with the ``path`` field.
         """
 
         repository: str = proto.Field(
@@ -1838,6 +2233,10 @@ class Artifacts(proto.Message):
         version: str = proto.Field(
             proto.STRING,
             number=5,
+        )
+        deploy_folder: str = proto.Field(
+            proto.STRING,
+            number=7,
         )
 
     class GoModule(proto.Message):
@@ -1959,6 +2358,61 @@ class Artifacts(proto.Message):
             number=2,
         )
 
+    class Oci(proto.Message):
+        r"""OCI image to upload to Artifact Registry upon successful
+        completion of all build steps.
+
+        Attributes:
+            file (str):
+                Required. Path on the local file system where
+                to find the container to upload. e.g.
+                /workspace/my-image.tar
+            registry_path (str):
+                Required. Registry path to upload the
+                container to. e.g.
+                us-east1-docker.pkg.dev/my-project/my-repo/my-image
+            tags (MutableSequence[str]):
+                Optional. Tags to apply to the uploaded
+                image. e.g. latest, 1.0.0
+        """
+
+        file: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        registry_path: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        tags: MutableSequence[str] = proto.RepeatedField(
+            proto.STRING,
+            number=3,
+        )
+
+    class GenericArtifact(proto.Message):
+        r"""Generic artifact to upload to Artifact Registry upon
+        successful completion of all build steps.
+
+        Attributes:
+            registry_path (str):
+                Required. Registry path to upload the generic
+                artifact to, in the form
+                projects/$PROJECT/locations/$LOCATION/repositories/$REPO/packages/$PACKAGE/versions/$VERSION
+            folder (str):
+                Required. Path to the generic artifact in the
+                build's workspace to be uploaded to Artifact
+                Registry.
+        """
+
+        registry_path: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        folder: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+
     images: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=1,
@@ -1987,6 +2441,16 @@ class Artifacts(proto.Message):
         proto.MESSAGE,
         number=6,
         message=NpmPackage,
+    )
+    oci: MutableSequence[Oci] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=8,
+        message=Oci,
+    )
+    generic_artifacts: MutableSequence[GenericArtifact] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=9,
+        message=GenericArtifact,
     )
 
 
@@ -2139,6 +2603,8 @@ class Hash(proto.Message):
                 then hex-encoded.
             SHA512 (4):
                 Use a sha512 hash.
+            DIRSUM_SHA256 (5):
+                Use a dirsum_sha256 hash.
         """
 
         NONE = 0
@@ -2146,6 +2612,7 @@ class Hash(proto.Message):
         MD5 = 2
         GO_MODULE_H1 = 3
         SHA512 = 4
+        DIRSUM_SHA256 = 5
 
     type_: HashType = proto.Field(
         proto.ENUM,
@@ -2594,6 +3061,11 @@ class ApprovalResult(proto.Message):
 class GitRepoSource(proto.Message):
     r"""GitRepoSource describes a repo and ref of a code repository.
 
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
     .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
     Attributes:
@@ -2618,6 +3090,12 @@ class GitRepoSource(proto.Message):
             Format:
             ``projects/{project}/locations/{location}/githubEnterpriseConfigs/{id}``.
             ``projects/{project}/githubEnterpriseConfigs/{id}``.
+
+            This field is a member of `oneof`_ ``enterprise_config``.
+        bitbucket_server_config (str):
+            The full resource name of the bitbucket server config.
+            Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{id}``.
 
             This field is a member of `oneof`_ ``enterprise_config``.
     """
@@ -2645,12 +3123,21 @@ class GitRepoSource(proto.Message):
         number=4,
         oneof="enterprise_config",
     )
+    bitbucket_server_config: str = proto.Field(
+        proto.STRING,
+        number=5,
+        oneof="enterprise_config",
+    )
 
 
 class GitFileSource(proto.Message):
     r"""GitFileSource describes a file within a (possibly remote)
     code repository.
 
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
 
     .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
@@ -2693,6 +3180,12 @@ class GitFileSource(proto.Message):
             ``projects/{project}/githubEnterpriseConfigs/{id}``.
 
             This field is a member of `oneof`_ ``enterprise_config``.
+        bitbucket_server_config (str):
+            The full resource name of the bitbucket server config.
+            Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{id}``.
+
+            This field is a member of `oneof`_ ``enterprise_config``.
     """
 
     class RepoType(proto.Enum):
@@ -2713,6 +3206,8 @@ class GitFileSource(proto.Message):
                 A Bitbucket Server-hosted repo.
             GITLAB (4):
                 A GitLab-hosted repo.
+            BITBUCKET_CLOUD (5):
+                A Bitbucket Cloud-hosted repo.
         """
 
         UNKNOWN = 0
@@ -2720,6 +3215,7 @@ class GitFileSource(proto.Message):
         GITHUB = 2
         BITBUCKET_SERVER = 3
         GITLAB = 4
+        BITBUCKET_CLOUD = 5
 
     path: str = proto.Field(
         proto.STRING,
@@ -2746,6 +3242,11 @@ class GitFileSource(proto.Message):
     github_enterprise_config: str = proto.Field(
         proto.STRING,
         number=5,
+        oneof="enterprise_config",
+    )
+    bitbucket_server_config: str = proto.Field(
+        proto.STRING,
+        number=6,
         oneof="enterprise_config",
     )
 
@@ -2806,6 +3307,10 @@ class BuildTrigger(proto.Message):
             WebhookConfig describes the configuration of
             a trigger that creates a build whenever a
             webhook is sent to a trigger's webhook URL.
+        bitbucket_server_trigger_config (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerTriggerConfig):
+            BitbucketServerTriggerConfig describes the
+            configuration of a trigger that creates a build
+            whenever a Bitbucket Server event is received.
         autodetect (bool):
             Autodetect build configuration.  The
             following precedence is used (case insensitive):
@@ -2864,9 +3369,6 @@ class BuildTrigger(proto.Message):
             ignored_files filter and included_files is not empty, then
             we make sure that at least one of those files matches a
             included_files glob. If not, then we do not trigger a build.
-        filter (str):
-            Optional. A Common Expression Language
-            string.
         source_to_build (google.cloud.devtools.cloudbuild_v1.types.GitRepoSource):
             The repo and ref of the repository from which
             to build. This field is used only for those
@@ -2878,20 +3380,50 @@ class BuildTrigger(proto.Message):
         approval_config (google.cloud.devtools.cloudbuild_v1.types.ApprovalConfig):
             Configuration for manual approval to start a
             build invocation of this BuildTrigger.
+        filter (str):
+            A Common Expression Language string.
         service_account (str):
             The service account used for all user-controlled operations
             including UpdateBuildTrigger, RunBuildTrigger, CreateBuild,
             and CancelBuild. If no service account is set and the legacy
             Cloud Build service account
-            (``[PROJECT_NUM]@cloudbuild.gserviceaccount.com``) is the
+            ([PROJECT_NUM]@cloudbuild.gserviceaccount.com) is the
             default for the project then it will be used instead.
             Format:
             ``projects/{PROJECT_ID}/serviceAccounts/{ACCOUNT_ID_OR_EMAIL}``
+        event_type (google.cloud.devtools.cloudbuild_v1.types.EventType):
+            EventType allows the user to explicitly set
+            the type of event to which this BuildTrigger
+            should respond. This field will be validated
+            against the rest of the configuration if it is
+            set.
+        include_build_logs (google.cloud.devtools.cloudbuild_v1.types.BuildTrigger.IncludeBuildLogs):
+            If set to INCLUDE_BUILD_LOGS_WITH_STATUS, log url will be
+            shown on GitHub page when build status is final. Setting
+            this field to INCLUDE_BUILD_LOGS_WITH_STATUS for non GitHub
+            triggers results in INVALID_ARGUMENT error.
         repository_event_config (google.cloud.devtools.cloudbuild_v1.types.RepositoryEventConfig):
             The configuration of a trigger that creates a
             build whenever an event from Repo API is
             received.
+        developer_connect_event_config (google.cloud.devtools.cloudbuild_v1.types.DeveloperConnectEventConfig):
+            Optional. The configuration of a trigger that
+            creates a build whenever an event from the
+            DeveloperConnect API is received.
     """
+
+    class IncludeBuildLogs(proto.Enum):
+        r"""The options of enabling showing build logs on GitHub.
+
+        Values:
+            INCLUDE_BUILD_LOGS_UNSPECIFIED (0):
+                Build logs will not be shown on GitHub.
+            INCLUDE_BUILD_LOGS_WITH_STATUS (1):
+                Build logs will be shown on GitHub.
+        """
+
+        INCLUDE_BUILD_LOGS_UNSPECIFIED = 0
+        INCLUDE_BUILD_LOGS_WITH_STATUS = 1
 
     resource_name: str = proto.Field(
         proto.STRING,
@@ -2932,6 +3464,11 @@ class BuildTrigger(proto.Message):
         proto.MESSAGE,
         number=31,
         message="WebhookConfig",
+    )
+    bitbucket_server_trigger_config: "BitbucketServerTriggerConfig" = proto.Field(
+        proto.MESSAGE,
+        number=32,
+        message="BitbucketServerTriggerConfig",
     )
     autodetect: bool = proto.Field(
         proto.BOOL,
@@ -2977,10 +3514,6 @@ class BuildTrigger(proto.Message):
         proto.STRING,
         number=16,
     )
-    filter: str = proto.Field(
-        proto.STRING,
-        number=30,
-    )
     source_to_build: "GitRepoSource" = proto.Field(
         proto.MESSAGE,
         number=26,
@@ -2991,14 +3524,33 @@ class BuildTrigger(proto.Message):
         number=28,
         message="ApprovalConfig",
     )
+    filter: str = proto.Field(
+        proto.STRING,
+        number=30,
+    )
     service_account: str = proto.Field(
         proto.STRING,
         number=33,
+    )
+    event_type: "EventType" = proto.Field(
+        proto.ENUM,
+        number=37,
+        enum="EventType",
+    )
+    include_build_logs: IncludeBuildLogs = proto.Field(
+        proto.ENUM,
+        number=38,
+        enum=IncludeBuildLogs,
     )
     repository_event_config: "RepositoryEventConfig" = proto.Field(
         proto.MESSAGE,
         number=39,
         message="RepositoryEventConfig",
+    )
+    developer_connect_event_config: "DeveloperConnectEventConfig" = proto.Field(
+        proto.MESSAGE,
+        number=40,
+        message="DeveloperConnectEventConfig",
     )
 
 
@@ -3043,12 +3595,18 @@ class RepositoryEventConfig(proto.Message):
                 The SCM repo is GITHUB Enterprise.
             GITLAB_ENTERPRISE (3):
                 The SCM repo is GITLAB Enterprise.
+            BITBUCKET_DATA_CENTER (4):
+                The SCM repo is BITBUCKET Data Center.
+            BITBUCKET_CLOUD (5):
+                The SCM repo is BITBUCKET Cloud.
         """
 
         REPOSITORY_TYPE_UNSPECIFIED = 0
         GITHUB = 1
         GITHUB_ENTERPRISE = 2
         GITLAB_ENTERPRISE = 3
+        BITBUCKET_DATA_CENTER = 4
+        BITBUCKET_CLOUD = 5
 
     repository: str = proto.Field(
         proto.STRING,
@@ -3058,6 +3616,88 @@ class RepositoryEventConfig(proto.Message):
         proto.ENUM,
         number=2,
         enum=RepositoryType,
+    )
+    pull_request: "PullRequestFilter" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="filter",
+        message="PullRequestFilter",
+    )
+    push: "PushFilter" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        oneof="filter",
+        message="PushFilter",
+    )
+
+
+class DeveloperConnectEventConfig(proto.Message):
+    r"""The configuration of a trigger that creates a build whenever
+    an event from the DeveloperConnect API is received.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        git_repository_link (str):
+            Required. The Developer Connect Git repository link,
+            formatted as
+            ``projects/*/locations/*/connections/*/gitRepositoryLink/*``.
+        git_repository_link_type (google.cloud.devtools.cloudbuild_v1.types.DeveloperConnectEventConfig.GitRepositoryLinkType):
+            Output only. The type of DeveloperConnect
+            GitRepositoryLink.
+        pull_request (google.cloud.devtools.cloudbuild_v1.types.PullRequestFilter):
+            Filter to match changes in pull requests.
+
+            This field is a member of `oneof`_ ``filter``.
+        push (google.cloud.devtools.cloudbuild_v1.types.PushFilter):
+            Filter to match changes in refs like branches
+            and tags.
+
+            This field is a member of `oneof`_ ``filter``.
+    """
+
+    class GitRepositoryLinkType(proto.Enum):
+        r"""All possible SCM repo types from DeveloperConnect
+
+        Values:
+            GIT_REPOSITORY_LINK_TYPE_UNSPECIFIED (0):
+                If unspecified, GitRepositoryLinkType
+                defaults to GITHUB.
+            GITHUB (1):
+                The SCM repo is GITHUB.
+            GITHUB_ENTERPRISE (2):
+                The SCM repo is GITHUB_ENTERPRISE.
+            GITLAB (3):
+                The SCM repo is GITLAB.
+            GITLAB_ENTERPRISE (4):
+                The SCM repo is GITLAB_ENTERPRISE.
+            BITBUCKET_DATA_CENTER (5):
+                The SCM repo is BITBUCKET_DATA_CENTER.
+            BITBUCKET_CLOUD (6):
+                The SCM repo is BITBUCKET_CLOUD.
+        """
+
+        GIT_REPOSITORY_LINK_TYPE_UNSPECIFIED = 0
+        GITHUB = 1
+        GITHUB_ENTERPRISE = 2
+        GITLAB = 3
+        GITLAB_ENTERPRISE = 4
+        BITBUCKET_DATA_CENTER = 5
+        BITBUCKET_CLOUD = 6
+
+    git_repository_link: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    git_repository_link_type: GitRepositoryLinkType = proto.Field(
+        proto.ENUM,
+        number=2,
+        enum=GitRepositoryLinkType,
     )
     pull_request: "PullRequestFilter" = proto.Field(
         proto.MESSAGE,
@@ -3107,6 +3747,10 @@ class GitHubEventsConfig(proto.Message):
             branches, tags.
 
             This field is a member of `oneof`_ ``event``.
+        enterprise_config_resource_name (str):
+            The resource name of the github enterprise config that
+            should be applied to this installation. For example:
+            "projects/{$project_id}/locations/{$location_id}/githubEnterpriseConfigs/{$config_id}".
     """
 
     installation_id: int = proto.Field(
@@ -3132,6 +3776,10 @@ class GitHubEventsConfig(proto.Message):
         number=5,
         oneof="event",
         message="PushFilter",
+    )
+    enterprise_config_resource_name: str = proto.Field(
+        proto.STRING,
+        number=10,
     )
 
 
@@ -3248,6 +3896,80 @@ class WebhookConfig(proto.Message):
         proto.ENUM,
         number=4,
         enum=State,
+    )
+
+
+class BitbucketServerTriggerConfig(proto.Message):
+    r"""BitbucketServerTriggerConfig describes the configuration of a
+    trigger that creates a build whenever a Bitbucket Server event
+    is received.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        repo_slug (str):
+            Required. Slug of the repository.
+            A repository slug is a URL-friendly version of a
+            repository name, automatically generated by
+            Bitbucket for use in the URL. For example, if
+            the repository name is 'test repo', in the URL
+            it would become 'test-repo' as in
+            https://mybitbucket.server/projects/TEST/repos/test-repo.
+        project_key (str):
+            Required. Key of the project that the repo is
+            in. For example: The key for
+            https://mybitbucket.server/projects/TEST/repos/test-repo
+            is "TEST".
+        pull_request (google.cloud.devtools.cloudbuild_v1.types.PullRequestFilter):
+            Filter to match changes in pull requests.
+
+            This field is a member of `oneof`_ ``event``.
+        push (google.cloud.devtools.cloudbuild_v1.types.PushFilter):
+            Filter to match changes in refs like
+            branches, tags.
+
+            This field is a member of `oneof`_ ``event``.
+        bitbucket_server_config_resource (str):
+            Required. The Bitbucket server config
+            resource that this trigger config maps to.
+        bitbucket_server_config (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig):
+            Output only. The BitbucketServerConfig specified in the
+            bitbucket_server_config_resource field.
+    """
+
+    repo_slug: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    project_key: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    pull_request: "PullRequestFilter" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="event",
+        message="PullRequestFilter",
+    )
+    push: "PushFilter" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        oneof="event",
+        message="PushFilter",
+    )
+    bitbucket_server_config_resource: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+    bitbucket_server_config: "BitbucketServerConfig" = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message="BitbucketServerConfig",
     )
 
 
@@ -3658,12 +4380,19 @@ class BuildOptions(proto.Message):
             structured logging is enabled.
             If true, JSON-formatted logs are parsed as
             structured logs.
+        pubsub_topic (str):
+            Optional. Option to specify the Pub/Sub topic
+            to receive build status updates.
         worker_release (str):
             Optional. Option to specify which release or release channel
             (rapid|regular|stable) to use to run this build.
         resolved_worker_release (str):
             Output only. Worker release resolved from the
             release channel.
+        ranked_machine_series (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.MachineSeries]):
+            Optional. Deprecated: Use
+            [PrivatePoolV1Config.WorkerConfig.ranked_machine_series][google.devtools.cloudbuild.v1.PrivatePoolV1Config.WorkerConfig.ranked_machine_series]
+            instead. This field has no effect.
     """
 
     class VerifyOption(proto.Enum):
@@ -3685,10 +4414,15 @@ class BuildOptions(proto.Message):
                 Not a verifiable build (the default).
             VERIFIED (1):
                 Build must be verified.
+            BEST_EFFORT (3):
+                Build verification is best effort. If
+                provenance generation fails, the build will
+                still succeed.
         """
 
         NOT_VERIFIED = 0
         VERIFIED = 1
+        BEST_EFFORT = 3
 
     class MachineType(proto.Enum):
         r"""Supported Compute Engine machine types. For more information, see
@@ -3802,8 +4536,9 @@ class BuildOptions(proto.Message):
                 write to Cloud Storage buckets in the build
                 project.
             LEGACY_BUCKET (2):
-                Bucket is located in a Google-owned project
-                and is not regionalized.
+                Deprecated: Use ``REGIONAL_USER_OWNED_BUCKET`` instead.
+                Bucket is located in a Google-owned project and is not
+                regionalized.
         """
 
         DEFAULT_LOGS_BUCKET_BEHAVIOR_UNSPECIFIED = 0
@@ -3921,6 +4656,10 @@ class BuildOptions(proto.Message):
         proto.BOOL,
         number=23,
     )
+    pubsub_topic: str = proto.Field(
+        proto.STRING,
+        number=24,
+    )
     worker_release: str = proto.Field(
         proto.STRING,
         number=25,
@@ -3928,6 +4667,65 @@ class BuildOptions(proto.Message):
     resolved_worker_release: str = proto.Field(
         proto.STRING,
         number=26,
+    )
+    ranked_machine_series: MutableSequence["MachineSeries"] = proto.RepeatedField(
+        proto.ENUM,
+        number=30,
+        enum="MachineSeries",
+    )
+
+
+class WebhookRequest(proto.Message):
+    r"""RPC request object accepted by the ReceiveWebhook RPC method.
+
+    Attributes:
+        body (google.api.httpbody_pb2.HttpBody):
+            HTTP request body.
+        webhook_key (str):
+            For GitHub Enterprise webhooks, this key is
+            used to associate the webhook request with the
+            GitHubEnterpriseConfig to use for validation.
+    """
+
+    body: httpbody_pb2.HttpBody = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=httpbody_pb2.HttpBody,
+    )
+    webhook_key: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class RegionalWebhookRequest(proto.Message):
+    r"""RPC request object accepted by the ReceiveRegionalWebhook RPC
+    method.
+
+    Attributes:
+        location (str):
+            Required. The location where the webhook
+            should be sent.
+        body (google.api.httpbody_pb2.HttpBody):
+            HTTP request body.
+        webhook_key (str):
+            For GitHub Enterprise webhooks, this key is
+            used to associate the webhook request with the
+            GitHubEnterpriseConfig to use for validation.
+    """
+
+    location: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    body: httpbody_pb2.HttpBody = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=httpbody_pb2.HttpBody,
+    )
+    webhook_key: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -3982,14 +4780,620 @@ class ReceiveTriggerWebhookResponse(proto.Message):
     """
 
 
+class BitbucketServerConfig(proto.Message):
+    r"""BitbucketServerConfig represents the configuration for a
+    Bitbucket Server.
+
+    Attributes:
+        name (str):
+            Identifier. The resource name for the config.
+        host_uri (str):
+            Required. Immutable. The URI of the Bitbucket
+            Server host. Once this field has been set, it
+            cannot be changed. If you need to change it,
+            please create another BitbucketServerConfig.
+        secrets (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerSecrets):
+            Required. Secret Manager secrets needed by
+            the config.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time when the config was created.
+        username (str):
+            Username of the account Cloud Build will use
+            on Bitbucket Server.
+        webhook_key (str):
+            Output only. UUID included in webhook
+            requests. The UUID is used to look up the
+            corresponding config.
+        api_key (str):
+            Required. Immutable. API Key that will be
+            attached to webhook. Once this field has been
+            set, it cannot be changed. If you need to change
+            it, please create another BitbucketServerConfig.
+        connected_repositories (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.BitbucketServerRepositoryId]):
+            Output only. Connected Bitbucket Server
+            repositories for this config.
+        peered_network (str):
+            Optional. The network to be used when reaching out to the
+            Bitbucket Server instance. The VPC network must be enabled
+            for private service connection. This should be set if the
+            Bitbucket Server instance is hosted on-premises and not
+            reachable by public internet. If this field is left empty,
+            no network peering will occur and calls to the Bitbucket
+            Server instance will be made over the public internet. Must
+            be in the format
+            ``projects/{project}/global/networks/{network}``, where
+            {project} is a project number or id and {network} is the
+            name of a VPC network in the project.
+        ssl_ca (str):
+            Optional. SSL certificate to use for requests
+            to Bitbucket Server. The format should be PEM
+            format but the extension can be one of .pem,
+            .cer, or .crt.
+        peered_network_ip_range (str):
+            Immutable. IP range within the peered network. This is
+            specified in CIDR notation with a slash and the subnet
+            prefix size. You can optionally specify an IP address before
+            the subnet prefix value. e.g. ``192.168.0.0/29`` would
+            specify an IP range starting at 192.168.0.0 with a 29 bit
+            prefix size. ``/16`` would specify a prefix size of 16 bits,
+            with an automatically determined IP within the peered VPC.
+            If unspecified, a value of ``/24`` will be used. The field
+            only has an effect if peered_network is set.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    host_uri: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    secrets: "BitbucketServerSecrets" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message="BitbucketServerSecrets",
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=timestamp_pb2.Timestamp,
+    )
+    username: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+    webhook_key: str = proto.Field(
+        proto.STRING,
+        number=6,
+    )
+    api_key: str = proto.Field(
+        proto.STRING,
+        number=7,
+    )
+    connected_repositories: MutableSequence["BitbucketServerRepositoryId"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=8,
+            message="BitbucketServerRepositoryId",
+        )
+    )
+    peered_network: str = proto.Field(
+        proto.STRING,
+        number=9,
+    )
+    ssl_ca: str = proto.Field(
+        proto.STRING,
+        number=12,
+    )
+    peered_network_ip_range: str = proto.Field(
+        proto.STRING,
+        number=13,
+    )
+
+
+class BitbucketServerSecrets(proto.Message):
+    r"""BitbucketServerSecrets represents the secrets in Secret
+    Manager for a Bitbucket Server.
+
+    Attributes:
+        admin_access_token_version_name (str):
+            Required. The resource name for the admin
+            access token's secret version.
+        read_access_token_version_name (str):
+            Required. The resource name for the read
+            access token's secret version.
+        webhook_secret_version_name (str):
+            Required. Immutable. The resource name for
+            the webhook secret's secret version. Once this
+            field has been set, it cannot be changed. If you
+            need to change it, please create another
+            BitbucketServerConfig.
+    """
+
+    admin_access_token_version_name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    read_access_token_version_name: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    webhook_secret_version_name: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class CreateBitbucketServerConfigRequest(proto.Message):
+    r"""RPC request object accepted by the
+    CreateBitbucketServerConfig RPC method.
+
+    Attributes:
+        parent (str):
+            Required. Name of the parent resource.
+        bitbucket_server_config (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig):
+            Required. The Bitbucket Server configuration.
+            Name should not be set.
+        bitbucket_server_config_id (str):
+            Optional. The ID to use for the BitbucketServerConfig, which
+            will become the final component of the
+            BitbucketServerConfig's resource name.
+
+            bitbucket_server_config_id must meet the following
+            requirements:
+
+            - They must contain only alphanumeric characters and dashes.
+            - They can be 1-64 characters long.
+            - They must begin and end with an alphanumeric character.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    bitbucket_server_config: "BitbucketServerConfig" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="BitbucketServerConfig",
+    )
+    bitbucket_server_config_id: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class UpdateBitbucketServerConfigRequest(proto.Message):
+    r"""RPC request object accepted by the
+    UpdateBitbucketServerConfig RPC method.
+
+    Attributes:
+        bitbucket_server_config (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig):
+            Required. The config to update. Name is used
+            to identify the config to update.
+        update_mask (google.protobuf.field_mask_pb2.FieldMask):
+            Update mask for the resource. If this is set,
+            the server will only update the fields specified
+            in the field mask. Otherwise, a full update of
+            the mutable resource fields will be performed.
+    """
+
+    bitbucket_server_config: "BitbucketServerConfig" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message="BitbucketServerConfig",
+    )
+    update_mask: field_mask_pb2.FieldMask = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=field_mask_pb2.FieldMask,
+    )
+
+
+class GetBitbucketServerConfigRequest(proto.Message):
+    r"""RPC request object accepted by the GetBitbucketServerConfig
+    RPC method.
+
+    Attributes:
+        name (str):
+            Required. The config resource name.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+
+
+class ListBitbucketServerConfigsRequest(proto.Message):
+    r"""RPC request object accepted by ListBitbucketServerConfigs RPC
+    method.
+
+    Attributes:
+        parent (str):
+            Required. Name of the parent resource.
+        page_size (int):
+            The maximum number of configs to return. The
+            service may return fewer than this value.
+            If unspecified, at most 50 configs will be
+            returned. The maximum value is 1000; values
+            above 1000 will be coerced to 1000.
+        page_token (str):
+            A page token, received from a previous
+            ``ListBitbucketServerConfigsRequest`` call. Provide this to
+            retrieve the subsequent page.
+
+            When paginating, all other parameters provided to
+            ``ListBitbucketServerConfigsRequest`` must match the call
+            that provided the page token.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=2,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ListBitbucketServerConfigsResponse(proto.Message):
+    r"""RPC response object returned by ListBitbucketServerConfigs
+    RPC method.
+
+    Attributes:
+        bitbucket_server_configs (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig]):
+            A list of BitbucketServerConfigs
+        next_page_token (str):
+            A token that can be sent as ``page_token`` to retrieve the
+            next page. If this field is omitted, there are no subsequent
+            pages.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    bitbucket_server_configs: MutableSequence["BitbucketServerConfig"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message="BitbucketServerConfig",
+        )
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class RemoveBitbucketServerConnectedRepositoryRequest(proto.Message):
+    r"""RPC request object accepted by
+    RemoveBitbucketServerConnectedRepository RPC method.
+
+    Attributes:
+        config (str):
+            Required. The name of the ``BitbucketServerConfig`` to
+            remove a connected repository. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{config}``
+        connected_repository (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerRepositoryId):
+            The connected repository to remove.
+    """
+
+    config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    connected_repository: "BitbucketServerRepositoryId" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="BitbucketServerRepositoryId",
+    )
+
+
+class DeleteBitbucketServerConfigRequest(proto.Message):
+    r"""RPC request object accepted by DeleteGitHubEnterpriseConfig
+    RPC method.
+
+    Attributes:
+        name (str):
+            Required. The config resource name.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+
+
+class BatchCreateBitbucketServerConnectedRepositoriesRequest(proto.Message):
+    r"""RPC request object accepted by
+    BatchCreateBitbucketServerConnectedRepositories RPC method.
+
+    Attributes:
+        parent (str):
+            The name of the ``BitbucketServerConfig`` that added
+            connected repository. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{config}``
+        requests (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.CreateBitbucketServerConnectedRepositoryRequest]):
+            Required. Requests to connect Bitbucket
+            Server repositories.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    requests: MutableSequence["CreateBitbucketServerConnectedRepositoryRequest"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=2,
+            message="CreateBitbucketServerConnectedRepositoryRequest",
+        )
+    )
+
+
+class CreateBitbucketServerConnectedRepositoryRequest(proto.Message):
+    r"""Request to connect a repository from a connected Bitbucket
+    Server host.
+
+    Attributes:
+        parent (str):
+            Required. The name of the ``BitbucketServerConfig`` that
+            added connected repository. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{config}``
+        bitbucket_server_connected_repository (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConnectedRepository):
+            Required. The Bitbucket Server repository to
+            connect.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    bitbucket_server_connected_repository: "BitbucketServerConnectedRepository" = (
+        proto.Field(
+            proto.MESSAGE,
+            number=2,
+            message="BitbucketServerConnectedRepository",
+        )
+    )
+
+
+class BatchCreateBitbucketServerConnectedRepositoriesResponse(proto.Message):
+    r"""Response of BatchCreateBitbucketServerConnectedRepositories
+    RPC method including all successfully connected Bitbucket Server
+    repositories.
+
+    Attributes:
+        bitbucket_server_connected_repositories (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConnectedRepository]):
+            The connected Bitbucket Server repositories.
+    """
+
+    bitbucket_server_connected_repositories: MutableSequence[
+        "BitbucketServerConnectedRepository"
+    ] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="BitbucketServerConnectedRepository",
+    )
+
+
+class BitbucketServerConnectedRepository(proto.Message):
+    r"""/ BitbucketServerConnectedRepository represents a connected
+    Bitbucket Server / repository.
+
+    Attributes:
+        parent (str):
+            The name of the ``BitbucketServerConfig`` that added
+            connected repository. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{config}``
+        repo (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerRepositoryId):
+            The Bitbucket Server repositories to connect.
+        status (google.rpc.status_pb2.Status):
+            Output only. The status of the repo
+            connection request.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    repo: "BitbucketServerRepositoryId" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="BitbucketServerRepositoryId",
+    )
+    status: status_pb2.Status = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=status_pb2.Status,
+    )
+
+
+class BatchCreateBitbucketServerConnectedRepositoriesResponseMetadata(proto.Message):
+    r"""Metadata for ``BatchCreateBitbucketServerConnectedRepositories``
+    operation.
+
+    Attributes:
+        config (str):
+            The name of the ``BitbucketServerConfig`` that added
+            connected repositories. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{config}``
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class BitbucketServerRepositoryId(proto.Message):
+    r"""BitbucketServerRepositoryId identifies a specific repository
+    hosted on a Bitbucket Server.
+
+    Attributes:
+        project_key (str):
+            Required. Identifier for the project storing
+            the repository.
+        repo_slug (str):
+            Required. Identifier for the repository.
+        webhook_id (int):
+            Output only. The ID of the webhook that was
+            created for receiving events from this repo. We
+            only create and manage a single webhook for each
+            repo.
+    """
+
+    project_key: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    repo_slug: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    webhook_id: int = proto.Field(
+        proto.INT32,
+        number=3,
+    )
+
+
+class BitbucketServerRepository(proto.Message):
+    r"""BitbucketServerRepository represents a repository hosted on a
+    Bitbucket Server.
+
+    Attributes:
+        name (str):
+            The resource name of the repository.
+        display_name (str):
+            Display name of the repository.
+        description (str):
+            Description of the repository.
+        browse_uri (str):
+            Link to the browse repo page on the Bitbucket
+            Server instance.
+        repo_id (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerRepositoryId):
+            Identifier for a repository hosted on a
+            Bitbucket Server.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    display_name: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    description: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    browse_uri: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    repo_id: "BitbucketServerRepositoryId" = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        message="BitbucketServerRepositoryId",
+    )
+
+
+class ListBitbucketServerRepositoriesRequest(proto.Message):
+    r"""RPC request object accepted by
+    ListBitbucketServerRepositories RPC method.
+
+    Attributes:
+        parent (str):
+            Required. Name of the parent resource.
+        page_size (int):
+            The maximum number of configs to return. The
+            service may return fewer than this value.
+            The maximum value is 1000; values above 1000
+            will be coerced to 1000.
+        page_token (str):
+            A page token, received from a previous
+            ``ListBitbucketServerRepositoriesRequest`` call. Provide
+            this to retrieve the subsequent page.
+
+            When paginating, all other parameters provided to
+            ``ListBitbucketServerConfigsRequest`` must match the call
+            that provided the page token.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=2,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ListBitbucketServerRepositoriesResponse(proto.Message):
+    r"""RPC response object returned by the
+    ListBitbucketServerRepositories RPC method.
+
+    Attributes:
+        bitbucket_server_repositories (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.BitbucketServerRepository]):
+            List of Bitbucket Server repositories.
+        next_page_token (str):
+            A token that can be sent as ``page_token`` to retrieve the
+            next page. If this field is omitted, there are no subsequent
+            pages.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    bitbucket_server_repositories: MutableSequence["BitbucketServerRepository"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message="BitbucketServerRepository",
+        )
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
 class GitHubEnterpriseConfig(proto.Message):
     r"""GitHubEnterpriseConfig represents a configuration for a
     GitHub Enterprise server.
 
     Attributes:
         name (str):
-            The full resource name for the GitHubEnterpriseConfig For
-            example:
+            Identifier. The full resource name for the
+            GitHubEnterpriseConfig For example:
             "projects/{$project_id}/locations/{$location_id}/githubEnterpriseConfigs/{$config_id}".
         host_url (str):
             The URL of the github enterprise host the
@@ -4070,6 +5474,17 @@ class GitHubEnterpriseSecrets(proto.Message):
     is: projects/<project number>/secrets/<secret name>.
 
     Attributes:
+        private_key_name (str):
+            The resource name for the private key secret.
+        webhook_secret_name (str):
+            The resource name for the webhook secret in
+            Secret Manager.
+        oauth_secret_name (str):
+            The resource name for the OAuth secret in
+            Secret Manager.
+        oauth_client_id_name (str):
+            The resource name for the OAuth client ID
+            secret in Secret Manager.
         private_key_version_name (str):
             The resource name for the private key secret
             version.
@@ -4084,6 +5499,22 @@ class GitHubEnterpriseSecrets(proto.Message):
             secret version in Secret Manager.
     """
 
+    private_key_name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    webhook_secret_name: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    oauth_secret_name: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    oauth_client_id_name: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
     private_key_version_name: str = proto.Field(
         proto.STRING,
         number=5,
@@ -4099,6 +5530,175 @@ class GitHubEnterpriseSecrets(proto.Message):
     oauth_client_id_version_name: str = proto.Field(
         proto.STRING,
         number=8,
+    )
+
+
+class CreateGitHubEnterpriseConfigRequest(proto.Message):
+    r"""RPC request object accepted by CreateGitHubEnterpriseConfig
+    RPC method.
+
+    Attributes:
+        project_id (str):
+            ID of the project.
+        parent (str):
+            Name of the parent project. For example:
+            projects/{$project_number} or projects/{$project_id}
+        config (google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig):
+            Required. The GitHubEnterprise configuration.
+            Name should not be set.
+        ghe_config_id (str):
+            Optional. The ID to use for the GithubEnterpriseConfig,
+            which will become the final component of the
+            GithubEnterpriseConfig's resource name.
+
+            ghe_config_id must meet the following requirements:
+
+            - They must contain only alphanumeric characters and dashes.
+            - They can be 1-64 characters long.
+            - They must begin and end with an alphanumeric character
+    """
+
+    project_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    parent: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    config: "GitHubEnterpriseConfig" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="GitHubEnterpriseConfig",
+    )
+    ghe_config_id: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+
+
+class UpdateGitHubEnterpriseConfigRequest(proto.Message):
+    r"""RPC request object accepted by
+    UpdateGitHubEnterpriseConfigRequest RPC method.
+
+    Attributes:
+        github_enterprise_config (google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig):
+            Required. The ``GitHubEnterpriseConfig`` to update. The
+            ``name`` field is used to identify the
+            ``GitHubEnterpriseConfig`` to be updated. Format:
+            "projects/project-1/githubEnterpriseConfigs/id".
+        update_mask (google.protobuf.field_mask_pb2.FieldMask):
+            Update mask for the resource. If this is set,
+            the server will only update the fields specified
+            in the field mask. Otherwise, a full update of
+            the mutable resource fields will be performed.
+    """
+
+    github_enterprise_config: "GitHubEnterpriseConfig" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message="GitHubEnterpriseConfig",
+    )
+    update_mask: field_mask_pb2.FieldMask = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=field_mask_pb2.FieldMask,
+    )
+
+
+class GetGitHubEnterpriseConfigRequest(proto.Message):
+    r"""RPC request object accepted by GetGitHubEnterpriseConfig RPC
+    method.
+
+    Attributes:
+        project_id (str):
+            ID of the project
+        config_id (str):
+            Unique identifier of the ``GitHubEnterpriseConfig``
+        name (str):
+            This field should contain the name of the enterprise config
+            resource. For example:
+            "projects/{$project_id}/locations/{$location_id}/githubEnterpriseConfigs/{$config_id}".
+    """
+
+    project_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    config_id: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    name: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ListGithubEnterpriseConfigsRequest(proto.Message):
+    r"""RPC request object accepted by ListGithubEnterpriseConfigs
+    RPC method.
+
+    Attributes:
+        project_id (str):
+            ID of the project
+        parent (str):
+            Name of the parent project. For example:
+            projects/{$project_number} or projects/{$project_id}
+    """
+
+    project_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    parent: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ListGithubEnterpriseConfigsResponse(proto.Message):
+    r"""RPC response object returned by ListGithubEnterpriseConfigs
+    RPC method.
+
+    Attributes:
+        configs (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig]):
+            A list of GitHubEnterpriseConfigs
+    """
+
+    configs: MutableSequence["GitHubEnterpriseConfig"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="GitHubEnterpriseConfig",
+    )
+
+
+class DeleteGitHubEnterpriseConfigRequest(proto.Message):
+    r"""RPC request object accepted by DeleteGitHubEnterpriseConfig
+    RPC method.
+
+    Attributes:
+        project_id (str):
+            ID of the project
+        config_id (str):
+            Unique identifier of the ``GitHubEnterpriseConfig``
+        name (str):
+            This field should contain the name of the enterprise config
+            resource. For example:
+            "projects/{$project_id}/locations/{$location_id}/githubEnterpriseConfigs/{$config_id}".
+    """
+
+    project_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    config_id: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    name: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -4246,8 +5846,9 @@ class PrivatePoolV1Config(proto.Message):
         network_config (google.cloud.devtools.cloudbuild_v1.types.PrivatePoolV1Config.NetworkConfig):
             Network configuration for the pool.
         private_service_connect (google.cloud.devtools.cloudbuild_v1.types.PrivatePoolV1Config.PrivateServiceConnect):
-            Immutable. Private Service Connect(PSC)
-            Network configuration for the pool.
+            Immutable. Deprecated: Private Service
+            Connect is no longer supported. Private Service
+            Connect(PSC) Network configuration for the pool.
     """
 
     class WorkerConfig(proto.Message):
@@ -4263,6 +5864,13 @@ class PrivatePoolV1Config(proto.Message):
                 See `Worker pool config
                 file <https://cloud.google.com/build/docs/private-pools/worker-pool-config-file-schema>`__.
                 If left blank, Cloud Build will use a sensible default.
+            ranked_machine_series (MutableSequence[google.cloud.devtools.cloudbuild_v1.types.MachineSeries]):
+                Optional. Ranked list (earlier items have higher priority)
+                of Machine Series to consider when provisioning worker VMs.
+                The pool's requirements will be matched to a `pre-sized
+                machine type </compute/docs/general-purpose-machines>`__
+                which is available in the pool's region. If left blank,
+                Cloud Build will use a sensible default.
             disk_size_gb (int):
                 Size of the disk attached to the worker, in GB. See `Worker
                 pool config
@@ -4283,6 +5891,11 @@ class PrivatePoolV1Config(proto.Message):
         machine_type: str = proto.Field(
             proto.STRING,
             number=1,
+        )
+        ranked_machine_series: MutableSequence["MachineSeries"] = proto.RepeatedField(
+            proto.ENUM,
+            number=6,
+            enum="MachineSeries",
         )
         disk_size_gb: int = proto.Field(
             proto.INT64,
@@ -4360,7 +5973,8 @@ class PrivatePoolV1Config(proto.Message):
         )
 
     class PrivateServiceConnect(proto.Message):
-        r"""Defines the Private Service Connect network configuration for
+        r"""Deprecated: Private Service Connect is no longer supported.
+        Defines the Private Service Connect network configuration for
         the pool.
 
         Attributes:
@@ -4685,6 +6299,216 @@ class DeleteWorkerPoolOperationMetadata(proto.Message):
     """
 
     worker_pool: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class CreateGitHubEnterpriseConfigOperationMetadata(proto.Message):
+    r"""Metadata for ``CreateGithubEnterpriseConfig`` operation.
+
+    Attributes:
+        github_enterprise_config (str):
+            The resource name of the GitHubEnterprise to be created.
+            Format:
+            ``projects/{project}/locations/{location}/githubEnterpriseConfigs/{id}``.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    github_enterprise_config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class UpdateGitHubEnterpriseConfigOperationMetadata(proto.Message):
+    r"""Metadata for ``UpdateGitHubEnterpriseConfig`` operation.
+
+    Attributes:
+        github_enterprise_config (str):
+            The resource name of the GitHubEnterprise to be updated.
+            Format:
+            ``projects/{project}/locations/{location}/githubEnterpriseConfigs/{id}``.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    github_enterprise_config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class DeleteGitHubEnterpriseConfigOperationMetadata(proto.Message):
+    r"""Metadata for ``DeleteGitHubEnterpriseConfig`` operation.
+
+    Attributes:
+        github_enterprise_config (str):
+            The resource name of the GitHubEnterprise to be deleted.
+            Format:
+            ``projects/{project}/locations/{location}/githubEnterpriseConfigs/{id}``.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    github_enterprise_config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class ProcessAppManifestCallbackOperationMetadata(proto.Message):
+    r"""Metadata for ``ProcessAppManifestCallback`` operation.
+
+    Attributes:
+        github_enterprise_config (str):
+            The resource name of the GitHubEnterprise to be created.
+            Format:
+            ``projects/{project}/locations/{location}/githubEnterpriseConfigs/{id}``.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    github_enterprise_config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class CreateBitbucketServerConfigOperationMetadata(proto.Message):
+    r"""Metadata for ``CreateBitbucketServerConfig`` operation.
+
+    Attributes:
+        bitbucket_server_config (str):
+            The resource name of the BitbucketServerConfig to be
+            created. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{id}``.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    bitbucket_server_config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class UpdateBitbucketServerConfigOperationMetadata(proto.Message):
+    r"""Metadata for ``UpdateBitbucketServerConfig`` operation.
+
+    Attributes:
+        bitbucket_server_config (str):
+            The resource name of the BitbucketServerConfig to be
+            updated. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{id}``.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    bitbucket_server_config: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    complete_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class DeleteBitbucketServerConfigOperationMetadata(proto.Message):
+    r"""Metadata for ``DeleteBitbucketServerConfig`` operation.
+
+    Attributes:
+        bitbucket_server_config (str):
+            The resource name of the BitbucketServerConfig to be
+            deleted. Format:
+            ``projects/{project}/locations/{location}/bitbucketServerConfigs/{id}``.
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was created.
+        complete_time (google.protobuf.timestamp_pb2.Timestamp):
+            Time the operation was completed.
+    """
+
+    bitbucket_server_config: str = proto.Field(
         proto.STRING,
         number=1,
     )

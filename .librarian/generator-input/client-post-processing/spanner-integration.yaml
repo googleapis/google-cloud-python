@@ -21,9 +21,9 @@ replacements:
     count: 1
 
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/client.py]
-    before: '(\s+api_audience=self\._client_options\.api_audience,\n)(?!\s+metrics_interceptor=MetricsInterceptor)'
+    before: '([ \t]+)("api_audience": self\._client_options\.api_audience,\n)(?!\s+"metrics_interceptor": MetricsInterceptor)'
     after: |
-      \g<1>                metrics_interceptor=MetricsInterceptor(),
+      \g<1>\g<2>\g<1>"metrics_interceptor": MetricsInterceptor(),
     count: 1
 
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/base.py]
@@ -37,7 +37,7 @@ replacements:
     after: |
       \g<1>from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
     count: 1
-  
+
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc_asyncio.py]
     before: '(from grpc\.experimental import aio  # type: ignore\n\n)(?!from google\.cloud\.spanner_v1\.metrics)'
     after: |
@@ -46,13 +46,13 @@ replacements:
           MetricsInterceptor,
       )
     count: 1
-  
+
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc.py]
     before: '(from google\.protobuf\.json_format import MessageToJson\n\n)(?!from google\.cloud\.spanner_v1\.metrics)'
     after: |
       \g<1>from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
     count: 1
-  
+
   - paths: [packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/rest_base.py]
     before: '(from google\.protobuf import json_format\n\n)(?!from google\.cloud\.spanner_v1\.metrics)'
     after: |
@@ -70,7 +70,7 @@ replacements:
       \g<1>        metrics_interceptor: Optional[MetricsInterceptor] = None,
     count: 5
 
-  - paths: 
+  - paths:
       # Source Transports
       - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc.py
       - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc_asyncio.py
@@ -89,13 +89,13 @@ replacements:
       \g<1>\g<2>\g<1>("grpc.keepalive_time_ms", 120000),
     count: 21
 
-  - paths: 
+  - paths:
       - packages/google-cloud-spanner/tests/unit/gapic/spanner_v1/test_spanner.py
     before: '(\s+api_audience=\"https\:\/\/language\.googleapis\.com\",\n)(?!\s+metrics_interceptor=mock\.ANY,)'
     after: |
       \g<1>            metrics_interceptor=mock.ANY,
     count: 1
-  - paths: 
+  - paths:
       - packages/google-cloud-spanner/tests/unit/gapic/spanner_v1/test_spanner.py
     # Group 1: Captures ONLY the spaces/tabs before the text
     # Group 2: Captures the text itself and the newline
@@ -110,9 +110,9 @@ replacements:
     after: |
       \g<1>        self._metrics_interceptor = None
     count: 1
-  - paths: 
+  - paths:
       - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc.py
-    before: '([ \t]+)(\("grpc\.keepalive_time_ms", 120000\),\n[ \t]+\](?:,\n[ \t]*|\n[ \t]*)\)\n+)([ \t]+)(self\._interceptor = _LoggingClientInterceptor\(\)\n)'
+    before: '([ \t]+)(\("grpc\.keepalive_time_ms", 120000\),\n[ \t]+\](?:,\n[ \t]*|\n[ \t]*)\)\n+)([ \t]+)(channel_interceptors = list\(interceptors\) if interceptors else \[\]\n)'
     after: |
       \g<1>\g<2>\g<3># Wrap the gRPC channel with the metric interceptor
       \g<3>if metrics_interceptor is not None:
@@ -125,7 +125,7 @@ replacements:
     count: 1
   - paths:
       - packages/google-cloud-spanner/google/cloud/spanner_v1/services/spanner/transports/grpc_asyncio.py
-    before: '([ \t]+)(\("grpc\.keepalive_time_ms", 120000\),\n[ \t]+\](?:,\n[ \t]*|\n[ \t]*)\)\n+)([ \t]+)(self\._interceptor = _LoggingClientAIOInterceptor\(\)\n)'
+    before: '([ \t]+)(\("grpc\.keepalive_time_ms", 120000\),\n[ \t]+\](?:,\n[ \t]*|\n[ \t]*)\)\n+)([ \t]+)(# Wrap channel with user-specified and logging interceptors\.\n)'
     after: |
       \g<1>\g<2>\g<3>if metrics_interceptor is not None:
                   self._metrics_interceptor = AsyncMetricsInterceptor()
@@ -231,7 +231,7 @@ replacements:
         spanner_admin_instance_v1/services_
         spanner_admin_instance_v1/types_
         spanner_admin_instance_v1/instance_admin
-      
+
 
 
       Changelog
@@ -621,7 +621,7 @@ replacements:
          connection = connect("instance-id", "database-id")
          connection.autocommit = True
 
-         cursor = connection.cursor()   
+         cursor = connection.cursor()
          cursor.execute("SELECT * FROM table_name")
 
          result = cursor.fetchall()
@@ -647,7 +647,7 @@ replacements:
 
 
 
-    # Note: noxfile.py is heavily customized so we clobber the whole file. 
+    # Note: noxfile.py is heavily customized so we clobber the whole file.
   - paths: [
       packages/google-cloud-spanner/noxfile.py
     ]
@@ -684,13 +684,13 @@ replacements:
       SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.12"]
 
       ALL_PYTHON: List[str] = [
-          "3.10",
           "3.11",
           "3.12",
           "3.13",
           "3.14",
           "3.15",
       ]
+      LOWEST_PYTHON = ALL_PYTHON[0]
       UNIT_TEST_STANDARD_DEPENDENCIES = [
           "mock",
           "asyncmock",
@@ -728,7 +728,6 @@ replacements:
       CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 
       nox.options.sessions = [
-          "unit-3.10",
           "unit-3.11",
           "unit-3.12",
           "unit-3.13",
@@ -745,7 +744,7 @@ replacements:
           "core_deps_from_source",
           "mypy",
       ]
-  
+
       # Error if a python version is missing
       nox.options.error_on_missing_interpreters = True
 
@@ -1110,22 +1109,20 @@ replacements:
           session.run("coverage", "erase")
 
 
-      @nox.session(python="3.10")
+      @nox.session(python="3.15")
       def docs(session):
           """Build the docs for this library."""
 
           session.install("-e", ".[tracing]")
           session.install(
-              # We need to pin to specific versions of the `sphinxcontrib-*` packages
-              # which still support sphinx 4.x.
-              # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-              # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+              # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+              # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
               "sphinxcontrib-applehelp==1.0.4",
               "sphinxcontrib-devhelp==1.0.2",
               "sphinxcontrib-htmlhelp==2.0.1",
               "sphinxcontrib-qthelp==1.0.3",
               "sphinxcontrib-serializinghtml==1.1.5",
-              "sphinx==4.5.0",
+              "sphinx==7.2.2",
               "alabaster",
               "recommonmark",
           )
@@ -1145,16 +1142,14 @@ replacements:
           )
 
 
-      @nox.session(python="3.10")
+      @nox.session(python="3.15")
       def docfx(session):
           """Build the docfx yaml files for this library."""
 
           session.install("-e", ".[tracing]")
           session.install(
-              # We need to pin to specific versions of the `sphinxcontrib-*` packages
-              # which still support sphinx 4.x.
-              # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-              # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+              # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+              # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
               "sphinxcontrib-applehelp==1.0.4",
               "sphinxcontrib-devhelp==1.0.2",
               "sphinxcontrib-htmlhelp==2.0.1",
@@ -1320,7 +1315,7 @@ replacements:
                   if not session.posargs:
                       args.append(system_test_path)
                   args.extend(session.posargs)
-  
+
                   session.run(
                       *args,
                       env={
@@ -1381,7 +1376,7 @@ replacements:
                   )
 
 
-      @nox.session(python=ALL_PYTHON)
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def mypy(session):
           """Run the type checker."""
           session.skip("Mypy is not yet supported")
@@ -1410,7 +1405,7 @@ replacements:
       def core_deps_from_source(session, protobuf_implementation):
           """Run all tests with core dependencies installed from source,
     count: 1
-  - paths: [packages/google-cloud-spanner/testing/constraints-3.10.txt]
+  - paths: [packages/google-cloud-spanner/testing/constraints-3.11.txt]
     before: '(?s)protobuf==6.33.5\n(?!google-cloud-core)'
     after: |
       protobuf==6.33.5
@@ -1460,4 +1455,8 @@ replacements:
       [report]
       fail_under = 98
       show_missing = True
+    count: 1
+  - paths: [packages/google-cloud-spanner/docs/conf.py]
+    before: 'language = None'
+    after: 'language = "en"'
     count: 1

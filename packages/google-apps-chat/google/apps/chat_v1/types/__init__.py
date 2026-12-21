@@ -52,11 +52,23 @@ from .availability import (
     MarkAsDoNotDisturbRequest,
     UpdateAvailabilityRequest,
 )
+from .citation import (
+    Citation,
+)
+from .cited_source import (
+    CitedSource,
+)
 from .contextual_addon import (
     ContextualAddOnMarkup,
 )
 from .deletion_metadata import (
     DeletionMetadata,
+)
+from .elements import (
+    Elements,
+)
+from .elements_common import (
+    ElementsImage,
 )
 from .event_payload import (
     MembershipBatchCreatedEventData,
@@ -83,6 +95,9 @@ from .group import (
 )
 from .history_state import (
     HistoryState,
+)
+from .icon import (
+    Icon,
 )
 from .markup_syntax import (
     MarkupSyntax,
@@ -122,6 +137,7 @@ from .message import (
     SearchMessagesRequest,
     SearchMessagesResponse,
     Thread,
+    ThreadMetadata,
     UpdateMessageRequest,
 )
 from .message_pin import (
@@ -200,9 +216,35 @@ from .space_read_state import (
 from .space_setup import (
     SetUpSpaceRequest,
 )
+from .step import (
+    Step,
+)
+from .steps import (
+    Steps,
+)
+from .stream_message import (
+    AppendStreamMessageContentRequest,
+    CommitStreamMessageRequest,
+    CommitStreamMessageResponse,
+    CreateStreamMessageRequest,
+    DeleteStreamMessageRequest,
+    StreamContentChunk,
+    StreamMessage,
+    UpdateStreamMessageRequest,
+)
+from .system_command_metadata import (
+    SystemCommandMetadata,
+)
+from .thread import (
+    GetThreadRequest,
+    ListThreadsRequest,
+    ListThreadsResponse,
+    UpdateThreadRequest,
+)
 from .thread_read_state import (
     GetThreadReadStateRequest,
     ThreadReadState,
+    UpdateThreadReadStateRequest,
 )
 from .user import (
     User,
@@ -239,8 +281,12 @@ __all__ = (
     "MarkAsAwayRequest",
     "MarkAsDoNotDisturbRequest",
     "UpdateAvailabilityRequest",
+    "Citation",
+    "CitedSource",
     "ContextualAddOnMarkup",
     "DeletionMetadata",
+    "Elements",
+    "ElementsImage",
     "MembershipBatchCreatedEventData",
     "MembershipBatchDeletedEventData",
     "MembershipBatchUpdatedEventData",
@@ -261,6 +307,7 @@ __all__ = (
     "SpaceUpdatedEventData",
     "Group",
     "HistoryState",
+    "Icon",
     "MarkupSyntax",
     "MatchedUrl",
     "CreateMembershipRequest",
@@ -292,6 +339,7 @@ __all__ = (
     "SearchMessagesRequest",
     "SearchMessagesResponse",
     "Thread",
+    "ThreadMetadata",
     "UpdateMessageRequest",
     "CreateMessagePinRequest",
     "DeleteMessagePinRequest",
@@ -351,8 +399,24 @@ __all__ = (
     "SpaceReadState",
     "UpdateSpaceReadStateRequest",
     "SetUpSpaceRequest",
+    "Step",
+    "Steps",
+    "AppendStreamMessageContentRequest",
+    "CommitStreamMessageRequest",
+    "CommitStreamMessageResponse",
+    "CreateStreamMessageRequest",
+    "DeleteStreamMessageRequest",
+    "StreamContentChunk",
+    "StreamMessage",
+    "UpdateStreamMessageRequest",
+    "SystemCommandMetadata",
+    "GetThreadRequest",
+    "ListThreadsRequest",
+    "ListThreadsResponse",
+    "UpdateThreadRequest",
     "GetThreadReadStateRequest",
     "ThreadReadState",
+    "UpdateThreadReadStateRequest",
     "User",
     "WidgetMarkup",
 )

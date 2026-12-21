@@ -16,6 +16,7 @@ import datetime
 import decimal
 import json
 import os
+import time
 import warnings
 import pytest
 import packaging
@@ -23,7 +24,7 @@ import unittest
 from unittest import mock
 
 import google.api_core
-from google.cloud.bigquery._helpers import _isinstance_or_raise
+from google.cloud.bigquery._helpers import _isinstance_or_raise, _split_id
 
 
 @pytest.mark.skipif(
@@ -50,8 +51,9 @@ class Test_get_client_universe(unittest.TestCase):
         self.assertEqual("googleapis.com", _get_client_universe(options))
 
     def test_with_client_options(self):
-        from google.cloud.bigquery._helpers import _get_client_universe
         from google.api_core import client_options
+
+        from google.cloud.bigquery._helpers import _get_client_universe
 
         options = client_options.from_dict({"universe_domain": "foo.com"})
         self.assertEqual("foo.com", _get_client_universe(options))
@@ -92,15 +94,19 @@ class Test_validate_universe(unittest.TestCase):
         _validate_universe("googleapis.com", None)
 
     def test_with_no_universe_creds(self):
+        from google.api_core.universe import UniverseMismatchError
+
         from google.cloud.bigquery._helpers import _validate_universe
+
         from .helpers import make_creds
 
         creds = make_creds(None)
-        # should not raise
-        _validate_universe("googleapis.com", creds)
+        with self.assertRaises(UniverseMismatchError):
+            _validate_universe("googleapis.com", creds)
 
     def test_with_matched_universe_creds(self):
         from google.cloud.bigquery._helpers import _validate_universe
+
         from .helpers import make_creds
 
         creds = make_creds("googleapis.com")
@@ -108,11 +114,13 @@ class Test_validate_universe(unittest.TestCase):
         _validate_universe("googleapis.com", creds)
 
     def test_with_mismatched_universe_creds(self):
+        from google.api_core.universe import UniverseMismatchError
+
         from google.cloud.bigquery._helpers import _validate_universe
         from .helpers import make_creds
 
         creds = make_creds("foo.com")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(UniverseMismatchError):
             _validate_universe("googleapis.com", creds)
 
 
@@ -1214,3 +1222,35 @@ class Test__isinstance_or_raise:
     def test__invalid_isinstance_or_raise(self, value, dtype, none_allowed, expected):
         with expected:
             _isinstance_or_raise(value, dtype, none_allowed=none_allowed)
+
+
+@pytest.mark.parametrize(
+    "full_id,expected",
+    [
+        ("my-project.my_dataset", ["my-project", "my_dataset"]),
+        ("my-project.my_dataset.my_model", ["my-project", "my_dataset", "my_model"]),
+        (
+            "google.com:my-project.my_dataset",
+            ["google.com:my-project", "my_dataset"],
+        ),
+        (
+            "google.com:my-project.my_dataset.my_model",
+            ["google.com:my-project", "my_dataset", "my_model"],
+        ),
+    ],
+)
+def test_split_id_valid_inputs(full_id, expected):
+    parts = _split_id(full_id)
+
+    assert parts == expected
+
+
+def test_split_id_many_colons_avoids_polynomial_backtracking():
+    malformed_id = "a:" * 10000 + "b"
+
+    start = time.monotonic()
+    parts = _split_id(malformed_id)
+    elapsed = time.monotonic() - start
+
+    assert parts == [malformed_id]
+    assert elapsed < 0.5

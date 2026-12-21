@@ -41,10 +41,10 @@ You can also skip verification::
 """
 
 try:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 # Python 2.7 compatibility
 except ImportError:  # pragma: NO COVER
-    from collections import Mapping  # type: ignore
+    from collections import Iterable, Mapping  # type: ignore
 import copy
 import datetime
 import json
@@ -269,8 +269,8 @@ def decode(token, certs=None, verify=True, audience=None, clock_skew_in_seconds=
 
     try:
         verifier_cls = _ALGORITHM_TO_VERIFIER_CLASS[key_alg]
-    except KeyError as exc:
-        if key_alg in _CRYPTOGRAPHY_BASED_ALGORITHMS:
+    except (KeyError, TypeError) as exc:
+        if isinstance(key_alg, str) and key_alg in _CRYPTOGRAPHY_BASED_ALGORITHMS:
             raise exceptions.InvalidValue(
                 "The key algorithm {} requires the cryptography package to be installed.".format(
                     key_alg
@@ -284,11 +284,12 @@ def decode(token, certs=None, verify=True, audience=None, clock_skew_in_seconds=
     # use the certificate identified by the key ID in the token header.
     if isinstance(certs, Mapping):
         if key_id:
-            if key_id not in certs:
+            try:
+                certs_to_check = [certs[key_id]]
+            except (KeyError, TypeError) as exc:
                 raise exceptions.MalformedError(
                     "Certificate for key id {} not found.".format(key_id)
-                )
-            certs_to_check = [certs[key_id]]
+                ) from exc
         # If there's no key id in the header, check against all of the certs.
         else:
             certs_to_check = certs.values()
@@ -296,9 +297,19 @@ def decode(token, certs=None, verify=True, audience=None, clock_skew_in_seconds=
         certs_to_check = certs
 
     # Verify that the signature matches the message.
-    if not crypt.verify_signature(
-        signed_section, signature, certs_to_check, verifier_cls
-    ):
+    try:
+        valid_signature = crypt.verify_signature(
+            signed_section, signature, certs_to_check, verifier_cls
+        )
+    except TypeError as exc:
+        if not isinstance(certs_to_check, Iterable):
+            raise
+        raise exceptions.InvalidValue(
+            "Certificate key type does not match signature algorithm {}.".format(
+                key_alg
+            )
+        ) from exc
+    if not valid_signature:
         raise exceptions.MalformedError("Could not verify token signature.")
 
     # Verify the issued at and created times in the payload.
@@ -322,6 +333,7 @@ def decode(token, certs=None, verify=True, audience=None, clock_skew_in_seconds=
 class Credentials(
     google.auth.credentials.Signing,
     google.auth.credentials.CredentialsWithQuotaProject,
+    google.auth.credentials.CredentialsWithUniverseDomain,
     google.auth.credentials.CredentialsWithRegionalAccessBoundary,
 ):
     """Credentials that use a JWT as the bearer token.
@@ -382,6 +394,7 @@ class Credentials(
         additional_claims=None,
         token_lifetime=_DEFAULT_TOKEN_LIFETIME_SECS,
         quota_project_id=None,
+        universe_domain=None,
     ):
         """
         Args:
@@ -396,6 +409,8 @@ class Credentials(
                 which the token is valid. Defaults to 1 hour.
             quota_project_id (Optional[str]): The project ID used for quota
                 and billing.
+            universe_domain (Optional[str]): The universe domain. The default
+                universe domain is googleapis.com.
         """
         super(Credentials, self).__init__()
         self._signer = signer
@@ -404,6 +419,7 @@ class Credentials(
         self._audience = audience
         self._token_lifetime = token_lifetime
         self._quota_project_id = quota_project_id
+        self._universe_domain = universe_domain or None
 
         if additional_claims is None:
             additional_claims = {}
@@ -428,6 +444,8 @@ class Credentials(
         """
         kwargs.setdefault("subject", info["client_email"])
         kwargs.setdefault("issuer", info["client_email"])
+        if not kwargs.get("universe_domain"):
+            kwargs["universe_domain"] = info.get("universe_domain")
         return cls(signer, **kwargs)
 
     @classmethod
@@ -495,13 +513,24 @@ class Credentials(
         """
         kwargs.setdefault("issuer", credentials.signer_email)
         kwargs.setdefault("subject", credentials.signer_email)
+        if not kwargs.get("universe_domain"):
+            kwargs["universe_domain"] = (
+                google.auth.credentials._get_explicit_universe_domain(credentials)
+            )
         jwt_creds = cls(credentials.signer, audience=audience, **kwargs)
 
+        # Regional Access Boundary (RAB) only applies to the default universe
+        # domain. Reuse the source credentials' cached RAB state only when the
+        # new credentials stay in the default universe; otherwise start with
+        # empty RAB state so a default-universe boundary is never sent to
+        # another universe.
         if isinstance(
             credentials,
             google.auth.credentials.CredentialsWithRegionalAccessBoundary,
         ):
-            credentials._copy_regional_access_boundary_manager(jwt_creds)
+            credentials._update_regional_access_boundary_for_universe(
+                jwt_creds, jwt_creds.universe_domain
+            )
 
         return jwt_creds
 
@@ -533,7 +562,9 @@ class Credentials(
             subject=subject if subject is not None else self._subject,
             audience=audience if audience is not None else self._audience,
             additional_claims=new_additional_claims,
+            token_lifetime=self._token_lifetime,
             quota_project_id=self._quota_project_id,
+            universe_domain=self._universe_domain,
         )
         self._copy_regional_access_boundary_manager(cred)
         return cred
@@ -546,9 +577,27 @@ class Credentials(
             subject=self._subject,
             audience=self._audience,
             additional_claims=self._additional_claims,
+            token_lifetime=self._token_lifetime,
             quota_project_id=quota_project_id,
+            universe_domain=self._universe_domain,
         )
         self._copy_regional_access_boundary_manager(cred)
+        return cred
+
+    @_helpers.copy_docstring(google.auth.credentials.CredentialsWithUniverseDomain)
+    def with_universe_domain(self, universe_domain):
+        _helpers.validate_universe_domain(universe_domain)
+        cred = self.__class__(
+            self._signer,
+            issuer=self._issuer,
+            subject=self._subject,
+            audience=self._audience,
+            additional_claims=self._additional_claims,
+            token_lifetime=self._token_lifetime,
+            quota_project_id=self._quota_project_id,
+            universe_domain=universe_domain,
+        )
+        self._update_regional_access_boundary_for_universe(cred, cred.universe_domain)
         return cred
 
     def _make_jwt(self):
@@ -626,7 +675,9 @@ class Credentials(
 
 
 class OnDemandCredentials(
-    google.auth.credentials.Signing, google.auth.credentials.CredentialsWithQuotaProject
+    google.auth.credentials.Signing,
+    google.auth.credentials.CredentialsWithQuotaProject,
+    google.auth.credentials.CredentialsWithUniverseDomain,
 ):
     """On-demand JWT credentials.
 
@@ -654,6 +705,7 @@ class OnDemandCredentials(
         token_lifetime=_DEFAULT_TOKEN_LIFETIME_SECS,
         max_cache_size=_DEFAULT_MAX_CACHE_SIZE,
         quota_project_id=None,
+        universe_domain=None,
     ):
         """
         Args:
@@ -668,6 +720,8 @@ class OnDemandCredentials(
                 cache. Tokens are cached using :class:`google.auth._cache.LRUCache`.
             quota_project_id (Optional[str]): The project ID used for quota
                 and billing.
+            universe_domain (Optional[str]): The universe domain. The default
+                universe domain is googleapis.com.
 
         """
         super(OnDemandCredentials, self).__init__()
@@ -676,6 +730,7 @@ class OnDemandCredentials(
         self._subject = subject
         self._token_lifetime = token_lifetime
         self._quota_project_id = quota_project_id
+        self._universe_domain = universe_domain or None
 
         if additional_claims is None:
             additional_claims = {}
@@ -701,6 +756,8 @@ class OnDemandCredentials(
         """
         kwargs.setdefault("subject", info["client_email"])
         kwargs.setdefault("issuer", info["client_email"])
+        if not kwargs.get("universe_domain"):
+            kwargs["universe_domain"] = info.get("universe_domain")
         return cls(signer, **kwargs)
 
     @classmethod
@@ -764,6 +821,10 @@ class OnDemandCredentials(
         """
         kwargs.setdefault("issuer", credentials.signer_email)
         kwargs.setdefault("subject", credentials.signer_email)
+        if not kwargs.get("universe_domain"):
+            kwargs["universe_domain"] = (
+                google.auth.credentials._get_explicit_universe_domain(credentials)
+            )
         return cls(credentials.signer, **kwargs)
 
     def with_claims(self, issuer=None, subject=None, additional_claims=None):
@@ -789,8 +850,10 @@ class OnDemandCredentials(
             issuer=issuer if issuer is not None else self._issuer,
             subject=subject if subject is not None else self._subject,
             additional_claims=new_additional_claims,
+            token_lifetime=self._token_lifetime,
             max_cache_size=self._cache.maxsize,
             quota_project_id=self._quota_project_id,
+            universe_domain=self._universe_domain,
         )
 
     @_helpers.copy_docstring(google.auth.credentials.CredentialsWithQuotaProject)
@@ -800,8 +863,24 @@ class OnDemandCredentials(
             issuer=self._issuer,
             subject=self._subject,
             additional_claims=self._additional_claims,
+            token_lifetime=self._token_lifetime,
             max_cache_size=self._cache.maxsize,
             quota_project_id=quota_project_id,
+            universe_domain=self._universe_domain,
+        )
+
+    @_helpers.copy_docstring(google.auth.credentials.CredentialsWithUniverseDomain)
+    def with_universe_domain(self, universe_domain):
+        _helpers.validate_universe_domain(universe_domain)
+        return self.__class__(
+            self._signer,
+            issuer=self._issuer,
+            subject=self._subject,
+            additional_claims=self._additional_claims,
+            token_lifetime=self._token_lifetime,
+            max_cache_size=self._cache.maxsize,
+            quota_project_id=self._quota_project_id,
+            universe_domain=universe_domain,
         )
 
     @property

@@ -38,10 +38,7 @@ with open(os.path.join(package_root, "google/cloud/dns/version.py")) as fp:
 # 'Development Status :: 5 - Production/Stable'
 release_status = "Development Status :: 3 - Alpha"
 dependencies = [
-    # NOTE: Maintainers, please do not require google-cloud-core>=2.x.x
-    # Until this issue is closed
-    # https://github.com/googleapis/google-cloud-python/issues/10566
-    "google-cloud-core >= 1.4.4, < 3.0.0",
+    "google-cloud-core >= 2.9.0, < 3.0.0",
 ]
 extras = {}
 
@@ -76,7 +73,6 @@ setuptools.setup(
         "License :: OSI Approved :: Apache Software License",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
@@ -89,7 +85,7 @@ setuptools.setup(
     packages=packages,
     install_requires=dependencies,
     extras_require=extras,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     include_package_data=True,
     zip_safe=False,
 )

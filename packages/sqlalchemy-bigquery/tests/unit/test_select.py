@@ -18,6 +18,8 @@
 # CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 import datetime
+import enum
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -166,6 +168,61 @@ def test_typed_parameters(faux_conn, type_, val, btype, vrep):
     assert faux_conn.test_data["execute"][-1][0] == (
         "SELECT `t`.`foo` AS `t_foo` \nFROM `t`"
     )
+
+
+class Color(enum.Enum):
+    RED = "r"
+
+
+@pytest.mark.parametrize(
+    ("type_", "value", "expected"),
+    [
+        (sqlalchemy.Enum("a", "b"), r"50%\' #", r'''"50%%\\' #"'''),
+        (sqlalchemy.Enum(Color), Color.RED, "'RED'"),
+    ],
+)
+def test_enum_literal(faux_conn, type_, value, expected):
+    stmt = sqlalchemy.select(sqlalchemy.literal(value, type_))
+
+    sql = stmt.compile(faux_conn, compile_kwargs={"literal_binds": True}).string
+
+    assert sql == f"SELECT {expected} AS `anon_1`"
+
+
+def test_enum_subclass_keeps_its_options(faux_conn):
+    class MyEnum(sqlalchemy.Enum):
+        pass
+
+    type_ = MyEnum(Color, values_callable=lambda cls: [member.value for member in cls])
+    table = setup_table(faux_conn, "t", sqlalchemy.Column("foo", type_))
+
+    faux_conn.execute(table.insert().values(foo=Color.RED))
+
+    assert faux_conn.test_data["execute"][-1][1] == {"foo": "r"}
+
+
+@pytest.mark.skipif(
+    not hasattr(sqlalchemy, "Uuid"),
+    reason="Uuid requires SQLAlchemy 2.0 or higher",
+)
+@pytest.mark.parametrize(
+    ("as_uuid", "value", "expected"),
+    [
+        (False, r"1-2%\' #", r'''"12%%\\' #"'''),
+        (
+            True,
+            uuid.UUID("12345678-1234-5678-1234-567812345678"),
+            "'12345678123456781234567812345678'",
+        ),
+    ],
+)
+def test_uuid_literal(faux_conn, as_uuid, value, expected):
+    type_ = sqlalchemy.Uuid(as_uuid=as_uuid)
+    stmt = sqlalchemy.select(sqlalchemy.literal(value, type_))
+
+    sql = stmt.compile(faux_conn, compile_kwargs={"literal_binds": True}).string
+
+    assert sql == f"SELECT {expected} AS `anon_1`"
 
 
 def test_except(faux_conn):

@@ -28,6 +28,7 @@ __version__ = package_version.__version__
 __lazy_modules__ = {
     "google.cloud.auditmanager_v1.services.audit_manager",
     "google.cloud.auditmanager_v1.types.auditmanager",
+    "google.cloud.auditmanager_v1.types.parameters",
 }
 
 
@@ -59,12 +60,21 @@ from .types.auditmanager import (
     ListResourceEnrollmentStatusesResponse,
     OperationMetadata,
     OperationState,
+    ReportExportFormat,
     ReportGenerationProgress,
     ReportSummary,
     ResourceEnrollmentStatus,
     ScheduleConfig,
     ScheduleState,
     UpdateAuditScheduleRequest,
+)
+from .types.parameters import (
+    CloudControlParameterStates,
+    Parameter,
+    ParameterOverrides,
+    ParameterState,
+    ParamValue,
+    StringList,
 )
 
 __all__ = (
@@ -73,6 +83,7 @@ __all__ = (
     "AuditReport",
     "AuditSchedule",
     "AuditScopeReport",
+    "CloudControlParameterStates",
     "ComplianceState",
     "Control",
     "ControlDetails",
@@ -96,11 +107,17 @@ __all__ = (
     "ListResourceEnrollmentStatusesResponse",
     "OperationMetadata",
     "OperationState",
+    "ParamValue",
+    "Parameter",
+    "ParameterOverrides",
+    "ParameterState",
+    "ReportExportFormat",
     "ReportGenerationProgress",
     "ReportSummary",
     "ResourceEnrollmentStatus",
     "ScheduleConfig",
     "ScheduleState",
+    "StringList",
     "UpdateAuditScheduleRequest",
 )
 

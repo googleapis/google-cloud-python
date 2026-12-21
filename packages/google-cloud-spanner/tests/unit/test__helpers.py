@@ -14,11 +14,20 @@
 
 
 import datetime
+import threading
 import unittest
 import uuid
 from datetime import timezone
 
+import grpc
 import mock
+import pytest
+from google.api_core.exceptions import Aborted, from_grpc_error
+from google.protobuf import any_pb2
+from google.protobuf.duration_pb2 import Duration
+from google.rpc import code_pb2, status_pb2
+from google.rpc.error_details_pb2 import ErrorInfo, RetryInfo
+from grpc_status import rpc_status
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.semconv.resource import ResourceAttributes
 
@@ -1759,12 +1768,15 @@ class Test_retry(unittest.TestCase):
 
         self.assertEqual(test_api.test_fxn.call_count, 2)
 
-    def test_check_rst_stream_error(self):
+    def test_retry_with_retryable_internal_error_predicate(self):
         import functools
 
         from google.api_core.exceptions import InternalServerError
 
-        from google.cloud.spanner_v1._helpers import _check_rst_stream_error, _retry
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
 
         test_api = mock.create_autospec(self.test_class)
         test_api.test_fxn.side_effect = [
@@ -1775,11 +1787,149 @@ class Test_retry(unittest.TestCase):
 
         _retry(
             functools.partial(test_api.test_fxn),
-            allowed_exceptions={InternalServerError: _check_rst_stream_error},
+            allowed_exceptions={InternalServerError: _is_retryable_internal_error},
             delay=0,
         )
 
         self.assertEqual(test_api.test_fxn.call_count, 3)
+
+    _RETRYABLE_INTERNAL_ERROR_MESSAGES = (
+        "RST_STREAM",
+        "INTERNAL: stream terminated by RST_STREAM.",
+        "Received RST_STREAM with error code 2",
+        "INTERNAL: Received unexpected EOS on DATA frame from server.",
+        "INTERNAL: HTTP/2 error code: INTERNAL_ERROR",
+        "INTERNAL: Connection closed with unknown cause",
+        "Authentication backend internal server error. Please retry",
+        "INTERNAL: Authentication backend internal server error. Please retry.",
+    )
+
+    def test_retry_with_all_retryable_internal_error_messages(self):
+        import functools
+
+        from google.api_core.exceptions import InternalServerError
+
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
+
+        test_api = mock.create_autospec(self.test_class)
+        test_api.test_fxn.side_effect = [
+            InternalServerError(error_message)
+            for error_message in self._RETRYABLE_INTERNAL_ERROR_MESSAGES
+        ] + [True]
+
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            result = _retry(
+                functools.partial(test_api.test_fxn),
+                retry_count=len(self._RETRYABLE_INTERNAL_ERROR_MESSAGES),
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
+                delay=2,
+            )
+
+        self.assertTrue(result)
+        self.assertEqual(
+            test_api.test_fxn.call_count,
+            len(self._RETRYABLE_INTERNAL_ERROR_MESSAGES) + 1,
+        )
+        self.assertEqual(
+            sleep_mock.call_count, len(self._RETRYABLE_INTERNAL_ERROR_MESSAGES)
+        )
+
+    def test_retry_with_non_retryable_internal_error(self):
+        import functools
+
+        from google.api_core.exceptions import InternalServerError
+
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
+
+        test_api = mock.create_autospec(self.test_class)
+        test_api.test_fxn.side_effect = [
+            InternalServerError("non-retryable internal error"),
+            True,
+        ]
+
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            with self.assertRaisesRegex(
+                InternalServerError, "non-retryable internal error"
+            ):
+                _retry(
+                    functools.partial(test_api.test_fxn),
+                    allowed_exceptions={
+                        InternalServerError: _is_retryable_internal_error
+                    },
+                    delay=2,
+                )
+
+        self.assertEqual(test_api.test_fxn.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_retry_internal_error_exhausted(self):
+        import functools
+
+        from google.api_core.exceptions import InternalServerError
+
+        from google.cloud.spanner_v1._helpers import (
+            _is_retryable_internal_error,
+            _retry,
+        )
+
+        test_api = mock.create_autospec(self.test_class)
+        test_api.test_fxn.side_effect = InternalServerError(
+            "HTTP/2 error code: INTERNAL_ERROR"
+        )
+
+        with mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock:
+            with self.assertRaisesRegex(
+                InternalServerError, "HTTP/2 error code: INTERNAL_ERROR"
+            ):
+                _retry(
+                    functools.partial(test_api.test_fxn),
+                    retry_count=2,
+                    allowed_exceptions={
+                        InternalServerError: _is_retryable_internal_error
+                    },
+                    delay=2,
+                )
+
+        self.assertEqual(test_api.test_fxn.call_count, 3)
+        sleep_mock.assert_has_calls([mock.call(2), mock.call(4)])
+
+    def test_is_retryable_internal_error(self):
+        from google.api_core.exceptions import (
+            BadGateway,
+            InternalServerError,
+            InvalidArgument,
+            ServiceUnavailable,
+            Unknown,
+        )
+
+        from google.cloud.spanner_v1._helpers import _is_retryable_internal_error
+
+        for error_message in self._RETRYABLE_INTERNAL_ERROR_MESSAGES:
+            with self.subTest(error_message=error_message):
+                self.assertTrue(
+                    _is_retryable_internal_error(InternalServerError(error_message))
+                )
+
+        non_retryable_errors = [
+            InternalServerError("Internal server error."),
+            InternalServerError(""),
+            InternalServerError(None),
+            mock.Mock(spec=InternalServerError),
+            InvalidArgument("RST_STREAM"),
+            Unknown("Connection closed with unknown cause"),
+            ServiceUnavailable("HTTP/2 error code: INTERNAL_ERROR"),
+            BadGateway("RST_STREAM"),
+            ValueError("RST_STREAM"),
+        ]
+        for exception in non_retryable_errors:
+            with self.subTest(exception=exception):
+                self.assertFalse(_is_retryable_internal_error(exception))
 
     def test_retry_on_aborted_exception_with_success_after_first_aborted_retry(self):
         import functools
@@ -3286,11 +3436,68 @@ class TestRequestIdHelpers(unittest.TestCase):
         self.assertEqual(req_id, expected_id)
         self.assertEqual(meta_tuple, [(REQ_ID_HEADER_KEY, expected_id)])
 
+    def test_req_rand_process_id_is_16_lowercase_hex_chars(self):
+        from google.cloud.spanner_v1.request_id_header import REQ_RAND_PROCESS_ID
+
+        self.assertIsInstance(REQ_RAND_PROCESS_ID, str)
+        self.assertRegex(REQ_RAND_PROCESS_ID, r"^[0-9a-f]{16}$")
+
     def test_parse_request_id(self):
         from google.cloud.spanner_v1.request_id_header import parse_request_id
 
-        parsed = parse_request_id("1.12345.2.3.4.5")
-        self.assertEqual(parsed, (1, 12345, 2, 3, 4, 5))
+        parsed = parse_request_id("1.0123456789abcdef.2.3.4.5")
+        self.assertEqual(parsed, (1, "0123456789abcdef", 2, 3, 4, 5))
+
+    def test_parse_request_id_rejects_wrong_component_count(self):
+        from google.cloud.spanner_v1.request_id_header import parse_request_id
+
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2.3")
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2.3.4.5.6")
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("")
+
+    def test_parse_request_id_rejects_invalid_process_id(self):
+        from google.cloud.spanner_v1.request_id_header import parse_request_id
+
+        # Empty process ID
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1..2.3.4.5")
+        # Too short (not 16 hex chars)
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.12345.2.3.4.5")
+        # Too long (17 hex chars)
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef0.2.3.4.5")
+        # Uppercase hex
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789ABCDEF.2.3.4.5")
+        # Non-hex characters
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdeg.2.3.4.5")
+
+    def test_parse_request_id_rejects_invalid_numeric_components(self):
+        from google.cloud.spanner_v1.request_id_header import parse_request_id
+
+        # Negative number
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.-2.3.4.5")
+        # Leading plus sign
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.+2.3.4.5")
+        # Underscore separator
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2_0.3.4.5")
+        # Whitespace
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef. 2.3.4.5")
+        # Trailing newline
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.2.3.4.5\n")
+        # Non-digit characters
+        with self.assertRaisesRegex(ValueError, "Invalid request ID format"):
+            parse_request_id("1.0123456789abcdef.bad.3.4.5")
 
     def test_with_request_id_metadata_only_span_recording(self):
         from unittest import mock
@@ -3348,3 +3555,636 @@ class TestRequestIdHelpers(unittest.TestCase):
         expected = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.10."
         self.assertEqual(db._req_id_prefix, expected)
         self.assertEqual(db.__dict__["_req_id_prefix"], expected)
+
+    def test_cached_prefix_descriptor_respects_spanner_api_init(self):
+        from google.cloud.spanner_v1.request_id_header import (
+            REQ_ID_VERSION,
+            REQ_RAND_PROCESS_ID,
+            _CachedPrefixDescriptor,
+        )
+
+        class DummyDB:
+            _nth_client_id = 5
+            _channel_id = 0
+            _spanner_api = None
+            _req_id_prefix = _CachedPrefixDescriptor()
+
+        # Before spanner_api initializes, channel_id == 0 is not cached.
+        db = DummyDB()
+        expected_zero = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.0."
+        self.assertEqual(db._req_id_prefix, expected_zero)
+        self.assertNotIn("_req_id_prefix", db.__dict__)
+
+        # Once spanner_api initializes (e.g., Omni/emulator), channel_id == 0 is cached.
+        db._spanner_api = object()
+        self.assertEqual(db._req_id_prefix, expected_zero)
+        self.assertEqual(db.__dict__["_req_id_prefix"], expected_zero)
+
+        # Non-zero channel_id caches even before _spanner_api is published.
+        mid_init_db = DummyDB()
+        mid_init_db._channel_id = 7
+        expected_seven = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.7."
+        self.assertEqual(mid_init_db._req_id_prefix, expected_seven)
+        self.assertEqual(mid_init_db.__dict__["_req_id_prefix"], expected_seven)
+
+
+class _StubRpcError(grpc.RpcError):
+    def __init__(self, status):
+        super().__init__()
+        self._status = status
+
+    def code(self):
+        return self._status.code
+
+    def details(self):
+        return self._status.details
+
+    def trailing_metadata(self):
+        return self._status.trailing_metadata
+
+
+def _make_aborted_with_retry_info(retry_info: RetryInfo) -> Aborted:
+    cause = mock.Mock()
+    cause.trailing_metadata.return_value = (
+        ("google.rpc.retryinfo-bin", retry_info.SerializeToString()),
+    )
+    return Aborted("aborted", errors=[cause])
+
+
+def _make_rpc_status_with_retry_info(retry_info: RetryInfo) -> grpc.Status:
+    packed_detail = any_pb2.Any()
+    packed_detail.Pack(retry_info)
+    status_proto = status_pb2.Status(
+        code=code_pb2.ABORTED,
+        message="aborted with status details",
+        details=[packed_detail],
+    )
+    return rpc_status.to_status(status_proto)
+
+
+class TestRetryDelayHelpers:
+    def test_extract_server_retry_delay_from_grpc_status_details(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        status = _make_rpc_status_with_retry_info(retry_info)
+
+        aborted_from_grpc = from_grpc_error(_StubRpcError(status))
+        assert _helpers._extract_server_retry_delay(aborted_from_grpc) == 0.25
+
+    def test_extract_retry_info_from_packed_any_details(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        packed_detail = any_pb2.Any()
+        packed_detail.Pack(retry_info)
+        status_proto = status_pb2.Status(
+            code=code_pb2.ABORTED,
+            message="aborted with packed details",
+            details=[packed_detail],
+        )
+
+        # Plain Python list of Any entries and protobuf RepeatedCompositeContainer.
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("aborted", details=[packed_detail])
+            )
+            == 0.25
+        )
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("aborted", details=status_proto.details)
+            )
+            == 0.25
+        )
+
+    def test_extract_server_retry_delay_skips_invalid_and_unrelated_details(self):
+        corrupt_any = any_pb2.Any(
+            type_url="type.googleapis.com/google.rpc.RetryInfo",
+            value=b"\xff\xff\xff\xff\xff",
+        )
+        unrelated_any = any_pb2.Any()
+        unrelated_any.Pack(ErrorInfo(reason="OTHER"))
+        negative_packed_any = any_pb2.Any()
+        negative_packed_any.Pack(RetryInfo(retry_delay=Duration(seconds=-1, nanos=0)))
+        negative_retry_info = RetryInfo(retry_delay=Duration(seconds=-2, nanos=0))
+        valid_retry_info = RetryInfo(retry_delay=Duration(seconds=1, nanos=500_000_000))
+
+        details = [
+            ErrorInfo(reason="UNPACKED_OTHER"),
+            corrupt_any,
+            unrelated_any,
+            negative_packed_any,
+            negative_retry_info,
+            valid_retry_info,
+        ]
+        assert (
+            _helpers._extract_server_retry_delay(Aborted("aborted", details=details))
+            == 1.5
+        )
+
+    def test_extract_server_retry_delay_prefers_structured_details_over_trailing_metadata(
+        self,
+    ):
+        structured_retry_info = RetryInfo(
+            retry_delay=Duration(seconds=0, nanos=250_000_000)
+        )
+        legacy_retry_info = RetryInfo(retry_delay=Duration(seconds=5, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", legacy_retry_info.SerializeToString()),
+        )
+        exception = Aborted("aborted", errors=[cause], details=[structured_retry_info])
+        assert _helpers._extract_server_retry_delay(exception) == 0.25
+
+    def test_extract_server_retry_delay_falls_back_to_trailing_metadata_when_details_have_error_info(
+        self,
+    ):
+        legacy_retry_info = RetryInfo(retry_delay=Duration(seconds=2, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", legacy_retry_info.SerializeToString()),
+        )
+        exception = Aborted(
+            "aborted",
+            errors=[cause],
+            details=[ErrorInfo(reason="OTHER")],
+        )
+        assert _helpers._extract_server_retry_delay(exception) == 2.0
+
+    @pytest.mark.parametrize(
+        "bad_entry",
+        [
+            ("other-key", b"ignored"),
+            ("google.rpc.retryinfo-bin", "non-bytes"),
+            ("google.rpc.retryinfo-bin", b"\xff\xff\xff"),
+            (
+                "google.rpc.retryinfo-bin",
+                RetryInfo(
+                    retry_delay=Duration(seconds=-1, nanos=0)
+                ).SerializeToString(),
+            ),
+        ],
+        ids=[
+            "unrelated_key",
+            "non_bytes_value",
+            "corrupt_retryinfo_bin",
+            "invalid_retry_info_in_trailer",
+        ],
+    )
+    def test_extract_server_retry_delay_skips_malformed_metadata_entries(
+        self, bad_entry
+    ):
+        valid_retry_info = RetryInfo(retry_delay=Duration(seconds=1, nanos=500_000_000))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            bad_entry,
+            ("google.rpc.retryinfo-bin", valid_retry_info.SerializeToString()),
+        )
+        assert (
+            _helpers._extract_server_retry_delay(Aborted("aborted", errors=[cause]))
+            == 1.5
+        )
+
+    def test_extract_server_retry_delay_handles_empty_or_none_metadata(self):
+        none_meta_cause = mock.Mock()
+        none_meta_cause.trailing_metadata.return_value = None
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("none meta", errors=[none_meta_cause])
+            )
+            is None
+        )
+        assert _helpers._extract_server_retry_delay(Aborted("no metadata")) is None
+
+    def test_extract_server_retry_delay_require_positive_rejects_zero_and_falls_back(
+        self,
+    ):
+        zero_retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=0))
+        positive_retry_info = RetryInfo(retry_delay=Duration(seconds=3, nanos=0))
+        cause = mock.Mock()
+        cause.trailing_metadata.return_value = (
+            ("google.rpc.retryinfo-bin", positive_retry_info.SerializeToString()),
+        )
+        exception = Aborted("aborted", errors=[cause], details=[zero_retry_info])
+        assert _helpers._extract_server_retry_delay(exception) == 0.0
+        assert (
+            _helpers._extract_server_retry_delay(exception, require_positive=True)
+            == 3.0
+        )
+        assert (
+            _helpers._extract_server_retry_delay(
+                Aborted("zero only", details=[zero_retry_info]),
+                require_positive=True,
+            )
+            is None
+        )
+
+    @pytest.mark.parametrize(
+        "retry_info",
+        [
+            RetryInfo(),
+            RetryInfo(retry_delay=Duration(seconds=-1, nanos=0)),
+            RetryInfo(retry_delay=Duration(seconds=0, nanos=-5)),
+            RetryInfo(retry_delay=Duration(seconds=315_576_000_001, nanos=0)),
+            RetryInfo(retry_delay=Duration(seconds=1, nanos=1_000_000_000)),
+        ],
+        ids=[
+            "missing_field",
+            "negative_seconds",
+            "negative_nanos",
+            "seconds_above_proto_max",
+            "nanos_at_one_second",
+        ],
+    )
+    def test_extract_server_retry_delay_rejects_invalid_retry_info(self, retry_info):
+        exception = _make_aborted_with_retry_info(retry_info)
+        assert _helpers._extract_server_retry_delay(exception) is None
+        # Falls back to default_retry_delay when supplied, or jittered backoff otherwise.
+        assert (
+            _helpers._get_retry_delay(exception, attempts=1, default_retry_delay=1.25)
+            == 1.25
+        )
+        with mock.patch(
+            "google.cloud.spanner_v1._helpers.random.random",
+            return_value=1.0,
+        ):
+            assert (
+                _helpers._get_retry_delay(exception, attempts=1)
+                == _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS
+            )
+
+    @pytest.mark.parametrize(
+        ("seconds", "nanos", "expected"),
+        [
+            (0, 0, 0.0),
+            (0, 1, 1e-9),
+            (32, 0, 32.0),
+            (32, 1, 32.0 + 1e-9),
+            (3600, 0, 3600.0),
+            (315_576_000_000, 999_999_999, 315_576_000_000 + 999_999_999 / 1.0e9),
+        ],
+        ids=[
+            "explicit_zero",
+            "min_positive_1ns",
+            "at_32s",
+            "just_over_32s",
+            "oversized_1h_unclamped",
+            "max_valid_proto_duration_unclamped",
+        ],
+    )
+    def test_get_retry_delay_valid_and_boundary_retry_info(
+        self, seconds, nanos, expected
+    ):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=seconds, nanos=nanos))
+        exception = _make_aborted_with_retry_info(retry_info)
+        assert _helpers._get_retry_delay(exception, attempts=1) == pytest.approx(
+            expected
+        )
+        # Valid server RetryInfo takes precedence over default_retry_delay.
+        assert _helpers._get_retry_delay(
+            exception, attempts=1, default_retry_delay=0.5
+        ) == pytest.approx(expected)
+        # Underlying gRPC call object passed directly is also supported.
+        assert _helpers._get_retry_delay(
+            exception.errors[0], attempts=1
+        ) == pytest.approx(expected)
+
+    @pytest.mark.parametrize(
+        ("attempts", "random_value", "expected"),
+        [
+            (-1, 0.0, 0.5 * _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (0, 1.0, _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (1, 0.0, 0.5 * _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (1, 1.0, _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS),
+            (
+                2,
+                0.0,
+                0.5
+                * _helpers._DEFAULT_INITIAL_RETRY_DELAY_SECS
+                * _helpers._DEFAULT_RETRY_DELAY_MULTIPLIER,
+            ),
+            (50, 0.0, 0.5 * _helpers._MAX_RETRY_DELAY_SECS),
+            (50, 1.0, _helpers._MAX_RETRY_DELAY_SECS),
+            (10_000, 0.0, 0.5 * _helpers._MAX_RETRY_DELAY_SECS),
+            (10_000, 1.0, _helpers._MAX_RETRY_DELAY_SECS),
+        ],
+    )
+    def test_get_retry_delay_fallback_backoff(self, attempts, random_value, expected):
+        exception = Aborted("plain abort")
+        with mock.patch(
+            "google.cloud.spanner_v1._helpers.random.random",
+            return_value=random_value,
+        ):
+            assert _helpers._get_retry_delay(
+                exception, attempts=attempts
+            ) == pytest.approx(expected)
+
+    @pytest.mark.parametrize(
+        ("default_retry_delay", "expected"),
+        [
+            (0, 0.0),
+            (1.5, 1.5),
+            (32.0, 32.0),
+            (32.5, 32.5),
+            (999.0, 999.0),
+        ],
+    )
+    def test_get_retry_delay_default_retry_delay_valid(
+        self, default_retry_delay, expected
+    ):
+        assert (
+            _helpers._get_retry_delay(
+                Aborted("plain abort"),
+                attempts=1,
+                default_retry_delay=default_retry_delay,
+            )
+            == expected
+        )
+
+    @pytest.mark.parametrize(
+        "bad_delay",
+        [-0.1, float("nan"), float("inf"), -float("inf"), True, False, "1.0"],
+    )
+    def test_get_retry_delay_rejects_invalid_default_retry_delay(self, bad_delay):
+        with pytest.raises(
+            ValueError,
+            match="default_retry_delay must be a non-negative finite number",
+        ):
+            _helpers._get_retry_delay(
+                Aborted("plain abort"), attempts=1, default_retry_delay=bad_delay
+            )
+
+    def test_retry_on_aborted_exception_validates_default_retry_delay_up_front(self):
+        operation = mock.Mock()
+        with pytest.raises(
+            ValueError,
+            match="default_retry_delay must be a non-negative finite number",
+        ):
+            _helpers._retry_on_aborted_exception(
+                operation, deadline=100.0, default_retry_delay=-1.0
+            )
+        operation.assert_not_called()
+
+    def test_delay_until_retry_honors_structured_retry_info(self):
+        retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=250_000_000))
+        exception = Aborted("aborted with details", details=[retry_info])
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(exception, deadline=20.0, attempts=1)
+
+        sleep_mock.assert_called_once_with(0.25)
+
+    def test_delay_until_retry_uses_precomputed_delay_without_recomputing(self):
+        exception = Aborted("aborted")
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch(
+                "google.cloud.spanner_v1._helpers._get_retry_delay"
+            ) as get_delay_mock,
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(
+                exception, deadline=20.0, attempts=1, delay=0.75
+            )
+
+        get_delay_mock.assert_not_called()
+        sleep_mock.assert_called_once_with(0.75)
+
+    def test_delay_until_retry_caps_sleep_at_max_retry_delay_within_long_deadline(self):
+        exception = Aborted(
+            "oversized server retry delay",
+            details=[RetryInfo(retry_delay=Duration(seconds=3500, nanos=0))],
+        )
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(exception, deadline=3700.0, attempts=1)
+
+        sleep_mock.assert_called_once_with(_helpers._MAX_RETRY_DELAY_SECS)
+
+    def test_delay_until_retry_skips_sleep_when_delay_is_zero_or_none(self):
+        exception = Aborted("aborted")
+
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            _helpers._delay_until_retry(
+                exception, deadline=20.0, attempts=1, default_retry_delay=0
+            )
+            with mock.patch(
+                "google.cloud.spanner_v1._helpers._get_retry_delay",
+                return_value=None,
+            ):
+                _helpers._delay_until_retry(exception, deadline=20.0, attempts=1)
+
+        sleep_mock.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("exception", "deadline", "default_delay", "expected_message"),
+        [
+            (Aborted("aborted"), 10.0, 0, "aborted"),
+            (Aborted("aborted"), 12.0, 5.0, "aborted"),
+            (
+                Aborted(
+                    "long server retry delay",
+                    details=[RetryInfo(retry_delay=Duration(seconds=60, nanos=0))],
+                ),
+                50.0,
+                None,
+                "long server retry delay",
+            ),
+        ],
+        ids=[
+            "deadline_reached",
+            "default_delay_past_deadline",
+            "server_retry_info_past_deadline",
+        ],
+    )
+    def test_delay_until_retry_raises_without_sleeping_when_deadline_exceeded(
+        self, exception, deadline, default_delay, expected_message
+    ):
+        with (
+            mock.patch("google.cloud.spanner_v1._helpers.time.time", return_value=10.0),
+            mock.patch("google.cloud.spanner_v1._helpers.time.sleep") as sleep_mock,
+        ):
+            with pytest.raises(Aborted, match=expected_message):
+                _helpers._delay_until_retry(
+                    exception,
+                    deadline=deadline,
+                    attempts=1,
+                    default_retry_delay=default_delay,
+                )
+
+        sleep_mock.assert_not_called()
+
+
+class Test_lazy_property(unittest.TestCase):
+    def _make_holder_class(self):
+        from google.cloud.spanner_v1._helpers import _lazy_property
+
+        class _Holder:
+            def __init__(self, *, fail_once=False, started=None, release=None):
+                self._value = None
+                self._fail_once = fail_once
+                self._started = started
+                self._release = release
+                self.attempts = 0
+
+            @_lazy_property("_value")
+            def value(self):
+                """Lazily created value."""
+                self.attempts += 1
+                if self._started is not None:
+                    self._started.set()
+                if self._release is not None:
+                    assert self._release.wait(timeout=5.0)
+                if self._fail_once and self.attempts == 1:
+                    raise RuntimeError("transient init failure")
+                return object()
+
+        return _Holder
+
+    def test_descriptor_metadata_and_read_only(self):
+        from google.cloud.spanner_v1._helpers import _ThreadSafeLazyProperty
+
+        holder_class = self._make_holder_class()
+        self.assertIsInstance(holder_class.value, property)
+        self.assertIsInstance(holder_class.value, _ThreadSafeLazyProperty)
+        self.assertEqual(holder_class.value.__doc__, "Lazily created value.")
+
+        holder = holder_class()
+        with self.assertRaisesRegex(AttributeError, r"set|setter"):
+            holder.value = object()
+        with self.assertRaisesRegex(AttributeError, r"delete|deleter"):
+            del holder.value
+
+    def test_prepopulated_reset_and_falsy_values(self):
+        from google.cloud.spanner_v1._helpers import _lazy_property
+
+        holder_class = self._make_holder_class()
+        holder = holder_class()
+        preset = object()
+        holder._value = preset
+        self.assertIs(holder.value, preset)
+        self.assertEqual(holder.attempts, 0)
+        self.assertNotIn("_value_lock", holder.__dict__)
+
+        # Resetting backing attribute to None triggers re-initialization.
+        holder._value = None
+        reinitialized = holder.value
+        self.assertIsNot(reinitialized, preset)
+        self.assertEqual(holder.attempts, 1)
+        self.assertIs(holder.value, reinitialized)
+
+        # Falsy non-None return values are cached without re-invoking fget.
+        for falsy_value in (0, "", False, []):
+            calls = []
+
+            class _FalsyHolder:
+                _cached = None
+
+                @_lazy_property("_cached")
+                def cached(self):
+                    calls.append(1)
+                    return falsy_value
+
+            falsy_holder = _FalsyHolder()
+            self.assertEqual(falsy_holder.cached, falsy_value)
+            self.assertEqual(falsy_holder.cached, falsy_value)
+            self.assertEqual(len(calls), 1)
+
+    def test_concurrent_cold_start_setdefault_and_isolation(self):
+        from tests._concurrency import run_concurrent_threads, start_worker
+
+        holder_class = self._make_holder_class()
+
+        # Multiple threads contend on a brand-new holder without pre-seeding
+        # _value_lock, exercising concurrent dict.setdefault lock creation.
+        cold_holder = holder_class()
+        values = run_concurrent_threads(4, lambda _index: cold_holder.value)
+        self.assertEqual(cold_holder.attempts, 1)
+        self.assertIn("_value_lock", cold_holder.__dict__)
+        self.assertTrue(all(value is values[0] for value in values))
+
+        # A blocked holder does not prevent a distinct instance from initializing.
+        started, release = threading.Event(), threading.Event()
+        blocked_holder = holder_class(started=started, release=release)
+        blocked_thread, blocked_outcome = start_worker(lambda: blocked_holder.value)
+        self.assertTrue(started.wait(timeout=5.0))
+
+        isolated_holder = holder_class()
+        isolated_value = isolated_holder.value
+        self.assertEqual(isolated_holder.attempts, 1)
+        self.assertIs(isolated_holder.value, isolated_value)
+
+        release.set()
+        blocked_thread.join(timeout=5.0)
+        self.assertFalse(blocked_thread.is_alive())
+        self.assertNotIn("error", blocked_outcome)
+        self.assertIs(blocked_holder.value, blocked_outcome["value"])
+        self.assertIsNot(blocked_holder.value, isolated_value)
+
+    def test_waiter_reuses_published_value_under_lock(self):
+        from tests._concurrency import SignalingLock, start_worker
+
+        holder_class = self._make_holder_class()
+        started, release, waiter_entering = (
+            threading.Event(),
+            threading.Event(),
+            threading.Event(),
+        )
+        holder = holder_class(started=started, release=release)
+        signaling_lock = SignalingLock(waiter_entering)
+        holder._value_lock = signaling_lock
+
+        first_thread, first_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(started.wait(timeout=5.0))
+        second_thread, second_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(waiter_entering.wait(timeout=5.0))
+
+        release.set()
+        for thread in (first_thread, second_thread):
+            thread.join(timeout=5.0)
+            self.assertFalse(thread.is_alive())
+
+        self.assertNotIn("error", first_outcome)
+        self.assertNotIn("error", second_outcome)
+        self.assertIs(first_outcome["value"], second_outcome["value"])
+        self.assertIs(holder.value, first_outcome["value"])
+        self.assertEqual(signaling_lock.enter_count, 2)
+        self.assertEqual(holder.attempts, 1)
+
+    def test_waiter_recovers_after_initializer_error(self):
+        from tests._concurrency import SignalingLock, start_worker
+
+        holder_class = self._make_holder_class()
+        started, release, waiter_entering = (
+            threading.Event(),
+            threading.Event(),
+            threading.Event(),
+        )
+        holder = holder_class(fail_once=True, started=started, release=release)
+        signaling_lock = SignalingLock(waiter_entering)
+        holder._value_lock = signaling_lock
+
+        first_thread, first_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(started.wait(timeout=5.0))
+        second_thread, second_outcome = start_worker(lambda: holder.value)
+        self.assertTrue(waiter_entering.wait(timeout=5.0))
+
+        release.set()
+        for thread in (first_thread, second_thread):
+            thread.join(timeout=5.0)
+            self.assertFalse(thread.is_alive())
+
+        self.assertIsInstance(first_outcome.get("error"), RuntimeError)
+        self.assertEqual(str(first_outcome["error"]), "transient init failure")
+        self.assertNotIn("value", first_outcome)
+        self.assertNotIn("error", second_outcome)
+        self.assertIs(holder.value, second_outcome["value"])
+        self.assertEqual(signaling_lock.enter_count, 2)
+        self.assertEqual(holder.attempts, 2)

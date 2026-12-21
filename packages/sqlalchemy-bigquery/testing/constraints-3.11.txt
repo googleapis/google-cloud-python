@@ -1,1 +1,23 @@
-numpy>=1.23
+# This constraints file is used to check that lower bounds
+# are correct in setup.py
+# List *all* library dependencies and extras in this file.
+# Pin the version to the lower bound.
+#
+# e.g., if setup.py has "foo >= 1.14.0, < 2.0.0dev",
+sqlalchemy==1.4.41
+google-auth==2.55.2
+google-cloud-bigquery==3.20.1
+google-cloud-bigquery-storage==2.29.0
+google-api-core==2.25.0
+grpcio==1.59.0
+numpy==1.26.4
+alembic==1.7.7
+pyarrow==10.0.1
+certifi==2026.10.18
+cryptography==50.0.2
+idna==3.15
+mako==1.4.2
+protobuf==6.33.5
+pyasn1==0.6.5
+requests==2.33.0
+urllib3==2.8.0

@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -174,6 +175,66 @@ class EntitySignalsMappingServiceClient(
         return self._transport
 
     @staticmethod
+    def audience_segment_path(
+        network_code: str,
+        audience_segment: str,
+    ) -> str:
+        """Returns a fully-qualified audience_segment string."""
+        return "networks/{network_code}/audienceSegments/{audience_segment}".format(
+            network_code=network_code,
+            audience_segment=audience_segment,
+        )
+
+    @staticmethod
+    def parse_audience_segment_path(path: str) -> Dict[str, str]:
+        """Parses a audience_segment path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/audienceSegments/(?P<audience_segment>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def content_bundle_path(
+        network_code: str,
+        content_bundle: str,
+    ) -> str:
+        """Returns a fully-qualified content_bundle string."""
+        return "networks/{network_code}/contentBundles/{content_bundle}".format(
+            network_code=network_code,
+            content_bundle=content_bundle,
+        )
+
+    @staticmethod
+    def parse_content_bundle_path(path: str) -> Dict[str, str]:
+        """Parses a content_bundle path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/contentBundles/(?P<content_bundle>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def custom_targeting_value_path(
+        network_code: str,
+        custom_targeting_value: str,
+    ) -> str:
+        """Returns a fully-qualified custom_targeting_value string."""
+        return "networks/{network_code}/customTargetingValues/{custom_targeting_value}".format(
+            network_code=network_code,
+            custom_targeting_value=custom_targeting_value,
+        )
+
+    @staticmethod
+    def parse_custom_targeting_value_path(path: str) -> Dict[str, str]:
+        """Parses a custom_targeting_value path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/customTargetingValues/(?P<custom_targeting_value>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def entity_signals_mapping_path(
         network_code: str,
         entity_signals_mapping: str,
@@ -206,6 +267,26 @@ class EntitySignalsMappingServiceClient(
     def parse_network_path(path: str) -> Dict[str, str]:
         """Parses a network path into its component segments."""
         m = re.match(r"^networks/(?P<network_code>.+?)$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def taxonomy_category_path(
+        network_code: str,
+        taxonomy_category: str,
+    ) -> str:
+        """Returns a fully-qualified taxonomy_category string."""
+        return "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
+            network_code=network_code,
+            taxonomy_category=taxonomy_category,
+        )
+
+    @staticmethod
+    def parse_taxonomy_category_path(path: str) -> Dict[str, str]:
+        """Parses a taxonomy_category path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/taxonomyCategories/(?P<taxonomy_category>.+?)$",
+            path,
+        )
         return m.groupdict() if m else {}
 
     @staticmethod
@@ -580,18 +661,36 @@ class EntitySignalsMappingServiceClient(
                     Callable[..., EntitySignalsMappingServiceTransport], transport
                 )
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -896,7 +995,7 @@ class EntitySignalsMappingServiceClient(
 
                 # Initialize request argument(s)
                 entity_signals_mapping = admanager_v1.EntitySignalsMapping()
-                entity_signals_mapping.audience_segment_id = 1980
+                entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.CreateEntitySignalsMappingRequest(
                     parent="parent_value",
@@ -1029,7 +1128,7 @@ class EntitySignalsMappingServiceClient(
 
                 # Initialize request argument(s)
                 entity_signals_mapping = admanager_v1.EntitySignalsMapping()
-                entity_signals_mapping.audience_segment_id = 1980
+                entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.UpdateEntitySignalsMappingRequest(
                     entity_signals_mapping=entity_signals_mapping,
@@ -1169,7 +1268,7 @@ class EntitySignalsMappingServiceClient(
                 # Initialize request argument(s)
                 requests = admanager_v1.CreateEntitySignalsMappingRequest()
                 requests.parent = "parent_value"
-                requests.entity_signals_mapping.audience_segment_id = 1980
+                requests.entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.BatchCreateEntitySignalsMappingsRequest(
                     parent="parent_value",
@@ -1312,7 +1411,7 @@ class EntitySignalsMappingServiceClient(
 
                 # Initialize request argument(s)
                 requests = admanager_v1.UpdateEntitySignalsMappingRequest()
-                requests.entity_signals_mapping.audience_segment_id = 1980
+                requests.entity_signals_mapping.audience_segment = "audience_segment_value"
 
                 request = admanager_v1.BatchUpdateEntitySignalsMappingsRequest(
                     parent="parent_value",

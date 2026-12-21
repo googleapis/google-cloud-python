@@ -14,12 +14,14 @@
 
 import functools
 import operator as op
+import time
 import unittest
 from unittest import mock
 
 import google.cloud.bigquery.table as bq_table
 import pytest
 from google.api_core import exceptions
+from google.cloud.bigquery.dbapi.cursor import _extract_types
 
 from tests.unit.helpers import _to_pyarrow
 
@@ -511,6 +513,7 @@ class TestCursor(unittest.TestCase):
         self.assertEqual(kwargs["job_id"], "foo")
 
     def test_execute_w_default_config(self):
+        from google.cloud.bigquery import job
         from google.cloud.bigquery.dbapi import connect
 
         client = self._mock_client(rows=[], num_dml_affected_rows=0)
@@ -521,7 +524,22 @@ class TestCursor(unittest.TestCase):
 
         _, kwargs = client.query.call_args
         used_config = kwargs["job_config"]
-        self.assertIsNone(used_config)
+        expected_config = job.QueryJobConfig(query_parameters=[])
+        self.assertEqual(used_config._properties, expected_config._properties)
+
+    def test_execute_custom_job_id_sends_query_parameters(self):
+        from google.cloud.bigquery.dbapi import connect
+
+        client = self._mock_client(rows=[], num_dml_affected_rows=0)
+        connection = connect(client)
+        cursor = connection.cursor()
+
+        cursor.execute("SELECT %s;", (1,), job_id="foo")
+
+        _, kwargs = client.query.call_args
+        used_config = kwargs["job_config"]
+        self.assertEqual(len(used_config.query_parameters), 1)
+        self.assertEqual(used_config.query_parameters[0].value, 1)
 
     def test_execute_custom_job_config_wo_default_config(self):
         from google.cloud.bigquery import job
@@ -940,3 +958,14 @@ def test__extract_types_fail(match, inp):
 
     with pytest.raises(exceptions.ProgrammingError, match=match):
         et(inp)
+
+
+def test__extract_types_many_consecutive_percents_avoids_backtracking():
+    operation = "%" * 8000 + "x"
+
+    start = time.monotonic()
+    result = _extract_types(operation)
+    elapsed = time.monotonic() - start
+
+    assert result == (operation, None)
+    assert elapsed < 0.5

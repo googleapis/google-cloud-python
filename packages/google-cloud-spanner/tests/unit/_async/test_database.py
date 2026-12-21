@@ -162,6 +162,12 @@ class TestDatabase(_BaseTest):
         database._sessions_manager.close.assert_called_once()
 
     @CrossSync.pytest
+    async def test_default_channel_id_is_one(self):
+        instance = _Instance(self.INSTANCE_NAME)
+        database = await self._make_one(self.DATABASE_ID, instance)
+        self.assertEqual(database._channel_id, 1)
+
+    @CrossSync.pytest
     async def test_req_id_prefix_and_caching(self):
         from google.cloud.spanner_v1.request_id_header import (
             REQ_ID_VERSION,
@@ -290,15 +296,17 @@ class TestDatabase(_BaseTest):
                     yield
                 return
 
-        manager._multiplexed_session_thread = MockTask()
+        mock_task = MockTask()
+        manager._multiplexed_session_thread = mock_task
         mock_session = mock.AsyncMock()
         manager._multiplexed_session = mock_session
         await manager.close()
 
         manager._multiplexed_session_terminate_event.set.assert_called_once()
-        manager._multiplexed_session_thread.cancel.assert_called_once()
+        mock_task.cancel.assert_called_once()
         mock_session.delete.assert_not_called()
         self.assertIsNone(manager._multiplexed_session)
+        self.assertIsNone(manager._multiplexed_session_thread)
 
     @CrossSync.pytest
     async def test_ctor_defaults(self):
@@ -765,7 +773,7 @@ class TestDatabase(_BaseTest):
 
         expected_request = CreateDatabaseRequest(
             parent=self.INSTANCE_NAME,
-            create_statement="CREATE DATABASE {}".format(self.DATABASE_ID),
+            create_statement="CREATE DATABASE `{}`".format(self.DATABASE_ID),
             extra_statements=[],
             encryption_config=None,
         )
@@ -834,7 +842,7 @@ class TestDatabase(_BaseTest):
 
         expected_request = CreateDatabaseRequest(
             parent=self.INSTANCE_NAME,
-            create_statement="CREATE DATABASE {}".format(self.DATABASE_ID),
+            create_statement="CREATE DATABASE `{}`".format(self.DATABASE_ID),
             extra_statements=[],
             encryption_config=None,
         )
@@ -879,7 +887,7 @@ class TestDatabase(_BaseTest):
 
         expected_request = CreateDatabaseRequest(
             parent=self.INSTANCE_NAME,
-            create_statement="CREATE DATABASE {}".format(self.DATABASE_ID),
+            create_statement="CREATE DATABASE `{}`".format(self.DATABASE_ID),
             extra_statements=DDL_STATEMENTS,
             encryption_config=encryption_config,
         )
@@ -925,7 +933,7 @@ class TestDatabase(_BaseTest):
         expected_encryption_config = EncryptionConfig(**encryption_config)
         expected_request = CreateDatabaseRequest(
             parent=self.INSTANCE_NAME,
-            create_statement="CREATE DATABASE {}".format(self.DATABASE_ID),
+            create_statement="CREATE DATABASE `{}`".format(self.DATABASE_ID),
             extra_statements=DDL_STATEMENTS,
             encryption_config=expected_encryption_config,
         )
@@ -967,11 +975,257 @@ class TestDatabase(_BaseTest):
 
         expected_request = CreateDatabaseRequest(
             parent=self.INSTANCE_NAME,
-            create_statement="CREATE DATABASE {}".format(self.DATABASE_ID),
+            create_statement="CREATE DATABASE `{}`".format(self.DATABASE_ID),
             extra_statements=DDL_STATEMENTS,
             proto_descriptors=proto_descriptors,
         )
 
+        api.create_database.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+    @CrossSync.pytest
+    async def test_create_reserved_keyword_googlesql(self):
+        from google.cloud.spanner_admin_database_v1 import CreateDatabaseRequest
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.create_database.return_value = None
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one("default", instance, pool=pool)
+
+        await database.create()
+
+        expected_request = CreateDatabaseRequest(
+            parent=self.INSTANCE_NAME,
+            create_statement="CREATE DATABASE `default`",
+            extra_statements=[],
+            encryption_config=None,
+        )
+        api.create_database.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+    @CrossSync.pytest
+    async def test_create_reserved_keyword_postgresql(self):
+        from google.cloud.spanner_admin_database_v1 import CreateDatabaseRequest
+        from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.create_database.return_value = None
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one(
+            "default",
+            instance,
+            pool=pool,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
+
+        await database.create()
+
+        expected_request = CreateDatabaseRequest(
+            parent=self.INSTANCE_NAME,
+            create_statement='CREATE DATABASE "default"',
+            extra_statements=[],
+            encryption_config=None,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
+        api.create_database.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+    @CrossSync.pytest
+    async def test_create_hyphen_postgresql(self):
+        from google.cloud.spanner_admin_database_v1 import CreateDatabaseRequest
+        from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+
+        DATABASE_ID_HYPHEN = "database-id"
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.create_database.return_value = None
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one(
+            DATABASE_ID_HYPHEN,
+            instance,
+            pool=pool,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
+
+        await database.create()
+
+        expected_request = CreateDatabaseRequest(
+            parent=self.INSTANCE_NAME,
+            create_statement=f'CREATE DATABASE "{DATABASE_ID_HYPHEN}"',
+            extra_statements=[],
+            encryption_config=None,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
+        api.create_database.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+    @CrossSync.pytest
+    async def test_create_delimiters_escaped_googlesql(self):
+        from google.cloud.spanner_admin_database_v1 import CreateDatabaseRequest
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.create_database.return_value = None
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one("db`name\\", instance, pool=pool)
+
+        await database.create()
+
+        expected_request = CreateDatabaseRequest(
+            parent=self.INSTANCE_NAME,
+            create_statement="CREATE DATABASE `db\\`name\\\\`",
+            extra_statements=[],
+            encryption_config=None,
+        )
+        api.create_database.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+    @CrossSync.pytest
+    async def test_create_delimiters_escaped_postgresql(self):
+        from google.cloud.spanner_admin_database_v1 import CreateDatabaseRequest
+        from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.create_database.return_value = None
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one(
+            'db"name',
+            instance,
+            pool=pool,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
+
+        await database.create()
+
+        expected_request = CreateDatabaseRequest(
+            parent=self.INSTANCE_NAME,
+            create_statement='CREATE DATABASE "db""name"',
+            extra_statements=[],
+            encryption_config=None,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
+        api.create_database.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+    @CrossSync.pytest
+    async def test_create_explicit_googlesql(self):
+        from google.cloud.spanner_admin_database_v1 import CreateDatabaseRequest
+        from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.create_database.return_value = None
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one(
+            self.DATABASE_ID,
+            instance,
+            pool=pool,
+            database_dialect=DatabaseDialect.GOOGLE_STANDARD_SQL,
+        )
+
+        await database.create()
+
+        expected_request = CreateDatabaseRequest(
+            parent=self.INSTANCE_NAME,
+            create_statement=f"CREATE DATABASE `{self.DATABASE_ID}`",
+            extra_statements=[],
+            encryption_config=None,
+            database_dialect=DatabaseDialect.GOOGLE_STANDARD_SQL,
+        )
+        api.create_database.assert_called_once_with(
+            request=expected_request,
+            metadata=[
+                ("google-cloud-resource-prefix", database.name),
+                (
+                    "x-goog-spanner-request-id",
+                    f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
+                ),
+            ],
+        )
+
+    @CrossSync.pytest
+    async def test_create_standard_postgresql(self):
+        from google.cloud.spanner_admin_database_v1 import CreateDatabaseRequest
+        from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+
+        client = _Client()
+        api = client.database_admin_api = self._make_database_admin_api()
+        api.create_database.return_value = None
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+        pool = _Pool()
+        database = await self._make_one(
+            "standard_db",
+            instance,
+            pool=pool,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
+
+        await database.create()
+
+        expected_request = CreateDatabaseRequest(
+            parent=self.INSTANCE_NAME,
+            create_statement='CREATE DATABASE "standard_db"',
+            extra_statements=[],
+            encryption_config=None,
+            database_dialect=DatabaseDialect.POSTGRESQL,
+        )
         api.create_database.assert_called_once_with(
             request=expected_request,
             metadata=[
@@ -1663,6 +1917,7 @@ class TestDatabase(_BaseTest):
                 api.execute_streaming_sql.call_args_list,
                 [
                     mock.call(
+                        retry=None,
                         request=expected_request,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1674,6 +1929,7 @@ class TestDatabase(_BaseTest):
                         ],
                     ),
                     mock.call(
+                        retry=None,
                         request=expected_request_with_retry,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1689,6 +1945,7 @@ class TestDatabase(_BaseTest):
             self.assertEqual(api.execute_streaming_sql.call_count, 2)
         else:
             api.execute_streaming_sql.assert_any_call(
+                retry=None,
                 request=expected_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),
@@ -1750,6 +2007,36 @@ class TestDatabase(_BaseTest):
             dml=DML_W_PARAM,
             request_options=RequestOptions(request_tag="req-tag"),
         )
+
+    @CrossSync.pytest
+    async def test_execute_partitioned_dml_does_not_mutate_request_options(self):
+        request_options = RequestOptions(
+            priority=RequestOptions.Priority.PRIORITY_LOW,
+            request_tag="req-tag",
+            transaction_tag="keep-tag",
+        )
+        await self._execute_partitioned_dml_helper(
+            dml=DML_W_PARAM,
+            request_options=request_options,
+        )
+        self.assertEqual(request_options.priority, RequestOptions.Priority.PRIORITY_LOW)
+        self.assertEqual(request_options.request_tag, "req-tag")
+        self.assertEqual(request_options.transaction_tag, "keep-tag")
+
+        class _OptionsDict(dict):
+            pass
+
+        dict_options = _OptionsDict(
+            priority=RequestOptions.Priority.PRIORITY_LOW,
+            request_tag="req-tag",
+            transaction_tag="keep-tag",
+        )
+        await self._execute_partitioned_dml_helper(
+            dml=DML_W_PARAM,
+            request_options=dict_options,
+        )
+        self.assertEqual(dict_options["transaction_tag"], "keep-tag")
+        self.assertFalse(hasattr(dict_options, "transaction_tag"))
 
     @CrossSync.pytest
     async def test_execute_partitioned_dml_wo_params_retry_aborted(self):
@@ -2018,6 +2305,60 @@ class TestDatabase(_BaseTest):
             )
 
             self.assertEqual(committed, NOW)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_session_error(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        instance = _Instance(self.INSTANCE_NAME, client=_Client())
+        database = await self._make_one(self.DATABASE_ID, instance, pool=_Pool())
+        session = _Session(run_transaction_function=True)
+        session._committed = object()
+        unit_of_work = mock.AsyncMock(return_value=session._committed)
+
+        with mock.patch.object(database, "_sessions_manager") as sessions_manager:
+            sessions_manager.get_session = mock.AsyncMock(
+                side_effect=[ServiceUnavailable("Session unavailable"), session]
+            )
+            sessions_manager.put_session = mock.AsyncMock()
+
+            with self.assertRaisesRegex(ServiceUnavailable, "Session unavailable"):
+                await database.run_in_transaction(unit_of_work)
+
+            unit_of_work.assert_not_called()
+            sessions_manager.put_session.assert_not_called()
+            self.assertFalse(database._local.transaction_running)
+
+            result = await database.run_in_transaction(unit_of_work)
+
+            self.assertIs(result, session._committed)
+            unit_of_work.assert_awaited_once_with(mock.ANY)
+            self.assertFalse(database._local.transaction_running)
+            self.assertEqual(
+                sessions_manager.get_session.await_args_list,
+                [mock.call(TransactionType.READ_WRITE)] * 2,
+            )
+            sessions_manager.put_session.assert_awaited_once_with(session)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_callback_error(self):
+        instance = _Instance(self.INSTANCE_NAME, client=_Client())
+        database = await self._make_one(self.DATABASE_ID, instance, pool=_Pool())
+        session = _Session(run_transaction_function=True)
+        error = ValueError("Callback failed")
+        unit_of_work = mock.AsyncMock(side_effect=error)
+
+        with mock.patch.object(database, "_sessions_manager") as sessions_manager:
+            sessions_manager.get_session = mock.AsyncMock(return_value=session)
+            sessions_manager.put_session = mock.AsyncMock()
+
+            with self.assertRaises(ValueError) as raised:
+                await database.run_in_transaction(unit_of_work)
+
+            self.assertIs(raised.exception, error)
+            unit_of_work.assert_awaited_once_with(mock.ANY)
+            self.assertFalse(database._local.transaction_running)
+            sessions_manager.put_session.assert_awaited_once_with(session)
 
     @CrossSync.pytest
     async def test_run_in_transaction_tracing(self):
@@ -3252,6 +3593,31 @@ class TestSnapshotCheckout(_BaseTest):
         pool._new_session.assert_not_called()
 
     @CrossSync.pytest
+    async def test_context_mgr_multiplexed_not_found_error(self):
+        from google.cloud.exceptions import NotFound
+
+        database = _Database(self.DATABASE_NAME)
+        session = _Session(database, name="mux-session-1")
+        session.is_multiplexed = True
+        session.exists = CrossSync.Mock(return_value=False)
+        pool = database._pool = _Pool()
+        pool._new_session = mock.MagicMock()
+        pool.put = mock.MagicMock()
+        database.sessions_manager.get_session = CrossSync.Mock(return_value=session)
+        database.sessions_manager.put_session = CrossSync.Mock()
+
+        checkout = await self._make_one(database)
+
+        with pytest.raises(NotFound, match="No rows matched the given query."):
+            async with checkout as _:
+                raise NotFound("No rows matched the given query.")
+
+        session.exists.assert_not_called()
+        pool._new_session.assert_not_called()
+        pool.put.assert_not_called()
+        database.sessions_manager.put_session.assert_called_once_with(session)
+
+    @CrossSync.pytest
     async def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
         session = _Session(database)
@@ -4350,6 +4716,31 @@ class TestMutationGroupsCheckout(_BaseTest):
         pool._new_session.assert_not_called()
 
     @CrossSync.pytest
+    async def test_context_mgr_multiplexed_not_found_error(self):
+        from google.cloud.exceptions import NotFound
+
+        database = _Database(self.DATABASE_NAME)
+        session = _Session(database, name="mux-session-1")
+        session.is_multiplexed = True
+        session.exists = CrossSync.Mock(return_value=False)
+        pool = database._pool = _Pool()
+        pool._new_session = mock.MagicMock()
+        pool.put = mock.MagicMock()
+        database.sessions_manager.get_session = CrossSync.Mock(return_value=session)
+        database.sessions_manager.put_session = CrossSync.Mock()
+
+        checkout = await self._make_one(database)
+
+        with pytest.raises(NotFound, match="No rows matched the given query."):
+            async with checkout as _:
+                raise NotFound("No rows matched the given query.")
+
+        session.exists.assert_not_called()
+        pool._new_session.assert_not_called()
+        pool.put.assert_not_called()
+        database.sessions_manager.put_session.assert_called_once_with(session)
+
+    @CrossSync.pytest
     async def test_context_mgr_unknown_error(self):
         database = _Database(self.DATABASE_NAME)
         session = _Session(database)
@@ -4414,6 +4805,8 @@ class _Client(object):
         self._client_options.quota_project_id = None
         self._client_options.api_audience = None
         self._client_options.api_endpoint = "spanner.googleapis.com"
+        self._client_options.tracer_provider = None
+        self._client_options.observability_options = None
         self._experimental_host = None
         self._client_context = ""
         self._query_options = ExecuteSqlRequest.QueryOptions(optimizer_version="1")

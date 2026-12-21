@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.cloud.location import locations_pb2  # type: ignore
 from google.iam.v1 import (
     iam_policy_pb2,  # type: ignore
@@ -66,6 +67,8 @@ class _BaseDesignCenterRestTransport(DesignCenterTransport):
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -86,6 +89,9 @@ class _BaseDesignCenterRestTransport(DesignCenterTransport):
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -104,6 +110,8 @@ class _BaseDesignCenterRestTransport(DesignCenterTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
 
     class _BaseCommitApplicationTemplate:
@@ -573,6 +581,22 @@ class _BaseDesignCenterRestTransport(DesignCenterTransport):
             ]
             return http_options
 
+    class _BaseFetchCatalogTemplateRevisionAssessmentReport:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/spaces/*/catalogs/*/templates/*/revisions/*}:fetchAssessmentReport",
+                },
+            ]
+            return http_options
+
     class _BaseFetchFrameworks:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -585,6 +609,22 @@ class _BaseDesignCenterRestTransport(DesignCenterTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{parent=projects/*/locations/*}:fetchFrameworks",
+                },
+            ]
+            return http_options
+
+    class _BaseFetchSharedTemplateRevisionAssessmentReport:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/spaces/*/sharedTemplates/*/revisions/*}:fetchAssessmentReport",
                 },
             ]
             return http_options

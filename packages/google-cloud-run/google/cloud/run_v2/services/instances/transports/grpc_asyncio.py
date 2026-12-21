@@ -13,16 +13,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
+import google.iam.v1.iam_policy_pb2 as iam_policy_pb2  # type: ignore
+import google.iam.v1.policy_pb2 as policy_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
@@ -33,6 +44,13 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.run_v2._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.run_v2._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.run_v2.types import instance
 from google.cloud.run_v2.types import instance as gcr_instance
 
@@ -192,6 +210,10 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -243,6 +265,12 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -266,6 +294,7 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -298,6 +327,7 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -319,12 +349,29 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -383,6 +430,34 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
         return self._stubs["create_instance"]
 
     @property
+    def update_instance(
+        self,
+    ) -> Callable[
+        [gcr_instance.UpdateInstanceRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update instance method over gRPC.
+
+        Updates an Instance.
+
+        Returns:
+            Callable[[~.UpdateInstanceRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_instance" not in self._stubs:
+            self._stubs["update_instance"] = self._logged_channel.unary_unary(
+                "/google.cloud.run.v2.Instances/UpdateInstance",
+                request_serializer=gcr_instance.UpdateInstanceRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_instance"]
+
+    @property
     def delete_instance(
         self,
     ) -> Callable[
@@ -390,7 +465,7 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
     ]:
         r"""Return a callable for the delete instance method over gRPC.
 
-        Deletes a Instance
+        Deletes an Instance
 
         Returns:
             Callable[[~.DeleteInstanceRequest],
@@ -416,7 +491,7 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
     ) -> Callable[[instance.GetInstanceRequest], Awaitable[instance.Instance]]:
         r"""Return a callable for the get instance method over gRPC.
 
-        Gets a Instance
+        Gets an Instance
 
         Returns:
             Callable[[~.GetInstanceRequest],
@@ -517,65 +592,184 @@ class InstancesGrpcAsyncIOTransport(InstancesTransport):
             )
         return self._stubs["start_instance"]
 
+    @property
+    def get_iam_policy(
+        self,
+    ) -> Callable[[iam_policy_pb2.GetIamPolicyRequest], Awaitable[policy_pb2.Policy]]:
+        r"""Return a callable for the get iam policy method over gRPC.
+
+        Gets the IAM Access Control policy currently in
+        effect for the given Instance. This result does not
+        include any inherited policies.
+
+        Returns:
+            Callable[[~.GetIamPolicyRequest],
+                    Awaitable[~.Policy]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_iam_policy" not in self._stubs:
+            self._stubs["get_iam_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.run.v2.Instances/GetIamPolicy",
+                request_serializer=iam_policy_pb2.GetIamPolicyRequest.SerializeToString,
+                response_deserializer=policy_pb2.Policy.FromString,
+            )
+        return self._stubs["get_iam_policy"]
+
+    @property
+    def set_iam_policy(
+        self,
+    ) -> Callable[[iam_policy_pb2.SetIamPolicyRequest], Awaitable[policy_pb2.Policy]]:
+        r"""Return a callable for the set iam policy method over gRPC.
+
+        Sets the IAM Access control policy for the specified
+        Instance. Overwrites any existing policy.
+
+        Returns:
+            Callable[[~.SetIamPolicyRequest],
+                    Awaitable[~.Policy]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "set_iam_policy" not in self._stubs:
+            self._stubs["set_iam_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.run.v2.Instances/SetIamPolicy",
+                request_serializer=iam_policy_pb2.SetIamPolicyRequest.SerializeToString,
+                response_deserializer=policy_pb2.Policy.FromString,
+            )
+        return self._stubs["set_iam_policy"]
+
+    @property
+    def test_iam_permissions(
+        self,
+    ) -> Callable[
+        [iam_policy_pb2.TestIamPermissionsRequest],
+        Awaitable[iam_policy_pb2.TestIamPermissionsResponse],
+    ]:
+        r"""Return a callable for the test iam permissions method over gRPC.
+
+        Returns permissions that a caller has on the
+        specified Instance.
+        There are no permissions required for making this API
+        call.
+
+        Returns:
+            Callable[[~.TestIamPermissionsRequest],
+                    Awaitable[~.TestIamPermissionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "test_iam_permissions" not in self._stubs:
+            self._stubs["test_iam_permissions"] = self._logged_channel.unary_unary(
+                "/google.cloud.run.v2.Instances/TestIamPermissions",
+                request_serializer=iam_policy_pb2.TestIamPermissionsRequest.SerializeToString,
+                response_deserializer=iam_policy_pb2.TestIamPermissionsResponse.FromString,
+            )
+        return self._stubs["test_iam_permissions"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.create_instance: self._wrap_method(
+            self.create_instance: self._wrap_async_method(
                 self.create_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/CreateInstance",
             ),
-            self.delete_instance: self._wrap_method(
+            self.update_instance: self._wrap_async_method(
+                self.update_instance,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/UpdateInstance",
+            ),
+            self.delete_instance: self._wrap_async_method(
                 self.delete_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/DeleteInstance",
             ),
-            self.get_instance: self._wrap_method(
+            self.get_instance: self._wrap_async_method(
                 self.get_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/GetInstance",
             ),
-            self.list_instances: self._wrap_method(
+            self.list_instances: self._wrap_async_method(
                 self.list_instances,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/ListInstances",
             ),
-            self.stop_instance: self._wrap_method(
+            self.stop_instance: self._wrap_async_method(
                 self.stop_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/StopInstance",
             ),
-            self.start_instance: self._wrap_method(
+            self.start_instance: self._wrap_async_method(
                 self.start_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/StartInstance",
             ),
-            self.delete_operation: self._wrap_method(
+            self.get_iam_policy: self._wrap_async_method(
+                self.get_iam_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/GetIamPolicy",
+            ),
+            self.set_iam_policy: self._wrap_async_method(
+                self.set_iam_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/SetIamPolicy",
+            ),
+            self.test_iam_permissions: self._wrap_async_method(
+                self.test_iam_permissions,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.run.v2.Instances/TestIamPermissions",
+            ),
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
-            self.wait_operation: self._wrap_method(
+            self.wait_operation: self._wrap_async_method(
                 self.wait_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/WaitOperation",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

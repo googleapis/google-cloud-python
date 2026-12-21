@@ -22,7 +22,7 @@ import functools
 import logging
 import re
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 import google.auth.credentials
 import grpc
@@ -44,8 +44,20 @@ from google.cloud.spanner_admin_database_v1 import (
 )
 from google.cloud.spanner_admin_database_v1 import Database as DatabasePB
 from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+from google.cloud.spanner_v1._database_dialect import (
+    _DATABASE_DIALECT_QUERY,
+    _compute_deadline,
+    _DatabaseDialectCache,
+    _is_resolved_dialect,
+    _parse_database_dialect_row,
+    _require_remaining_timeout,
+)
 from google.cloud.spanner_v1._helpers import (
+    _CLIENT_ID_COUNTER,
+    AtomicCounter,
     _augment_errors_with_request_id,
+    _clone_request_options,
+    _lazy_property,
     _merge_query_options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
@@ -55,6 +67,7 @@ from google.cloud.spanner_v1._opentelemetry_tracing import (
     get_current_span,
     trace_call,
 )
+from google.cloud.spanner_v1._retry import resolve_streaming_retry_and_timeout
 from google.cloud.spanner_v1.batch import Batch, MutationGroups
 from google.cloud.spanner_v1.database_sessions_manager import (
     DatabaseSessionsManager,
@@ -68,6 +81,7 @@ from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
 )
 from google.cloud.spanner_v1.pool import BurstyPool
 from google.cloud.spanner_v1.request_id_header import (
+    REQ_CHANNEL_ID,
     REQ_ID_HEADER_KEY,
     X_GOOG_SPANNER_REQUEST_ID_SPAN_ATTR,
     _CachedPrefixDescriptor,
@@ -156,9 +170,8 @@ class Database(object):
                               statements in 'ddl_statements' above."""
 
     _spanner_api: SpannerClient = None
-    __transport_lock = threading.Lock()
-    __transports_to_channel_id = dict()
-    _channel_id_val = 0
+    NTH_CLIENT = _CLIENT_ID_COUNTER
+    _channel_id_val = REQ_CHANNEL_ID
     _req_id_prefix = _CachedPrefixDescriptor()
 
     def __init__(
@@ -207,7 +220,10 @@ class Database(object):
             self._directed_read_options = None
             self.default_transaction_options = None
         self._proto_descriptors = proto_descriptors
-        self._channel_id = 0
+        self._nth_client_id = Database.NTH_CLIENT.increment()
+        self._nth_request = AtomicCounter(0)
+        self._channel_id = REQ_CHANNEL_ID
+        self._dialect_reload_lock = threading.Lock()
         if pool is None:
             pool = BurstyPool(database_role=database_role)
         self._pool = pool
@@ -369,6 +385,75 @@ class Database(object):
         :returns: the statements"""
         return self._ddl_statements
 
+    def _get_client_dialect_cache(self) -> Optional[_DatabaseDialectCache]:
+        """Return the owning client's dialect cache when available."""
+        client = getattr(self._instance, "_client", None)
+        client_cache = getattr(client, "_database_dialect_cache", None)
+        if isinstance(client_cache, _DatabaseDialectCache):
+            return client_cache
+        return None
+
+    def get_database_dialect(
+        self,
+        *,
+        retry: Any = gapic_v1.method.DEFAULT,
+        timeout: Any = gapic_v1.method.DEFAULT,
+    ) -> DatabaseDialect:
+        """Resolve and cache the database dialect via a single-use data-plane query.
+
+        Queries ``information_schema.database_options`` lazily on first call
+        without invoking the DatabaseAdmin API, storing the confirmed dialect
+        solely in the owning client's cache (keyed by database name and shared
+        across all ``database_role`` handles on that client). Concurrent calls
+        for the same database coalesce into a single query, while calls for
+        different databases execute independently.
+
+        Failed lookups are not cached. If this instance already has a resolved
+        ``database_dialect`` (for example, supplied to the constructor or loaded
+        via :meth:`reload`), that value is returned immediately without issuing
+        a query or populating the shared client cache. Finite numeric
+        ``timeout`` values below ``threading.TIMEOUT_MAX`` bound waiting on an
+        in-flight lookup and the query execution call (with remaining budget
+        recomputed after snapshot checkout), but do not bound session checkout.
+
+        :type retry: :class:`~google.api_core.retry.Retry`
+        :param retry: (Optional) Retry configuration for the dialect query.
+
+        :type timeout: float
+        :param timeout: (Optional) Timeout, in seconds, for waiting on an
+            in-flight lookup and executing the dialect query.
+
+        :rtype: :class:`google.cloud.spanner_admin_database_v1.types.DatabaseDialect`
+        :returns: The resolved database dialect, defaulting to
+            ``DatabaseDialect.GOOGLE_STANDARD_SQL`` when no row is returned.
+
+        :raises TypeError: if ``timeout`` is a :class:`bool`.
+        :raises google.api_core.exceptions.DeadlineExceeded: if a numeric
+            ``timeout`` expires before the query executes.
+        :raises ValueError: if ``timeout`` is NaN, or if the query returns more
+            than one row, a malformed or non-string value,
+            ``DATABASE_DIALECT_UNSPECIFIED``, or an unrecognized dialect name."""
+        deadline = _compute_deadline(timeout)
+        current_dialect = self._database_dialect
+        if _is_resolved_dialect(current_dialect):
+            return DatabaseDialect(current_dialect)
+        database_name = self.name
+        client_cache = self._get_client_dialect_cache()
+
+        def _load_dialect() -> DatabaseDialect:
+            with self.snapshot() as snapshot:
+                call_timeout = _require_remaining_timeout(deadline, timeout)
+                results = snapshot.execute_sql(
+                    sql=_DATABASE_DIALECT_QUERY, retry=retry, timeout=call_timeout
+                )
+                row = results.one_or_none()
+            return _parse_database_dialect_row(row)
+
+        if client_cache is None:
+            _require_remaining_timeout(deadline, None)
+            return _load_dialect()
+        return client_cache.resolve(database_name, _load_dialect, deadline=deadline)
+
     @property
     def database_dialect(self):
         """DDL Statements used to define database schema.
@@ -378,9 +463,14 @@ class Database(object):
 
         :rtype: :class:`google.cloud.spanner_admin_database_v1.types.DatabaseDialect`
         :returns: the dialect of the database"""
-        if self._database_dialect == DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
-            self.reload()
-        return self._database_dialect
+        dialect = self._database_dialect
+        if dialect == DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
+            with self._dialect_reload_lock:
+                dialect = self._database_dialect
+                if dialect == DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
+                    self.reload()
+                    dialect = self._database_dialect
+        return dialect
 
     @property
     def default_schema_name(self):
@@ -427,7 +517,7 @@ class Database(object):
         :returns: bytes representing the proto descriptors for this database"""
         return self._proto_descriptors
 
-    @property
+    @_lazy_property("_logger")
     def logger(self):
         """Logger used by the database.
 
@@ -436,64 +526,50 @@ class Database(object):
 
         :rtype: :class:`logging.Logger` or `None`
         :returns: the logger"""
-        if self._logger is None:
-            self._logger = logging.getLogger(self.name)
-            self._logger.setLevel(logging.INFO)
-            ch = logging.StreamHandler()
-            ch.setLevel(logging.INFO)
-            self._logger.addHandler(ch)
-        return self._logger
+        logger = logging.getLogger(self.name)
+        logger.setLevel(logging.INFO)
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(logging.INFO)
+        logger.addHandler(console_handler)
+        return logger
 
-    @property
+    @_lazy_property("_spanner_api")
     def spanner_api(self):
         """Helper for session-related API calls."""
-        if self._spanner_api is None:
-            client_info = self._instance._client._client_info
-            client_options = self._instance._client._client_options
-            if self._instance.emulator_host is not None:
-                channel = grpc.insecure_channel(self._instance.emulator_host)
-                transport = SpannerGrpcTransport(channel=channel)
-                self._spanner_api = SpannerClient(
-                    client_info=client_info, transport=transport
-                )
-                return self._spanner_api
-            client = getattr(self._instance, "_client", None)
-            if getattr(client, "instance_type", None) == "omni":
-                from google.cloud.spanner_v1._helpers import (
-                    _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
-                )
+        client_info = self._instance._client._client_info
+        client_options = self._instance._client._client_options
+        if self._instance.emulator_host is not None:
+            channel = grpc.insecure_channel(self._instance.emulator_host)
+            transport = SpannerGrpcTransport(channel=channel)
+            return SpannerClient(client_info=client_info, transport=transport)
+        client = getattr(self._instance, "_client", None)
+        if getattr(client, "instance_type", None) == "omni":
+            from google.cloud.spanner_v1._helpers import (
+                _create_spanner_omni_transport as _create_spanner_omni_transport_sync,
+            )
 
-                transport = _create_spanner_omni_transport_sync(
-                    SpannerGrpcTransport,
-                    client._host,
-                    client._use_plain_text,
-                    client._ca_certificate,
-                    client._client_certificate,
-                    client._client_key,
-                    credentials=client.credentials,
-                )
-                self._spanner_api = SpannerClient(
-                    client_info=client_info,
-                    transport=transport,
-                    client_options=client_options,
-                )
-                return self._spanner_api
-            credentials = self._instance._client.credentials
-            if isinstance(credentials, google.auth.credentials.Scoped):
-                credentials = credentials.with_scopes((SPANNER_DATA_SCOPE,))
-            self._spanner_api = SpannerClient(
-                credentials=credentials,
+            transport = _create_spanner_omni_transport_sync(
+                SpannerGrpcTransport,
+                client._host,
+                client._use_plain_text,
+                client._ca_certificate,
+                client._client_certificate,
+                client._client_key,
+                credentials=client.credentials,
+            )
+            return SpannerClient(
                 client_info=client_info,
+                transport=transport,
                 client_options=client_options,
             )
-            with self.__transport_lock:
-                transport = self._spanner_api.transport
-                channel_id = self.__transports_to_channel_id.get(transport, None)
-                if channel_id is None:
-                    channel_id = len(self.__transports_to_channel_id) + 1
-                    self.__transports_to_channel_id[transport] = channel_id
-                self._channel_id = channel_id
-        return self._spanner_api
+        credentials = self._instance._client.credentials
+        if isinstance(credentials, google.auth.credentials.Scoped):
+            credentials = credentials.with_scopes((SPANNER_DATA_SCOPE,))
+        return SpannerClient(
+            credentials=credentials,
+            client_info=client_info,
+            client_options=client_options,
+        )
 
     @property
     def _channel_id(self):
@@ -599,17 +675,18 @@ class Database(object):
         :raises NotFound: if the instance owning the database does not exist"""
         api = self._instance._client.database_admin_api
         metadata = _metadata_with_prefix(self.name)
-        db_name = self.database_id
-        if "-" in db_name:
-            if self._database_dialect == DatabaseDialect.POSTGRESQL:
-                db_name = f'"{db_name}"'
-            else:
-                db_name = f"`{db_name}`"
+        database_id = str(self.database_id)
+        if self._database_dialect == DatabaseDialect.POSTGRESQL:
+            escaped = database_id.replace('"', '""')
+            quoted_database_id = f'"{escaped}"'
+        else:
+            escaped = database_id.replace("\\", "\\\\").replace("`", "\\`")
+            quoted_database_id = f"`{escaped}`"
         if type(self._encryption_config) is dict:
             self._encryption_config = EncryptionConfig(**self._encryption_config)
         request = CreateDatabaseRequest(
             parent=self._instance.name,
-            create_statement="CREATE DATABASE %s" % (db_name,),
+            create_statement=f"CREATE DATABASE {quoted_database_id}",
             extra_statements=list(self._ddl_statements),
             encryption_config=self._encryption_config,
             database_dialect=self._database_dialect,
@@ -653,28 +730,33 @@ class Database(object):
         :raises NotFound: if the database does not exist"""
         api = self._instance._client.database_admin_api
         metadata = _metadata_with_prefix(self.name)
-        response = api.get_database_ddl(
+        ddl_response = api.get_database_ddl(
             database=self.name,
             metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
         )
-        self._ddl_statements = tuple(response.statements)
-        self._proto_descriptors = response.proto_descriptors
-        response = api.get_database(
+        database_response = api.get_database(
             name=self.name,
             metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
         )
-        self._state = DatabasePB.State(response.state)
-        self._create_time = response.create_time
-        self._restore_info = response.restore_info
-        self._version_retention_period = response.version_retention_period
-        self._earliest_version_time = response.earliest_version_time
-        self._encryption_config = response.encryption_config
-        self._encryption_info = response.encryption_info
-        self._default_leader = response.default_leader
-        if response.database_dialect != DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED:
-            self._database_dialect = response.database_dialect
-        self._enable_drop_protection = response.enable_drop_protection
-        self._reconciling = response.reconciling
+        ddl_statements = tuple(ddl_response.statements)
+        state = DatabasePB.State(database_response.state)
+        self._ddl_statements = ddl_statements
+        self._proto_descriptors = ddl_response.proto_descriptors
+        self._state = state
+        self._create_time = database_response.create_time
+        self._restore_info = database_response.restore_info
+        self._version_retention_period = database_response.version_retention_period
+        self._earliest_version_time = database_response.earliest_version_time
+        self._encryption_config = database_response.encryption_config
+        self._encryption_info = database_response.encryption_info
+        self._default_leader = database_response.default_leader
+        if (
+            database_response.database_dialect
+            != DatabaseDialect.DATABASE_DIALECT_UNSPECIFIED
+        ):
+            self._database_dialect = database_response.database_dialect
+        self._enable_drop_protection = database_response.enable_drop_protection
+        self._reconciling = database_response.reconciling
 
     def update_ddl(self, ddl_statements, operation_id="", proto_descriptors=None):
         """Update DDL for this database.
@@ -753,10 +835,17 @@ class Database(object):
         https://cloud.google.com/spanner/reference/rpc/google.spanner.admin.database.v1#google.spanner.admin.database.v1.DatabaseAdmin.DropDatabase"""
         api = self._instance._client.database_admin_api
         metadata = _metadata_with_prefix(self.name)
-        api.drop_database(
-            database=self.name,
-            metadata=self.metadata_with_request_id(self._next_nth_request, 1, metadata),
-        )
+        try:
+            api.drop_database(
+                database=self.name,
+                metadata=self.metadata_with_request_id(
+                    self._next_nth_request, 1, metadata
+                ),
+            )
+        finally:
+            client_cache = self._get_client_dialect_cache()
+            if client_cache is not None:
+                client_cache.evict_database(self.name)
 
     def execute_partitioned_dml(
         self,
@@ -812,8 +901,8 @@ class Database(object):
         )
         if request_options is None:
             request_options = RequestOptions()
-        elif type(request_options) is dict:
-            request_options = RequestOptions(request_options)
+        else:
+            request_options = _clone_request_options(request_options)
         request_options.transaction_tag = None
         if params is not None:
             from google.cloud.spanner_v1.transaction import Transaction
@@ -862,9 +951,13 @@ class Database(object):
                         query_options=query_options,
                         request_options=request_options,
                     )
-                    method = functools.partial(
-                        api.execute_streaming_sql, metadata=metadata
+                    retry_config, timeout_policy = resolve_streaming_retry_and_timeout(
+                        api,
+                        "execute_streaming_sql",
+                        gapic_v1.method.DEFAULT,
+                        gapic_v1.method.DEFAULT,
                     )
+                    method = functools.partial(api.execute_streaming_sql, retry=None)
                     iterator = _restart_on_unavailable(
                         method=method,
                         request=request,
@@ -874,6 +967,8 @@ class Database(object):
                         transaction_selector=txn_selector,
                         observability_options=self.observability_options,
                         request_id_manager=self,
+                        retry=retry_config,
+                        timeout=timeout_policy,
                     )
                     result_set = StreamedResultSet(iterator)
                     for _ in result_set:
@@ -886,15 +981,7 @@ class Database(object):
 
     @property
     def _next_nth_request(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_next_nth_request", 1)
-        return 1
-
-    @property
-    def _nth_client_id(self):
-        if self._instance and self._instance._client:
-            return getattr(self._instance._client, "_nth_client_id", 0)
-        return 0
+        return self._nth_request.increment()
 
     def session(self, labels=None, database_role=None):
         """Factory to create a session for this database.
@@ -1088,14 +1175,16 @@ class Database(object):
         ):
             if getattr(self._local, "transaction_running", False):
                 raise RuntimeError("Spanner does not support nested transactions.")
-            self._local.transaction_running = True
             transaction_type = TransactionType.READ_WRITE
-            session = self._sessions_manager.get_session(transaction_type)
+            session = None
             try:
+                self._local.transaction_running = True
+                session = self._sessions_manager.get_session(transaction_type)
                 return session.run_in_transaction(func, *args, **kw)
             finally:
                 self._local.transaction_running = False
-                self._sessions_manager.put_session(session)
+                if session is not None:
+                    self._sessions_manager.put_session(session)
 
     def restore(self, source):
         """Restore from a backup to this database.
@@ -1308,11 +1397,8 @@ class Database(object):
         the SpannerClient."""
         if not (self._instance and self._instance._client):
             return None
-        opts = getattr(self._instance._client, "observability_options", None)
-        if not opts:
-            opts = dict()
-        opts["db_name"] = self.name
-        return opts
+        options = getattr(self._instance._client, "observability_options", None)
+        return {**options, "db_name": self.name} if options else {"db_name": self.name}
 
     @property
     def sessions_manager(self) -> DatabaseSessionsManager:
@@ -1323,7 +1409,10 @@ class Database(object):
         return self._sessions_manager
 
     def close(self):
-        """Clean up underlying session manager and background tasks."""
+        """Close the database and stop its background session maintenance tasks.
+
+        Once closed, this ``Database`` instance cannot be used for further
+        session checkouts or operations."""
         self._sessions_manager.close()
 
 
@@ -1456,7 +1545,7 @@ class MutationGroupsCheckout(object):
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             if not self._session.exists():
                 self._session = self._database._pool._new_session()
                 self._session.create()
@@ -1499,7 +1588,7 @@ class SnapshotCheckout(object):
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         """End ``with`` block."""
-        if isinstance(exc_val, NotFound):
+        if not self._session.is_multiplexed and isinstance(exc_val, NotFound):
             if not self._session.exists():
                 self._session = self._database._pool._new_session()
                 self._session.create()

@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -197,6 +198,42 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
         return self._transport
 
     @staticmethod
+    def ad_category_path(
+        network_code: str,
+        ad_category: str,
+    ) -> str:
+        """Returns a fully-qualified ad_category string."""
+        return "networks/{network_code}/adCategories/{ad_category}".format(
+            network_code=network_code,
+            ad_category=ad_category,
+        )
+
+    @staticmethod
+    def parse_ad_category_path(path: str) -> Dict[str, str]:
+        """Parses a ad_category path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/adCategories/(?P<ad_category>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def ad_spot_path(
+        network_code: str,
+        ad_spot: str,
+    ) -> str:
+        """Returns a fully-qualified ad_spot string."""
+        return "networks/{network_code}/adSpots/{ad_spot}".format(
+            network_code=network_code,
+            ad_spot=ad_spot,
+        )
+
+    @staticmethod
+    def parse_ad_spot_path(path: str) -> Dict[str, str]:
+        """Parses a ad_spot path into its component segments."""
+        m = re.match(r"^networks/(?P<network_code>.+?)/adSpots/(?P<ad_spot>.+?)$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def ad_unit_path(
         network_code: str,
         ad_unit: str,
@@ -211,6 +248,26 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
     def parse_ad_unit_path(path: str) -> Dict[str, str]:
         """Parses a ad_unit path into its component segments."""
         m = re.match(r"^networks/(?P<network_code>.+?)/adUnits/(?P<ad_unit>.+?)$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def allocation_delivery_profile_path(
+        network_code: str,
+        allocation_delivery_profile: str,
+    ) -> str:
+        """Returns a fully-qualified allocation_delivery_profile string."""
+        return "networks/{network_code}/allocationDeliveryProfiles/{allocation_delivery_profile}".format(
+            network_code=network_code,
+            allocation_delivery_profile=allocation_delivery_profile,
+        )
+
+    @staticmethod
+    def parse_allocation_delivery_profile_path(path: str) -> Dict[str, str]:
+        """Parses a allocation_delivery_profile path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/allocationDeliveryProfiles/(?P<allocation_delivery_profile>.+?)$",
+            path,
+        )
         return m.groupdict() if m else {}
 
     @staticmethod
@@ -388,6 +445,26 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def content_label_path(
+        network_code: str,
+        content_label: str,
+    ) -> str:
+        """Returns a fully-qualified content_label string."""
+        return "networks/{network_code}/contentLabels/{content_label}".format(
+            network_code=network_code,
+            content_label=content_label,
+        )
+
+    @staticmethod
+    def parse_content_label_path(path: str) -> Dict[str, str]:
+        """Parses a content_label path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/contentLabels/(?P<content_label>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def custom_field_path(
         network_code: str,
         custom_field: str,
@@ -526,6 +603,26 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
         """Parses a geo_target path into its component segments."""
         m = re.match(
             r"^networks/(?P<network_code>.+?)/geoTargets/(?P<geo_target>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def inventory_url_path(
+        network_code: str,
+        inventory_url: str,
+    ) -> str:
+        """Returns a fully-qualified inventory_url string."""
+        return "networks/{network_code}/inventoryUrls/{inventory_url}".format(
+            network_code=network_code,
+            inventory_url=inventory_url,
+        )
+
+    @staticmethod
+    def parse_inventory_url_path(path: str) -> Dict[str, str]:
+        """Parses a inventory_url path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/inventoryUrls/(?P<inventory_url>.+?)$",
+            path,
         )
         return m.groupdict() if m else {}
 
@@ -713,6 +810,26 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
         """Parses a placement path into its component segments."""
         m = re.match(
             r"^networks/(?P<network_code>.+?)/placements/(?P<placement>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def taxonomy_category_path(
+        network_code: str,
+        taxonomy_category: str,
+    ) -> str:
+        """Returns a fully-qualified taxonomy_category string."""
+        return "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
+            network_code=network_code,
+            taxonomy_category=taxonomy_category,
+        )
+
+    @staticmethod
+    def parse_taxonomy_category_path(path: str) -> Dict[str, str]:
+        """Parses a taxonomy_category path into its component segments."""
+        m = re.match(
+            r"^networks/(?P<network_code>.+?)/taxonomyCategories/(?P<taxonomy_category>.+?)$",
+            path,
         )
         return m.groupdict() if m else {}
 
@@ -1081,18 +1198,36 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., LineItemServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2213,132 +2348,6 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
         # Done; return the response.
         return response
 
-    def batch_resume_and_overbook_line_items(
-        self,
-        request: Optional[
-            Union[line_item_service.BatchResumeAndOverbookLineItemsRequest, dict]
-        ] = None,
-        *,
-        parent: Optional[str] = None,
-        names: Optional[MutableSequence[str]] = None,
-        retry: OptionalRetry = gapic_v1.method.DEFAULT,
-        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-    ) -> line_item_service.BatchResumeAndOverbookLineItemsResponse:
-        r"""Batch resumes and overbooks ``LineItem`` objects.
-
-        .. code-block:: python
-
-            # This snippet has been automatically generated and should be regarded as a
-            # code template only.
-            # It will require modifications to work:
-            # - It may require correct/in-range values for request initialization.
-            # - It may require specifying regional endpoints when creating the service
-            #   client as shown in:
-            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
-            from google.ads import admanager_v1
-
-            def sample_batch_resume_and_overbook_line_items():
-                # Create a client
-                client = admanager_v1.LineItemServiceClient()
-
-                # Initialize request argument(s)
-                request = admanager_v1.BatchResumeAndOverbookLineItemsRequest(
-                    parent="parent_value",
-                    names=['names_value1', 'names_value2'],
-                )
-
-                # Make the request
-                response = client.batch_resume_and_overbook_line_items(request=request)
-
-                # Handle the response
-                print(response)
-
-        Args:
-            request (Union[google.ads.admanager_v1.types.BatchResumeAndOverbookLineItemsRequest, dict]):
-                The request object. Request object for ``BatchResumeAndOverbookLineItems``
-                method.
-            parent (str):
-                Required. The parent resource where ``LineItems`` will
-                be updated. Format: ``networks/{network_code}``
-
-                This corresponds to the ``parent`` field
-                on the ``request`` instance; if ``request`` is provided, this
-                should not be set.
-            names (MutableSequence[str]):
-                Required. The names of the ``LineItem`` objects to
-                resume and overbook. Format:
-                ``networks/{network_code}/lineItems/{line_item}``
-
-                This corresponds to the ``names`` field
-                on the ``request`` instance; if ``request`` is provided, this
-                should not be set.
-            retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                should be retried.
-            timeout (float): The timeout for this request.
-            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                sent along with the request as metadata. Normally, each value must be of type `str`,
-                but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                be of type `bytes`.
-
-        Returns:
-            google.ads.admanager_v1.types.BatchResumeAndOverbookLineItemsResponse:
-                Response object for BatchResumeAndOverbookLineItems
-                method.
-
-        """
-        # Create or coerce a protobuf request object.
-        # - Quick check: If we got a request object, we should *not* have
-        #   gotten any keyword arguments that map to the request.
-        flattened_params = [parent, names]
-        has_flattened_params = (
-            len([param for param in flattened_params if param is not None]) > 0
-        )
-        if request is not None and has_flattened_params:
-            raise ValueError(
-                "If the `request` argument is set, then none of "
-                "the individual field arguments should be set."
-            )
-
-        # - Use the request object if provided (there's no risk of modifying the input as
-        #   there are no flattened fields), or create one.
-        if not isinstance(
-            request, line_item_service.BatchResumeAndOverbookLineItemsRequest
-        ):
-            request = line_item_service.BatchResumeAndOverbookLineItemsRequest(request)
-            # If we have keyword arguments corresponding to fields on the
-            # request, apply these.
-            if parent is not None:
-                request.parent = parent
-            if names is not None:
-                request.names = names
-
-        # Wrap the RPC method; this adds retry and timeout information,
-        # and friendly error handling.
-        rpc = self._transport._wrapped_methods[
-            self._transport.batch_resume_and_overbook_line_items
-        ]
-
-        # Certain fields should be provided within the metadata header;
-        # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
-        )
-
-        # Validate the universe domain.
-        self._validate_universe_domain()
-
-        # Send the request.
-        response = rpc(
-            request,
-            retry=retry,
-            timeout=timeout,
-            metadata=metadata,
-        )
-
-        # Done; return the response.
-        return response
-
     def batch_delete_line_items(
         self,
         request: Optional[
@@ -2546,132 +2555,6 @@ class LineItemServiceClient(metaclass=LineItemServiceClientMeta):
         # Wrap the RPC method; this adds retry and timeout information,
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.batch_reserve_line_items]
-
-        # Certain fields should be provided within the metadata header;
-        # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
-        )
-
-        # Validate the universe domain.
-        self._validate_universe_domain()
-
-        # Send the request.
-        response = rpc(
-            request,
-            retry=retry,
-            timeout=timeout,
-            metadata=metadata,
-        )
-
-        # Done; return the response.
-        return response
-
-    def batch_reserve_and_overbook_line_items(
-        self,
-        request: Optional[
-            Union[line_item_service.BatchReserveAndOverbookLineItemsRequest, dict]
-        ] = None,
-        *,
-        parent: Optional[str] = None,
-        names: Optional[MutableSequence[str]] = None,
-        retry: OptionalRetry = gapic_v1.method.DEFAULT,
-        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-    ) -> line_item_service.BatchReserveAndOverbookLineItemsResponse:
-        r"""Batch reserves and overbooks ``LineItem`` objects.
-
-        .. code-block:: python
-
-            # This snippet has been automatically generated and should be regarded as a
-            # code template only.
-            # It will require modifications to work:
-            # - It may require correct/in-range values for request initialization.
-            # - It may require specifying regional endpoints when creating the service
-            #   client as shown in:
-            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
-            from google.ads import admanager_v1
-
-            def sample_batch_reserve_and_overbook_line_items():
-                # Create a client
-                client = admanager_v1.LineItemServiceClient()
-
-                # Initialize request argument(s)
-                request = admanager_v1.BatchReserveAndOverbookLineItemsRequest(
-                    parent="parent_value",
-                    names=['names_value1', 'names_value2'],
-                )
-
-                # Make the request
-                response = client.batch_reserve_and_overbook_line_items(request=request)
-
-                # Handle the response
-                print(response)
-
-        Args:
-            request (Union[google.ads.admanager_v1.types.BatchReserveAndOverbookLineItemsRequest, dict]):
-                The request object. Request object for ``BatchReserveAndOverbookLineItems``
-                method.
-            parent (str):
-                Required. The parent resource where ``LineItems`` will
-                be updated. Format: ``networks/{network_code}``
-
-                This corresponds to the ``parent`` field
-                on the ``request`` instance; if ``request`` is provided, this
-                should not be set.
-            names (MutableSequence[str]):
-                Required. The names of the ``LineItem`` objects to
-                reserve and overbook. Format:
-                ``networks/{network_code}/lineItems/{line_item}``
-
-                This corresponds to the ``names`` field
-                on the ``request`` instance; if ``request`` is provided, this
-                should not be set.
-            retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                should be retried.
-            timeout (float): The timeout for this request.
-            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                sent along with the request as metadata. Normally, each value must be of type `str`,
-                but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                be of type `bytes`.
-
-        Returns:
-            google.ads.admanager_v1.types.BatchReserveAndOverbookLineItemsResponse:
-                Response object for BatchReserveAndOverbookLineItems
-                method.
-
-        """
-        # Create or coerce a protobuf request object.
-        # - Quick check: If we got a request object, we should *not* have
-        #   gotten any keyword arguments that map to the request.
-        flattened_params = [parent, names]
-        has_flattened_params = (
-            len([param for param in flattened_params if param is not None]) > 0
-        )
-        if request is not None and has_flattened_params:
-            raise ValueError(
-                "If the `request` argument is set, then none of "
-                "the individual field arguments should be set."
-            )
-
-        # - Use the request object if provided (there's no risk of modifying the input as
-        #   there are no flattened fields), or create one.
-        if not isinstance(
-            request, line_item_service.BatchReserveAndOverbookLineItemsRequest
-        ):
-            request = line_item_service.BatchReserveAndOverbookLineItemsRequest(request)
-            # If we have keyword arguments corresponding to fields on the
-            # request, apply these.
-            if parent is not None:
-                request.parent = parent
-            if names is not None:
-                request.names = names
-
-        # Wrap the RPC method; this adds retry and timeout information,
-        # and friendly error handling.
-        rpc = self._transport._wrapped_methods[
-            self._transport.batch_reserve_and_overbook_line_items
-        ]
 
         # Certain fields should be provided within the metadata header;
         # add these here.

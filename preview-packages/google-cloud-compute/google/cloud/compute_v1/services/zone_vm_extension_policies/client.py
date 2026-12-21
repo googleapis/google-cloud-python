@@ -48,6 +48,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.compute_v1 import gapic_version as package_version
 from google.cloud.compute_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -81,7 +82,11 @@ import google.api_core.extended_operation as extended_operation  # type: ignore
 from google.cloud.compute_v1.services.zone_vm_extension_policies import pagers
 from google.cloud.compute_v1.types import compute
 
-from .transports.base import DEFAULT_CLIENT_INFO, ZoneVmExtensionPoliciesTransport
+from .transports.base import (
+    DEFAULT_CLIENT_INFO,
+    ZoneVmExtensionPoliciesTransport,
+    _inherit_universe_in_client_options,
+)
 from .transports.rest import ZoneVmExtensionPoliciesRestTransport
 
 
@@ -519,6 +524,41 @@ class ZoneVmExtensionPoliciesClient(metaclass=ZoneVmExtensionPoliciesClientMeta)
                 )
             self._transport = cast(ZoneVmExtensionPoliciesTransport, transport)
             self._api_endpoint = self._transport.host
+            if (
+                client_options is not None
+                or self._universe_domain
+                != ZoneVmExtensionPoliciesClient._DEFAULT_UNIVERSE
+            ):
+                configure_ext_ops = getattr(
+                    self._transport,
+                    "_configure_extended_operations_client_options",
+                    None,
+                )
+                if callable(configure_ext_ops):
+                    existing_ext_ops_options = getattr(
+                        self._transport,
+                        "_extended_operations_client_options",
+                        None,
+                    )
+                    if not isinstance(
+                        existing_ext_ops_options, client_options_lib.ClientOptions
+                    ):
+                        existing_ext_ops_options = None
+                    effective_options = (
+                        existing_ext_ops_options
+                        if client_options is None
+                        else client_options
+                    )
+                    fallback_endpoint = (
+                        existing_ext_ops_options.api_endpoint
+                        if existing_ext_ops_options is not None
+                        else None
+                    )
+                    configure_ext_ops(
+                        self._universe_domain,
+                        effective_options,
+                        fallback_endpoint=fallback_endpoint,
+                    )
 
         self._api_endpoint = self._api_endpoint or get_api_endpoint(
             api_override=self._client_options.api_endpoint,
@@ -548,17 +588,42 @@ class ZoneVmExtensionPoliciesClient(metaclass=ZoneVmExtensionPoliciesClientMeta)
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., ZoneVmExtensionPoliciesTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
+            self._transport._extended_operations_client_options = (
+                _inherit_universe_in_client_options(
+                    self._universe_domain,
+                    self._client_options,
+                    clear_credentials=True,
+                )
             )
 
         if "async" not in str(self._transport):
@@ -1028,6 +1093,147 @@ class ZoneVmExtensionPoliciesClient(metaclass=ZoneVmExtensionPoliciesClientMeta)
         # Done; return the response.
         return response
 
+    def get_vm_extension(
+        self,
+        request: Optional[
+            Union[compute.GetVmExtensionZoneVmExtensionPolicyRequest, dict]
+        ] = None,
+        *,
+        project: Optional[str] = None,
+        zone: Optional[str] = None,
+        extension_name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> compute.VmExtension:
+        r"""Retrieves details of a specific VM extension within a
+        project.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import compute_v1
+
+            def sample_get_vm_extension():
+                # Create a client
+                client = compute_v1.ZoneVmExtensionPoliciesClient()
+
+                # Initialize request argument(s)
+                request = compute_v1.GetVmExtensionZoneVmExtensionPolicyRequest(
+                    extension_name="extension_name_value",
+                    project="project_value",
+                    zone="zone_value",
+                )
+
+                # Make the request
+                response = client.get_vm_extension(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.compute_v1.types.GetVmExtensionZoneVmExtensionPolicyRequest, dict]):
+                The request object. A request message for
+                ZoneVmExtensionPolicies.GetVmExtension.
+                See the method description for details.
+            project (str):
+                Project ID for this request.
+                This corresponds to the ``project`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            zone (str):
+                Name of the zone for this request.
+                This corresponds to the ``zone`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            extension_name (str):
+                Required. Name of the VM extension
+                for this request.
+
+                This corresponds to the ``extension_name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.compute_v1.types.VmExtension:
+                A VM extension that can be installed
+                on a VM.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [project, zone, extension_name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, compute.GetVmExtensionZoneVmExtensionPolicyRequest):
+            request = compute.GetVmExtensionZoneVmExtensionPolicyRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if project is not None:
+                request.project = project
+            if zone is not None:
+                request.zone = zone
+            if extension_name is not None:
+                request.extension_name = extension_name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_vm_extension]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("project", request.project),
+                    ("zone", request.zone),
+                    ("extension_name", request.extension_name),
+                )
+            ),
+        )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def insert_unary(
         self,
         request: Optional[
@@ -1458,6 +1664,152 @@ class ZoneVmExtensionPoliciesClient(metaclass=ZoneVmExtensionPoliciesClientMeta)
         # This method is paged; wrap the response in a pager, which provides
         # an `__iter__` convenience method.
         response = pagers.ListPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_vm_extensions(
+        self,
+        request: Optional[
+            Union[compute.ListVmExtensionsZoneVmExtensionPoliciesRequest, dict]
+        ] = None,
+        *,
+        project: Optional[str] = None,
+        zone: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListVmExtensionsPager:
+        r"""Lists all VM extensions within a specific zone for a
+        project. This is a read-only API.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import compute_v1
+
+            def sample_list_vm_extensions():
+                # Create a client
+                client = compute_v1.ZoneVmExtensionPoliciesClient()
+
+                # Initialize request argument(s)
+                request = compute_v1.ListVmExtensionsZoneVmExtensionPoliciesRequest(
+                    project="project_value",
+                    zone="zone_value",
+                )
+
+                # Make the request
+                page_result = client.list_vm_extensions(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.compute_v1.types.ListVmExtensionsZoneVmExtensionPoliciesRequest, dict]):
+                The request object. A request message for
+                ZoneVmExtensionPolicies.ListVmExtensions.
+                See the method description for details.
+            project (str):
+                Required. Project ID for this
+                request.
+
+                This corresponds to the ``project`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            zone (str):
+                Name of the zone for this request.
+                This corresponds to the ``zone`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.compute_v1.services.zone_vm_extension_policies.pagers.ListVmExtensionsPager:
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [project, zone]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, compute.ListVmExtensionsZoneVmExtensionPoliciesRequest
+        ):
+            request = compute.ListVmExtensionsZoneVmExtensionPoliciesRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if project is not None:
+                request.project = project
+            if zone is not None:
+                request.zone = zone
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_vm_extensions]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("project", request.project),
+                    ("zone", request.zone),
+                )
+            ),
+        )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListVmExtensionsPager(
             method=rpc,
             request=request,
             response=response,

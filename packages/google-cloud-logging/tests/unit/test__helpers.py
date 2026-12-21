@@ -215,6 +215,52 @@ class Test__add_defaults_to_filter(unittest.TestCase):
         out_filter = self._add_defaults_to_filter(in_filter)
         self.assertEqual(in_filter, out_filter)
 
+    def test_filter_defaults_user_time_restriction(self):
+        """Any comparison on timestamp or receiveTimestamp skips the default"""
+        test_inputs = [
+            'timestamp >= "2020-10-13T21:00:00Z"',
+            'severity>=ERROR AND timestamp<"2020-10-13"',
+            'NOT timestamp:"2020-10-13"',
+            'receiveTimestamp>"2020-10-13"',
+            'timestamp \t<= \n"2020-10-13T21:00:00Z"',
+            '(timestamp>="2020-10-13" AND timestamp<"2020-10-14")',
+            '-timestamp<"2020-10-13"',
+            'timestamp!="2020-10-13T21:00:00Z"',
+            'timestamp=~"^2020"',
+            'RECEIVETIMESTAMP>"2020-10-13"',
+            'cast(timestamp, STRING, TIME_ZONE("America/New_York")) =~ "^2020"',
+            'textPayload:"timestamp" AND timestamp>="2020-10-13"',
+            r'textPayload="say \"hi\"" AND timestamp>="2020-10-13"',
+            '-- last week\ntimestamp>="2020-10-13"',
+            "logName=projects/p/logs/a--b AND timestamp>=2020",
+        ]
+        for in_filter in test_inputs:
+            out_filter = self._add_defaults_to_filter(in_filter)
+            self.assertEqual(in_filter, out_filter)
+
+    def test_filter_defaults_timestamp_substring(self):
+        """Mentioning timestamp elsewhere should still add the default"""
+        test_inputs = [
+            "jsonPayload.timestamp_ms>0",
+            'jsonPayload.timestamp>="2020-10-13"',
+            'textPayload:"timestamp"',
+            'labels.event_timestamp="x"',
+            'jsonPayload."timestamp">="2020-10-13"',
+            "jsonPayload.receiveTimestamp>0",
+            '(severity>=ERROR OR textPayload:"timestamp")',
+            'labels."event.timestamp"="x"',
+            "timestamps>0",
+            "logName=projects/p/logs/timestamp",
+            "logName=projects/p/logs/request-timestamp AND severity>=ERROR",
+        ]
+        for in_filter in test_inputs:
+            out_filter = self._add_defaults_to_filter(in_filter)
+            timestamp = datetime.strptime(
+                out_filter, in_filter + ' AND timestamp>="' + self._time_format() + '"'
+            )
+            yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+            self.assertLess(yesterday - timestamp, timedelta(minutes=1))
+
 
 class EntryMock(object):
     def __init__(self):

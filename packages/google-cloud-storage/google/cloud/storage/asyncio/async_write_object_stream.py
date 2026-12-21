@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import asyncio
+import logging
 from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 import grpc
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
     from google.cloud.storage.asyncio.async_appendable_object_writer import (
         Preconditions,
     )
+
+logger = logging.getLogger(__name__)
 
 
 class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
@@ -230,6 +233,8 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
             await self.socket_like_rpc.open()  # this is actually 1 send
             response = await self.socket_like_rpc.recv()
         except (asyncio.CancelledError, Exception):
+            # The open failed, for example on a redirect or a failed
+            # precondition. Close the RPC so its request task doesn't leak.
             await self._close_socket_like_rpc()
             raise
         if self._metrics_recorder is not None:
@@ -259,8 +264,8 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
     async def _close_socket_like_rpc(self) -> None:
         try:
             await self.socket_like_rpc.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Error while closing the write bidi-gRPC stream: %s", exc)
 
     def _get_network_path(self, received_server_response: bool = True) -> str:
         """Resolves ``network.path`` for the active gRPC stream call."""
@@ -282,7 +287,7 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
             self._mark_closing_cleanly()
         finally:
             self._is_stream_open = False
-            await self.socket_like_rpc.close()
+            await self._close_socket_like_rpc()
 
     async def requests_done(self):
         """Signals that all requests have been sent."""

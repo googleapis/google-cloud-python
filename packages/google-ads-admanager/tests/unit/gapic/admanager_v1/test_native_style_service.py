@@ -40,6 +40,10 @@ except ImportError:  # pragma: NO COVER
 
 import google.auth
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
+import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+import google.type.dayofweek_pb2 as dayofweek_pb2  # type: ignore
+import google.type.interval_pb2 as interval_pb2  # type: ignore
+import google.type.timeofday_pb2 as timeofday_pb2  # type: ignore
 from google.api_core import (
     client_options,
     gapic_v1,
@@ -59,7 +63,9 @@ from google.ads.admanager_v1.services.native_style_service import (
     pagers,
     transports,
 )
+from google.ads.admanager_v1.services.native_style_service.client import _observability
 from google.ads.admanager_v1.types import (
+    dayparting_time_zone_enum,
     native_style_enums,
     native_style_messages,
     native_style_service,
@@ -3042,6 +3048,16 @@ def test_create_native_style_rest_call_success(request_type):
         "html_snippet": "html_snippet_value",
         "css_snippet": "css_snippet_value",
         "targeting": {
+            "inventory_url_targeting": {
+                "targeted_inventory_urls": [
+                    "targeted_inventory_urls_value1",
+                    "targeted_inventory_urls_value2",
+                ],
+                "excluded_inventory_urls": [
+                    "excluded_inventory_urls_value1",
+                    "excluded_inventory_urls_value2",
+                ],
+            },
             "geo_targeting": {
                 "targeted_geos": ["targeted_geos_value1", "targeted_geos_value2"],
                 "excluded_geos": ["excluded_geos_value1", "excluded_geos_value2"],
@@ -3152,6 +3168,12 @@ def test_create_native_style_rest_call_success(request_type):
                     ],
                 },
             },
+            "inventory_size_targeting": {
+                "targeted_inventory_sizes": [
+                    {"width": 544, "height": 633, "size_type": 1}
+                ],
+                "excluded_inventory_sizes": {},
+            },
             "inventory_targeting": {
                 "targeted_ad_units": [
                     {"include_descendants": True, "ad_unit": "ad_unit_value"}
@@ -3197,6 +3219,21 @@ def test_create_native_style_rest_call_success(request_type):
                     }
                 ]
             },
+            "date_time_range_targeting": {
+                "targeted_range": [
+                    {"start_time": {"seconds": 751, "nanos": 543}, "end_time": {}}
+                ]
+            },
+            "publisher_provided_signals_targeting": {
+                "targeted_taxonomy_categories": [
+                    "targeted_taxonomy_categories_value1",
+                    "targeted_taxonomy_categories_value2",
+                ],
+                "excluded_taxonomy_categories": [
+                    "excluded_taxonomy_categories_value1",
+                    "excluded_taxonomy_categories_value2",
+                ],
+            },
             "user_domain_targeting": {
                 "targeted_user_domains": [
                     "targeted_user_domains_value1",
@@ -3207,12 +3244,27 @@ def test_create_native_style_rest_call_success(request_type):
                     "excluded_user_domains_value2",
                 ],
             },
+            "contextual_targeting": {
+                "targeted_verticals": [
+                    "targeted_verticals_value1",
+                    "targeted_verticals_value2",
+                ],
+                "excluded_verticals": [
+                    "excluded_verticals_value1",
+                    "excluded_verticals_value2",
+                ],
+                "excluded_content_labels": [
+                    "excluded_content_labels_value1",
+                    "excluded_content_labels_value2",
+                ],
+            },
             "video_position_targeting": {
                 "video_positions": [
                     {
                         "midroll_index": 1386,
                         "reverse_midroll_index": 2245,
                         "pod_position": 1303,
+                        "ad_spot": "ad_spot_value",
                         "position_type": 1,
                         "bumper_type": 1,
                     }
@@ -3260,9 +3312,25 @@ def test_create_native_style_rest_call_success(request_type):
                     ],
                 }
             },
+            "day_part_targeting": {
+                "targeted_day_parts": [
+                    {
+                        "day_of_week": 1,
+                        "start_time": {
+                            "hours": 561,
+                            "minutes": 773,
+                            "seconds": 751,
+                            "nanos": 543,
+                        },
+                        "end_time": {},
+                    }
+                ],
+                "dayparting_time_zone": 1,
+            },
+            "buyer_user_list_targeting": {"has_buyer_user_list_targeting": True},
         },
         "status": 1,
-        "size": {"width": 544, "height": 633, "size_type": 1},
+        "size": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -3623,6 +3691,16 @@ def test_update_native_style_rest_call_success(request_type):
         "html_snippet": "html_snippet_value",
         "css_snippet": "css_snippet_value",
         "targeting": {
+            "inventory_url_targeting": {
+                "targeted_inventory_urls": [
+                    "targeted_inventory_urls_value1",
+                    "targeted_inventory_urls_value2",
+                ],
+                "excluded_inventory_urls": [
+                    "excluded_inventory_urls_value1",
+                    "excluded_inventory_urls_value2",
+                ],
+            },
             "geo_targeting": {
                 "targeted_geos": ["targeted_geos_value1", "targeted_geos_value2"],
                 "excluded_geos": ["excluded_geos_value1", "excluded_geos_value2"],
@@ -3733,6 +3811,12 @@ def test_update_native_style_rest_call_success(request_type):
                     ],
                 },
             },
+            "inventory_size_targeting": {
+                "targeted_inventory_sizes": [
+                    {"width": 544, "height": 633, "size_type": 1}
+                ],
+                "excluded_inventory_sizes": {},
+            },
             "inventory_targeting": {
                 "targeted_ad_units": [
                     {"include_descendants": True, "ad_unit": "ad_unit_value"}
@@ -3778,6 +3862,21 @@ def test_update_native_style_rest_call_success(request_type):
                     }
                 ]
             },
+            "date_time_range_targeting": {
+                "targeted_range": [
+                    {"start_time": {"seconds": 751, "nanos": 543}, "end_time": {}}
+                ]
+            },
+            "publisher_provided_signals_targeting": {
+                "targeted_taxonomy_categories": [
+                    "targeted_taxonomy_categories_value1",
+                    "targeted_taxonomy_categories_value2",
+                ],
+                "excluded_taxonomy_categories": [
+                    "excluded_taxonomy_categories_value1",
+                    "excluded_taxonomy_categories_value2",
+                ],
+            },
             "user_domain_targeting": {
                 "targeted_user_domains": [
                     "targeted_user_domains_value1",
@@ -3788,12 +3887,27 @@ def test_update_native_style_rest_call_success(request_type):
                     "excluded_user_domains_value2",
                 ],
             },
+            "contextual_targeting": {
+                "targeted_verticals": [
+                    "targeted_verticals_value1",
+                    "targeted_verticals_value2",
+                ],
+                "excluded_verticals": [
+                    "excluded_verticals_value1",
+                    "excluded_verticals_value2",
+                ],
+                "excluded_content_labels": [
+                    "excluded_content_labels_value1",
+                    "excluded_content_labels_value2",
+                ],
+            },
             "video_position_targeting": {
                 "video_positions": [
                     {
                         "midroll_index": 1386,
                         "reverse_midroll_index": 2245,
                         "pod_position": 1303,
+                        "ad_spot": "ad_spot_value",
                         "position_type": 1,
                         "bumper_type": 1,
                     }
@@ -3841,9 +3955,25 @@ def test_update_native_style_rest_call_success(request_type):
                     ],
                 }
             },
+            "day_part_targeting": {
+                "targeted_day_parts": [
+                    {
+                        "day_of_week": 1,
+                        "start_time": {
+                            "hours": 561,
+                            "minutes": 773,
+                            "seconds": 751,
+                            "nanos": 543,
+                        },
+                        "end_time": {},
+                    }
+                ],
+                "dayparting_time_zone": 1,
+            },
+            "buyer_user_list_targeting": {"has_buyer_user_list_targeting": True},
         },
         "status": 1,
-        "size": {"width": 544, "height": 633, "size_type": 1},
+        "size": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -4633,6 +4763,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = NativeStyleServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_get_operation_rest_bad_request(
     request_type=operations_pb2.GetOperationRequest,
 ):
@@ -4694,6 +4852,34 @@ def test_get_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = NativeStyleServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
 
 
 def test_initialize_client_w_rest():
@@ -4981,6 +5167,36 @@ def test_native_style_service_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_native_style_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.NativeStyleServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_native_style_service_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -4994,6 +5210,27 @@ def test_native_style_service_auth_adc():
             ),
             quota_project_id=None,
         )
+
+
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        transports.NativeStyleServiceRestTransport,
+    ],
+)
+def test_native_style_service_transport_auth_gdch_credentials(transport_class):
+    host = "https://language.com"
+    api_audience_tests = [None, "https://language2.com"]
+    api_audience_expect = [host, "https://language2.com"]
+    for t, e in zip(api_audience_tests, api_audience_expect):
+        with mock.patch.object(google.auth, "default", autospec=True) as adc:
+            gdch_mock = mock.MagicMock()
+            type(gdch_mock).with_gdch_audience = mock.PropertyMock(
+                return_value=gdch_mock
+            )
+            adc.return_value = (gdch_mock, None)
+            transport_class(host=host, api_audience=t)
+            gdch_mock.with_gdch_audience.assert_called_once_with(e)
 
 
 def test_native_style_service_http_transport_client_cert_source_for_mtls():
@@ -5095,9 +5332,55 @@ def test_native_style_service_client_transport_session_collision(transport_name)
     assert session1 != session2
 
 
-def test_ad_unit_path():
+def test_ad_category_path():
     network_code = "squid"
-    ad_unit = "clam"
+    ad_category = "clam"
+    expected = "networks/{network_code}/adCategories/{ad_category}".format(
+        network_code=network_code,
+        ad_category=ad_category,
+    )
+    actual = NativeStyleServiceClient.ad_category_path(network_code, ad_category)
+    assert expected == actual
+
+
+def test_parse_ad_category_path():
+    expected = {
+        "network_code": "whelk",
+        "ad_category": "octopus",
+    }
+    path = NativeStyleServiceClient.ad_category_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NativeStyleServiceClient.parse_ad_category_path(path)
+    assert expected == actual
+
+
+def test_ad_spot_path():
+    network_code = "oyster"
+    ad_spot = "nudibranch"
+    expected = "networks/{network_code}/adSpots/{ad_spot}".format(
+        network_code=network_code,
+        ad_spot=ad_spot,
+    )
+    actual = NativeStyleServiceClient.ad_spot_path(network_code, ad_spot)
+    assert expected == actual
+
+
+def test_parse_ad_spot_path():
+    expected = {
+        "network_code": "cuttlefish",
+        "ad_spot": "mussel",
+    }
+    path = NativeStyleServiceClient.ad_spot_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NativeStyleServiceClient.parse_ad_spot_path(path)
+    assert expected == actual
+
+
+def test_ad_unit_path():
+    network_code = "winkle"
+    ad_unit = "nautilus"
     expected = "networks/{network_code}/adUnits/{ad_unit}".format(
         network_code=network_code,
         ad_unit=ad_unit,
@@ -5108,8 +5391,8 @@ def test_ad_unit_path():
 
 def test_parse_ad_unit_path():
     expected = {
-        "network_code": "whelk",
-        "ad_unit": "octopus",
+        "network_code": "scallop",
+        "ad_unit": "abalone",
     }
     path = NativeStyleServiceClient.ad_unit_path(**expected)
 
@@ -5119,8 +5402,8 @@ def test_parse_ad_unit_path():
 
 
 def test_application_path():
-    network_code = "oyster"
-    application = "nudibranch"
+    network_code = "squid"
+    application = "clam"
     expected = "networks/{network_code}/applications/{application}".format(
         network_code=network_code,
         application=application,
@@ -5131,8 +5414,8 @@ def test_application_path():
 
 def test_parse_application_path():
     expected = {
-        "network_code": "cuttlefish",
-        "application": "mussel",
+        "network_code": "whelk",
+        "application": "octopus",
     }
     path = NativeStyleServiceClient.application_path(**expected)
 
@@ -5142,8 +5425,8 @@ def test_parse_application_path():
 
 
 def test_audience_segment_path():
-    network_code = "winkle"
-    audience_segment = "nautilus"
+    network_code = "oyster"
+    audience_segment = "nudibranch"
     expected = "networks/{network_code}/audienceSegments/{audience_segment}".format(
         network_code=network_code,
         audience_segment=audience_segment,
@@ -5156,8 +5439,8 @@ def test_audience_segment_path():
 
 def test_parse_audience_segment_path():
     expected = {
-        "network_code": "scallop",
-        "audience_segment": "abalone",
+        "network_code": "cuttlefish",
+        "audience_segment": "mussel",
     }
     path = NativeStyleServiceClient.audience_segment_path(**expected)
 
@@ -5167,8 +5450,8 @@ def test_parse_audience_segment_path():
 
 
 def test_bandwidth_group_path():
-    network_code = "squid"
-    bandwidth_group = "clam"
+    network_code = "winkle"
+    bandwidth_group = "nautilus"
     expected = "networks/{network_code}/bandwidthGroups/{bandwidth_group}".format(
         network_code=network_code,
         bandwidth_group=bandwidth_group,
@@ -5181,8 +5464,8 @@ def test_bandwidth_group_path():
 
 def test_parse_bandwidth_group_path():
     expected = {
-        "network_code": "whelk",
-        "bandwidth_group": "octopus",
+        "network_code": "scallop",
+        "bandwidth_group": "abalone",
     }
     path = NativeStyleServiceClient.bandwidth_group_path(**expected)
 
@@ -5192,8 +5475,8 @@ def test_parse_bandwidth_group_path():
 
 
 def test_browser_path():
-    network_code = "oyster"
-    browser = "nudibranch"
+    network_code = "squid"
+    browser = "clam"
     expected = "networks/{network_code}/browsers/{browser}".format(
         network_code=network_code,
         browser=browser,
@@ -5204,8 +5487,8 @@ def test_browser_path():
 
 def test_parse_browser_path():
     expected = {
-        "network_code": "cuttlefish",
-        "browser": "mussel",
+        "network_code": "whelk",
+        "browser": "octopus",
     }
     path = NativeStyleServiceClient.browser_path(**expected)
 
@@ -5215,8 +5498,8 @@ def test_parse_browser_path():
 
 
 def test_browser_language_path():
-    network_code = "winkle"
-    browser_language = "nautilus"
+    network_code = "oyster"
+    browser_language = "nudibranch"
     expected = "networks/{network_code}/browserLanguages/{browser_language}".format(
         network_code=network_code,
         browser_language=browser_language,
@@ -5229,8 +5512,8 @@ def test_browser_language_path():
 
 def test_parse_browser_language_path():
     expected = {
-        "network_code": "scallop",
-        "browser_language": "abalone",
+        "network_code": "cuttlefish",
+        "browser_language": "mussel",
     }
     path = NativeStyleServiceClient.browser_language_path(**expected)
 
@@ -5240,8 +5523,8 @@ def test_parse_browser_language_path():
 
 
 def test_cms_metadata_value_path():
-    network_code = "squid"
-    cms_metadata_value = "clam"
+    network_code = "winkle"
+    cms_metadata_value = "nautilus"
     expected = "networks/{network_code}/cmsMetadataValues/{cms_metadata_value}".format(
         network_code=network_code,
         cms_metadata_value=cms_metadata_value,
@@ -5254,8 +5537,8 @@ def test_cms_metadata_value_path():
 
 def test_parse_cms_metadata_value_path():
     expected = {
-        "network_code": "whelk",
-        "cms_metadata_value": "octopus",
+        "network_code": "scallop",
+        "cms_metadata_value": "abalone",
     }
     path = NativeStyleServiceClient.cms_metadata_value_path(**expected)
 
@@ -5265,8 +5548,8 @@ def test_parse_cms_metadata_value_path():
 
 
 def test_content_path():
-    network_code = "oyster"
-    content = "nudibranch"
+    network_code = "squid"
+    content = "clam"
     expected = "networks/{network_code}/content/{content}".format(
         network_code=network_code,
         content=content,
@@ -5277,8 +5560,8 @@ def test_content_path():
 
 def test_parse_content_path():
     expected = {
-        "network_code": "cuttlefish",
-        "content": "mussel",
+        "network_code": "whelk",
+        "content": "octopus",
     }
     path = NativeStyleServiceClient.content_path(**expected)
 
@@ -5288,8 +5571,8 @@ def test_parse_content_path():
 
 
 def test_content_bundle_path():
-    network_code = "winkle"
-    content_bundle = "nautilus"
+    network_code = "oyster"
+    content_bundle = "nudibranch"
     expected = "networks/{network_code}/contentBundles/{content_bundle}".format(
         network_code=network_code,
         content_bundle=content_bundle,
@@ -5300,13 +5583,36 @@ def test_content_bundle_path():
 
 def test_parse_content_bundle_path():
     expected = {
-        "network_code": "scallop",
-        "content_bundle": "abalone",
+        "network_code": "cuttlefish",
+        "content_bundle": "mussel",
     }
     path = NativeStyleServiceClient.content_bundle_path(**expected)
 
     # Check that the path construction is reversible.
     actual = NativeStyleServiceClient.parse_content_bundle_path(path)
+    assert expected == actual
+
+
+def test_content_label_path():
+    network_code = "winkle"
+    content_label = "nautilus"
+    expected = "networks/{network_code}/contentLabels/{content_label}".format(
+        network_code=network_code,
+        content_label=content_label,
+    )
+    actual = NativeStyleServiceClient.content_label_path(network_code, content_label)
+    assert expected == actual
+
+
+def test_parse_content_label_path():
+    expected = {
+        "network_code": "scallop",
+        "content_label": "abalone",
+    }
+    path = NativeStyleServiceClient.content_label_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NativeStyleServiceClient.parse_content_label_path(path)
     assert expected == actual
 
 
@@ -5489,9 +5795,32 @@ def test_parse_geo_target_path():
     assert expected == actual
 
 
-def test_mobile_carrier_path():
+def test_inventory_url_path():
     network_code = "oyster"
-    mobile_carrier = "nudibranch"
+    inventory_url = "nudibranch"
+    expected = "networks/{network_code}/inventoryUrls/{inventory_url}".format(
+        network_code=network_code,
+        inventory_url=inventory_url,
+    )
+    actual = NativeStyleServiceClient.inventory_url_path(network_code, inventory_url)
+    assert expected == actual
+
+
+def test_parse_inventory_url_path():
+    expected = {
+        "network_code": "cuttlefish",
+        "inventory_url": "mussel",
+    }
+    path = NativeStyleServiceClient.inventory_url_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NativeStyleServiceClient.parse_inventory_url_path(path)
+    assert expected == actual
+
+
+def test_mobile_carrier_path():
+    network_code = "winkle"
+    mobile_carrier = "nautilus"
     expected = "networks/{network_code}/mobileCarriers/{mobile_carrier}".format(
         network_code=network_code,
         mobile_carrier=mobile_carrier,
@@ -5502,8 +5831,8 @@ def test_mobile_carrier_path():
 
 def test_parse_mobile_carrier_path():
     expected = {
-        "network_code": "cuttlefish",
-        "mobile_carrier": "mussel",
+        "network_code": "scallop",
+        "mobile_carrier": "abalone",
     }
     path = NativeStyleServiceClient.mobile_carrier_path(**expected)
 
@@ -5513,8 +5842,8 @@ def test_parse_mobile_carrier_path():
 
 
 def test_mobile_device_path():
-    network_code = "winkle"
-    mobile_device = "nautilus"
+    network_code = "squid"
+    mobile_device = "clam"
     expected = "networks/{network_code}/mobileDevices/{mobile_device}".format(
         network_code=network_code,
         mobile_device=mobile_device,
@@ -5525,8 +5854,8 @@ def test_mobile_device_path():
 
 def test_parse_mobile_device_path():
     expected = {
-        "network_code": "scallop",
-        "mobile_device": "abalone",
+        "network_code": "whelk",
+        "mobile_device": "octopus",
     }
     path = NativeStyleServiceClient.mobile_device_path(**expected)
 
@@ -5536,8 +5865,8 @@ def test_parse_mobile_device_path():
 
 
 def test_mobile_device_submodel_path():
-    network_code = "squid"
-    mobile_device_submodel = "clam"
+    network_code = "oyster"
+    mobile_device_submodel = "nudibranch"
     expected = (
         "networks/{network_code}/mobileDeviceSubmodels/{mobile_device_submodel}".format(
             network_code=network_code,
@@ -5552,8 +5881,8 @@ def test_mobile_device_submodel_path():
 
 def test_parse_mobile_device_submodel_path():
     expected = {
-        "network_code": "whelk",
-        "mobile_device_submodel": "octopus",
+        "network_code": "cuttlefish",
+        "mobile_device_submodel": "mussel",
     }
     path = NativeStyleServiceClient.mobile_device_submodel_path(**expected)
 
@@ -5563,8 +5892,8 @@ def test_parse_mobile_device_submodel_path():
 
 
 def test_native_style_path():
-    network_code = "oyster"
-    native_style = "nudibranch"
+    network_code = "winkle"
+    native_style = "nautilus"
     expected = "networks/{network_code}/nativeStyles/{native_style}".format(
         network_code=network_code,
         native_style=native_style,
@@ -5575,8 +5904,8 @@ def test_native_style_path():
 
 def test_parse_native_style_path():
     expected = {
-        "network_code": "cuttlefish",
-        "native_style": "mussel",
+        "network_code": "scallop",
+        "native_style": "abalone",
     }
     path = NativeStyleServiceClient.native_style_path(**expected)
 
@@ -5586,7 +5915,7 @@ def test_parse_native_style_path():
 
 
 def test_network_path():
-    network_code = "winkle"
+    network_code = "squid"
     expected = "networks/{network_code}".format(
         network_code=network_code,
     )
@@ -5596,7 +5925,7 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "network_code": "nautilus",
+        "network_code": "clam",
     }
     path = NativeStyleServiceClient.network_path(**expected)
 
@@ -5606,8 +5935,8 @@ def test_parse_network_path():
 
 
 def test_operating_system_path():
-    network_code = "scallop"
-    operating_system = "abalone"
+    network_code = "whelk"
+    operating_system = "octopus"
     expected = "networks/{network_code}/operatingSystems/{operating_system}".format(
         network_code=network_code,
         operating_system=operating_system,
@@ -5620,8 +5949,8 @@ def test_operating_system_path():
 
 def test_parse_operating_system_path():
     expected = {
-        "network_code": "squid",
-        "operating_system": "clam",
+        "network_code": "oyster",
+        "operating_system": "nudibranch",
     }
     path = NativeStyleServiceClient.operating_system_path(**expected)
 
@@ -5631,8 +5960,8 @@ def test_parse_operating_system_path():
 
 
 def test_operating_system_version_path():
-    network_code = "whelk"
-    operating_system_version = "octopus"
+    network_code = "cuttlefish"
+    operating_system_version = "mussel"
     expected = "networks/{network_code}/operatingSystemVersions/{operating_system_version}".format(
         network_code=network_code,
         operating_system_version=operating_system_version,
@@ -5645,8 +5974,8 @@ def test_operating_system_version_path():
 
 def test_parse_operating_system_version_path():
     expected = {
-        "network_code": "oyster",
-        "operating_system_version": "nudibranch",
+        "network_code": "winkle",
+        "operating_system_version": "nautilus",
     }
     path = NativeStyleServiceClient.operating_system_version_path(**expected)
 
@@ -5656,8 +5985,8 @@ def test_parse_operating_system_version_path():
 
 
 def test_placement_path():
-    network_code = "cuttlefish"
-    placement = "mussel"
+    network_code = "scallop"
+    placement = "abalone"
     expected = "networks/{network_code}/placements/{placement}".format(
         network_code=network_code,
         placement=placement,
@@ -5668,8 +5997,8 @@ def test_placement_path():
 
 def test_parse_placement_path():
     expected = {
-        "network_code": "winkle",
-        "placement": "nautilus",
+        "network_code": "squid",
+        "placement": "clam",
     }
     path = NativeStyleServiceClient.placement_path(**expected)
 
@@ -5678,8 +6007,33 @@ def test_parse_placement_path():
     assert expected == actual
 
 
+def test_taxonomy_category_path():
+    network_code = "whelk"
+    taxonomy_category = "octopus"
+    expected = "networks/{network_code}/taxonomyCategories/{taxonomy_category}".format(
+        network_code=network_code,
+        taxonomy_category=taxonomy_category,
+    )
+    actual = NativeStyleServiceClient.taxonomy_category_path(
+        network_code, taxonomy_category
+    )
+    assert expected == actual
+
+
+def test_parse_taxonomy_category_path():
+    expected = {
+        "network_code": "oyster",
+        "taxonomy_category": "nudibranch",
+    }
+    path = NativeStyleServiceClient.taxonomy_category_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NativeStyleServiceClient.parse_taxonomy_category_path(path)
+    assert expected == actual
+
+
 def test_common_billing_account_path():
-    billing_account = "scallop"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -5689,7 +6043,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "abalone",
+        "billing_account": "mussel",
     }
     path = NativeStyleServiceClient.common_billing_account_path(**expected)
 
@@ -5699,7 +6053,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "squid"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -5709,7 +6063,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "clam",
+        "folder": "nautilus",
     }
     path = NativeStyleServiceClient.common_folder_path(**expected)
 
@@ -5719,7 +6073,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "whelk"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -5729,7 +6083,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "octopus",
+        "organization": "abalone",
     }
     path = NativeStyleServiceClient.common_organization_path(**expected)
 
@@ -5739,7 +6093,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "oyster"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -5749,7 +6103,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nudibranch",
+        "project": "clam",
     }
     path = NativeStyleServiceClient.common_project_path(**expected)
 
@@ -5759,8 +6113,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "cuttlefish"
-    location = "mussel"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -5771,8 +6125,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "winkle",
-        "location": "nautilus",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = NativeStyleServiceClient.common_location_path(**expected)
 
@@ -5862,3 +6216,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_native_style_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.NativeStyleServiceRestTransport
+        if is_concrete
+        else transports.NativeStyleServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_native_style_service_base_transport_client_options_none():
+    transport = transports.NativeStyleServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_native_style_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.NativeStyleServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_native_style_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.NativeStyleServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_native_style_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.NativeStyleServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_native_style_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.NativeStyleServiceRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.NativeStyleServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.NativeStyleServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_native_style_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.NativeStyleServiceRestTransport
+        if is_concrete
+        else transports.NativeStyleServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_native_style_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.NativeStyleServiceRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.NativeStyleServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.NativeStyleServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

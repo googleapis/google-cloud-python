@@ -13,16 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
@@ -33,16 +42,26 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.oracledatabase_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.oracledatabase_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.oracledatabase_v1.types import (
     autonomous_database,
     database,
     database_character_set,
+    database_connection,
     db_system,
+    db_system_compute_performance,
     db_system_initial_storage_size,
     db_version,
     exadata_infra,
     exadb_vm_cluster,
     exascale_db_storage_vault,
+    flex_component,
     goldengate_connection,
     goldengate_connection_assignment,
     goldengate_connection_type,
@@ -58,10 +77,14 @@ from google.cloud.oracledatabase_v1.types import (
     pluggable_database,
     vm_cluster,
 )
+from google.cloud.oracledatabase_v1.types import (
+    database_connection as gco_database_connection,
+)
 from google.cloud.oracledatabase_v1.types import db_system as gco_db_system
 from google.cloud.oracledatabase_v1.types import (
     exascale_db_storage_vault as gco_exascale_db_storage_vault,
 )
+from google.cloud.oracledatabase_v1.types import execute_sql as gco_execute_sql
 from google.cloud.oracledatabase_v1.types import (
     goldengate_connection as gco_goldengate_connection,
 )
@@ -230,6 +253,10 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -281,6 +308,12 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -304,6 +337,7 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -336,6 +370,7 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -357,12 +392,29 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -489,6 +541,39 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 )
             )
         return self._stubs["create_cloud_exadata_infrastructure"]
+
+    @property
+    def update_cloud_exadata_infrastructure(
+        self,
+    ) -> Callable[
+        [oracledatabase.UpdateCloudExadataInfrastructureRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update cloud exadata
+        infrastructure method over gRPC.
+
+        Updates the parameters of a single Exadata
+        Infrastructure.
+
+        Returns:
+            Callable[[~.UpdateCloudExadataInfrastructureRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_cloud_exadata_infrastructure" not in self._stubs:
+            self._stubs["update_cloud_exadata_infrastructure"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateCloudExadataInfrastructure",
+                    request_serializer=oracledatabase.UpdateCloudExadataInfrastructureRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_cloud_exadata_infrastructure"]
 
     @property
     def delete_cloud_exadata_infrastructure(
@@ -644,6 +729,35 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_cloud_vm_cluster"]
 
     @property
+    def update_cloud_vm_cluster(
+        self,
+    ) -> Callable[
+        [oracledatabase.UpdateCloudVmClusterRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update cloud vm cluster method over gRPC.
+
+        Updates the parameters of a single Vm Cluster.
+
+        Returns:
+            Callable[[~.UpdateCloudVmClusterRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_cloud_vm_cluster" not in self._stubs:
+            self._stubs["update_cloud_vm_cluster"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateCloudVmCluster",
+                request_serializer=oracledatabase.UpdateCloudVmClusterRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_cloud_vm_cluster"]
+
+    @property
     def delete_cloud_vm_cluster(
         self,
     ) -> Callable[
@@ -673,6 +787,138 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["delete_cloud_vm_cluster"]
 
     @property
+    def enable_cloud_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.EnableCloudVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the enable cloud vm cluster
+        identity connector method over gRPC.
+
+        Enables the Workload Identity Connector for a Cloud
+        VM Cluster.
+
+        Returns:
+            Callable[[~.EnableCloudVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "enable_cloud_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["enable_cloud_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/EnableCloudVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.EnableCloudVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["enable_cloud_vm_cluster_identity_connector"]
+
+    @property
+    def disable_cloud_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.DisableCloudVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the disable cloud vm cluster
+        identity connector method over gRPC.
+
+        Disables the Workload Identity Connector for a Cloud
+        VM Cluster.
+
+        Returns:
+            Callable[[~.DisableCloudVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "disable_cloud_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["disable_cloud_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DisableCloudVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.DisableCloudVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["disable_cloud_vm_cluster_identity_connector"]
+
+    @property
+    def enable_exadb_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.EnableExadbVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the enable exadb vm cluster
+        identity connector method over gRPC.
+
+        Enables the Workload Identity Connector for an Exadb
+        VM Cluster.
+
+        Returns:
+            Callable[[~.EnableExadbVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "enable_exadb_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["enable_exadb_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/EnableExadbVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.EnableExadbVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["enable_exadb_vm_cluster_identity_connector"]
+
+    @property
+    def disable_exadb_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.DisableExadbVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the disable exadb vm cluster
+        identity connector method over gRPC.
+
+        Disables the Workload Identity Connector for an Exadb
+        VM Cluster.
+
+        Returns:
+            Callable[[~.DisableExadbVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "disable_exadb_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["disable_exadb_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DisableExadbVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.DisableExadbVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["disable_exadb_vm_cluster_identity_connector"]
+
+    @property
     def list_entitlements(
         self,
     ) -> Callable[
@@ -700,6 +946,36 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 response_deserializer=oracledatabase.ListEntitlementsResponse.deserialize,
             )
         return self._stubs["list_entitlements"]
+
+    @property
+    def list_flex_components(
+        self,
+    ) -> Callable[
+        [flex_component.ListFlexComponentsRequest],
+        Awaitable[flex_component.ListFlexComponentsResponse],
+    ]:
+        r"""Return a callable for the list flex components method over gRPC.
+
+        Lists Flex Components in a given project and
+        location.
+
+        Returns:
+            Callable[[~.ListFlexComponentsRequest],
+                    Awaitable[~.ListFlexComponentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_flex_components" not in self._stubs:
+            self._stubs["list_flex_components"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/ListFlexComponents",
+                request_serializer=flex_component.ListFlexComponentsRequest.serialize,
+                response_deserializer=flex_component.ListFlexComponentsResponse.deserialize,
+            )
+        return self._stubs["list_flex_components"]
 
     @property
     def list_db_servers(
@@ -1471,6 +1747,35 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_odb_network"]
 
     @property
+    def update_odb_network(
+        self,
+    ) -> Callable[
+        [gco_odb_network.UpdateOdbNetworkRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update odb network method over gRPC.
+
+        Updates the ``labels`` and ``service_connectivity_config`` of a
+        single OdbNetwork.
+
+        Returns:
+            Callable[[~.UpdateOdbNetworkRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_odb_network" not in self._stubs:
+            self._stubs["update_odb_network"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbNetwork",
+                request_serializer=gco_odb_network.UpdateOdbNetworkRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_odb_network"]
+
+    @property
     def delete_odb_network(
         self,
     ) -> Callable[
@@ -1579,6 +1884,34 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["create_odb_subnet"]
+
+    @property
+    def update_odb_subnet(
+        self,
+    ) -> Callable[
+        [gco_odb_subnet.UpdateOdbSubnetRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update odb subnet method over gRPC.
+
+        Updates the ``labels`` of a single ODB Subnet.
+
+        Returns:
+            Callable[[~.UpdateOdbSubnetRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_odb_subnet" not in self._stubs:
+            self._stubs["update_odb_subnet"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbSubnet",
+                request_serializer=gco_odb_subnet.UpdateOdbSubnetRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_odb_subnet"]
 
     @property
     def delete_odb_subnet(
@@ -1692,6 +2025,34 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["create_odb_dns_zone"]
+
+    @property
+    def update_odb_dns_zone(
+        self,
+    ) -> Callable[
+        [gco_odb_dns_zone.UpdateOdbDnsZoneRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update odb dns zone method over gRPC.
+
+        Updates the ``labels`` of a single ODB DNS Zone.
+
+        Returns:
+            Callable[[~.UpdateOdbDnsZoneRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_odb_dns_zone" not in self._stubs:
+            self._stubs["update_odb_dns_zone"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbDnsZone",
+                request_serializer=gco_odb_dns_zone.UpdateOdbDnsZoneRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_odb_dns_zone"]
 
     @property
     def delete_odb_dns_zone(
@@ -1999,6 +2360,38 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_exascale_db_storage_vault"]
 
     @property
+    def update_exascale_db_storage_vault(
+        self,
+    ) -> Callable[
+        [gco_exascale_db_storage_vault.UpdateExascaleDbStorageVaultRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update exascale db storage
+        vault method over gRPC.
+
+        Updates the ``labels`` of a single ExascaleDbStorageVault.
+
+        Returns:
+            Callable[[~.UpdateExascaleDbStorageVaultRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_exascale_db_storage_vault" not in self._stubs:
+            self._stubs["update_exascale_db_storage_vault"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateExascaleDbStorageVault",
+                    request_serializer=gco_exascale_db_storage_vault.UpdateExascaleDbStorageVaultRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_exascale_db_storage_vault"]
+
+    @property
     def delete_exascale_db_storage_vault(
         self,
     ) -> Callable[
@@ -2064,6 +2457,41 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 )
             )
         return self._stubs["list_db_system_initial_storage_sizes"]
+
+    @property
+    def list_db_system_compute_performances(
+        self,
+    ) -> Callable[
+        [db_system_compute_performance.ListDbSystemComputePerformancesRequest],
+        Awaitable[
+            db_system_compute_performance.ListDbSystemComputePerformancesResponse
+        ],
+    ]:
+        r"""Return a callable for the list db system compute
+        performances method over gRPC.
+
+        Lists all the DbSystemComputePerformances for the
+        given project and location.
+
+        Returns:
+            Callable[[~.ListDbSystemComputePerformancesRequest],
+                    Awaitable[~.ListDbSystemComputePerformancesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_db_system_compute_performances" not in self._stubs:
+            self._stubs["list_db_system_compute_performances"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListDbSystemComputePerformances",
+                    request_serializer=db_system_compute_performance.ListDbSystemComputePerformancesRequest.serialize,
+                    response_deserializer=db_system_compute_performance.ListDbSystemComputePerformancesResponse.deserialize,
+                )
+            )
+        return self._stubs["list_db_system_compute_performances"]
 
     @property
     def list_databases(
@@ -2264,6 +2692,34 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_db_system"]
 
     @property
+    def update_db_system(
+        self,
+    ) -> Callable[
+        [gco_db_system.UpdateDbSystemRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update db system method over gRPC.
+
+        Updates the ``labels`` of a single DbSystem.
+
+        Returns:
+            Callable[[~.UpdateDbSystemRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_db_system" not in self._stubs:
+            self._stubs["update_db_system"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateDbSystem",
+                request_serializer=gco_db_system.UpdateDbSystemRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_db_system"]
+
+    @property
     def delete_db_system(
         self,
     ) -> Callable[
@@ -2383,6 +2839,37 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 )
             )
         return self._stubs["create_goldengate_deployment"]
+
+    @property
+    def update_goldengate_deployment(
+        self,
+    ) -> Callable[
+        [gco_goldengate_deployment.UpdateGoldengateDeploymentRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update goldengate deployment method over gRPC.
+
+        Updates the ``labels`` of a single GoldengateDeployment.
+
+        Returns:
+            Callable[[~.UpdateGoldengateDeploymentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_goldengate_deployment" not in self._stubs:
+            self._stubs["update_goldengate_deployment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateDeployment",
+                    request_serializer=gco_goldengate_deployment.UpdateGoldengateDeploymentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_goldengate_deployment"]
 
     @property
     def delete_goldengate_deployment(
@@ -2569,6 +3056,37 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 )
             )
         return self._stubs["create_goldengate_connection"]
+
+    @property
+    def update_goldengate_connection(
+        self,
+    ) -> Callable[
+        [gco_goldengate_connection.UpdateGoldengateConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update goldengate connection method over gRPC.
+
+        Updates the ``labels`` of a single GoldengateConnection.
+
+        Returns:
+            Callable[[~.UpdateGoldengateConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_goldengate_connection" not in self._stubs:
+            self._stubs["update_goldengate_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateConnection",
+                    request_serializer=gco_goldengate_connection.UpdateGoldengateConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_goldengate_connection"]
 
     @property
     def delete_goldengate_connection(
@@ -2901,6 +3419,41 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_goldengate_connection_assignment"]
 
     @property
+    def update_goldengate_connection_assignment(
+        self,
+    ) -> Callable[
+        [
+            gco_goldengate_connection_assignment.UpdateGoldengateConnectionAssignmentRequest
+        ],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update goldengate connection
+        assignment method over gRPC.
+
+        Updates the ``labels`` of a single
+        GoldengateConnectionAssignment.
+
+        Returns:
+            Callable[[~.UpdateGoldengateConnectionAssignmentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_goldengate_connection_assignment" not in self._stubs:
+            self._stubs["update_goldengate_connection_assignment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateConnectionAssignment",
+                    request_serializer=gco_goldengate_connection_assignment.UpdateGoldengateConnectionAssignmentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_goldengate_connection_assignment"]
+
+    @property
     def delete_goldengate_connection_assignment(
         self,
     ) -> Callable[
@@ -2966,10 +3519,225 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
             )
         return self._stubs["test_goldengate_connection_assignment"]
 
+    @property
+    def list_database_connections(
+        self,
+    ) -> Callable[
+        [database_connection.ListDatabaseConnectionsRequest],
+        Awaitable[database_connection.ListDatabaseConnectionsResponse],
+    ]:
+        r"""Return a callable for the list database connections method over gRPC.
+
+        Lists DatabaseConnections in a given project and
+        location.
+
+        Returns:
+            Callable[[~.ListDatabaseConnectionsRequest],
+                    Awaitable[~.ListDatabaseConnectionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_database_connections" not in self._stubs:
+            self._stubs["list_database_connections"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/ListDatabaseConnections",
+                request_serializer=database_connection.ListDatabaseConnectionsRequest.serialize,
+                response_deserializer=database_connection.ListDatabaseConnectionsResponse.deserialize,
+            )
+        return self._stubs["list_database_connections"]
+
+    @property
+    def get_database_connection(
+        self,
+    ) -> Callable[
+        [database_connection.GetDatabaseConnectionRequest],
+        Awaitable[database_connection.DatabaseConnection],
+    ]:
+        r"""Return a callable for the get database connection method over gRPC.
+
+        Gets details of a single DatabaseConnection.
+
+        Returns:
+            Callable[[~.GetDatabaseConnectionRequest],
+                    Awaitable[~.DatabaseConnection]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_database_connection" not in self._stubs:
+            self._stubs["get_database_connection"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/GetDatabaseConnection",
+                request_serializer=database_connection.GetDatabaseConnectionRequest.serialize,
+                response_deserializer=database_connection.DatabaseConnection.deserialize,
+            )
+        return self._stubs["get_database_connection"]
+
+    @property
+    def create_database_connection(
+        self,
+    ) -> Callable[
+        [gco_database_connection.CreateDatabaseConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create database connection method over gRPC.
+
+        Creates a new DatabaseConnection in a given project
+        and location.
+
+        Returns:
+            Callable[[~.CreateDatabaseConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_database_connection" not in self._stubs:
+            self._stubs["create_database_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/CreateDatabaseConnection",
+                    request_serializer=gco_database_connection.CreateDatabaseConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_database_connection"]
+
+    @property
+    def update_database_connection(
+        self,
+    ) -> Callable[
+        [gco_database_connection.UpdateDatabaseConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update database connection method over gRPC.
+
+        Updates the parameters of a single
+        DatabaseConnection.
+
+        Returns:
+            Callable[[~.UpdateDatabaseConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_database_connection" not in self._stubs:
+            self._stubs["update_database_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateDatabaseConnection",
+                    request_serializer=gco_database_connection.UpdateDatabaseConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_database_connection"]
+
+    @property
+    def delete_database_connection(
+        self,
+    ) -> Callable[
+        [database_connection.DeleteDatabaseConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete database connection method over gRPC.
+
+        Deletes a single DatabaseConnection.
+
+        Returns:
+            Callable[[~.DeleteDatabaseConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_database_connection" not in self._stubs:
+            self._stubs["delete_database_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DeleteDatabaseConnection",
+                    request_serializer=database_connection.DeleteDatabaseConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_database_connection"]
+
+    @property
+    def test_database_connection(
+        self,
+    ) -> Callable[
+        [database_connection.TestDatabaseConnectionRequest],
+        Awaitable[database_connection.TestDatabaseConnectionResponse],
+    ]:
+        r"""Return a callable for the test database connection method over gRPC.
+
+        Tests connectivity of a DatabaseConnection.
+
+        Returns:
+            Callable[[~.TestDatabaseConnectionRequest],
+                    Awaitable[~.TestDatabaseConnectionResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "test_database_connection" not in self._stubs:
+            self._stubs["test_database_connection"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/TestDatabaseConnection",
+                request_serializer=database_connection.TestDatabaseConnectionRequest.serialize,
+                response_deserializer=database_connection.TestDatabaseConnectionResponse.deserialize,
+            )
+        return self._stubs["test_database_connection"]
+
+    @property
+    def execute_sql(
+        self,
+    ) -> Callable[
+        [gco_execute_sql.ExecuteSqlRequest],
+        Awaitable[gco_execute_sql.ExecuteSqlResponse],
+    ]:
+        r"""Return a callable for the execute sql method over gRPC.
+
+        Executes a SQL statement on a DatabaseConnection.
+
+        Returns:
+            Callable[[~.ExecuteSqlRequest],
+                    Awaitable[~.ExecuteSqlResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "execute_sql" not in self._stubs:
+            self._stubs["execute_sql"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/ExecuteSql",
+                request_serializer=gco_execute_sql.ExecuteSqlRequest.serialize,
+                response_deserializer=gco_execute_sql.ExecuteSqlResponse.deserialize,
+            )
+        return self._stubs["execute_sql"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.list_cloud_exadata_infrastructures: self._wrap_method(
+            self.list_cloud_exadata_infrastructures: self._wrap_async_method(
                 self.list_cloud_exadata_infrastructures,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2983,8 +3751,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListCloudExadataInfrastructures",
             ),
-            self.get_cloud_exadata_infrastructure: self._wrap_method(
+            self.get_cloud_exadata_infrastructure: self._wrap_async_method(
                 self.get_cloud_exadata_infrastructure,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2998,23 +3767,33 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetCloudExadataInfrastructure",
             ),
-            self.create_cloud_exadata_infrastructure: self._wrap_method(
+            self.create_cloud_exadata_infrastructure: self._wrap_async_method(
                 self.create_cloud_exadata_infrastructure,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateCloudExadataInfrastructure",
             ),
-            self.delete_cloud_exadata_infrastructure: self._wrap_method(
+            self.update_cloud_exadata_infrastructure: self._wrap_async_method(
+                self.update_cloud_exadata_infrastructure,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateCloudExadataInfrastructure",
+            ),
+            self.delete_cloud_exadata_infrastructure: self._wrap_async_method(
                 self.delete_cloud_exadata_infrastructure,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteCloudExadataInfrastructure",
             ),
-            self.configure_exascale_cloud_exadata_infrastructure: self._wrap_method(
+            self.configure_exascale_cloud_exadata_infrastructure: self._wrap_async_method(
                 self.configure_exascale_cloud_exadata_infrastructure,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ConfigureExascaleCloudExadataInfrastructure",
             ),
-            self.list_cloud_vm_clusters: self._wrap_method(
+            self.list_cloud_vm_clusters: self._wrap_async_method(
                 self.list_cloud_vm_clusters,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3028,8 +3807,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListCloudVmClusters",
             ),
-            self.get_cloud_vm_cluster: self._wrap_method(
+            self.get_cloud_vm_cluster: self._wrap_async_method(
                 self.get_cloud_vm_cluster,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3043,18 +3823,51 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetCloudVmCluster",
             ),
-            self.create_cloud_vm_cluster: self._wrap_method(
+            self.create_cloud_vm_cluster: self._wrap_async_method(
                 self.create_cloud_vm_cluster,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateCloudVmCluster",
             ),
-            self.delete_cloud_vm_cluster: self._wrap_method(
+            self.update_cloud_vm_cluster: self._wrap_async_method(
+                self.update_cloud_vm_cluster,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateCloudVmCluster",
+            ),
+            self.delete_cloud_vm_cluster: self._wrap_async_method(
                 self.delete_cloud_vm_cluster,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteCloudVmCluster",
             ),
-            self.list_entitlements: self._wrap_method(
+            self.enable_cloud_vm_cluster_identity_connector: self._wrap_async_method(
+                self.enable_cloud_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/EnableCloudVmClusterIdentityConnector",
+            ),
+            self.disable_cloud_vm_cluster_identity_connector: self._wrap_async_method(
+                self.disable_cloud_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DisableCloudVmClusterIdentityConnector",
+            ),
+            self.enable_exadb_vm_cluster_identity_connector: self._wrap_async_method(
+                self.enable_exadb_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/EnableExadbVmClusterIdentityConnector",
+            ),
+            self.disable_exadb_vm_cluster_identity_connector: self._wrap_async_method(
+                self.disable_exadb_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DisableExadbVmClusterIdentityConnector",
+            ),
+            self.list_entitlements: self._wrap_async_method(
                 self.list_entitlements,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3068,8 +3881,25 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListEntitlements",
             ),
-            self.list_db_servers: self._wrap_method(
+            self.list_flex_components: self._wrap_async_method(
+                self.list_flex_components,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListFlexComponents",
+            ),
+            self.list_db_servers: self._wrap_async_method(
                 self.list_db_servers,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3083,8 +3913,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDbServers",
             ),
-            self.list_db_nodes: self._wrap_method(
+            self.list_db_nodes: self._wrap_async_method(
                 self.list_db_nodes,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3098,8 +3929,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDbNodes",
             ),
-            self.list_gi_versions: self._wrap_method(
+            self.list_gi_versions: self._wrap_async_method(
                 self.list_gi_versions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3113,8 +3945,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGiVersions",
             ),
-            self.list_minor_versions: self._wrap_method(
+            self.list_minor_versions: self._wrap_async_method(
                 self.list_minor_versions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3128,8 +3961,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListMinorVersions",
             ),
-            self.list_db_system_shapes: self._wrap_method(
+            self.list_db_system_shapes: self._wrap_async_method(
                 self.list_db_system_shapes,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3143,8 +3977,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDbSystemShapes",
             ),
-            self.list_autonomous_databases: self._wrap_method(
+            self.list_autonomous_databases: self._wrap_async_method(
                 self.list_autonomous_databases,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3158,8 +3993,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListAutonomousDatabases",
             ),
-            self.get_autonomous_database: self._wrap_method(
+            self.get_autonomous_database: self._wrap_async_method(
                 self.get_autonomous_database,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3173,33 +4009,39 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetAutonomousDatabase",
             ),
-            self.create_autonomous_database: self._wrap_method(
+            self.create_autonomous_database: self._wrap_async_method(
                 self.create_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateAutonomousDatabase",
             ),
-            self.update_autonomous_database: self._wrap_method(
+            self.update_autonomous_database: self._wrap_async_method(
                 self.update_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateAutonomousDatabase",
             ),
-            self.delete_autonomous_database: self._wrap_method(
+            self.delete_autonomous_database: self._wrap_async_method(
                 self.delete_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteAutonomousDatabase",
             ),
-            self.restore_autonomous_database: self._wrap_method(
+            self.restore_autonomous_database: self._wrap_async_method(
                 self.restore_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/RestoreAutonomousDatabase",
             ),
-            self.generate_autonomous_database_wallet: self._wrap_method(
+            self.generate_autonomous_database_wallet: self._wrap_async_method(
                 self.generate_autonomous_database_wallet,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GenerateAutonomousDatabaseWallet",
             ),
-            self.list_autonomous_db_versions: self._wrap_method(
+            self.list_autonomous_db_versions: self._wrap_async_method(
                 self.list_autonomous_db_versions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3213,8 +4055,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListAutonomousDbVersions",
             ),
-            self.list_autonomous_database_character_sets: self._wrap_method(
+            self.list_autonomous_database_character_sets: self._wrap_async_method(
                 self.list_autonomous_database_character_sets,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3228,8 +4071,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListAutonomousDatabaseCharacterSets",
             ),
-            self.list_autonomous_database_backups: self._wrap_method(
+            self.list_autonomous_database_backups: self._wrap_async_method(
                 self.list_autonomous_database_backups,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3243,43 +4087,51 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListAutonomousDatabaseBackups",
             ),
-            self.stop_autonomous_database: self._wrap_method(
+            self.stop_autonomous_database: self._wrap_async_method(
                 self.stop_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/StopAutonomousDatabase",
             ),
-            self.start_autonomous_database: self._wrap_method(
+            self.start_autonomous_database: self._wrap_async_method(
                 self.start_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/StartAutonomousDatabase",
             ),
-            self.restart_autonomous_database: self._wrap_method(
+            self.restart_autonomous_database: self._wrap_async_method(
                 self.restart_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/RestartAutonomousDatabase",
             ),
-            self.switchover_autonomous_database: self._wrap_method(
+            self.switchover_autonomous_database: self._wrap_async_method(
                 self.switchover_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/SwitchoverAutonomousDatabase",
             ),
-            self.failover_autonomous_database: self._wrap_method(
+            self.failover_autonomous_database: self._wrap_async_method(
                 self.failover_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/FailoverAutonomousDatabase",
             ),
-            self.refresh_autonomous_database: self._wrap_method(
+            self.refresh_autonomous_database: self._wrap_async_method(
                 self.refresh_autonomous_database,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/RefreshAutonomousDatabase",
             ),
-            self.get_autonomous_database_refreshable_clones: self._wrap_method(
+            self.get_autonomous_database_refreshable_clones: self._wrap_async_method(
                 self.get_autonomous_database_refreshable_clones,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetAutonomousDatabaseRefreshableClones",
             ),
-            self.list_odb_networks: self._wrap_method(
+            self.list_odb_networks: self._wrap_async_method(
                 self.list_odb_networks,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3293,8 +4145,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListOdbNetworks",
             ),
-            self.get_odb_network: self._wrap_method(
+            self.get_odb_network: self._wrap_async_method(
                 self.get_odb_network,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3308,18 +4161,27 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetOdbNetwork",
             ),
-            self.create_odb_network: self._wrap_method(
+            self.create_odb_network: self._wrap_async_method(
                 self.create_odb_network,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateOdbNetwork",
             ),
-            self.delete_odb_network: self._wrap_method(
+            self.update_odb_network: self._wrap_async_method(
+                self.update_odb_network,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbNetwork",
+            ),
+            self.delete_odb_network: self._wrap_async_method(
                 self.delete_odb_network,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteOdbNetwork",
             ),
-            self.list_odb_subnets: self._wrap_method(
+            self.list_odb_subnets: self._wrap_async_method(
                 self.list_odb_subnets,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3333,8 +4195,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListOdbSubnets",
             ),
-            self.get_odb_subnet: self._wrap_method(
+            self.get_odb_subnet: self._wrap_async_method(
                 self.get_odb_subnet,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3348,18 +4211,27 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetOdbSubnet",
             ),
-            self.create_odb_subnet: self._wrap_method(
+            self.create_odb_subnet: self._wrap_async_method(
                 self.create_odb_subnet,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateOdbSubnet",
             ),
-            self.delete_odb_subnet: self._wrap_method(
+            self.update_odb_subnet: self._wrap_async_method(
+                self.update_odb_subnet,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbSubnet",
+            ),
+            self.delete_odb_subnet: self._wrap_async_method(
                 self.delete_odb_subnet,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteOdbSubnet",
             ),
-            self.list_odb_dns_zones: self._wrap_method(
+            self.list_odb_dns_zones: self._wrap_async_method(
                 self.list_odb_dns_zones,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3373,8 +4245,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListOdbDnsZones",
             ),
-            self.get_odb_dns_zone: self._wrap_method(
+            self.get_odb_dns_zone: self._wrap_async_method(
                 self.get_odb_dns_zone,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3388,18 +4261,27 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetOdbDnsZone",
             ),
-            self.create_odb_dns_zone: self._wrap_method(
+            self.create_odb_dns_zone: self._wrap_async_method(
                 self.create_odb_dns_zone,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateOdbDnsZone",
             ),
-            self.delete_odb_dns_zone: self._wrap_method(
+            self.update_odb_dns_zone: self._wrap_async_method(
+                self.update_odb_dns_zone,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbDnsZone",
+            ),
+            self.delete_odb_dns_zone: self._wrap_async_method(
                 self.delete_odb_dns_zone,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteOdbDnsZone",
             ),
-            self.list_exadb_vm_clusters: self._wrap_method(
+            self.list_exadb_vm_clusters: self._wrap_async_method(
                 self.list_exadb_vm_clusters,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3413,8 +4295,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListExadbVmClusters",
             ),
-            self.get_exadb_vm_cluster: self._wrap_method(
+            self.get_exadb_vm_cluster: self._wrap_async_method(
                 self.get_exadb_vm_cluster,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3428,28 +4311,33 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetExadbVmCluster",
             ),
-            self.create_exadb_vm_cluster: self._wrap_method(
+            self.create_exadb_vm_cluster: self._wrap_async_method(
                 self.create_exadb_vm_cluster,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateExadbVmCluster",
             ),
-            self.delete_exadb_vm_cluster: self._wrap_method(
+            self.delete_exadb_vm_cluster: self._wrap_async_method(
                 self.delete_exadb_vm_cluster,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteExadbVmCluster",
             ),
-            self.update_exadb_vm_cluster: self._wrap_method(
+            self.update_exadb_vm_cluster: self._wrap_async_method(
                 self.update_exadb_vm_cluster,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateExadbVmCluster",
             ),
-            self.remove_virtual_machine_exadb_vm_cluster: self._wrap_method(
+            self.remove_virtual_machine_exadb_vm_cluster: self._wrap_async_method(
                 self.remove_virtual_machine_exadb_vm_cluster,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/RemoveVirtualMachineExadbVmCluster",
             ),
-            self.list_exascale_db_storage_vaults: self._wrap_method(
+            self.list_exascale_db_storage_vaults: self._wrap_async_method(
                 self.list_exascale_db_storage_vaults,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3463,8 +4351,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListExascaleDbStorageVaults",
             ),
-            self.get_exascale_db_storage_vault: self._wrap_method(
+            self.get_exascale_db_storage_vault: self._wrap_async_method(
                 self.get_exascale_db_storage_vault,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3478,18 +4367,27 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetExascaleDbStorageVault",
             ),
-            self.create_exascale_db_storage_vault: self._wrap_method(
+            self.create_exascale_db_storage_vault: self._wrap_async_method(
                 self.create_exascale_db_storage_vault,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateExascaleDbStorageVault",
             ),
-            self.delete_exascale_db_storage_vault: self._wrap_method(
+            self.update_exascale_db_storage_vault: self._wrap_async_method(
+                self.update_exascale_db_storage_vault,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateExascaleDbStorageVault",
+            ),
+            self.delete_exascale_db_storage_vault: self._wrap_async_method(
                 self.delete_exascale_db_storage_vault,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteExascaleDbStorageVault",
             ),
-            self.list_db_system_initial_storage_sizes: self._wrap_method(
+            self.list_db_system_initial_storage_sizes: self._wrap_async_method(
                 self.list_db_system_initial_storage_sizes,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3503,8 +4401,25 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDbSystemInitialStorageSizes",
             ),
-            self.list_databases: self._wrap_method(
+            self.list_db_system_compute_performances: self._wrap_async_method(
+                self.list_db_system_compute_performances,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDbSystemComputePerformances",
+            ),
+            self.list_databases: self._wrap_async_method(
                 self.list_databases,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3518,8 +4433,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDatabases",
             ),
-            self.get_database: self._wrap_method(
+            self.get_database: self._wrap_async_method(
                 self.get_database,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3533,8 +4449,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetDatabase",
             ),
-            self.list_pluggable_databases: self._wrap_method(
+            self.list_pluggable_databases: self._wrap_async_method(
                 self.list_pluggable_databases,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3548,8 +4465,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListPluggableDatabases",
             ),
-            self.get_pluggable_database: self._wrap_method(
+            self.get_pluggable_database: self._wrap_async_method(
                 self.get_pluggable_database,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3563,8 +4481,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetPluggableDatabase",
             ),
-            self.list_db_systems: self._wrap_method(
+            self.list_db_systems: self._wrap_async_method(
                 self.list_db_systems,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3578,8 +4497,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDbSystems",
             ),
-            self.get_db_system: self._wrap_method(
+            self.get_db_system: self._wrap_async_method(
                 self.get_db_system,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3593,18 +4513,27 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetDbSystem",
             ),
-            self.create_db_system: self._wrap_method(
+            self.create_db_system: self._wrap_async_method(
                 self.create_db_system,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateDbSystem",
             ),
-            self.delete_db_system: self._wrap_method(
+            self.update_db_system: self._wrap_async_method(
+                self.update_db_system,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateDbSystem",
+            ),
+            self.delete_db_system: self._wrap_async_method(
                 self.delete_db_system,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteDbSystem",
             ),
-            self.list_goldengate_deployments: self._wrap_method(
+            self.list_goldengate_deployments: self._wrap_async_method(
                 self.list_goldengate_deployments,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3618,8 +4547,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeployments",
             ),
-            self.get_goldengate_deployment: self._wrap_method(
+            self.get_goldengate_deployment: self._wrap_async_method(
                 self.get_goldengate_deployment,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3633,28 +4563,39 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetGoldengateDeployment",
             ),
-            self.create_goldengate_deployment: self._wrap_method(
+            self.create_goldengate_deployment: self._wrap_async_method(
                 self.create_goldengate_deployment,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateGoldengateDeployment",
             ),
-            self.delete_goldengate_deployment: self._wrap_method(
+            self.update_goldengate_deployment: self._wrap_async_method(
+                self.update_goldengate_deployment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateDeployment",
+            ),
+            self.delete_goldengate_deployment: self._wrap_async_method(
                 self.delete_goldengate_deployment,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteGoldengateDeployment",
             ),
-            self.stop_goldengate_deployment: self._wrap_method(
+            self.stop_goldengate_deployment: self._wrap_async_method(
                 self.stop_goldengate_deployment,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/StopGoldengateDeployment",
             ),
-            self.start_goldengate_deployment: self._wrap_method(
+            self.start_goldengate_deployment: self._wrap_async_method(
                 self.start_goldengate_deployment,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/StartGoldengateDeployment",
             ),
-            self.list_goldengate_connections: self._wrap_method(
+            self.list_goldengate_connections: self._wrap_async_method(
                 self.list_goldengate_connections,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3668,8 +4609,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateConnections",
             ),
-            self.get_goldengate_connection: self._wrap_method(
+            self.get_goldengate_connection: self._wrap_async_method(
                 self.get_goldengate_connection,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3683,18 +4625,27 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetGoldengateConnection",
             ),
-            self.create_goldengate_connection: self._wrap_method(
+            self.create_goldengate_connection: self._wrap_async_method(
                 self.create_goldengate_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateGoldengateConnection",
             ),
-            self.delete_goldengate_connection: self._wrap_method(
+            self.update_goldengate_connection: self._wrap_async_method(
+                self.update_goldengate_connection,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateConnection",
+            ),
+            self.delete_goldengate_connection: self._wrap_async_method(
                 self.delete_goldengate_connection,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteGoldengateConnection",
             ),
-            self.list_goldengate_deployment_versions: self._wrap_method(
+            self.list_goldengate_deployment_versions: self._wrap_async_method(
                 self.list_goldengate_deployment_versions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3708,8 +4659,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeploymentVersions",
             ),
-            self.list_goldengate_deployment_types: self._wrap_method(
+            self.list_goldengate_deployment_types: self._wrap_async_method(
                 self.list_goldengate_deployment_types,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3723,8 +4675,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeploymentTypes",
             ),
-            self.list_goldengate_deployment_environments: self._wrap_method(
+            self.list_goldengate_deployment_environments: self._wrap_async_method(
                 self.list_goldengate_deployment_environments,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3738,8 +4691,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeploymentEnvironments",
             ),
-            self.list_goldengate_connection_types: self._wrap_method(
+            self.list_goldengate_connection_types: self._wrap_async_method(
                 self.list_goldengate_connection_types,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3753,8 +4707,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateConnectionTypes",
             ),
-            self.list_db_versions: self._wrap_method(
+            self.list_db_versions: self._wrap_async_method(
                 self.list_db_versions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3768,8 +4723,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDbVersions",
             ),
-            self.list_database_character_sets: self._wrap_method(
+            self.list_database_character_sets: self._wrap_async_method(
                 self.list_database_character_sets,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3783,8 +4739,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDatabaseCharacterSets",
             ),
-            self.list_goldengate_connection_assignments: self._wrap_method(
+            self.list_goldengate_connection_assignments: self._wrap_async_method(
                 self.list_goldengate_connection_assignments,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3798,8 +4755,9 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateConnectionAssignments",
             ),
-            self.get_goldengate_connection_assignment: self._wrap_method(
+            self.get_goldengate_connection_assignment: self._wrap_async_method(
                 self.get_goldengate_connection_assignment,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -3813,58 +4771,131 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetGoldengateConnectionAssignment",
             ),
-            self.create_goldengate_connection_assignment: self._wrap_method(
+            self.create_goldengate_connection_assignment: self._wrap_async_method(
                 self.create_goldengate_connection_assignment,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateGoldengateConnectionAssignment",
             ),
-            self.delete_goldengate_connection_assignment: self._wrap_method(
+            self.update_goldengate_connection_assignment: self._wrap_async_method(
+                self.update_goldengate_connection_assignment,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateConnectionAssignment",
+            ),
+            self.delete_goldengate_connection_assignment: self._wrap_async_method(
                 self.delete_goldengate_connection_assignment,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteGoldengateConnectionAssignment",
             ),
-            self.test_goldengate_connection_assignment: self._wrap_method(
+            self.test_goldengate_connection_assignment: self._wrap_async_method(
                 self.test_goldengate_connection_assignment,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/TestGoldengateConnectionAssignment",
             ),
-            self.get_location: self._wrap_method(
+            self.list_database_connections: self._wrap_async_method(
+                self.list_database_connections,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ListDatabaseConnections",
+            ),
+            self.get_database_connection: self._wrap_async_method(
+                self.get_database_connection,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/GetDatabaseConnection",
+            ),
+            self.create_database_connection: self._wrap_async_method(
+                self.create_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/CreateDatabaseConnection",
+            ),
+            self.update_database_connection: self._wrap_async_method(
+                self.update_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/UpdateDatabaseConnection",
+            ),
+            self.delete_database_connection: self._wrap_async_method(
+                self.delete_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/DeleteDatabaseConnection",
+            ),
+            self.test_database_connection: self._wrap_async_method(
+                self.test_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/TestDatabaseConnection",
+            ),
+            self.execute_sql: self._wrap_async_method(
+                self.execute_sql,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.oracledatabase.v1.OracleDatabase/ExecuteSql",
+            ),
+            self.get_location: self._wrap_async_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: self._wrap_method(
+            self.list_locations: self._wrap_async_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_async_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

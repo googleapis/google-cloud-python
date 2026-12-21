@@ -228,7 +228,8 @@ replacements:
           )
           session.install("-e", ".", "-c", constraints_path)
 
-          # Run #CPU processes in parallel if no test session arguments are passed in.
+          # Cap parallel workers at 4 (each worker runs its own storage-testbench
+          # container) to avoid excessive memory pressure on CI workers.
           if session.posargs:
               test_cmd = [
                   "pytest",
@@ -238,7 +239,8 @@ replacements:
                   *session.posargs,
               ]
           else:
-              test_cmd = ["pytest", "-vv", "-s", "-n", "auto", json_conformance_tests]
+              workers = str(min(4, os.cpu_count() or 1))
+              test_cmd = ["pytest", "-vv", "-s", "-n", workers, json_conformance_tests]
 
           # Run pytest against the conformance tests.
           session.run(*test_cmd, env={"DOCKER_API_VERSION": "1.39"})
@@ -579,7 +581,8 @@ replacements:
     after: |
       dependencies = [
           "google-auth >= 2.26.1, < 3.0.0",
-          "google-api-core >= 2.27.0, < 3.0.0",
+          # DirectPath over Interconnect needs google-api-core 2.45.0 or later.
+          "google-api-core >= 2.45.0, < 3.0.0",
           "google-cloud-core >= 2.4.2, < 3.0.0",
           # The dependency "google-resumable-media" is no longer used. However, the
           # dependency is still included here to accommodate users who may be
@@ -589,14 +592,14 @@ replacements:
           # google-resumable-media classes in their application can safely disregard
           # this dependency.
           "google-resumable-media >= 2.7.2, < 3.0.0",
-          "requests >= 2.22.0, < 3.0.0",
+          "requests >= 2.33.0, < 3.0.0",
           "google-crc32c >= 1.9.0, < 2.0.0",
       ]
       extras = {
           # TODO: Make these extra dependencies as mandatory once gRPC out of
           # experimental in this SDK. More info in b/465352227
           "grpc": [
-              "google-api-core[grpc] >= 2.27.0, < 3.0.0",
+              "google-api-core[grpc] >= 2.45.0, < 3.0.0",
               "grpcio >= 1.59.0, < 2.0.0",
               "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
               "grpcio-status >= 1.59.0, < 2.0.0",
@@ -607,7 +610,7 @@ replacements:
           ],
           "protobuf": ["protobuf >= 6.33.5, < 8.0.0"],
           "tracing": [
-              "opentelemetry-api >= 1.1.0, < 2.0.0",
+              "opentelemetry-api >= 1.44.0, < 2.0.0",
           ],
           "testing": [
               "google-cloud-testutils",
@@ -636,7 +639,7 @@ replacements:
       }
     count: 1
   - paths: [
-      packages/google-cloud-storage/testing/constraints-3.10.txt
+      packages/google-cloud-storage/testing/constraints-3.11.txt
     ]
     before: |
       google-api-core==2.28.0
@@ -649,7 +652,7 @@ replacements:
       google-auth==2.26.1
       # cryptography is a direct dependency of google-auth
       cryptography==38.0.0
-      google-api-core==2.28.0
+      google-api-core==2.45.0
       google-cloud-core==2.4.2
       google-resumable-media==2.7.2
       grpcio==1.59.0
@@ -657,12 +660,12 @@ replacements:
       proto-plus==1.26.1
       protobuf==6.33.5
       grpc-google-iam-v1==0.14.2
-      opentelemetry-api==1.1.0
-      requests==2.22.0
+      # google-api-core 2.45.0 requires opentelemetry-api >= 1.44.0 and requests >= 2.33.0
+      opentelemetry-api==1.44.0
+      requests==2.33.0
       google-crc32c==1.9.0
     count: 1
   - paths: [
-      packages/google-cloud-storage/testing/constraints-3.11.txt,
       packages/google-cloud-storage/testing/constraints-3.12.txt,
     ]
     before: |
@@ -680,7 +683,7 @@ replacements:
       google-crc32c
       protobuf
       opentelemetry-api
-    count: 2
+    count: 1
   - paths: [
       packages/google-cloud-storage/testing/constraints-3.13.txt,
       packages/google-cloud-storage/testing/constraints-3.14.txt,

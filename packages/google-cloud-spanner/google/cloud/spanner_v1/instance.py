@@ -19,6 +19,7 @@
 
 import re
 import typing
+import warnings
 
 import google.api_core.operation
 from google.api_core.exceptions import InvalidArgument
@@ -39,7 +40,6 @@ from google.cloud.spanner_admin_instance_v1 import Instance as InstancePB
 from google.cloud.spanner_v1._helpers import _metadata_with_prefix
 from google.cloud.spanner_v1.backup import Backup
 from google.cloud.spanner_v1.database import Database
-from google.cloud.spanner_v1.testing.database_test import TestDatabase
 
 _INSTANCE_NAME_RE = re.compile(
     "^projects/(?P<project>[^/]+)/instances/(?P<instance_id>[a-z][-a-z0-9]*)$"
@@ -147,8 +147,6 @@ class Instance(object):
             self._node_count = processing_units // PROCESSING_UNITS_PER_NODE
         self.display_name = display_name or instance_id
         self.emulator_host = emulator_host
-        import warnings
-
         if experimental_host is not None:
             warnings.warn(
                 "experimental_host is deprecated. The instance type and host are now managed by the Client.",
@@ -279,6 +277,8 @@ class Instance(object):
             node_count=self._node_count,
             processing_units=self._processing_units,
             display_name=self.display_name,
+            emulator_host=self.emulator_host,
+            labels=dict(self.labels or {}),
         )
 
     def create(self):
@@ -457,8 +457,8 @@ class Instance(object):
             has drop protection enabled or not.
 
         :type enable_interceptors_in_tests: boolean
-        :param enable_interceptors_in_tests: (Optional) should only be set to True
-            for tests if the tests want to use interceptors.
+        :param enable_interceptors_in_tests: (Deprecated) No-op parameter retained
+            for backwards compatibility; will be removed in a future release.
 
         :type proto_descriptors: bytes
         :param proto_descriptors: (Optional) Proto descriptors used by CREATE/ALTER PROTO BUNDLE
@@ -466,31 +466,24 @@ class Instance(object):
 
         :rtype: :class:`~google.cloud.spanner_v1.database.Database`
         :returns: a database owned by this instance."""
-        if not enable_interceptors_in_tests:
-            db = Database(
-                database_id,
-                self,
-                ddl_statements=ddl_statements,
-                pool=pool,
-                logger=logger,
-                encryption_config=encryption_config,
-                database_dialect=database_dialect,
-                database_role=database_role,
-                enable_drop_protection=enable_drop_protection,
-                proto_descriptors=proto_descriptors,
+        if enable_interceptors_in_tests:
+            warnings.warn(
+                "enable_interceptors_in_tests is deprecated and is now a no-op.",
+                DeprecationWarning,
+                stacklevel=2,
             )
-        else:
-            db = TestDatabase(
-                database_id,
-                self,
-                ddl_statements=ddl_statements,
-                pool=pool,
-                logger=logger,
-                encryption_config=encryption_config,
-                database_dialect=database_dialect,
-                database_role=database_role,
-                enable_drop_protection=enable_drop_protection,
-            )
+        db = Database(
+            database_id,
+            self,
+            ddl_statements=ddl_statements,
+            pool=pool,
+            logger=logger,
+            encryption_config=encryption_config,
+            database_dialect=database_dialect,
+            database_role=database_role,
+            enable_drop_protection=enable_drop_protection,
+            proto_descriptors=proto_descriptors,
+        )
         res = db._pool.bind(db)
         if res is not None:
             res

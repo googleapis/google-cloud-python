@@ -6,7 +6,7 @@ RUN_RCU_SYSTEM_TESTS=True RCU_BUCKET=<bucket_name> RUN_SYSTEM_TESTS_ON_PREPROD=T
 
 and for Rapid Buckets:
 
-RUN_RAPID_SYSTEM_TESTS=True RAPID_BUCKET=<> CROSS_REGION_BUCKET=<> pytest packages/google-cloud-storage/tests/system/test_rapid.py
+RUN_GRPC_SYSTEM_TESTS=True RAPID_BUCKET=<> CROSS_REGION_BUCKET=<> pytest packages/google-cloud-storage/tests/system/test_rapid.py
 """
 
 # py standard imports
@@ -60,7 +60,7 @@ PREPROD_GRPC_ENDPOINT = "storage-preprod-test-grpc.googleusercontent.com:443"
 # Run system test for either Rapid or RCU. But not both => XOR
 pytestmark = pytest.mark.skipif(
     not (
-        _parse_bool_env("RUN_RAPID_SYSTEM_TESTS", default=False)
+        _parse_bool_env("RUN_GRPC_SYSTEM_TESTS", default=False)
         ^ _parse_bool_env("RUN_RCU_SYSTEM_TESTS", default=False)
     ),
     reason="Any one of Rapid or RCU system tests need to be explicitly enabled. This helps scheduling tests in Kokoro and Cloud Build.",
@@ -761,9 +761,8 @@ def test_mrd_open_with_read_handle_over_cloud_path(
             multi_stream_config=multi_stream_config,
         )
         await new_mrd.open()
-        # persisted_size is set regardless of whether we use read_handle or not
-        # because read_handle won't work in CLOUD_PATH.
-        assert new_mrd.persisted_size == len(_BYTES_TO_UPLOAD)
+        # persisted_size not set when opened with read_handle
+        assert new_mrd.persisted_size is None
         buffer = BytesIO()
         await new_mrd.download_ranges(
             [(0, 0, buffer)], accepts_memoryview=accepts_memoryview
@@ -1409,9 +1408,11 @@ def test_mrd_concurrent_download_out_of_bounds(
     accepts_memoryview,
 ):
     """
-    Test out-of-bounds & edge ranges concurrent with valid requests.
-    Verifies isolation: invalid bounds generate correct exceptions and don't stall the stream
-    for concurrently valid requests.
+    Test an out-of-bounds range concurrent with a valid request.
+    The out-of-bounds read fails with OutOfRange. The stream ends on that
+    error, so a valid read on the same stream either completes first or
+    fails with the same error. With multiple streams, the two reads use
+    different streams, and the valid read completes.
     """
     object_size = 2 * 1024 * 1024  # 2MB
     object_name = f"test_mrd_oob-{uuid.uuid4()}"
@@ -1452,11 +1453,17 @@ def test_mrd_concurrent_download_out_of_bounds(
 
             results = await asyncio.gather(valid_task, oob_task, return_exceptions=True)
 
-            # Verify valid one processed correctly
-            assert valid_buffer.getvalue() == object_data[:100]
-
             # Verify fully OOB request returned Exception
             assert isinstance(results[1], OutOfRange)
+
+            # Verify the valid read. The stream ends on the out-of-range error,
+            # so this read either completed first or failed with the same error.
+            if results[0] is None:
+                assert valid_buffer.getvalue() == object_data[:100]
+            else:
+                assert isinstance(results[0], OutOfRange)
+                # Only a shared stream may fail the valid read.
+                assert multi_stream_config is None, results[0]
 
         del writer
         gc.collect()

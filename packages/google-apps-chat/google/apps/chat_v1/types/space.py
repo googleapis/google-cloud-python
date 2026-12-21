@@ -240,6 +240,13 @@ class Space(proto.Message):
               authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
 
             This field is a member of `oneof`_ ``space_permission_settings``.
+        session_state (google.apps.chat_v1.types.Space.SpaceSessionState):
+            Output only. Session state of the space.
+        session_enable_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. Timestamp at which the space's
+            session support status becomes supported. Unset
+            if the space does not have session support
+            enabled.
         import_mode_expire_time (google.protobuf.timestamp_pb2.Timestamp):
             Output only. The time when the space will be automatically
             deleted by the system if it remains in import mode.
@@ -345,6 +352,22 @@ class Space(proto.Message):
         COLLABORATION_SPACE = 1
         ANNOUNCEMENT_SPACE = 2
 
+    class SpaceSessionState(proto.Enum):
+        r"""Session state of the space.
+
+        Values:
+            SPACE_SESSION_STATE_UNSPECIFIED (0):
+                Unspecified. Don't use.
+            NOT_SUPPORTED (1):
+                Space does not have session support.
+            THREAD (2):
+                Space supports session based on threads.
+        """
+
+        SPACE_SESSION_STATE_UNSPECIFIED = 0
+        NOT_SUPPORTED = 1
+        THREAD = 2
+
     class SpaceDetails(proto.Message):
         r"""Details about the space including description and rules.
 
@@ -354,7 +377,7 @@ class Space(proto.Message):
                 example, describe the space's discussion topic,
                 functional purpose, or participants.
 
-                Supports up to 150 characters.
+                Supports up to 4,096 characters.
             guidelines (str):
                 Optional. The space's rules, expectations,
                 and etiquette.
@@ -810,6 +833,16 @@ class Space(proto.Message):
         number=27,
         oneof="space_permission_settings",
         message=PermissionSettings,
+    )
+    session_state: SpaceSessionState = proto.Field(
+        proto.ENUM,
+        number=29,
+        enum=SpaceSessionState,
+    )
+    session_enable_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=30,
+        message=timestamp_pb2.Timestamp,
     )
     import_mode_expire_time: timestamp_pb2.Timestamp = proto.Field(
         proto.MESSAGE,
