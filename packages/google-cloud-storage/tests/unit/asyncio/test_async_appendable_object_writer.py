@@ -1222,14 +1222,21 @@ class TestAsyncAppendableObjectWriter:
         assert routing_tokens == [None, "tok-1", "tok-1", None]
         assert writer._routing_token is None
 
+    @pytest.mark.parametrize(
+        "followup_metadata",
+        [
+            pytest.param(None, id="none"),
+            pytest.param([], id="empty-list"),
+        ],
+    )
     @pytest.mark.asyncio
-    async def test_append_per_call_metadata_not_persisted(self, mock_appendable_writer):
+    async def test_append_per_call_metadata_not_persisted(
+        self, followup_metadata, mock_appendable_writer
+    ):
         writer = self._make_one(mock_appendable_writer["mock_client"])
         mock_stream = mock_appendable_writer["mock_stream"]
         await writer.open(metadata=self._OPEN_METADATA)
         mock_stream.send.side_effect = [
-            self._DROP,
-            None,
             self._DROP,
             None,
             self._DROP,
@@ -1239,13 +1246,13 @@ class TestAsyncAppendableObjectWriter:
         await writer.append(
             b"aa", retry_policy=_FAST_WRITE_RETRY, metadata=[("x-call", "2")]
         )
-        await writer.append(b"bb", retry_policy=_FAST_WRITE_RETRY, metadata=[])
-        await writer.append(b"cc", retry_policy=_FAST_WRITE_RETRY)
+        await writer.append(
+            b"bb", retry_policy=_FAST_WRITE_RETRY, metadata=followup_metadata
+        )
 
         assert self._open_metadata_calls(mock_stream) == [
             self._OPEN_METADATA,
             [*self._OPEN_METADATA, ("x-call", "2")],
-            self._OPEN_METADATA,
             self._OPEN_METADATA,
         ]
         assert writer._metadata == self._OPEN_METADATA

@@ -500,7 +500,9 @@ class AsyncAppendableObjectWriter:
                 write_handle=self.write_handle,
                 routing_token=self._routing_token,
                 storage_class=self.storage_class,
-                preconditions=(None if self._created_generation else self.preconditions),
+                preconditions=(
+                    None if self._created_generation else self.preconditions
+                ),
             )
 
             if self._routing_token:
