@@ -1703,8 +1703,9 @@ class BigQueryDialect(DefaultDialect):
         """Checks whether a table exists in BigQuery.
 
         Args:
-            connection (google.cloud.bigquery.client.Client): The client
-                object used to interact with BigQuery.
+            connection (sqlalchemy.engine.Connection or sqlalchemy.engine.Engine):
+                The SQLAlchemy connection or engine used to interact with
+                BigQuery.
             table_name (str): The name of the table to check for.
             schema (str, optional): The name of the schema to which the table
                 belongs. Defaults to the default schema.
