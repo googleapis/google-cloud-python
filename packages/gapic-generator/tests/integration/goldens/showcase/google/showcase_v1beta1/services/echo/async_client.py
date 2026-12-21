@@ -1412,10 +1412,10 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -1472,10 +1472,10 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -1536,10 +1536,10 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -1595,10 +1595,10 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -1717,10 +1717,12 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -1844,10 +1846,12 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -1909,10 +1913,12 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -1969,10 +1975,10 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),
@@ -2029,10 +2035,10 @@ class EchoAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
             metadata = tuple(metadata) + (
                 version_header.to_api_version_header("v1_20240408"),

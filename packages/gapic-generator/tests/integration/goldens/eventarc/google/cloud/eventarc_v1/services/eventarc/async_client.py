@@ -401,11 +401,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -510,11 +516,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -662,11 +674,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -803,11 +821,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("trigger.name", request.trigger.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -935,11 +959,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1055,11 +1085,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1164,11 +1200,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1316,11 +1358,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1449,11 +1497,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("channel.name", request.channel.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1573,11 +1627,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1687,11 +1747,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1796,11 +1862,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1918,11 +1990,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2028,11 +2106,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2181,11 +2265,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2304,11 +2394,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2426,11 +2522,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2551,11 +2653,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("google_channel_config.name", request.google_channel_config.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2663,11 +2771,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2772,11 +2886,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -2893,11 +3013,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3040,11 +3166,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3175,11 +3307,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("message_bus.name", request.message_bus.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3309,11 +3447,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3427,11 +3571,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3536,11 +3686,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3688,11 +3844,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3828,11 +3990,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("enrollment.name", request.enrollment.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -3961,11 +4129,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4075,11 +4249,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4185,11 +4365,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4334,11 +4520,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4469,11 +4661,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("pipeline.name", request.pipeline.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4601,11 +4799,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4716,11 +4920,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4826,11 +5036,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -4979,11 +5195,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("parent", request.parent),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5118,11 +5340,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("google_api_source.name", request.google_api_source.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5251,11 +5479,17 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
+        routing_params = tuple(
+            (k, v)
+            for k, v in (
                 ("name", request.name),
-            )),
+            )
+            if v
         )
+        if routing_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(routing_params),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5320,10 +5554,10 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5376,10 +5610,10 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5436,10 +5670,10 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5491,10 +5725,10 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5609,10 +5843,12 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5732,10 +5968,12 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5793,10 +6031,12 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5849,10 +6089,10 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -5905,10 +6145,10 @@ class EventarcAsyncClient:
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
