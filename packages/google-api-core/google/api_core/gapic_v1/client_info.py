@@ -32,7 +32,7 @@ class ClientInfo(client_info.ClientInfo):
 
     Args:
         python_version (str): The Python interpreter version, for example,
-            ``'3.10.0'``.
+            ``'X.Y.Z'``.
         grpc_version (Optional[str]): The gRPC library version.
         api_core_version (str): The google-api-core library version.
         gapic_version (Optional[str]): The version of gapic-generated client
