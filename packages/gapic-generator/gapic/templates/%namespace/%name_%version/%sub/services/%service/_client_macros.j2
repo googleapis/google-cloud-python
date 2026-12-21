@@ -181,6 +181,9 @@
             self._transport.operations_client,
             {{ method.lro.response_type.ident }},
             metadata_type={{ method.lro.metadata_type.ident }},
+            {% if service.version %}
+            grpc_metadata=[version_header.to_api_version_header("{{ service.version }}")],
+            {% endif %}
         )
         {% elif method.paged_result_field %}
 

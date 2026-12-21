@@ -7,11 +7,13 @@
 import os
 from unittest import mock
 
+import google.auth.credentials
 import pytest
 
+import pandas_gbq
 from pandas_gbq import auth
 
-IS_RUNNING_ON_CI = "KOKORO_BUILD_ID" in os.environ
+IS_RUNNING_ON_CI = "KOKORO_BUILD_ID" in os.environ or "CI" in os.environ
 
 
 def mock_default_credentials(scopes=None, request=None):
@@ -21,6 +23,21 @@ def mock_default_credentials(scopes=None, request=None):
 def test_should_be_able_to_get_valid_credentials(project_id):
     credentials, _ = auth.get_credentials(project_id=project_id)
     assert credentials.valid
+
+
+def test_read_gbq_with_reauth_replaces_saved_credentials(project_id, monkeypatch):
+    # Anonymous credentials stand in for an account that can't run queries.
+    monkeypatch.setattr(
+        pandas_gbq.context,
+        "credentials",
+        google.auth.credentials.AnonymousCredentials(),
+    )
+    monkeypatch.setattr(pandas_gbq.context, "project", "stale_project")
+
+    pandas_gbq.read_gbq("SELECT 1", project_id=project_id, reauth=True)
+    df = pandas_gbq.read_gbq("SELECT 1 AS x")
+
+    assert df["x"][0] == 1
 
 
 @pytest.mark.skipif(

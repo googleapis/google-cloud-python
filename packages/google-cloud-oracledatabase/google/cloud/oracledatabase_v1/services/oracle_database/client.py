@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.oracledatabase_v1 import gapic_version as package_version
 from google.cloud.oracledatabase_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -1451,18 +1452,36 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., OracleDatabaseTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8332,6 +8351,154 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # add these here.
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_odb_dns_zone.OdbDnsZone,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_odb_dns_zone(
+        self,
+        request: Optional[Union[gco_odb_dns_zone.UpdateOdbDnsZoneRequest, dict]] = None,
+        *,
+        odb_dns_zone: Optional[gco_odb_dns_zone.OdbDnsZone] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single ODB DNS Zone.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_odb_dns_zone():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                odb_dns_zone = oracledatabase_v1.OdbDnsZone()
+                odb_dns_zone.domain = "domain_value"
+
+                request = oracledatabase_v1.UpdateOdbDnsZoneRequest(
+                    odb_dns_zone=odb_dns_zone,
+                )
+
+                # Make the request
+                operation = client.update_odb_dns_zone(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateOdbDnsZoneRequest, dict]):
+                The request object. The request for ``OdbDnsZone.Update``.
+            odb_dns_zone (google.cloud.oracledatabase_v1.types.OdbDnsZone):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request.
+
+                This corresponds to the ``odb_dns_zone`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                OdbDnsZone should be updated. A field specified in the
+                mask is updated. If a mask isn't provided, the service
+                treats this as an implied field mask equivalent to all
+                fields that are populated (have a non-empty value). To
+                clear or unset a field, the field must be explicitly
+                specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.OdbDnsZone`
+                Represents OdbDnsZone resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [odb_dns_zone, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gco_odb_dns_zone.UpdateOdbDnsZoneRequest):
+            request = gco_odb_dns_zone.UpdateOdbDnsZoneRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if odb_dns_zone is not None:
+                request.odb_dns_zone = odb_dns_zone
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_odb_dns_zone]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("odb_dns_zone.name", request.odb_dns_zone.name),)
+            ),
         )
 
         # Validate the universe domain.

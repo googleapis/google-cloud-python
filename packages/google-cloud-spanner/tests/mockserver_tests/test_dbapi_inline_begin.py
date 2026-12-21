@@ -24,20 +24,31 @@ Read-only transactions are unaffected — they still use an explicit
 ``BeginTransaction`` RPC via ``snapshot_checkout()``.
 """
 
-from google.rpc import code_pb2, status_pb2
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest import mock
 
-from google.cloud.spanner_dbapi import Connection
+from google.api_core.exceptions import InvalidArgument, PermissionDenied
+from google.protobuf import any_pb2
+from google.protobuf.duration_pb2 import Duration
+from google.rpc import code_pb2, status_pb2
+from google.rpc.error_details_pb2 import RetryInfo
+from grpc_status._common import code_to_grpc_status_code
+from grpc_status.rpc_status import _Status
+
+from google.cloud.spanner_dbapi import Connection, transaction_helper
 from google.cloud.spanner_dbapi.exceptions import OperationalError, ProgrammingError
 from google.cloud.spanner_v1 import (
     BeginTransactionRequest,
     CommitRequest,
     ExecuteBatchDmlRequest,
     ExecuteSqlRequest,
+    RequestOptions,
     RollbackRequest,
     TypeCode,
 )
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
+from tests._helpers import is_multiplexed_enabled
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
     aborted_status,
@@ -46,6 +57,32 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_update_count,
     invalid_argument_status,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
+
+
+def _aborted_status_with_retry_info(nanos: int) -> _Status:
+    retry_info = RetryInfo(retry_delay=Duration(seconds=0, nanos=nanos))
+    packed_detail = any_pb2.Any()
+    packed_detail.Pack(retry_info)
+    error = status_pb2.Status(
+        code=code_pb2.ABORTED,
+        message="Transaction was aborted.",
+        details=[packed_detail],
+    )
+    return _Status(
+        code=code_to_grpc_status_code(error.code),
+        details=error.message,
+        trailing_metadata=(("grpc-status-details-bin", error.SerializeToString()),),
+    )
+
+
+def _permission_denied_status(message: str = "Permission denied.") -> _Status:
+    error = status_pb2.Status(code=code_pb2.PERMISSION_DENIED, message=message)
+    return _Status(
+        code=code_to_grpc_status_code(error.code),
+        details=error.message,
+        trailing_metadata=(("grpc-status-details-bin", error.SerializeToString()),),
+    )
 
 
 class TestDbapiInlineBegin(MockServerTestBase):
@@ -904,3 +941,533 @@ class TestDbapiInlineBegin(MockServerTestBase):
             third.transaction.id,
             "Third statement should use the same explicit transaction as the retry",
         )
+
+    @contextmanager
+    def _open_connection(self):
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    @contextmanager
+    def _patch_retry_sleep(self):
+        sleep_mock = mock.Mock()
+        with mock.patch.object(
+            transaction_helper, "time", SimpleNamespace(sleep=sleep_mock)
+        ):
+            yield sleep_mock
+
+    def _requests_of_type(self, request_type):
+        return [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, request_type)
+        ]
+
+    def _previous_transaction_ids(self):
+        previous_ids = []
+        for request in self.spanner_service.requests:
+            if isinstance(request, BeginTransactionRequest):
+                previous_ids.append(
+                    request.options.read_write.multiplexed_session_previous_transaction_id
+                )
+            elif (
+                isinstance(request, (ExecuteSqlRequest, ExecuteBatchDmlRequest))
+                and "begin" in request.transaction
+            ):
+                previous_ids.append(
+                    request.transaction.begin.read_write.multiplexed_session_previous_transaction_id
+                )
+        return previous_ids
+
+    def _assert_previous_transaction_ids(self, expected_multiplexed_ids):
+        expected = (
+            expected_multiplexed_ids
+            if is_multiplexed_enabled(TransactionType.READ_WRITE)
+            else [b""] * len(expected_multiplexed_ids)
+        )
+        self.assertEqual(self._previous_transaction_ids(), expected)
+
+    def test_dml_inline_begin_fallback_aborted_retries_with_retry_info(self):
+        """Aborted from explicit BeginTransaction fallback retries DML with RetryInfo."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _aborted_status_with_retry_info(20_000_000),
+        )
+
+        with self._open_connection() as connection:
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "insert into singers (id, name) values (1, 'Some Singer')"
+                    )
+                    self.assertEqual(cursor.rowcount, 1)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.02)
+        sql_requests = self._requests_of_type(ExecuteSqlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(sql_requests), 2)
+        self.assertIn("read_write", sql_requests[0].transaction.begin)
+        self.assertIn("read_write", sql_requests[1].transaction.begin)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_query_inline_begin_fallback_aborted_retries_and_returns_rows(self):
+        """Aborted from explicit BeginTransaction fallback retries a query cleanly."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _aborted_status_with_retry_info(15_000_000),
+        )
+
+        with self._open_connection() as connection:
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.execute("select name from singers")
+                    rows = cursor.fetchall()
+            connection.commit()
+
+        self.assertEqual(rows, [("Some Singer",)])
+        sleep_mock.assert_called_once_with(0.015)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_dml_inline_begin_fallback_non_aborted_error_propagates_without_retry(self):
+        """Non-Aborted error from explicit BeginTransaction fallback propagates once."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _permission_denied_status("begin denied"),
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                with self.assertRaisesRegex(PermissionDenied, "begin denied"):
+                    cursor.execute(
+                        "insert into singers (id, name) values (1, 'Some Singer')"
+                    )
+
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_executemany_grpc_error_inline_begin_fallback_aborted_retries_with_retry_info(
+        self,
+    ):
+        """Aborted from explicit BeginTransaction fallback retries Batch DML with RetryInfo."""
+        add_error(SpannerServicer.ExecuteBatchDml.__name__, invalid_argument_status())
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _aborted_status_with_retry_info(25_000_000),
+        )
+        add_update_count("insert into singers (id, name) values (@a0, @a1)", 1)
+
+        with self._open_connection() as connection:
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        "insert into singers (id, name) values (%s, %s)",
+                        [(1, "Some Singer"), (2, "Another Singer")],
+                    )
+                    self.assertEqual(cursor.rowcount, 2)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.025)
+        batch_requests = self._requests_of_type(ExecuteBatchDmlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(batch_requests), 2)
+        self.assertIn("read_write", batch_requests[0].transaction.begin)
+        self.assertIn("read_write", batch_requests[1].transaction.begin)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_executemany_status_no_transaction_id_fallback_aborted_retries_and_resets_attempt(
+        self,
+    ):
+        """Non-OK Batch DML status without transaction ID retries after BeginTransaction Aborted."""
+        invalid_status = status_pb2.Status(
+            code=code_pb2.INVALID_ARGUMENT, message="Invalid argument."
+        )
+        self.spanner_service.add_batch_dml_response_status(
+            invalid_status, include_transaction_id=False
+        )
+        self.spanner_service.add_batch_dml_response_status(
+            invalid_status, include_transaction_id=False
+        )
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _aborted_status_with_retry_info(30_000_000),
+        )
+        add_update_count("insert into singers (id, name) values (@a0, @a1)", 1)
+
+        with self._open_connection() as connection:
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        "insert into singers (id, name) values (%s, %s)",
+                        [(1, "Some Singer"), (2, "Another Singer")],
+                    )
+                    self.assertEqual(cursor.rowcount, 2)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.03)
+        batch_requests = self._requests_of_type(ExecuteBatchDmlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 2)
+        self.assertEqual(len(batch_requests), 3)
+        self.assertIn("read_write", batch_requests[0].transaction.begin)
+        self.assertIn("read_write", batch_requests[1].transaction.begin)
+        self.assertNotEqual(batch_requests[2].transaction.id, b"")
+        self.assertEqual(len(commit_requests), 1)
+        self.assertEqual(
+            batch_requests[2].transaction.id, commit_requests[0].transaction_id
+        )
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_executemany_status_no_transaction_id_fallback_non_aborted_error_not_retried_twice(
+        self,
+    ):
+        """Non-Aborted error from Batch DML status fallback propagates without a second BeginTransaction."""
+        self.spanner_service.add_batch_dml_response_status(
+            status_pb2.Status(
+                code=code_pb2.INVALID_ARGUMENT, message="Invalid argument."
+            ),
+            include_transaction_id=False,
+        )
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _permission_denied_status("begin denied"),
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                with self.assertRaisesRegex(PermissionDenied, "begin denied"):
+                    cursor.executemany(
+                        "insert into singers (id, name) values (%s, %s)",
+                        [(1, "Some Singer"), (2, "Another Singer")],
+                    )
+
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(ExecuteBatchDmlRequest)), 1)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_inline_begin_fallback_succeeds_then_aborted_propagates_previous_transaction_id(
+        self,
+    ):
+        """Explicit BeginTransaction fallback followed by Aborted resets fallback guard and keeps previous_transaction_id."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__,
+            _aborted_status_with_retry_info(20_000_000),
+        )
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+
+        with self._open_connection() as connection:
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "insert into singers (id, name) values (1, 'Some Singer')"
+                    )
+                    self.assertEqual(cursor.rowcount, 1)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.02)
+        sql_requests = self._requests_of_type(ExecuteSqlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 2)
+        self.assertEqual(len(sql_requests), 4)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+        aborted_transaction_id = sql_requests[1].transaction.id
+        self.assertNotEqual(aborted_transaction_id, b"")
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertNotEqual(commit_requests[0].transaction_id, aborted_transaction_id)
+        self._assert_previous_transaction_ids(
+            [b"", b"", aborted_transaction_id, aborted_transaction_id]
+        )
+
+    def test_start_batch_dml_run_batch_inline_begin_fallback_aborted_replays_and_commits(
+        self,
+    ):
+        """START BATCH DML + RUN BATCH replays recorded batch setup when fallback BeginTransaction aborts."""
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("START BATCH DML")
+                cursor.execute(
+                    "insert into singers (id, name) values (1, 'Some Singer')"
+                )
+                add_error(
+                    SpannerServicer.ExecuteBatchDml.__name__, invalid_argument_status()
+                )
+                add_error(
+                    SpannerServicer.BeginTransaction.__name__,
+                    _aborted_status_with_retry_info(25_000_000),
+                )
+                with self._patch_retry_sleep() as sleep_mock:
+                    cursor.execute("RUN BATCH")
+                self.assertEqual(cursor.rowcount, 1)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.025)
+        batch_requests = self._requests_of_type(ExecuteBatchDmlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(batch_requests), 2)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_replay_inline_begin_fallback_aborted_preserves_previous_transaction_id(
+        self,
+    ):
+        """Aborted during replay's inline-begin fallback honors RetryInfo and preserves previous_transaction_id."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                with self.assertRaises(ProgrammingError) as raised:
+                    cursor.execute(
+                        "insert into singers (id, name) values (2, 'Invalid Singer')"
+                    )
+                self.assertIsInstance(raised.exception.__cause__, InvalidArgument)
+                self.assertIn("Invalid argument.", str(raised.exception.__cause__))
+                cursor.execute(
+                    "insert into singers (id, name) values (1, 'Some Singer')"
+                )
+
+            add_error(
+                SpannerServicer.Commit.__name__,
+                _aborted_status_with_retry_info(10_000_000),
+            )
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+            )
+            add_error(
+                SpannerServicer.BeginTransaction.__name__,
+                _aborted_status_with_retry_info(40_000_000),
+            )
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+            )
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+            )
+
+            with self._patch_retry_sleep() as sleep_mock:
+                connection.commit()
+
+        self.assertEqual(
+            sleep_mock.call_args_list,
+            [mock.call(0.01), mock.call(0.04)],
+        )
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 3)
+        self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 7)
+        self.assertEqual(len(commit_requests), 2)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+        first_transaction_id = commit_requests[0].transaction_id
+        self.assertNotEqual(first_transaction_id, b"")
+        self._assert_previous_transaction_ids([b"", b""] + [first_transaction_id] * 4)
+
+    def test_batch_dml_replay_inline_begin_fallback_aborted_preserves_previous_transaction_id(
+        self,
+    ):
+        """Aborted during Batch DML replay's inline-begin fallback honors RetryInfo and keeps previous_transaction_id."""
+        add_error(SpannerServicer.ExecuteBatchDml.__name__, invalid_argument_status())
+        add_error(SpannerServicer.ExecuteBatchDml.__name__, invalid_argument_status())
+
+        with self._open_connection() as connection:
+            with connection.cursor() as cursor:
+                with self.assertRaises(ProgrammingError) as raised:
+                    cursor.executemany(
+                        "insert into singers (id, name) values (%s, %s)",
+                        [(1, "Some Singer"), (2, "Another Singer")],
+                    )
+                self.assertIsInstance(raised.exception.__cause__, InvalidArgument)
+                self.assertIn("Invalid argument.", str(raised.exception.__cause__))
+                cursor.execute(
+                    "insert into singers (id, name) values (1, 'Some Singer')"
+                )
+
+            add_error(
+                SpannerServicer.Commit.__name__,
+                _aborted_status_with_retry_info(10_000_000),
+            )
+            add_error(
+                SpannerServicer.ExecuteBatchDml.__name__, invalid_argument_status()
+            )
+            add_error(
+                SpannerServicer.BeginTransaction.__name__,
+                _aborted_status_with_retry_info(35_000_000),
+            )
+            add_error(
+                SpannerServicer.ExecuteBatchDml.__name__, invalid_argument_status()
+            )
+            add_error(
+                SpannerServicer.ExecuteBatchDml.__name__, invalid_argument_status()
+            )
+
+            with self._patch_retry_sleep() as sleep_mock:
+                connection.commit()
+
+        self.assertEqual(
+            sleep_mock.call_args_list,
+            [mock.call(0.01), mock.call(0.035)],
+        )
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 3)
+        self.assertEqual(len(self._requests_of_type(ExecuteBatchDmlRequest)), 5)
+        self.assertEqual(len(self._requests_of_type(ExecuteSqlRequest)), 2)
+        self.assertEqual(len(commit_requests), 2)
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+        first_transaction_id = commit_requests[0].transaction_id
+        self.assertNotEqual(first_transaction_id, b"")
+        self._assert_previous_transaction_ids([b"", b""] + [first_transaction_id] * 4)
+
+    def test_first_statement_inline_begin_aborted_skips_explicit_begin_and_retries(
+        self,
+    ):
+        """Direct Aborted on an inline-begin first statement retries inline without BeginTransaction."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__,
+            _aborted_status_with_retry_info(15_000_000),
+        )
+
+        with self._open_connection() as connection:
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "insert into singers (id, name) values (1, 'Some Singer')"
+                    )
+                    self.assertEqual(cursor.rowcount, 1)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.015)
+        sql_requests = self._requests_of_type(ExecuteSqlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 0)
+        self.assertEqual(len(sql_requests), 2)
+        self.assertIn("read_write", sql_requests[0].transaction.begin)
+        self.assertIn("read_write", sql_requests[1].transaction.begin)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+
+    def test_request_tag_and_priority_preserved_across_inline_begin_fallback_retry(
+        self,
+    ):
+        """One-shot request_tag and request_priority survive inline-begin fallback retry."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+
+        with self._open_connection() as connection:
+            connection.request_priority = RequestOptions.Priority.PRIORITY_LOW
+            with connection.cursor() as cursor:
+                cursor.request_tag = "retry_tag"
+                cursor.execute(
+                    "insert into singers (id, name) values (1, 'Some Singer')"
+                )
+                self.assertIsNone(cursor.request_tag)
+                self.assertIsNone(connection.request_priority)
+                self.assertEqual(cursor.rowcount, 1)
+            connection.commit()
+
+        sql_requests = self._requests_of_type(ExecuteSqlRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(sql_requests), 2)
+        for request in sql_requests:
+            self.assertEqual(request.request_options.request_tag, "retry_tag")
+            self.assertEqual(
+                request.request_options.priority, RequestOptions.Priority.PRIORITY_LOW
+            )
+
+    def test_request_tag_and_priority_preserved_across_aborted_fallback_retry(
+        self,
+    ):
+        """One-shot request_tag and request_priority survive fallback Aborted retries."""
+        add_error(
+            SpannerServicer.ExecuteStreamingSql.__name__, invalid_argument_status()
+        )
+        add_error(
+            SpannerServicer.BeginTransaction.__name__,
+            _aborted_status_with_retry_info(15_000_000),
+        )
+
+        with self._open_connection() as connection:
+            connection.request_priority = RequestOptions.Priority.PRIORITY_LOW
+            with self._patch_retry_sleep() as sleep_mock:
+                with connection.cursor() as cursor:
+                    cursor.request_tag = "retry_tag"
+                    cursor.execute(
+                        "insert into singers (id, name) values (1, 'Some Singer')"
+                    )
+                    self.assertIsNone(cursor.request_tag)
+                    self.assertIsNone(connection.request_priority)
+                    self.assertEqual(cursor.rowcount, 1)
+            connection.commit()
+
+        sleep_mock.assert_called_once_with(0.015)
+        sql_requests = self._requests_of_type(ExecuteSqlRequest)
+        commit_requests = self._requests_of_type(CommitRequest)
+        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
+        self.assertEqual(len(sql_requests), 2)
+        self.assertEqual(len(commit_requests), 1)
+        self.assertNotEqual(commit_requests[0].transaction_id, b"")
+        self.assertEqual(len(self._requests_of_type(RollbackRequest)), 0)
+        for request in sql_requests:
+            self.assertEqual(request.request_options.request_tag, "retry_tag")
+            self.assertEqual(
+                request.request_options.priority, RequestOptions.Priority.PRIORITY_LOW
+            )
+
+    def test_executemany_dml_returns_iterable_row_counts(self):
+        """Batch DML returns an iterable result set of row counts in both autocommit modes."""
+        add_update_count("insert into singers (id, name) values (@a0, @a1)", 1)
+
+        for autocommit in (True, False):
+            with self.subTest(autocommit=autocommit):
+                connection = Connection(self.instance, self.database)
+                connection.autocommit = autocommit
+                try:
+                    with connection.cursor() as cursor:
+                        cursor.executemany(
+                            "insert into singers (id, name) values (%s, %s)",
+                            [(1, "Some Singer"), (2, "Another Singer")],
+                        )
+                        self.assertEqual(cursor.rowcount, 2)
+                        self.assertEqual(cursor.fetchall(), [1, 1])
+                    if not autocommit:
+                        connection.commit()
+                finally:
+                    connection.close()

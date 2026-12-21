@@ -79,12 +79,19 @@ class SmartSizeModeEnum(proto.Message):
                 width is a range.
             DYNAMIC_SIZE (3):
                 Height and width are ranges.
+            RESPONSIVE (4):
+                Automatically adjusts the ad unit size to fit
+                the space available. Called "Auto size" in the
+                Ad Manager UI. Once an ad unit is saved with
+                this mode, its smart size mode and ad unit sizes
+                can't be changed.
         """
 
         SMART_SIZE_MODE_UNSPECIFIED = 0
         NONE = 1
         SMART_BANNER = 2
         DYNAMIC_SIZE = 3
+        RESPONSIVE = 4
 
 
 class TargetWindowEnum(proto.Message):

@@ -20,7 +20,6 @@ from google.cloud.spanner_v1 import (
     CreateSessionRequest,
     ExecuteSqlRequest,
     JsonObject,
-    ResultSet,
     TypeCode,
 )
 from sqlalchemy import func, select, text
@@ -29,6 +28,7 @@ from sqlalchemy.testing import eq_, is_instance_of, is_not_none
 
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
+    add_has_table_result,
     add_result,
     add_single_result,
     add_update_count,
@@ -39,14 +39,7 @@ class TestJson(MockServerTestBase):
     def test_create_table(self):
         from tests.mockserver_tests.json_model import Base
 
-        add_result(
-            """SELECT true
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA="" AND TABLE_NAME="venues"
-LIMIT 1
-""",
-            ResultSet(),
-        )
+        add_has_table_result("venues")
         engine = self.create_engine()
         Base.metadata.create_all(engine)
         requests = self.database_admin_service.requests
@@ -194,6 +187,37 @@ LIMIT 1
         )
         assert "UNION ALL" not in req.sql
         assert "secrets" not in req.sql
+
+    def test_select_json_where_filter(self):
+        from tests.mockserver_tests.json_model import Venue
+
+        sql = (
+            "SELECT venues.id, venues.name, venues.description \n"
+            "FROM venues \n"
+            "WHERE JSON_VALUE(venues.description, @a0) = @a1"
+        )
+        add_venue_query_result(sql, '{"type":"Stadium"}')
+        engine = self.create_engine()
+
+        with Session(engine.execution_options(read_only=True)) as session:
+            venue = (
+                session.execute(
+                    select(Venue).where(Venue.description["type"] == "Stadium")
+                )
+                .scalars()
+                .first()
+            )
+            eq_(venue.name, "Test")
+
+        requests = [
+            r for r in self.spanner_service.requests if isinstance(r, ExecuteSqlRequest)
+        ]
+        eq_(1, len(requests))
+        eq_(sql, requests[0].sql)
+        eq_('$."type"', requests[0].params["a0"])
+        eq_("Stadium", requests[0].params["a1"])
+        eq_(TypeCode.STRING, requests[0].param_types["a0"].code)
+        eq_(TypeCode.STRING, requests[0].param_types["a1"].code)
 
 
 def add_venue_query_result(sql: str, description: str):

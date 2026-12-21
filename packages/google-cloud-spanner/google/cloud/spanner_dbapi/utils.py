@@ -12,9 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import re
 
-re_UNICODE_POINTS = re.compile(r"([^\s]*[\u0080-\uFFFF]+[^\s]*)")
+import logging
+from typing import Any
+
+from google.cloud.spanner_dbapi.exceptions import InterfaceError
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _close_iterator(iterator: Any) -> None:
+    """Close an iterator or generator if it exposes a callable ``close()``."""
+    close_method = getattr(iterator, "close", None)
+    if callable(close_method):
+        try:
+            close_method()
+        except Exception as exception:
+            _LOGGER.warning("Failed to close iterator: %s", exception)
 
 
 class BufferedIterator:
@@ -63,6 +77,7 @@ class PeekIterator:
 
         self.__iters = []
         self.__index = 0
+        self.__closed = False
 
         try:
             head = next(itr_src)
@@ -72,6 +87,8 @@ class PeekIterator:
             pass
 
     def __next__(self):
+        if self.__closed:
+            raise InterfaceError("Iterator is already closed.")
         if self.__index >= len(self.__iters):
             raise StopIteration
 
@@ -88,6 +105,15 @@ class PeekIterator:
     def __iter__(self):
         return self
 
+    def close(self) -> None:
+        """Close underlying iterators, if closeable, and mark this iterator closed."""
+        self.__closed = True
+        iterators = self.__iters
+        self.__iters = []
+        self.__index = 0
+        for iterator in iterators:
+            _close_iterator(iterator)
+
 
 class StreamedManyResultSets:
     """Iterator to walk through several `StreamedResultsSet` iterators.
@@ -99,6 +125,7 @@ class StreamedManyResultSets:
     def __init__(self):
         self._iterators = []
         self._index = 0
+        self._closed = False
 
     def add_iter(self, iterator):
         """Add new iterator into this one.
@@ -114,6 +141,8 @@ class StreamedManyResultSets:
         :rtype: list
         :returns: The next result row.
         """
+        if self._closed:
+            raise InterfaceError("Iterator is already closed.")
         try:
             res = next(self._iterators[self._index])
         except StopIteration:
@@ -127,51 +156,11 @@ class StreamedManyResultSets:
     def __iter__(self):
         return self
 
-
-def backtick_unicode(sql):
-    """Check the SQL to be valid and split it by segments.
-
-    :type sql: str
-    :param sql: A SQL request.
-
-    :rtype: str
-    :returns: A SQL parsed by segments in unicode if initial SQL is valid,
-              initial string otherwise.
-    """
-    matches = list(re_UNICODE_POINTS.finditer(sql))
-    if not matches:
-        return sql
-
-    segments = []
-
-    last_end = 0
-    for match in matches:
-        start, end = match.span()
-        if sql[start] != "`" and sql[end - 1] != "`":
-            segments.append(sql[last_end:start] + "`" + sql[start:end] + "`")
-        else:
-            segments.append(sql[last_end:end])
-
-        last_end = end
-
-    return "".join(segments)
-
-
-def sanitize_literals_for_upload(s):
-    """Convert literals in s, to be fit for consumption by Cloud Spanner.
-
-    * Convert %% (escaped percent literals) to %. Percent signs must be escaped
-      when values like %s are used as SQL parameter placeholders but Spanner's
-      query language uses placeholders like @a0 and doesn't expect percent
-      signs to be escaped.
-    * Quote words containing non-ASCII, with backticks, for example föö to
-    `föö`.
-
-    :type s: str
-    :param s: A string with literals to escaped for consumption by Cloud
-              Spanner.
-
-    :rtype: str
-    :returns: A sanitized string for uploading.
-    """
-    return backtick_unicode(s.replace("%%", "%"))
+    def close(self) -> None:
+        """Close all wrapped iterators and mark this iterator closed."""
+        self._closed = True
+        iterators = self._iterators
+        self._iterators = []
+        self._index = 0
+        for iterator in iterators:
+            _close_iterator(iterator)

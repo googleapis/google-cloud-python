@@ -33,10 +33,6 @@ Note that the extras pyopenssl and enterprise_cert should not be used together b
 
 .. _`cryptography`: https://cryptography.io/en/latest/
 
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Python >= 3.10
-
 
 
 Documentation

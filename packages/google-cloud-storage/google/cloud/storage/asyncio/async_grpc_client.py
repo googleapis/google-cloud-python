@@ -14,6 +14,7 @@
 
 """An async client for interacting with Google Cloud Storage using the gRPC API."""
 
+import google.auth
 import grpc
 from google.auth import credentials as auth_credentials
 
@@ -26,9 +27,28 @@ from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
 from google.cloud.storage._helpers import create_trace_span_helper
 from google.cloud.storage.asyncio import _utils
 from google.cloud.storage.grpc_client import (
-    _DEFAULT_HOST,
     _resolve_direct_path_interconnect,
-    _rewrite_host_for_interconnect,
+    _resolve_grpc_config,
+    _resolve_universe_domain,
+    _validate_universe_domain,
+)
+
+# Detect a dead connection while an RPC or bidi stream is open. Without HTTP/2
+# keepalive, a pending recv() on a bidi stream can block indefinitely when the
+# path to the server silently drops traffic or the peer stops responding while
+# its kernel still ACKs TCP keepalives. While an RPC is open, send a ping after
+# 30 s without activity and drop the connection if it is not ACKed within 20 s,
+# so the stream fails with a retryable error instead of hanging. On a stream
+# with no outgoing data, gRPC limits these pings to one per minute.
+# grpc.http2.ping_timeout_ms is set alongside keepalive_timeout_ms because
+# grpc-python otherwise waits its 60 s default for the ping ACK.
+# keepalive_permit_without_calls is intentionally left unset so channels with no
+# open RPC send no pings (more frequent or idle pings can trigger GOAWAY
+# too_many_pings from GCS frontends).
+_KEEPALIVE_CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
+    ("grpc.keepalive_time_ms", 30000),
+    ("grpc.keepalive_timeout_ms", 20000),
+    ("grpc.http2.ping_timeout_ms", 20000),
 )
 
 
@@ -68,14 +88,29 @@ class AsyncGrpcClient:
     :type attempt_direct_path: bool
     :param attempt_direct_path:
         (Optional) Whether to attempt to use DirectPath for gRPC connections.
-        Defaults to ``True``.
+        Defaults to ``True``. When DirectPath over Interconnect is enabled,
+        by its argument or by the environment variable,
+        ``attempt_direct_path`` is treated as ``True``.
 
-    :type attempt_direct_path_xds_over_interconnect: bool
+    :type attempt_direct_path_xds_over_interconnect: bool or None
     :param attempt_direct_path_xds_over_interconnect:
         (Optional) Whether to attempt DirectPath over Cloud Interconnect
-        using xDS and standard TLS. Can also be overridden via the
+        using xDS and standard TLS. Enabling it also enables DirectPath, even
+        when ``attempt_direct_path`` is ``False``. An explicit ``True`` or
+        ``False`` takes precedence over the
         ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT`` environment
-        variable (``"true"`` or ``"false"``). Defaults to ``False``.
+        variable. The variable is used only when this argument is ``None``. It
+        accepts the values that ``google-api-core`` accepts, without regard to
+        case: ``true``, ``t``, ``yes``, ``y``, ``on``, ``1``, ``false``,
+        ``f``, ``no``, ``n``, ``off`` and ``0``. Any other value of the
+        variable raises ``ValueError``. An argument that is not a ``bool`` or
+        ``None`` raises ``TypeError``. Outside the
+        default universe domain a request for DirectPath over Interconnect is
+        ignored with a ``UserWarning``. With ``AnonymousCredentials`` the
+        client uses an insecure channel and never attempts DirectPath over
+        Interconnect. The variable is still validated when this argument is
+        ``None``. Defaults to ``None``, which is off unless the variable
+        turns it on.
 
     :type enable_metrics: bool or None
     :param enable_metrics:
@@ -98,7 +133,7 @@ class AsyncGrpcClient:
         client_options=None,
         *,
         attempt_direct_path=True,
-        attempt_direct_path_xds_over_interconnect=False,
+        attempt_direct_path_xds_over_interconnect=None,
         enable_metrics=None,
         enable_debug_metrics=None,
     ):
@@ -118,6 +153,12 @@ class AsyncGrpcClient:
                 raise ValueError(
                     "Either client_options or `client_option.api_endpoint` is None. Please provide api_endpoint when `AnonymousCredentials` is used "
                 )
+            # The anonymous client uses an insecure channel and never attempts
+            # DirectPath over Interconnect. The setting is still resolved, so
+            # that an invalid argument or environment variable raises as in
+            # ``GrpcClient``.
+            _resolve_direct_path_interconnect(attempt_direct_path_xds_over_interconnect)
+            self._universe_domain = _resolve_universe_domain(client_options)
             self._grpc_client = self._create_anonymous_client(
                 client_options, credentials
             )
@@ -132,17 +173,19 @@ class AsyncGrpcClient:
         if agent_version not in client_info.user_agent:
             client_info.user_agent += f" {agent_version} "
 
-        use_dp_interconnect = _resolve_direct_path_interconnect(
-            attempt_direct_path_xds_over_interconnect
-        )
-
+        self._universe_domain = _resolve_universe_domain(client_options)
         self._grpc_client = self._create_async_grpc_client(
             credentials=credentials,
             client_info=client_info,
             client_options=client_options,
             attempt_direct_path=attempt_direct_path,
-            attempt_direct_path_xds_over_interconnect=use_dp_interconnect,
+            attempt_direct_path_xds_over_interconnect=attempt_direct_path_xds_over_interconnect,
         )
+
+    @property
+    def universe_domain(self) -> str:
+        """The universe domain used by the client instance."""
+        return self._universe_domain
 
     @property
     def metrics_enabled(self) -> bool:
@@ -175,42 +218,49 @@ class AsyncGrpcClient:
         client_info=None,
         client_options=None,
         attempt_direct_path=True,
-        attempt_direct_path_xds_over_interconnect=False,
+        attempt_direct_path_xds_over_interconnect=None,
     ):
+        (
+            universe_domain,
+            host,
+            quota_project_id,
+            attempt_direct_path,
+            use_dp_interconnect,
+        ) = _resolve_grpc_config(
+            client_options,
+            attempt_direct_path,
+            attempt_direct_path_xds_over_interconnect,
+        )
         transport_cls = storage_v2.StorageAsyncClient.get_transport_class(
             "grpc_asyncio"
         )
+        if credentials is None:
+            credentials, _ = google.auth.default(
+                default_scopes=transport_cls.AUTH_SCOPES
+            )
+        _validate_universe_domain(universe_domain, credentials)
 
         primary_user_agent = client_info.to_user_agent()
 
-        host = _DEFAULT_HOST
-        quota_project_id = None
-        if isinstance(client_options, dict):
-            host = client_options.get("api_endpoint") or _DEFAULT_HOST
-            quota_project_id = client_options.get("quota_project_id")
-        elif client_options:
-            host = getattr(client_options, "api_endpoint", None) or _DEFAULT_HOST
-            quota_project_id = getattr(client_options, "quota_project_id", None)
+        channel_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _KEEPALIVE_CHANNEL_OPTIONS
 
-        if attempt_direct_path_xds_over_interconnect:
-            host = _rewrite_host_for_interconnect(host)
-            channel = transport_cls.create_channel(
-                host=host,
-                quota_project_id=quota_project_id,
-                attempt_direct_path=True,
-                attempt_direct_path_xds_over_interconnect=True,
-                credentials=credentials,
-                options=(("grpc.primary_user_agent", primary_user_agent),),
+        channel_kwargs = {
+            "host": host,
+            "quota_project_id": quota_project_id,
+            "attempt_direct_path": attempt_direct_path,
+            "credentials": credentials,
+            "options": channel_options,
+        }
+
+        if use_dp_interconnect is not None:
+            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
+                use_dp_interconnect
             )
-        else:
-            channel = transport_cls.create_channel(
-                host=host,
-                quota_project_id=quota_project_id,
-                attempt_direct_path=attempt_direct_path,
-                credentials=credentials,
-                options=(("grpc.primary_user_agent", primary_user_agent),),
-            )
-        transport = transport_cls(channel=channel)
+
+        channel = transport_cls.create_channel(**channel_kwargs)
+        transport = transport_cls(host=host, channel=channel)
 
         return storage_v2.StorageAsyncClient(
             transport=transport,

@@ -863,6 +863,27 @@ def test_logging_service_v2_grpc_transport_custom_channel_interceptors():
         assert transport.grpc_channel == mock_custom_channel
 
 
+@pytest.mark.parametrize("has_handlers", [True, False])
+def test_logging_service_v2_grpc_logging_interceptor_has_handlers(
+    monkeypatch, has_handlers
+):
+    logger = mock.MagicMock()
+    logger.isEnabledFor.return_value = True
+    logger.hasHandlers.return_value = has_handlers
+    monkeypatch.setattr(transports.grpc, "CLIENT_LOGGING_SUPPORTED", True)
+    monkeypatch.setattr(transports.grpc, "_LOGGER", logger)
+
+    response = mock.MagicMock()
+    response.result.return_value = "ok"
+    response.trailing_metadata.return_value = ()
+    out = transports.grpc._LoggingClientInterceptor().intercept_unary_unary(
+        lambda *_: response, mock.MagicMock(metadata=()), "req"
+    )
+    assert out is response
+    assert response.result.called is has_handlers
+    assert logger.debug.called is has_handlers
+
+
 def test_logging_service_v2_grpc_asyncio_transport_channel_interceptors():
     mock_interceptor = mock.Mock()
     mock_channel = mock.Mock()
@@ -3482,6 +3503,29 @@ def test_logging_service_v2_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.LoggingServiceV2Transport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param("squid.clam.whelk", "squid.clam.whelk:443", id="host_without_port_defaults_to_443"),
+        pytest.param("squid.clam.whelk:8080", "squid.clam.whelk:8080", id="host_with_port_preserved"),
+    ],
+)
+def test_logging_service_v2_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.LoggingServiceV2Transport):
+        _ignore_credentials = True
+
+    with mock.patch.object(
+        google.auth, "default", autospec=True, spec_set=True
+    ) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_logging_service_v2_auth_adc():

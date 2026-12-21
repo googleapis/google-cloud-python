@@ -43,12 +43,11 @@ setup(
             "google-oauthlib-tool=google_auth_oauthlib.tool.__main__:main [tool]"
         ]
     },
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     license="Apache 2.0",
     keywords="google auth oauth client oauthlib",
     classifiers=[
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Development Status :: 5 - Production/Stable",
         "Intended Audience :: Developers",

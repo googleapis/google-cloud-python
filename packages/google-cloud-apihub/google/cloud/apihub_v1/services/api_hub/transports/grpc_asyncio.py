@@ -13,19 +13,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
-from google.api_core import gapic_v1, grpc_helpers_async
+from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
@@ -34,6 +43,13 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.apihub_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.apihub_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.apihub_v1.types import apihub_service, common_fields
 
 from .base import DEFAULT_CLIENT_INFO, ApiHubTransport
@@ -191,6 +207,10 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -242,6 +262,12 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -252,6 +278,7 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
         self._grpc_channel = None
         self._ssl_channel_credentials = ssl_channel_credentials
         self._stubs: Dict[str, Callable] = {}
+        self._operations_client: Optional[operations_v1.OperationsAsyncClient] = None
 
         if api_mtls_endpoint:
             warnings.warn("api_mtls_endpoint is deprecated", DeprecationWarning)
@@ -264,6 +291,7 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -296,6 +324,7 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -317,12 +346,29 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -335,6 +381,22 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
         """
         # Return the channel from cache.
         return self._grpc_channel
+
+    @property
+    def operations_client(self) -> operations_v1.OperationsAsyncClient:
+        """Create the client designed to process long-running operations.
+
+        This property caches on the instance; repeated calls return the same
+        client.
+        """
+        # Quick check: Only create a new client if we do not already have one.
+        if self._operations_client is None:
+            self._operations_client = operations_v1.OperationsAsyncClient(
+                self._logged_channel
+            )
+
+        # Return the client from cache.
+        return self._operations_client
 
     @property
     def create_api(
@@ -438,6 +500,7 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
         - [maturity_level][google.cloud.apihub.v1.Api.maturity_level]
         - [api_style][google.cloud.apihub.v1.Api.api_style]
         - [attributes][google.cloud.apihub.v1.Api.attributes]
+        - [fingerprint][google.cloud.apihub.v1.Api.fingerprint]
 
         The
         [update_mask][google.cloud.apihub.v1.UpdateApiRequest.update_mask]
@@ -755,6 +818,37 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
         return self._stubs["get_spec_contents"]
 
     @property
+    def fetch_additional_spec_content(
+        self,
+    ) -> Callable[
+        [apihub_service.FetchAdditionalSpecContentRequest],
+        Awaitable[apihub_service.FetchAdditionalSpecContentResponse],
+    ]:
+        r"""Return a callable for the fetch additional spec content method over gRPC.
+
+        Fetch additional spec content.
+
+        Returns:
+            Callable[[~.FetchAdditionalSpecContentRequest],
+                    Awaitable[~.FetchAdditionalSpecContentResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_additional_spec_content" not in self._stubs:
+            self._stubs["fetch_additional_spec_content"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.apihub.v1.ApiHub/FetchAdditionalSpecContent",
+                    request_serializer=apihub_service.FetchAdditionalSpecContentRequest.serialize,
+                    response_deserializer=apihub_service.FetchAdditionalSpecContentResponse.deserialize,
+                )
+            )
+        return self._stubs["fetch_additional_spec_content"]
+
+    @property
     def list_specs(
         self,
     ) -> Callable[
@@ -839,7 +933,8 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
 
         Delete a spec.
         Deleting a spec will also delete the associated
-        operations from the version.
+        operations from the version and remove any links between
+        the spec and deployments.
 
         Returns:
             Callable[[~.DeleteSpecRequest],
@@ -967,6 +1062,18 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
         - [details.http_operation.method][ApiOperation.details.http_operation.method]
         - [details.deprecated][ApiOperation.details.deprecated]
         - [attributes][google.cloud.apihub.v1.ApiOperation.attributes]
+        - [details.mcp_tool.title][ApiOperation.details.mcp_tool.title]
+        - [details.mcp_tool.description][ApiOperation.details.mcp_tool.description]
+        - [details.mcp_tool.input_schema][ApiOperation.details.mcp_tool.input_schema]
+        - [details.mcp_tool.output_schema][ApiOperation.details.mcp_tool.output_schema]
+        - [details.input_schema][ApiOperation.details.input_schema]
+        - [details.output_schema][ApiOperation.details.output_schema]
+        - [details.mcp_tool.annotations.title][ApiOperation.details.mcp_tool.annotations.title]
+        - [details.mcp_tool.annotations.read_only_hint][ApiOperation.details.mcp_tool.annotations.read_only_hint]
+        - [details.mcp_tool.annotations.destructive_hint][ApiOperation.details.mcp_tool.annotations.destructive_hint]
+        - [details.mcp_tool.annotations.idempotent_hint][ApiOperation.details.mcp_tool.annotations.idempotent_hint]
+        - [details.mcp_tool.annotations.open_world_hint][ApiOperation.details.mcp_tool.annotations.open_world_hint]
+        - [details.mcp_tool.annotations.additional_hints][ApiOperation.details.mcp_tool.annotations.additional_hints]
 
         The
         [update_mask][google.cloud.apihub.v1.UpdateApiOperationRequest.update_mask]
@@ -1007,7 +1114,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
         Delete an operation in an API version and we can
         delete only the operations created via create API. If
         the operation was created by parsing the spec, then it
-        can be deleted by editing or deleting the spec.
+        can be deleted by editing or deleting the spec. Deleting
+        an operation will also remove any links between the
+        operation and deployments.
 
         Returns:
             Callable[[~.DeleteApiOperationRequest],
@@ -1197,7 +1306,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
     ) -> Callable[[apihub_service.DeleteDeploymentRequest], Awaitable[empty_pb2.Empty]]:
         r"""Return a callable for the delete deployment method over gRPC.
 
-        Delete a deployment resource in the API hub.
+        Deletes a deployment resource in the API hub. A
+        deployment can only be deleted after its links to any
+        versions, specs, and API operations have been removed.
 
         Returns:
             Callable[[~.DeleteDeploymentRequest],
@@ -1575,15 +1686,85 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
             )
         return self._stubs["list_external_apis"]
 
+    @property
+    def retrieve_api_views(
+        self,
+    ) -> Callable[
+        [apihub_service.RetrieveApiViewsRequest],
+        Awaitable[apihub_service.RetrieveApiViewsResponse],
+    ]:
+        r"""Return a callable for the retrieve api views method over gRPC.
+
+        Retrieve API views.
+
+        Returns:
+            Callable[[~.RetrieveApiViewsRequest],
+                    Awaitable[~.RetrieveApiViewsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "retrieve_api_views" not in self._stubs:
+            self._stubs["retrieve_api_views"] = self._logged_channel.unary_unary(
+                "/google.cloud.apihub.v1.ApiHub/RetrieveApiViews",
+                request_serializer=apihub_service.RetrieveApiViewsRequest.serialize,
+                response_deserializer=apihub_service.RetrieveApiViewsResponse.deserialize,
+            )
+        return self._stubs["retrieve_api_views"]
+
+    @property
+    def configure_and_deploy_server(
+        self,
+    ) -> Callable[
+        [apihub_service.ConfigureAndDeployServerRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the configure and deploy server method over gRPC.
+
+        Configures and deploys a given server config for
+        given target. Currently this API supports only deploying
+        MCP server in Apigee X. For mcp server deployment in
+        apigee X, if there is already a mcp proxy deployed, then
+        this method will try to overwrite it by creating new
+        revision i.e. all existing tools will be removed and new
+        set of tools will be deployed.
+
+        Returns:
+            Callable[[~.ConfigureAndDeployServerRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "configure_and_deploy_server" not in self._stubs:
+            self._stubs["configure_and_deploy_server"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.apihub.v1.ApiHub/ConfigureAndDeployServer",
+                    request_serializer=apihub_service.ConfigureAndDeployServerRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["configure_and_deploy_server"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.create_api: self._wrap_method(
+            self.create_api: self._wrap_async_method(
                 self.create_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateApi",
             ),
-            self.get_api: self._wrap_method(
+            self.get_api: self._wrap_async_method(
                 self.get_api,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1596,8 +1777,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetApi",
             ),
-            self.list_apis: self._wrap_method(
+            self.list_apis: self._wrap_async_method(
                 self.list_apis,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1610,23 +1792,27 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListApis",
             ),
-            self.update_api: self._wrap_method(
+            self.update_api: self._wrap_async_method(
                 self.update_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateApi",
             ),
-            self.delete_api: self._wrap_method(
+            self.delete_api: self._wrap_async_method(
                 self.delete_api,
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteApi",
             ),
-            self.create_version: self._wrap_method(
+            self.create_version: self._wrap_async_method(
                 self.create_version,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateVersion",
             ),
-            self.get_version: self._wrap_method(
+            self.get_version: self._wrap_async_method(
                 self.get_version,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1639,8 +1825,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetVersion",
             ),
-            self.list_versions: self._wrap_method(
+            self.list_versions: self._wrap_async_method(
                 self.list_versions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1653,23 +1840,27 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListVersions",
             ),
-            self.update_version: self._wrap_method(
+            self.update_version: self._wrap_async_method(
                 self.update_version,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateVersion",
             ),
-            self.delete_version: self._wrap_method(
+            self.delete_version: self._wrap_async_method(
                 self.delete_version,
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteVersion",
             ),
-            self.create_spec: self._wrap_method(
+            self.create_spec: self._wrap_async_method(
                 self.create_spec,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateSpec",
             ),
-            self.get_spec: self._wrap_method(
+            self.get_spec: self._wrap_async_method(
                 self.get_spec,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1682,8 +1873,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetSpec",
             ),
-            self.get_spec_contents: self._wrap_method(
+            self.get_spec_contents: self._wrap_async_method(
                 self.get_spec_contents,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1696,8 +1888,24 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetSpecContents",
             ),
-            self.list_specs: self._wrap_method(
+            self.fetch_additional_spec_content: self._wrap_async_method(
+                self.fetch_additional_spec_content,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/FetchAdditionalSpecContent",
+            ),
+            self.list_specs: self._wrap_async_method(
                 self.list_specs,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1710,23 +1918,27 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListSpecs",
             ),
-            self.update_spec: self._wrap_method(
+            self.update_spec: self._wrap_async_method(
                 self.update_spec,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateSpec",
             ),
-            self.delete_spec: self._wrap_method(
+            self.delete_spec: self._wrap_async_method(
                 self.delete_spec,
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteSpec",
             ),
-            self.create_api_operation: self._wrap_method(
+            self.create_api_operation: self._wrap_async_method(
                 self.create_api_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateApiOperation",
             ),
-            self.get_api_operation: self._wrap_method(
+            self.get_api_operation: self._wrap_async_method(
                 self.get_api_operation,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1739,8 +1951,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetApiOperation",
             ),
-            self.list_api_operations: self._wrap_method(
+            self.list_api_operations: self._wrap_async_method(
                 self.list_api_operations,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1753,18 +1966,21 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListApiOperations",
             ),
-            self.update_api_operation: self._wrap_method(
+            self.update_api_operation: self._wrap_async_method(
                 self.update_api_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateApiOperation",
             ),
-            self.delete_api_operation: self._wrap_method(
+            self.delete_api_operation: self._wrap_async_method(
                 self.delete_api_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteApiOperation",
             ),
-            self.get_definition: self._wrap_method(
+            self.get_definition: self._wrap_async_method(
                 self.get_definition,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1777,13 +1993,15 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetDefinition",
             ),
-            self.create_deployment: self._wrap_method(
+            self.create_deployment: self._wrap_async_method(
                 self.create_deployment,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateDeployment",
             ),
-            self.get_deployment: self._wrap_method(
+            self.get_deployment: self._wrap_async_method(
                 self.get_deployment,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1796,8 +2014,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetDeployment",
             ),
-            self.list_deployments: self._wrap_method(
+            self.list_deployments: self._wrap_async_method(
                 self.list_deployments,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1810,23 +2029,27 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListDeployments",
             ),
-            self.update_deployment: self._wrap_method(
+            self.update_deployment: self._wrap_async_method(
                 self.update_deployment,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateDeployment",
             ),
-            self.delete_deployment: self._wrap_method(
+            self.delete_deployment: self._wrap_async_method(
                 self.delete_deployment,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteDeployment",
             ),
-            self.create_attribute: self._wrap_method(
+            self.create_attribute: self._wrap_async_method(
                 self.create_attribute,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateAttribute",
             ),
-            self.get_attribute: self._wrap_method(
+            self.get_attribute: self._wrap_async_method(
                 self.get_attribute,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1839,18 +2062,21 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetAttribute",
             ),
-            self.update_attribute: self._wrap_method(
+            self.update_attribute: self._wrap_async_method(
                 self.update_attribute,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateAttribute",
             ),
-            self.delete_attribute: self._wrap_method(
+            self.delete_attribute: self._wrap_async_method(
                 self.delete_attribute,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteAttribute",
             ),
-            self.list_attributes: self._wrap_method(
+            self.list_attributes: self._wrap_async_method(
                 self.list_attributes,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1863,8 +2089,9 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListAttributes",
             ),
-            self.search_resources: self._wrap_method(
+            self.search_resources: self._wrap_async_method(
                 self.search_resources,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1877,13 +2104,15 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/SearchResources",
             ),
-            self.create_external_api: self._wrap_method(
+            self.create_external_api: self._wrap_async_method(
                 self.create_external_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/CreateExternalApi",
             ),
-            self.get_external_api: self._wrap_method(
+            self.get_external_api: self._wrap_async_method(
                 self.get_external_api,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1896,18 +2125,21 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/GetExternalApi",
             ),
-            self.update_external_api: self._wrap_method(
+            self.update_external_api: self._wrap_async_method(
                 self.update_external_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/UpdateExternalApi",
             ),
-            self.delete_external_api: self._wrap_method(
+            self.delete_external_api: self._wrap_async_method(
                 self.delete_external_api,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/DeleteExternalApi",
             ),
-            self.list_external_apis: self._wrap_method(
+            self.list_external_apis: self._wrap_async_method(
                 self.list_external_apis,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1920,43 +2152,66 @@ class ApiHubGrpcAsyncIOTransport(ApiHubTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ListExternalApis",
             ),
-            self.get_location: self._wrap_method(
+            self.retrieve_api_views: self._wrap_async_method(
+                self.retrieve_api_views,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/RetrieveApiViews",
+            ),
+            self.configure_and_deploy_server: self._wrap_async_method(
+                self.configure_and_deploy_server,
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.cloud.apihub.v1.ApiHub/ConfigureAndDeployServer",
+            ),
+            self.get_location: self._wrap_async_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: self._wrap_method(
+            self.list_locations: self._wrap_async_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_async_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

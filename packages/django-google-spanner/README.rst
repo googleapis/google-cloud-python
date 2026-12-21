@@ -67,7 +67,6 @@ Supported versions
 The library supports `Django 5.2
 <https://docs.djangoproject.com/en/5.2/>`_ and `Django 6.0
 <https://docs.djangoproject.com/en/6.0/>`_.
-The minimum required Python version is 3.10.
 
 .. code:: shell
 
@@ -263,7 +262,7 @@ Contributions to this library are always welcome and highly encouraged.
 See `CONTRIBUTING <https://github.com/googleapis/google-cloud-python/blob/main/CONTRIBUTING.md>`_ for more information on how to get started.
 
 Please note that this project is released with a Contributor Code of Conduct.
-By participating in this project you agree to abide by its terms. See the `Code 
+By participating in this project you agree to abide by its terms. See the `Code
 of Conduct <https://github.com/googleapis/google-cloud-python/blob/main/CODE_OF_CONDUCT.md>`_ for more information.
 
 
@@ -297,5 +296,5 @@ It is recommended that you go through that list.
 Django spanner has a set of limitations as well, which you can find
 `here <https://github.com/googleapis/google-cloud-python/blob/main/docs/limitations.rst>`__.
 
-Features from spanner that are not supported in Django-spanner are listed 
+Features from spanner that are not supported in Django-spanner are listed
 `here <https://github.com/googleapis/google-cloud-python/blob/main/docs/limitations-spanner.rst>`__.

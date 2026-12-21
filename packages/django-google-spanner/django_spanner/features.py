@@ -10,8 +10,6 @@ import django
 from django.db.backends.base.features import BaseDatabaseFeatures
 from django.db.utils import InterfaceError
 
-from django_spanner import USE_EMULATOR
-
 
 class DatabaseFeatures(BaseDatabaseFeatures):
     can_introspect_big_integer_field = False
@@ -37,7 +35,6 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     # TIMESTAMP.
     can_introspect_time_field = False
     closed_cursor_error_class = InterfaceError
-    # Spanner uses REGEXP_CONTAINS which is case-sensitive.
     has_case_insensitive_like = False
     # https://cloud.google.com/spanner/quotas#query_limits
     max_query_params = 900
@@ -56,17 +53,12 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     supports_sequence_reset = False
     supports_timezones = False
     supports_transactions = True
-    if USE_EMULATOR:
-        # Emulator does not support json.
-        supports_json_field = False
-        # Emulator does not support check constraints.
-        supports_column_check_constraints = False
-        supports_table_check_constraints = False
-    else:
-        supports_column_check_constraints = True
-        supports_table_check_constraints = True
-        supports_json_field = True
-    supports_primitives_in_json_field = False
+    supports_column_check_constraints = True
+    supports_table_check_constraints = True
+    has_native_json_field = True
+    supports_json_field = True
+    supports_primitives_in_json_field = True
+    supports_json_field_contains = False
     supports_composite_primary_keys = True
     # Spanner does not support order by null modifiers.
     supports_order_by_nulls_modifier = False
@@ -82,6 +74,11 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     # example: CREATE INDEX index_name ON table (LOWER(column_name))
     supports_expression_indexes = False
     supports_stored_generated_columns = True
+    # Spanner GoogleSQL requires a FROM clause when WHERE/GROUP BY/HAVING/ORDER BY
+    # is present (such as in Q.check() / CheckConstraint.validate()). Include a
+    # leading space (like Oracle's " FROM DUAL") because some Django callers
+    # concatenate bare_select_suffix directly without adding whitespace.
+    bare_select_suffix = " FROM UNNEST([1])"
 
     # Django tests that aren't supported by Spanner.
     skip_tests = (
@@ -103,15 +100,20 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         "backends.tests.LastExecutedQueryTest.test_last_executed_query_with_duplicate_params",
         # Constraints tests
         "constraints.tests.CheckConstraintTests.test_database_default",
-        "constraints.tests.CheckConstraintTests.test_validate",
-        "constraints.tests.CheckConstraintTests.test_validate_boolean_expressions",
-        "constraints.tests.CheckConstraintTests.test_validate_custom_error",
-        "constraints.tests.CheckConstraintTests.test_validate_generated_field_stored",
-        "constraints.tests.CheckConstraintTests.test_validate_pk_field",
+        "constraints.tests.CheckConstraintTests.test_validate_jsonfield_exact",
         "constraints.tests.UniqueConstraintTests.test_validate_case_when",
         "constraints.tests.UniqueConstraintTests.test_validate_expression_condition",
         "constraints.tests.UniqueConstraintTests.test_validate_expression_generated_field_stored",
         "constraints.tests.UniqueConstraintTests.test_validate_fields_generated_field_stored_nulls_distinct",
+        "constraints.tests.UniqueConstraintTests.test_validate_nullable_textfield_with_isnull_true",
+        # Schema tests
+        "schema.tests.SchemaTests.test_check_constraint_exact_jsonfield",
+        "schema.tests.SchemaTests.test_rename_field_with_check_to_truncated_name",
+        # Model Fields tests
+        "model_fields.test_generatedfield.StoredGeneratedFieldTests.test_full_clean_with_check_constraint",
+        # Validation tests
+        "validation.test_constraints.PerformConstraintChecksTest.test_full_clean_with_check_constraints",
+        "validation.test_constraints.PerformConstraintChecksTest.test_full_clean_with_check_constraints_on_child_model",
         # Custom PK tests
         "custom_pk.tests.CustomPKTests.test_auto_field_subclass_create",
         # Datetimes tests
@@ -121,17 +123,24 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         "db_functions.comparison.test_cast.CastTests.test_cast_to_decimal_field",
         "db_functions.datetime.test_extract_trunc.DateFunctionTests.test_extract_func",
         "db_functions.datetime.test_extract_trunc.DateFunctionTests.test_extract_iso_weekday_func",
-        "db_functions.datetime.test_extract_trunc.DateFunctionTests.test_extract_lookup_name_sql_injection",
-        "db_functions.datetime.test_extract_trunc.DateFunctionTests.test_trunc_lookup_name_sql_injection",
         "db_functions.datetime.test_extract_trunc.DateFunctionTests.test_trunc_time_comparison",
         "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_extract_func",
         "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_extract_func_with_timezone",
         "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_extract_iso_weekday_func",
-        "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_extract_lookup_name_sql_injection",
         "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_trunc_func_with_timezone",
-        "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_trunc_lookup_name_sql_injection",
         "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_trunc_time_comparison",
         "db_functions.datetime.test_extract_trunc.DateFunctionWithTimeZoneTests.test_trunc_timezone_applied_before_truncation",
+        "db_functions.json.test_json_array.JSONArrayObjectTests.test_nested_json_array_object",
+        "db_functions.json.test_json_array.JSONArrayObjectTests.test_nested_json_object_array",
+        "db_functions.json.test_json_array.JSONArrayObjectTests.test_order_by_nested_key",
+        "db_functions.json.test_json_array.JSONArrayTests.test_basic",
+        "db_functions.json.test_json_array.JSONArrayTests.test_empty",
+        "db_functions.json.test_json_array.JSONArrayTests.test_expressions",
+        "db_functions.json.test_json_array.JSONArrayTests.test_nested_empty_json_array",
+        "db_functions.json.test_json_array.JSONArrayTests.test_nested_json_array",
+        "db_functions.json.test_json_array.JSONArrayTests.test_order_by_key",
+        "db_functions.json.test_json_array.JSONArrayTests.test_order_by_nested_key",
+        "db_functions.json.test_json_array.JSONArrayTests.test_textfield",
         "db_functions.json.test_json_object.JSONObjectTests.test_basic",
         "db_functions.json.test_json_object.JSONObjectTests.test_empty",
         "db_functions.json.test_json_object.JSONObjectTests.test_expressions",
@@ -293,6 +302,131 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         "admin_changelist.tests.ChangeListTests.test_specified_ordering_by_f_expression",
         "admin_changelist.tests.ChangeListTests.test_specified_ordering_by_f_expression_without_asc_desc",
         "admin_changelist.tests.ChangeListTests.test_tuple_list_display",
+        # admin_filters: random primary keys break monotonic PK ordering assumptions.
+        "admin_filters.tests.ListFiltersTests.test_booleanfieldlistfilter",
+        "admin_filters.tests.ListFiltersTests.test_booleanfieldlistfilter_choices",
+        "admin_filters.tests.ListFiltersTests.test_booleanfieldlistfilter_tuple",
+        "admin_filters.tests.ListFiltersTests.test_booleanfieldlistfilter_tuple_choices",
+        "admin_filters.tests.ListFiltersTests.test_datefieldlistfilter",
+        "admin_filters.tests.ListFiltersTests.test_datefieldlistfilter_with_time_zone_support",
+        "admin_filters.tests.ListFiltersTests.test_fieldlistfilter_underscorelookup_tuple",
+        "admin_filters.tests.ListFiltersTests.test_fk_with_to_field",
+        "admin_filters.tests.ListFiltersTests.test_listfilter_genericrelation",
+        "admin_filters.tests.ListFiltersTests.test_lookup_using_custom_divider",
+        "admin_filters.tests.ListFiltersTests.test_lookup_with_non_string_value",
+        "admin_filters.tests.ListFiltersTests.test_lookup_with_non_string_value_underscored",
+        "admin_filters.tests.ListFiltersTests.test_relatedfieldlistfilter_manytomany",
+        "admin_filters.tests.ListFiltersTests.test_simplelistfilter",
+        # admin_utils: random primary keys break monotonic PK ordering assumptions.
+        "admin_utils.test_logentry.LogEntryTests.test_log_action",
+        "admin_utils.test_logentry.LogEntryTests.test_log_action_fallback",
+        "admin_utils.test_logentry.LogEntryTests.test_log_actions",
+        "admin_utils.test_logentry.LogEntryTests.test_logentry_change_message",
+        "admin_utils.test_logentry.LogEntryTests.test_logentry_change_message_localized_datetime_input",
+        "admin_utils.test_logentry.LogEntryTests.test_proxy_model_content_type_is_used_for_log_entries",
+        "admin_utils.tests.NestedObjectsTests.test_siblings",
+        # custom_lookups: Cloud Spanner uses MOD(x, y) rather than the %% modulo operator.
+        "custom_lookups.tests.BilateralTransformTests.test_bilateral_order",
+        "custom_lookups.tests.BilateralTransformTests.test_div3_bilateral_extract",
+        "custom_lookups.tests.LookupTests.test_basic_lookup",
+        "custom_lookups.tests.LookupTests.test_div3_extract",
+        "custom_lookups.tests.SubqueryTransformTests.test_subquery_usage",
+        # custom_lookups: LastDigitTransform casts to CHAR(2), which Cloud Spanner does not support.
+        "custom_lookups.tests.BilateralTransformTests.test_transform_order_by",
+        # expressions_case: random primary keys break monotonic PK ordering assumptions.
+        "expressions_case.tests.CaseDocumentationExamples.test_conditional_update_example",
+        "expressions_case.tests.CaseDocumentationExamples.test_lookup_example",
+        "expressions_case.tests.CaseDocumentationExamples.test_simple_example",
+        "expressions_case.tests.CaseExpressionTests.test_annotate",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_exclude",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_aggregation_in_condition",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_aggregation_in_predicate",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_aggregation_in_value",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_annotation_in_condition",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_annotation_in_predicate",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_annotation_in_value",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_expression_as_condition",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_expression_as_value",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_in_clause",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_join_in_condition",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_join_in_predicate",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_with_join_in_value",
+        "expressions_case.tests.CaseExpressionTests.test_annotate_without_default",
+        "expressions_case.tests.CaseExpressionTests.test_combined_expression",
+        "expressions_case.tests.CaseExpressionTests.test_combined_q_object",
+        "expressions_case.tests.CaseExpressionTests.test_filter",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_aggregation_in_condition",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_aggregation_in_predicate",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_aggregation_in_value",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_annotation_in_condition",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_annotation_in_predicate",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_annotation_in_value",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_expression_as_condition",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_expression_as_value",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_join_in_condition",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_join_in_predicate",
+        "expressions_case.tests.CaseExpressionTests.test_filter_with_join_in_value",
+        "expressions_case.tests.CaseExpressionTests.test_filter_without_default",
+        "expressions_case.tests.CaseExpressionTests.test_in_subquery",
+        "expressions_case.tests.CaseExpressionTests.test_lookup_different_fields",
+        "expressions_case.tests.CaseExpressionTests.test_lookup_in_condition",
+        "expressions_case.tests.CaseExpressionTests.test_update",
+        "expressions_case.tests.CaseExpressionTests.test_update_big_integer",
+        "expressions_case.tests.CaseExpressionTests.test_update_binary",
+        "expressions_case.tests.CaseExpressionTests.test_update_boolean",
+        "expressions_case.tests.CaseExpressionTests.test_update_date",
+        "expressions_case.tests.CaseExpressionTests.test_update_date_time",
+        "expressions_case.tests.CaseExpressionTests.test_update_decimal",
+        "expressions_case.tests.CaseExpressionTests.test_update_duration",
+        "expressions_case.tests.CaseExpressionTests.test_update_email",
+        "expressions_case.tests.CaseExpressionTests.test_update_file",
+        "expressions_case.tests.CaseExpressionTests.test_update_file_path",
+        "expressions_case.tests.CaseExpressionTests.test_update_fk",
+        "expressions_case.tests.CaseExpressionTests.test_update_float",
+        "expressions_case.tests.CaseExpressionTests.test_update_generic_ip_address",
+        "expressions_case.tests.CaseExpressionTests.test_update_image",
+        "expressions_case.tests.CaseExpressionTests.test_update_null_boolean",
+        "expressions_case.tests.CaseExpressionTests.test_update_positive_big_integer",
+        "expressions_case.tests.CaseExpressionTests.test_update_positive_integer",
+        "expressions_case.tests.CaseExpressionTests.test_update_positive_small_integer",
+        "expressions_case.tests.CaseExpressionTests.test_update_slug",
+        "expressions_case.tests.CaseExpressionTests.test_update_small_integer",
+        "expressions_case.tests.CaseExpressionTests.test_update_string",
+        "expressions_case.tests.CaseExpressionTests.test_update_text",
+        "expressions_case.tests.CaseExpressionTests.test_update_time",
+        "expressions_case.tests.CaseExpressionTests.test_update_url",
+        "expressions_case.tests.CaseExpressionTests.test_update_uuid",
+        "expressions_case.tests.CaseExpressionTests.test_update_with_expression_as_condition",
+        "expressions_case.tests.CaseExpressionTests.test_update_with_expression_as_value",
+        "expressions_case.tests.CaseExpressionTests.test_update_without_default",
+        # extra_regress: random primary keys break monotonic PK ordering assumptions.
+        "extra_regress.tests.ExtraRegressTests.test_regression_7314_7372",
+        # model_regress: random ID default populates pk on unsaved model instances.
+        "model_regress.tests.ModelTests.test_get_next_prev_by_field_unsaved",
+        # modeladmin: random primary keys break monotonic PK ordering assumptions.
+        "modeladmin.tests.ModelAdminTests.test_log_deletion_fallback",
+        "modeladmin.tests.ModelAdminTests.test_log_deletions",
+        # proxy_models: random primary keys break monotonic PK ordering assumptions.
+        "proxy_models.tests.ProxyModelTests.test_proxy_delete",
+        # serializers: random primary keys and unsaved pk=None assumptions.
+        "serializers.test_data.SerializerDataTests.test_json_serializer",
+        "serializers.test_data.SerializerDataTests.test_jsonl_serializer",
+        "serializers.test_data.SerializerDataTests.test_python_serializer",
+        "serializers.test_data.SerializerDataTests.test_xml_serializer",
+        "serializers.test_data.SerializerDataTests.test_yaml_serializer",
+        "serializers.test_json.JsonSerializerTestCase.test_pkless_serialized_strings",
+        "serializers.test_json.JsonSerializerTestCase.test_serialize_with_null_pk",
+        "serializers.test_jsonl.JsonlSerializerTestCase.test_pkless_serialized_strings",
+        "serializers.test_jsonl.JsonlSerializerTestCase.test_serialize_with_null_pk",
+        "serializers.test_natural.NaturalKeySerializerTests.test_json_serializer_natural_keys",
+        "serializers.test_natural.NaturalKeySerializerTests.test_jsonl_serializer_natural_keys",
+        "serializers.test_natural.NaturalKeySerializerTests.test_python_serializer_natural_keys",
+        "serializers.test_natural.NaturalKeySerializerTests.test_xml_serializer_natural_keys",
+        "serializers.test_natural.NaturalKeySerializerTests.test_yaml_serializer_natural_keys",
+        "serializers.test_xml.XmlSerializerTestCase.test_pkless_serialized_strings",
+        "serializers.test_xml.XmlSerializerTestCase.test_serialize_with_null_pk",
+        "serializers.test_yaml.YamlSerializerTestCase.test_pkless_serialized_strings",
+        "serializers.test_yaml.YamlSerializerTestCase.test_serialize_with_null_pk",
     )
 
     if os.environ.get("SPANNER_EMULATOR_HOST", None):
@@ -1512,8 +1646,19 @@ class DatabaseFeatures(BaseDatabaseFeatures):
             "model_fields.test_jsonfield.TestSerialization.test_xml_serialization",
             "model_fields.test_jsonfield.TestSerialization.test_xml_serialization",
             "model_fields.test_jsonfield.TestSerialization.test_xml_serialization",
+            "model_fields.test_jsonfield.TestQuerying.test_deep_values",
+            "model_fields.test_jsonfield.TestQuerying.test_expression_wrapper_key_transform",
+            "model_fields.test_jsonfield.TestQuerying.test_has_key_literal_lookup",
+            "model_fields.test_jsonfield.TestQuerying.test_has_key_number",
+            "model_fields.test_jsonfield.TestQuerying.test_icontains",
+            "model_fields.test_jsonfield.TestQuerying.test_key_sql_injection_escape",
+            "model_fields.test_jsonfield.TestQuerying.test_key_transform_raw_expression",
+            "model_fields.test_jsonfield.TestQuerying.test_lookups_special_chars",
+            "model_fields.test_jsonfield.TestQuerying.test_lookups_special_chars_double_quotes",
+            "model_fields.test_jsonfield.TestQuerying.test_nested_key_transform_raw_expression",
             "model_fields.test_uuid.TestSerialization.test_dumping",
             "queries.test_bulk_update.BulkUpdateNoteTests.test_unsaved_models",
+            "queries.test_bulk_update.BulkUpdateTests.test_json_field_sql_null",
             "queries.test_bulk_update.BulkUpdateTests.test_large_batch",
             "queries.test_bulk_update.BulkUpdateTests.test_unsaved_parent",
             "queries.test_qs_combinators.QuerySetSetOperationTests.test_difference_with_values",
@@ -2283,6 +2428,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
 
     django_6_0_skip_tests = (
         # Spanner uses random int64 IDs; test assumes monotonic ordering matching insertion order.
+        "prefetch_related.tests.PrefetchRelatedMTICacheTests.test_grandparent_m2m_available_in_child",
         "prefetch_related.tests.PrefetchRelatedMTICacheTests.test_parent_m2m_available_in_child",
         # Client-side AutoField ID generation sets pk before save; _is_pk_set() triggers refresh_from_db instead of AttributeError.
         "defer_regress.tests.DeferCopyInstanceTests.test_bulk_create",
@@ -2303,6 +2449,15 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         "bulk_create.tests.BulkCreateTransactionTests.test_objs_with_and_without_pk",
         # Tie-breaker ordering on pk assumes sequential integer IDs; Spanner uses random IDs.
         "ordering.tests.OrderingTests.test_order_by_case_when_constant_value",
+        # Spanner GoogleSQL JSONPath does not support negative array indices (e.g. $[-1]).
+        "model_fields.test_jsonfield.TestQuerying.test_deep_negative_lookup_array",
+        "model_fields.test_jsonfield.TestQuerying.test_deep_negative_lookup_mixed",
+        "model_fields.test_jsonfield.TestQuerying.test_shallow_list_negative_lookup",
+        # CheckConstraint.validate() uses Q.check() (SELECT 1 WHERE ... without FROM),
+        # which Spanner rejects and poisons the atomic block.
+        "foreign_object.tests.ForeignObjectModelValidationTests.test_validate_constraints_with_foreign_object",
+        "model_forms.tests.ConstraintValidationTests.test_check_constraint_refs_excluded_field",
+        "model_forms.tests.ConstraintValidationTests.test_unique_constraint_refs_excluded_field",
     )
 
     if django.VERSION >= (6, 0):

@@ -264,7 +264,7 @@ class {{ service.async_client_name }}:
 
         )
 
-        if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG):  # pragma: NO COVER
+        if {{ shared_macros.debug_logging_enabled() }}:  # pragma: NO COVER
             _LOGGER.debug(
                 "Created client `{{ service.meta.address.proto_package_versioned }}.{{ service.async_client_name }}`.",
                 extra = {
@@ -437,6 +437,9 @@ class {{ service.async_client_name }}:
             self._client._transport.operations_client,
             {{ method.lro.response_type.ident }},
             metadata_type={{ method.lro.metadata_type.ident }},
+            {% if service.version %}
+            grpc_metadata=[version_header.to_api_version_header("{{ service.version }}")],
+            {% endif %}
         )
         {% elif method.paged_result_field %}
 
@@ -569,6 +572,7 @@ class {{ service.async_client_name }}:
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((("resource", request_pb.resource),)),
         )
+{{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -687,6 +691,7 @@ class {{ service.async_client_name }}:
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((("resource", request_pb.resource),)),
         )
+{{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -743,6 +748,7 @@ class {{ service.async_client_name }}:
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((("resource", request_pb.resource),)),
         )
+{{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
         self._client._validate_universe_domain()

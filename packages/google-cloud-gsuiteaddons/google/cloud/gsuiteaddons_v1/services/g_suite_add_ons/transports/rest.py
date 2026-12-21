@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -29,7 +30,7 @@ from google.auth.transport.requests import AuthorizedSession  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
-from google.cloud.gsuiteaddons_v1._compat import transcode_request
+from google.cloud.gsuiteaddons_v1._compat import trace_http_request, transcode_request
 from google.cloud.gsuiteaddons_v1.types import gsuiteaddons
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -93,6 +94,14 @@ class GSuiteAddOnsRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_chat_app_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_chat_app_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_deployment(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -132,6 +141,14 @@ class GSuiteAddOnsRestInterceptor:
             def pre_uninstall_deployment(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
+
+            def pre_update_chat_app_config(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_chat_app_config(self, response):
+                logging.log(f"Received response: {response}")
+                return response
 
         transport = GSuiteAddOnsRestTransport(interceptor=MyCustomGSuiteAddOnsInterceptor())
         client = GSuiteAddOnsClient(transport=transport)
@@ -246,6 +263,54 @@ class GSuiteAddOnsRestInterceptor:
         `post_get_authorization` interceptor. The (possibly modified) response returned by
         `post_get_authorization` will be passed to
         `post_get_authorization_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_chat_app_config(
+        self,
+        request: gsuiteaddons.GetChatAppConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gsuiteaddons.GetChatAppConfigRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_chat_app_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the GSuiteAddOns server.
+        """
+        return request, metadata
+
+    def post_get_chat_app_config(
+        self, response: gsuiteaddons.ChatAppConfig
+    ) -> gsuiteaddons.ChatAppConfig:
+        """Post-rpc interceptor for get_chat_app_config
+
+        DEPRECATED. Please use the `post_get_chat_app_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the GSuiteAddOns server but before
+        it is returned to user code. This `post_get_chat_app_config` interceptor runs
+        before the `post_get_chat_app_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_chat_app_config_with_metadata(
+        self,
+        response: gsuiteaddons.ChatAppConfig,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[gsuiteaddons.ChatAppConfig, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_chat_app_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the GSuiteAddOns server but before it is returned to user code.
+
+        We recommend only using this `post_get_chat_app_config_with_metadata`
+        interceptor in new development instead of the `post_get_chat_app_config` interceptor.
+        When both interceptors are used, this `post_get_chat_app_config_with_metadata` interceptor runs after the
+        `post_get_chat_app_config` interceptor. The (possibly modified) response returned by
+        `post_get_chat_app_config` will be passed to
+        `post_get_chat_app_config_with_metadata`.
         """
         return response, metadata
 
@@ -471,52 +536,67 @@ class GSuiteAddOnsRestInterceptor:
         """
         return request, metadata
 
+    def pre_update_chat_app_config(
+        self,
+        request: gsuiteaddons.UpdateChatAppConfigRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        gsuiteaddons.UpdateChatAppConfigRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for update_chat_app_config
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the GSuiteAddOns server.
+        """
+        return request, metadata
+
+    def post_update_chat_app_config(
+        self, response: gsuiteaddons.ChatAppConfig
+    ) -> gsuiteaddons.ChatAppConfig:
+        """Post-rpc interceptor for update_chat_app_config
+
+        DEPRECATED. Please use the `post_update_chat_app_config_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the GSuiteAddOns server but before
+        it is returned to user code. This `post_update_chat_app_config` interceptor runs
+        before the `post_update_chat_app_config_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_chat_app_config_with_metadata(
+        self,
+        response: gsuiteaddons.ChatAppConfig,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[gsuiteaddons.ChatAppConfig, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_chat_app_config
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the GSuiteAddOns server but before it is returned to user code.
+
+        We recommend only using this `post_update_chat_app_config_with_metadata`
+        interceptor in new development instead of the `post_update_chat_app_config` interceptor.
+        When both interceptors are used, this `post_update_chat_app_config_with_metadata` interceptor runs after the
+        `post_update_chat_app_config` interceptor. The (possibly modified) response returned by
+        `post_update_chat_app_config` will be passed to
+        `post_update_chat_app_config_with_metadata`.
+        """
+        return response, metadata
+
 
 @dataclasses.dataclass
 class GSuiteAddOnsRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: GSuiteAddOnsRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     """REST backend synchronous transport for GSuiteAddOns.
 
-    A service for managing Google Workspace add-ons deployments.
-
-    A Google Workspace add-on is a third-party embedded component
-    that can be installed in Google Workspace Applications like
-    Gmail, Calendar, Drive, and the Google Docs, Sheets, and Slides
-    editors. Google Workspace add-ons can display UI cards, receive
-    contextual information from the host application, and perform
-    actions in the host application (See:
-
-    https://developers.google.com/gsuite/add-ons/overview for more
-    information).
-
-    A Google Workspace add-on deployment resource specifies metadata
-    about the add-on, including a specification of the entry points
-    in the host application that trigger add-on executions (see:
-
-    https://developers.google.com/gsuite/add-ons/concepts/gsuite-manifests).
-    Add-on deployments defined via the Google Workspace add-ons API
-    define their entrypoints using HTTPS URLs (See:
-
-    https://developers.google.com/gsuite/add-ons/guides/alternate-runtimes),
-
-    A Google Workspace add-on deployment can be installed in
-    developer mode, which allows an add-on developer to test the
-    experience an end-user would see when installing and running the
-    add-on in their G Suite applications.  When running in developer
-    mode, more detailed error messages are exposed in the add-on UI
-    to aid in debugging.
-
-    A Google Workspace add-on deployment can be published to Google
-    Workspace Marketplace, which allows other Google Workspace users
-    to discover and install the add-on.  See:
-
-    https://developers.google.com/gsuite/add-ons/how-tos/publish-add-on-overview
-    for details.
+    A service for managing Google Workspace add-ons.
 
     This class defines the same methods as the primary client, so the
     primary client can load the underlying transport implementation
@@ -539,6 +619,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[GSuiteAddOnsRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -578,6 +660,9 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -590,6 +675,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -614,19 +701,35 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -708,6 +811,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -720,7 +825,6 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             pb_resp = gsuiteaddons.Deployment.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_deployment(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_deployment_with_metadata(
@@ -764,18 +868,34 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -852,6 +972,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -874,18 +996,34 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -969,6 +1107,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -981,7 +1121,6 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             pb_resp = gsuiteaddons.Authorization.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_authorization(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_authorization_with_metadata(
@@ -1010,6 +1149,174 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 )
             return resp
 
+    class _GetChatAppConfig(
+        _BaseGSuiteAddOnsRestTransport._BaseGetChatAppConfig, GSuiteAddOnsRestStub
+    ):
+        def __hash__(self):
+            return hash("GSuiteAddOnsRestTransport.GetChatAppConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: gsuiteaddons.GetChatAppConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gsuiteaddons.ChatAppConfig:
+            r"""Call the get chat app config method over HTTP.
+
+            Args:
+                request (~.gsuiteaddons.GetChatAppConfigRequest):
+                    The request object. Request message to get the Chat app
+                configuration.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gsuiteaddons.ChatAppConfig:
+                    Represents the configuration of a
+                Google Chat app built as a Google
+                Workspace add-on.
+
+            """
+
+            http_options = (
+                _BaseGSuiteAddOnsRestTransport._BaseGetChatAppConfig._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_chat_app_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseGSuiteAddOnsRestTransport._BaseGetChatAppConfig,
+                    "_BaseGetChatAppConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.GetChatAppConfig",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "GetChatAppConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = GSuiteAddOnsRestTransport._GetChatAppConfig._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gsuiteaddons.ChatAppConfig()
+            pb_resp = gsuiteaddons.ChatAppConfig.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_chat_app_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_chat_app_config_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gsuiteaddons.ChatAppConfig.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.get_chat_app_config",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "GetChatAppConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _GetDeployment(
         _BaseGSuiteAddOnsRestTransport._BaseGetDeployment, GSuiteAddOnsRestStub
     ):
@@ -1025,18 +1332,34 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1114,6 +1437,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1126,7 +1451,6 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             pb_resp = gsuiteaddons.Deployment.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_deployment(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_deployment_with_metadata(
@@ -1170,18 +1494,34 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1264,6 +1604,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1276,7 +1618,6 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             pb_resp = gsuiteaddons.InstallStatus.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_install_status(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_install_status_with_metadata(
@@ -1320,19 +1661,35 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1408,6 +1765,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1430,18 +1789,34 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1522,6 +1897,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1534,7 +1911,6 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             pb_resp = gsuiteaddons.ListDeploymentsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_deployments(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_deployments_with_metadata(
@@ -1580,19 +1956,35 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1672,6 +2064,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1684,7 +2078,6 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             pb_resp = gsuiteaddons.Deployment.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_replace_deployment(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_replace_deployment_with_metadata(
@@ -1728,19 +2121,35 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1816,6 +2225,8 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1823,13 +2234,186 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
             if response.status_code >= 400:
                 raise core_exceptions.from_http_response(response)
 
+    class _UpdateChatAppConfig(
+        _BaseGSuiteAddOnsRestTransport._BaseUpdateChatAppConfig, GSuiteAddOnsRestStub
+    ):
+        def __hash__(self):
+            return hash("GSuiteAddOnsRestTransport.UpdateChatAppConfig")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: gsuiteaddons.UpdateChatAppConfigRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gsuiteaddons.ChatAppConfig:
+            r"""Call the update chat app config method over HTTP.
+
+            Args:
+                request (~.gsuiteaddons.UpdateChatAppConfigRequest):
+                    The request object. Request message for
+                UpdateChatAppConfig.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gsuiteaddons.ChatAppConfig:
+                    Represents the configuration of a
+                Google Chat app built as a Google
+                Workspace add-on.
+
+            """
+
+            http_options = _BaseGSuiteAddOnsRestTransport._BaseUpdateChatAppConfig._get_http_options()
+            request, metadata = self._interceptor.pre_update_chat_app_config(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseGSuiteAddOnsRestTransport._BaseUpdateChatAppConfig,
+                    "_BaseUpdateChatAppConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.UpdateChatAppConfig",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "UpdateChatAppConfig",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = GSuiteAddOnsRestTransport._UpdateChatAppConfig._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gsuiteaddons.ChatAppConfig()
+            pb_resp = gsuiteaddons.ChatAppConfig.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_chat_app_config(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_chat_app_config_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gsuiteaddons.ChatAppConfig.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.gsuiteaddons_v1.GSuiteAddOnsClient.update_chat_app_config",
+                    extra={
+                        "serviceName": "google.cloud.gsuiteaddons.v1.GSuiteAddOns",
+                        "rpcName": "UpdateChatAppConfig",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     @property
     def create_deployment(
         self,
     ) -> Callable[[gsuiteaddons.CreateDeploymentRequest], gsuiteaddons.Deployment]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateDeployment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateDeployment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_deployment(
@@ -1837,7 +2421,12 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ) -> Callable[[gsuiteaddons.DeleteDeploymentRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteDeployment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteDeployment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_authorization(
@@ -1845,7 +2434,25 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ) -> Callable[[gsuiteaddons.GetAuthorizationRequest], gsuiteaddons.Authorization]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetAuthorization(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetAuthorization(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_chat_app_config(
+        self,
+    ) -> Callable[[gsuiteaddons.GetChatAppConfigRequest], gsuiteaddons.ChatAppConfig]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetChatAppConfig(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_deployment(
@@ -1853,7 +2460,12 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ) -> Callable[[gsuiteaddons.GetDeploymentRequest], gsuiteaddons.Deployment]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetDeployment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetDeployment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_install_status(
@@ -1861,7 +2473,12 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ) -> Callable[[gsuiteaddons.GetInstallStatusRequest], gsuiteaddons.InstallStatus]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetInstallStatus(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetInstallStatus(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def install_deployment(
@@ -1869,7 +2486,12 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ) -> Callable[[gsuiteaddons.InstallDeploymentRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._InstallDeployment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._InstallDeployment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_deployments(
@@ -1879,7 +2501,12 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListDeployments(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListDeployments(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def replace_deployment(
@@ -1887,7 +2514,12 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ) -> Callable[[gsuiteaddons.ReplaceDeploymentRequest], gsuiteaddons.Deployment]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ReplaceDeployment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ReplaceDeployment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def uninstall_deployment(
@@ -1895,7 +2527,27 @@ class GSuiteAddOnsRestTransport(_BaseGSuiteAddOnsRestTransport):
     ) -> Callable[[gsuiteaddons.UninstallDeploymentRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UninstallDeployment(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UninstallDeployment(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_chat_app_config(
+        self,
+    ) -> Callable[
+        [gsuiteaddons.UpdateChatAppConfigRequest], gsuiteaddons.ChatAppConfig
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateChatAppConfig(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def kind(self) -> str:
