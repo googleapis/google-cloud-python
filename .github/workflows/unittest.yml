@@ -138,7 +138,7 @@ jobs:
         TARGET_BRANCH: ${{ github.base_ref || github.event.merge_group.base_ref }}
         TEST_TYPE: unit
         PY_VERSION: ${{ matrix.python }}
-        ALLOW_SKIP_PY_VERSION: "3.10"
+        ALLOW_SKIP_PY_VERSION: ""
         PACKAGE_LIST: ${{ matrix.package_shard.packages }}
       run: |
         ci/run_conditional_tests.sh
