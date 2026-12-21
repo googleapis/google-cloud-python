@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         include:
           - chunk: 0
             apps: admin_changelist admin_ordering distinct_on_fields expressions_window fixtures_model_package datetimes custom_methods generic_inline_admin field_defaults datatypes empty m2o_recursive many_to_one_null migrate_signals model_forms.test_uuid view_tests update select_related_onetoone sessions_tests
@@ -64,6 +64,8 @@ jobs:
             apps: inspectdb custom_managers migrations validation get_earliest_or_latest proxy_model_inheritance one_to_one raw_query bulk_create
           - chunk: 9
             apps: queries.tests
+          - chunk: 10
+            apps: admin_filters admin_utils custom_lookups extra_regress expressions_case model_regress modeladmin proxy_models serializers
 
     services:
       emulator:
