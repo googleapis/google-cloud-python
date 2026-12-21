@@ -254,6 +254,7 @@ def prerelease(session, tests_path):
         "--extra-index-url",
         "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple",
         "--only-binary=pyarrow",
+        "--no-deps",
         "--pre",
         "--upgrade",
         "pyarrow",
