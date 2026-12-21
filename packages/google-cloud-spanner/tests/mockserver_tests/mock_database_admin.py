@@ -30,6 +30,7 @@ class DatabaseAdminServicer(database_admin_grpc.DatabaseAdminServicer):
         self._lock = threading.Lock()
         self._requests = []
         self._errors = []
+        self._operation_errors = []
         self._database_dialect = DatabaseDialect.GOOGLE_STANDARD_SQL
         self._ddl_statements = []
 
@@ -62,10 +63,15 @@ class DatabaseAdminServicer(database_admin_grpc.DatabaseAdminServicer):
         with self._lock:
             self._errors.append(error)
 
+    def add_operation_error(self, error):
+        with self._lock:
+            self._operation_errors.append(error)
+
     def clear_requests(self):
         with self._lock:
             self._requests = []
             self._errors = []
+            self._operation_errors = []
             self._database_dialect = DatabaseDialect.GOOGLE_STANDARD_SQL
             self._ddl_statements = []
 
@@ -91,10 +97,18 @@ class DatabaseAdminServicer(database_admin_grpc.DatabaseAdminServicer):
         with self._lock:
             self._requests.append(request)
             error = self._errors.pop(0) if self._errors else None
+            operation_error = (
+                self._operation_errors.pop(0)
+                if error is None and self._operation_errors
+                else None
+            )
         if error is not None:
             context.abort_with_status(error)
         operation = operations_pb2.Operation()
         operation.done = True
         operation.name = "projects/test-project/operations/test-operation"
-        operation.response.Pack(empty_pb2.Empty())
+        if operation_error is not None:
+            operation.error.CopyFrom(operation_error)
+        else:
+            operation.response.Pack(empty_pb2.Empty())
         return operation

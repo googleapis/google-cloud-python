@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from unittest import mock
+
 from google.api_core import exceptions
 
 from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -75,6 +77,12 @@ _RETRYABLE_INTERNAL_ERROR_MESSAGES = (
 
 
 class TestBasics(MockServerTestBase):
+    def setUp(self):
+        super().setUp()
+        sleep_patcher = mock.patch("google.cloud.spanner_v1._retry._sleep")
+        sleep_patcher.start()
+        self.addCleanup(sleep_patcher.stop)
+
     def test_select1(self):
         add_select1_result()
         with self.database.snapshot() as snapshot:
@@ -1235,6 +1243,15 @@ class TestBasics(MockServerTestBase):
 
 
 class TestBasicsAsync(AsyncMockServerTestBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        sleep_patcher = mock.patch(
+            "google.cloud.spanner_v1._async._retry._sleep",
+            new_callable=mock.AsyncMock,
+        )
+        sleep_patcher.start()
+        self.addCleanup(sleep_patcher.stop)
+
     async def test_async_select1(self):
         add_select1_result()
         database = await self.get_database()

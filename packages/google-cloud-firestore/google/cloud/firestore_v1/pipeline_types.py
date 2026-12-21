@@ -331,12 +331,7 @@ class UnnestOptions:
 
 
 class WindowBound(str, Enum):
-    """Enumeration of symbolic window frame boundary keywords.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
-    """
+    """Enumeration of symbolic window frame boundary keywords."""
 
     CURRENT = "current"
     UNBOUNDED = "unbounded"
@@ -363,10 +358,6 @@ class _WindowFrame:
 @dataclass
 class DocumentWindowFrame(_WindowFrame):
     """Defines a document-count based window frame relative to the current document.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
 
     Bounds count documents, not values. `WindowBound.CURRENT` refers only to the
     current document's position, so documents with the same sort value are not
@@ -409,10 +400,6 @@ class DocumentWindowFrame(_WindowFrame):
 @dataclass
 class RangeWindowFrame(_WindowFrame):
     """Defines a value-based or time-range window frame relative to the current document's sort value.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
 
     Bounds are value or time offsets relative to the current document's sort
     value, not document counts. `WindowBound.CURRENT` is peer-inclusive and
@@ -477,10 +464,6 @@ class RangeWindowFrame(_WindowFrame):
 
 class WindowSpec:
     """Configuration for a window in an `AddWindowFields` pipeline stage.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
 
     Args:
         partition: Optional field paths or expressions used to partition documents into

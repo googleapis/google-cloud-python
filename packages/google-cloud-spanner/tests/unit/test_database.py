@@ -1818,6 +1818,7 @@ class TestDatabase(_BaseTest):
                 api.execute_streaming_sql.call_args_list,
                 [
                     mock.call(
+                        retry=None,
                         request=expected_request,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1829,6 +1830,7 @@ class TestDatabase(_BaseTest):
                         ],
                     ),
                     mock.call(
+                        retry=None,
                         request=expected_request_with_retry,
                         metadata=[
                             ("google-cloud-resource-prefix", database.name),
@@ -1844,6 +1846,7 @@ class TestDatabase(_BaseTest):
             self.assertEqual(api.execute_streaming_sql.call_count, 2)
         else:
             api.execute_streaming_sql.assert_any_call(
+                retry=None,
                 request=expected_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),
@@ -4244,6 +4247,8 @@ class _Client(object):
         self._client_options.quota_project_id = None
         self._client_options.api_audience = None
         self._client_options.api_endpoint = "spanner.googleapis.com"
+        self._client_options.tracer_provider = None
+        self._client_options.observability_options = None
         self._experimental_host = None
         self._query_options = ExecuteSqlRequest.QueryOptions(optimizer_version="1")
         self.route_to_leader_enabled = route_to_leader_enabled

@@ -1141,8 +1141,12 @@ def _validate_default_retry_delay(
     return float(default_retry_delay)
 
 
-def _extract_validated_retry_info_delay(retry_info: RetryInfo) -> Optional[float]:
-    """Return a non-negative delay in seconds from ``RetryInfo``, or ``None``."""
+def _extract_validated_retry_info_delay(
+    retry_info: RetryInfo,
+    *,
+    require_positive: bool = False,
+) -> Optional[float]:
+    """Return a validated delay in seconds from ``RetryInfo``, or ``None``."""
     if not retry_info.HasField("retry_delay"):
         return None
     seconds = retry_info.retry_delay.seconds
@@ -1154,10 +1158,17 @@ def _extract_validated_retry_info_delay(retry_info: RetryInfo) -> Optional[float
         or nanos >= _NANOS_PER_SECOND
     ):
         return None
-    return seconds + nanos / _NANOS_PER_SECOND
+    delay = seconds + nanos / _NANOS_PER_SECOND
+    if require_positive and delay <= 0.0:
+        return None
+    return delay
 
 
-def _extract_server_retry_delay(exception: Any) -> Optional[float]:
+def _extract_server_retry_delay(
+    exception: Any,
+    *,
+    require_positive: bool = False,
+) -> Optional[float]:
     """Extract a valid server-supplied retry delay in seconds, if present.
 
     Checks structured ``exception.details`` (populated from
@@ -1168,7 +1179,9 @@ def _extract_server_retry_delay(exception: Any) -> Optional[float]:
     if isinstance(details, Sequence) and not isinstance(details, (str, bytes)):
         for detail in details:
             if isinstance(detail, RetryInfo):
-                delay = _extract_validated_retry_info_delay(detail)
+                delay = _extract_validated_retry_info_delay(
+                    detail, require_positive=require_positive
+                )
                 if delay is not None:
                     return delay
             elif isinstance(detail, any_pb2.Any):
@@ -1178,7 +1191,9 @@ def _extract_server_retry_delay(exception: Any) -> Optional[float]:
                 except DecodeError:
                     continue
                 if unpacked:
-                    delay = _extract_validated_retry_info_delay(retry_info)
+                    delay = _extract_validated_retry_info_delay(
+                        retry_info, require_positive=require_positive
+                    )
                     if delay is not None:
                         return delay
 
@@ -1195,7 +1210,9 @@ def _extract_server_retry_delay(exception: Any) -> Optional[float]:
                 retry_info.ParseFromString(value)
             except DecodeError:
                 continue
-            delay = _extract_validated_retry_info_delay(retry_info)
+            delay = _extract_validated_retry_info_delay(
+                retry_info, require_positive=require_positive
+            )
             if delay is not None:
                 return delay
     return None

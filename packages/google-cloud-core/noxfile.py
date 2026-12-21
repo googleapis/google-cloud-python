@@ -26,9 +26,8 @@ RUFF_VERSION = "ruff==0.14.14"
 PYTEST_VERSION = "pytest"
 BLACK_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 UNIT_TEST_PYTHON_VERSIONS = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -181,9 +180,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-# Keep docs session at Python 3.10 until
-# https://github.com/googleapis/sphinx-docfx-yaml/issues/345 is fixed
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -199,7 +196,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -219,9 +216,7 @@ def docs(session):
     )
 
 
-# Keep docfx session at Python 3.10 until
-# https://github.com/googleapis/sphinx-docfx-yaml/issues/345 is fixed
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
