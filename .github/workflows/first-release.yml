@@ -1,12 +1,11 @@
-# TEMPORARY: Restore the production trigger, bot check and PR SHAs before merging.
-name: First release onboarding (test)
+name: First release onboarding
 
 on:
   pull_request:
     types: [opened, reopened, synchronize]
     branches: [main]
     paths:
-      - .github/workflows/first-release.yml
+      - .release-please-individual-manifest.json
 
 permissions:
   contents: read
@@ -16,7 +15,7 @@ jobs:
   onboard:
     if: >-
       github.repository == 'googleapis/google-cloud-python' &&
-      github.head_ref == 'automate_release_onboarding_action_ci_first_release' &&
+      github.event.pull_request.user.login == 'release-please[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     concurrency: first-release-${{ github.event.pull_request.number }}
@@ -25,9 +24,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          # Replay the manifest change from #19342, but write only to the triggering PR.
-          BASE_SHA: de88f74fcdfd24bf73545d69a9aac370ec122d3d
-          HEAD_SHA: bb23108ccdb4a3032959b3f42e25c7da94d6c34e
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           # Read both manifests without checking out or executing PR code.
@@ -54,8 +52,6 @@ jobs:
           gh api "$issue/labels" -f 'labels[]=do not merge' --silent
           gh api "$issue/comments" -F body=@- --silent <<'EOF'
           <!-- first-release-onboarding -->
-          > **Workflow test only.** No action is needed for this PR.
-
           **First release — maintainer action required**
 
           Before merging:
