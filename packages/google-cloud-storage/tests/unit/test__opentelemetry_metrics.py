@@ -562,10 +562,27 @@ def test_classify_error_type_exceptions():
     req_http_err = requests.exceptions.HTTPError(response=mock.Mock(status_code=503))
     assert _opentelemetry_metrics.classify_error_type(req_http_err) == "UNAVAILABLE"
 
-    # 7. Timeouts
+    # 7. Timeouts. A connect timeout never reached the server, so it is a
+    # CONNECTION_ERROR; only timeouts on an established connection are TIMEOUT.
+    urllib3_connect_timeout = urllib3.exceptions.ConnectTimeoutError(None, "timed out")
+    for connect_timeout in (
+        requests.exceptions.ConnectTimeout("connect timeout"),
+        urllib3_connect_timeout,
+        requests.exceptions.ConnectTimeout(
+            urllib3.exceptions.MaxRetryError(None, "/b", urllib3_connect_timeout)  # type: ignore[arg-type]
+        ),
+        api_exceptions.RetryError(
+            "deadline exceeded",
+            cause=requests.exceptions.ConnectTimeout("connect timeout"),
+        ),
+    ):
+        assert (
+            _opentelemetry_metrics.classify_error_type(connect_timeout)
+            == "CONNECTION_ERROR"
+        )
     assert (
         _opentelemetry_metrics.classify_error_type(
-            requests.exceptions.ConnectTimeout("connect timeout")
+            requests.exceptions.Timeout("timed out")
         )
         == "TIMEOUT"
     )
@@ -1578,6 +1595,21 @@ def test_operation_state_and_retry_helpers(monkeypatch):
     assert unreached_explicit_kw["attributes"]["gcp.storage.operation"] == "GetObject"
     assert unreached_explicit_kw["attributes"]["network.path"] == "directpath"
 
+    # A response without a GCS frontend header is counted even for an error type
+    # that is ambiguous when no response arrived.
+    recorder.server_unreached_counter.add.reset_mock()
+    recorder.record_server_unreached(
+        error_type="DEADLINE_EXCEEDED", network_path="cloudpath"
+    )
+    recorder.server_unreached_counter.add.assert_not_called()
+    recorder.record_server_unreached(
+        error_type="DEADLINE_EXCEEDED",
+        network_path="cloudpath",
+        received_response=True,
+    )
+    _, unreached_response_kw = recorder.server_unreached_counter.add.call_args
+    assert unreached_response_kw["attributes"]["error.type"] == "DEADLINE_EXCEEDED"
+
     recorder.retries_counter.add.reset_mock()
     with _opentelemetry_metrics.start_operation(
         recorder,
@@ -1666,3 +1698,176 @@ def test_operation_state_and_retry_helpers(monkeypatch):
     # Once start_operation exits, state.finished is True even in copied contexts
     assert op_state.finished is True
     assert copied_ctx.run(_opentelemetry_metrics.get_current_operation) is None
+
+
+def test_iter_exception_chain_survives_raising_attributes():
+    class _RaisingAttrsErr(Exception):
+        @property
+        def cause(self):
+            raise RuntimeError("cause boom")
+
+        @property
+        def errors(self):
+            raise RuntimeError("errors boom")
+
+    exc = _RaisingAttrsErr("boom")
+    assert list(_opentelemetry_metrics._iter_exception_chain(exc)) == [exc]
+    assert isinstance(_opentelemetry_metrics.classify_error_type(exc), str)
+
+
+def test_http_response_reached_server():
+    reached = _opentelemetry_metrics.http_response_reached_server
+    assert reached(None) is False
+    # ``headers`` that is not a mapping (for example on a mock) proves nothing.
+    assert reached(mock.Mock()) is False
+
+    response = requests.Response()
+    assert reached(response) is False
+    response.headers["x-goog-gfe-service-time"] = ""
+    assert reached(response) is False
+    response.headers["x-goog-gfe-service-time"] = "12"
+    assert reached(response) is True
+
+    upload_response = requests.Response()
+    upload_response.headers["X-GUploader-UploadID"] = "upload-id"
+    assert reached(upload_response) is True
+
+
+def test_safe_classify_error_type(monkeypatch):
+    exc = requests.exceptions.ConnectionError("connection refused")
+    assert _opentelemetry_metrics.safe_classify_error_type(
+        exc
+    ) == _opentelemetry_metrics.classify_error_type(exc)
+    assert (
+        _opentelemetry_metrics.safe_classify_error_type(None, status_code=503)
+        == "UNAVAILABLE"
+    )
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("classifier boom")
+
+    monkeypatch.setattr(_opentelemetry_metrics, "classify_error_type", _boom)
+    assert _opentelemetry_metrics.safe_classify_error_type(exc) == "UNKNOWN"
+
+
+def test_record_http_server_unreached():
+    record = _opentelemetry_metrics.record_http_server_unreached
+    recorder = mock.Mock()
+
+    # No response: validation errors never left the client.
+    record(recorder, None, "CLIENT_VALIDATION_ERROR")
+    recorder.record_server_unreached.assert_not_called()
+
+    record(recorder, None, "CONNECTION_ERROR")
+    recorder.record_server_unreached.assert_called_once_with(
+        error_type="CONNECTION_ERROR",
+        network_path="cloudpath",
+        received_response=False,
+    )
+
+    # A response with a GCS frontend header reached the server.
+    recorder.reset_mock()
+    reached = requests.Response()
+    reached.headers["X-Goog-Gfe-Service-Time"] = "12"
+    record(recorder, reached, "UNAVAILABLE")
+    recorder.record_server_unreached.assert_not_called()
+
+    # A response without one did not, whatever its error type.
+    record(recorder, requests.Response(), "DEADLINE_EXCEEDED")
+    recorder.record_server_unreached.assert_called_once_with(
+        error_type="DEADLINE_EXCEEDED",
+        network_path="cloudpath",
+        received_response=True,
+    )
+
+    # Recording failures are swallowed.
+    recorder.record_server_unreached.side_effect = RuntimeError("counter boom")
+    record(recorder, None, "CONNECTION_ERROR")
+
+
+def test_record_safely():
+    record = mock.Mock(__name__="record_request_body_size")
+    _opentelemetry_metrics.record_safely(record, 10, operation="WriteObject")
+    record.assert_called_once_with(10, operation="WriteObject")
+
+    record.side_effect = RuntimeError("histogram boom")
+    _opentelemetry_metrics.record_safely(record, 10)
+    assert record.call_count == 2
+
+
+def test_http_response_reached_server_plain_dict_headers():
+    reached = _opentelemetry_metrics.http_response_reached_server
+    assert reached(types.SimpleNamespace(headers={"x-guploader-uploadid": "u"}))
+    assert reached(types.SimpleNamespace(headers={"X-GOOG-GFE-SERVICE-TIME": "3"}))
+    assert not reached(types.SimpleNamespace(headers={1: "x", "other": "y"}))
+
+
+def test_record_http_server_unreached_skips_inconclusive_failures():
+    record = _opentelemetry_metrics.record_http_server_unreached
+    recorder = mock.Mock()
+
+    # An interrupt aborts an in-flight request; it says nothing about the server.
+    record(recorder, None, "UNKNOWN", exc=KeyboardInterrupt())
+    # A failure while reading the body means response headers had arrived.
+    for body_exc in (
+        requests.exceptions.ChunkedEncodingError("Connection broken"),
+        requests.exceptions.ContentDecodingError("bad gzip"),
+        requests.exceptions.ConnectionError(http.client.IncompleteRead(b"par")),
+        urllib3.exceptions.DecodeError("bad gzip"),
+    ):
+        record(recorder, None, "CONNECTION_ERROR", exc=body_exc)
+    recorder.record_server_unreached.assert_not_called()
+
+    record(
+        recorder,
+        None,
+        "CONNECTION_ERROR",
+        exc=requests.exceptions.ConnectionError("connection refused"),
+    )
+    recorder.record_server_unreached.assert_called_once_with(
+        error_type="CONNECTION_ERROR",
+        network_path="cloudpath",
+        received_response=False,
+    )
+
+
+def test_classification_survives_raising_exception_properties(monkeypatch):
+    class _RaisingPropsErr(Exception):
+        @property
+        def response(self):
+            raise RuntimeError("response boom")
+
+        @property
+        def grpc_status_code(self):
+            raise RuntimeError("grpc_status_code boom")
+
+        @property
+        def code(self):
+            raise RuntimeError("code boom")
+
+    assert isinstance(
+        _opentelemetry_metrics.classify_error_type(_RaisingPropsErr("boom")), str
+    )
+
+    # If classification itself fails, a failed operation is recorded as
+    # UNKNOWN, never as OK.
+    monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
+    mock_metrics = mock.Mock()
+    mock_meter = mock.Mock()
+    mock_meter.create_histogram.side_effect = lambda *a, **kw: mock.Mock()
+    mock_meter.create_counter.side_effect = lambda *a, **kw: mock.Mock()
+    mock_metrics.get_meter.return_value = mock_meter
+    monkeypatch.setattr(_opentelemetry_metrics, "metrics", mock_metrics, raising=False)
+    recorder = _opentelemetry_metrics._MetricsRecorder(enable_metrics=True)
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("classifier boom")
+
+    monkeypatch.setattr(_opentelemetry_metrics, "classify_error_type", _boom)
+    with pytest.raises(ValueError):
+        with _opentelemetry_metrics.start_operation(
+            recorder, "storage.Bucket.get_blob", "GetObject"
+        ):
+            raise ValueError("user error")
+    _, kwargs = recorder.operations_counter.add.call_args
+    assert kwargs["attributes"]["error.type"] == "UNKNOWN"
