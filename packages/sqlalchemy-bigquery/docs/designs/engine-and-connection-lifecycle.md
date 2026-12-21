@@ -110,6 +110,15 @@ This section documents how `sqlalchemy-bigquery` connects to BigQuery today, usi
 
 Many SQLAlchemy integrations (such as Flask-SQLAlchemy `SQLALCHEMY_DATABASE_URI`, plain `alembic.ini`, and BI tools) accept only a single connection URL string, so `sqlalchemy-bigquery` exposes a subset of options in the URL query string.
 
+#### Why `user_supplied_client=True` Exists
+
+Passing `connect_args={"client": my_client}` (or a custom `creator=` / `pool=`) is not enough on its own to prevent `sqlalchemy-bigquery` from building a `bigquery.Client`. Two behaviors collide during `create_engine()`:
+
+1. **`BigQueryDialect.create_connect_args(url)` builds `bigquery.Client` eagerly** (rather than waiting for `dbapi.connect()`), so one shared client can be reused across pooled connections and `client.project` is available upfront.
+2. **SQLAlchemy merges `connect_args` (and inspects `creator=` / `pool=`) only *after* `create_connect_args(url)` returns**, so the dialect cannot tell from `url` alone that the caller supplied a client.
+
+Without an opt-out flag in the URL, `create_connect_args()` eagerly loads ambient credentials (failing with `DefaultCredentialsError` when no Application Default Credentials exist) and constructs a throwaway `bigquery.Client` that SQLAlchemy immediately overwrites with `connect_args["client"]`. `user_supplied_client=True` exists solely as that out-of-band opt-out signal, and can be retired if client creation is deferred out of `create_connect_args()` (see `Longer-Term Cleanup`).
+
 #### Five-Phase Call Flow
 
 ```mermaid
@@ -220,7 +229,7 @@ The first four subsections follow Phases 1–4 of the diagram above, followed by
   * URL values win over `__init__` via truthy `or` for `arraysize`, `list_tables_page_size`, and `location`.
   * Credential keyword arguments win all-or-nothing over URL credentials via `_should_use_credentials_from_url()`.
   * `billing_project_id` defaults to `project_id`.
-  * If `user_supplied_client` is true, `create_connect_args()` returns `([], {})` early—skipping client construction, `client.project` backfill, and `create_job_config()`.
+  * If `user_supplied_client` is true, `create_connect_args()` returns `([], {})` early—skipping client construction, `client.project` backfill, and `create_job_config()` (required because SQLAlchemy has not yet merged `connect_args` or inspected `creator=` / `pool=`; see `Why user_supplied_client=True Exists`).
 
 * **Step 6 — Eager client and credential creation:**
   * `create_connect_args()` calls [`_helpers.create_bigquery_client()`](../../sqlalchemy_bigquery/_helpers.py) during `create_engine()`, passing `project_id=self.billing_project_id` and `location=self.location` (which forward to `bigquery.Client(project=project_id, location=location, ...)`).
