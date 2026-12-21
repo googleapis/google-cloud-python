@@ -14,7 +14,6 @@ import google.api_core.exceptions
 import google.cloud.bigquery
 import google.cloud.bigquery.table
 import numpy
-import packaging.version
 import pandas
 import pytest
 from pandas import DataFrame
@@ -22,7 +21,6 @@ from pandas import DataFrame
 import pandas_gbq.constants
 import pandas_gbq.core.read
 import pandas_gbq.exceptions
-import pandas_gbq.features
 from pandas_gbq import gbq
 from pandas_gbq.features import FEATURES
 
@@ -58,10 +56,7 @@ def mock_row_iterator(mock_bigquery_client):
     def generate_schema():
         if mock_bigquery_client.query.call_args:
             query = mock_bigquery_client.query.call_args[0][0]
-        elif (
-            hasattr(mock_bigquery_client, "query_and_wait")
-            and mock_bigquery_client.query_and_wait.call_args
-        ):
+        elif mock_bigquery_client.query_and_wait.call_args:
             query = mock_bigquery_client.query_and_wait.call_args[0][0]
         else:
             query = ""
@@ -81,9 +76,7 @@ def default_bigquery_client(mock_bigquery_client, mock_query_job, mock_row_itera
     mock_row_iterator.job = mock_query_job
     mock_bigquery_client.list_rows.return_value = mock_row_iterator
     mock_bigquery_client.query.return_value = mock_query_job
-
-    if hasattr(mock_bigquery_client, "query_and_wait"):
-        mock_bigquery_client.query_and_wait.return_value = mock_row_iterator
+    mock_bigquery_client.query_and_wait.return_value = mock_row_iterator
 
     # Mock out get_table.
     def get_table(table_ref_or_id, **kwargs):
@@ -179,6 +172,33 @@ def test_GbqConnector_download_results_warns_for_large_tables(default_bigquery_c
         match=re.escape("Your results are 2.0 GiB. Consider using BigQuery DataFrames"),
     ):
         connector._download_results(rows_iter)
+
+
+def test_GbqConnector_download_results_uses_provided_client(default_bigquery_client):
+    gbq._test_google_api_imports()
+    provided_client = mock.MagicMock()
+    provided_client.project = "my-proj"
+    provided_client._credentials = mock.sentinel.credentials
+    connector = gbq.GbqConnector(None, bigquery_client=provided_client)
+    rows_iter = mock.create_autospec(
+        google.cloud.bigquery.table.RowIterator, instance=True
+    )
+    rows_iter._table = google.cloud.bigquery.Table.from_api_repr(
+        {
+            "tableReference": {
+                "projectId": "my-proj",
+                "datasetId": "my-dset",
+                "tableId": "my_tbl",
+            },
+            "numBytes": 1,
+        },
+    )
+    provided_client.get_table.return_value = rows_iter._table
+
+    connector._download_results(rows_iter)
+
+    provided_client.get_table.assert_called_once()
+    default_bigquery_client.get_table.assert_not_called()
 
 
 def test_GbqConnector_download_results_doesnt_warn_for_small_tables(
@@ -477,80 +497,15 @@ def test_read_gbq_with_no_project_id_given_should_fail(monkeypatch):
         gbq.read_gbq("SELECT 1", dialect="standard")
 
 
-def test_read_gbq_with_inferred_project_id_with_query(
-    monkeypatch, mock_bigquery_client, mock_query_job
-):
-    monkeypatch.setattr(
-        pandas_gbq.features.FEATURES,
-        "_bigquery_installed_version",
-        packaging.version.parse(pandas_gbq.features.BIGQUERY_MINIMUM_VERSION),
-    )
-    type(mock_query_job).cache_hit = mock.PropertyMock(return_value=False)
-    type(mock_query_job).total_bytes_billed = mock.PropertyMock(return_value=10_000_000)
-    type(mock_query_job).total_bytes_processed = mock.PropertyMock(return_value=12345)
-
-    df = gbq.read_gbq("SELECT 1", dialect="standard")
-    assert df is not None
-    mock_bigquery_client.query.assert_called_once()
-
-
-def test_read_gbq_with_inferred_project_id_with_query_and_wait(
-    monkeypatch, mock_bigquery_client
-):
-    if not hasattr(mock_bigquery_client, "query_and_wait"):
-        pytest.skip(
-            f"google-cloud-bigquery {google.cloud.bigquery.__version__} does not have query_and_wait"
-        )
-
-    monkeypatch.setattr(
-        pandas_gbq.features.FEATURES,
-        "_bigquery_installed_version",
-        packaging.version.parse(pandas_gbq.features.BIGQUERY_QUERY_AND_WAIT_VERSION),
-    )
-
+def test_read_gbq_with_inferred_project_id_with_query_and_wait(mock_bigquery_client):
     df = gbq.read_gbq("SELECT 1", dialect="standard")
     assert df is not None
     mock_bigquery_client.query_and_wait.assert_called_once()
 
 
-def test_read_gbq_with_inferred_project_id_from_service_account_credentials_with_query(
-    monkeypatch, mock_bigquery_client, mock_service_account_credentials
-):
-    monkeypatch.setattr(
-        pandas_gbq.features.FEATURES,
-        "_bigquery_installed_version",
-        packaging.version.parse(pandas_gbq.features.BIGQUERY_MINIMUM_VERSION),
-    )
-
-    mock_service_account_credentials.project_id = "service_account_project_id"
-    df = gbq.read_gbq(
-        "SELECT 1",
-        dialect="standard",
-        credentials=mock_service_account_credentials,
-    )
-    assert df is not None
-    mock_bigquery_client.query.assert_called_once_with(
-        "SELECT 1",
-        job_config=mock.ANY,
-        location=None,
-        project="service_account_project_id",
-    )
-
-
 def test_read_gbq_with_inferred_project_id_from_service_account_credentials_with_query_and_wait(
-    monkeypatch, mock_bigquery_client, mock_service_account_credentials
+    mock_bigquery_client, mock_service_account_credentials
 ):
-    if not hasattr(mock_bigquery_client, "query_and_wait"):
-        pytest.skip(
-            f"google-cloud-bigquery {google.cloud.bigquery.__version__} does not have query_and_wait"
-        )
-
-    monkeypatch.setattr(
-        pandas_gbq.features.FEATURES,
-        "_bigquery_installed_version",
-        packaging.version.parse(pandas_gbq.features.BIGQUERY_QUERY_AND_WAIT_VERSION),
-    )
-
     mock_service_account_credentials.project_id = "service_account_project_id"
     df = gbq.read_gbq(
         "SELECT 1",
@@ -584,30 +539,7 @@ def test_read_gbq_with_max_results_zero(monkeypatch):
     assert df is None
 
 
-def test_read_gbq_with_max_results_ten_query(monkeypatch, mock_query_job):
-    monkeypatch.setattr(
-        pandas_gbq.features.FEATURES,
-        "_bigquery_installed_version",
-        packaging.version.parse(pandas_gbq.features.BIGQUERY_MINIMUM_VERSION),
-    )
-    df = gbq.read_gbq("SELECT 1", dialect="standard", max_results=10)
-    assert df is not None
-    mock_query_job.result.assert_called_with(max_results=10)
-
-
-def test_read_gbq_with_max_results_ten_query_and_wait(
-    monkeypatch, mock_bigquery_client
-):
-    if not hasattr(mock_bigquery_client, "query_and_wait"):
-        pytest.skip(
-            f"google-cloud-bigquery {google.cloud.bigquery.__version__} does not have query_and_wait"
-        )
-
-    monkeypatch.setattr(
-        pandas_gbq.features.FEATURES,
-        "_bigquery_installed_version",
-        packaging.version.parse(pandas_gbq.features.BIGQUERY_QUERY_AND_WAIT_VERSION),
-    )
+def test_read_gbq_with_max_results_ten_query_and_wait(mock_bigquery_client):
     df = gbq.read_gbq("SELECT 1", dialect="standard", max_results=10)
     assert df is not None
     mock_bigquery_client.query_and_wait.assert_called_with(
@@ -942,6 +874,50 @@ def test_run_query_with_dml_query(mock_bigquery_client, mock_query_job):
     mock_bigquery_client.list_rows.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("dialect", "configuration", "expected_use_legacy_sql", "expected_use_query_cache"),
+    [
+        # No configuration passed: dialect controls useLegacySql.
+        ("legacy", None, True, None),
+        ("standard", None, False, None),
+        # Configuration with other query options preserves dialect's useLegacySql.
+        ("legacy", {"query": {"useQueryCache": False}}, True, False),
+        ("standard", {"query": {"useQueryCache": False}}, False, False),
+        # Explicit useLegacySql in configuration wins over dialect.
+        ("legacy", {"query": {"useLegacySql": False}}, False, None),
+        ("standard", {"query": {"useLegacySql": True}}, True, None),
+        # Configuration without a "query" key still preserves dialect's useLegacySql.
+        ("legacy", {"jobTimeoutMs": "1000"}, True, None),
+        # Explicit "query": None does not crash and preserves dialect's useLegacySql.
+        ("legacy", {"query": None}, True, None),
+    ],
+)
+def test_run_query_preserves_use_legacy_sql(
+    mock_bigquery_client,
+    dialect,
+    configuration,
+    expected_use_legacy_sql,
+    expected_use_query_cache,
+):
+    """Preserve useLegacySql when merging configuration['query'] (b/581908898)."""
+    connector = _make_connector(dialect=dialect)
+    connector.run_query("SELECT 1", configuration=configuration)
+
+    mock_bigquery_client.query_and_wait.assert_called_once()
+    job_config = mock_bigquery_client.query_and_wait.call_args.kwargs["job_config"]
+    assert job_config.use_legacy_sql is expected_use_legacy_sql
+    assert job_config.use_query_cache is expected_use_query_cache
+
+
+def test_run_query_does_not_mutate_configuration(mock_bigquery_client):
+    """run_query should not mutate the caller's configuration['query'] dict."""
+    connector = _make_connector(dialect="legacy")
+    configuration = {"query": {"useQueryCache": False}}
+    connector.run_query("SELECT 1", configuration=configuration)
+
+    assert configuration == {"query": {"useQueryCache": False}}
+
+
 def test_read_gbq_with_dry_run(mock_bigquery_client, mock_query_job):
     total_bytes_processed = 15
     type(mock_query_job)._properties = mock.PropertyMock(
@@ -966,15 +942,7 @@ def test_read_gbq_with_dry_run(mock_bigquery_client, mock_query_job):
 
     dry_run_result = gbq.read_gbq("SELECT 1", project_id="my-project", dry_run=True)
 
-    # Check which method was called based on BigQuery version
-    if (
-        hasattr(mock_bigquery_client, "query_and_wait")
-        and mock_bigquery_client.query_and_wait.called
-    ):
-        _, kwargs = mock_bigquery_client.query_and_wait.call_args
-        job_config = kwargs["job_config"]
-    else:
-        _, kwargs = mock_bigquery_client.query.call_args
-        job_config = kwargs["job_config"]
+    _, kwargs = mock_bigquery_client.query.call_args
+    job_config = kwargs["job_config"]
     assert job_config.dry_run is True
     assert dry_run_result["totalBytesProcessed"] == total_bytes_processed

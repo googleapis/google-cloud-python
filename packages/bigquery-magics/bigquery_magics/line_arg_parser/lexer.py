@@ -12,10 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from collections import OrderedDict, namedtuple
 import enum
 import itertools
 import re
+from collections import OrderedDict, namedtuple
 
 Token = namedtuple("Token", ("type_", "lexeme", "pos"))
 StateTransition = namedtuple("StateTransition", ("new_state", "total_offset"))
@@ -61,7 +61,7 @@ token_types = OrderedDict(
     ),
     state_parse_params_option=OrderedDict(
         PY_STRING=r"(?P<PY_STRING>(?:{})|(?:{}))".format(  # single and double quoted strings
-            r"'(?:[^'\\]|\.)*'", r'"(?:[^"\\]|\.)*"'
+            r"'(?:[^'\\]|\\.)*'", r'"(?:[^"\\]|\\.)*"'
         ),
         PARAMS_OPT_SPEC=r"(?P<PARAMS_OPT_SPEC>--params(?=\s|=|--|$))",
         PARAMS_OPT_EQ=r"(?P<PARAMS_OPT_EQ>=)",

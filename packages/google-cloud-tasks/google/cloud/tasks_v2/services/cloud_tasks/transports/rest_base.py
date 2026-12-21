@@ -21,10 +21,13 @@ import google.iam.v1.iam_policy_pb2 as iam_policy_pb2  # type: ignore
 import google.iam.v1.policy_pb2 as policy_pb2  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.cloud.location import locations_pb2  # type: ignore
+from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 
-from google.cloud.tasks_v2.types import cloudtasks, queue, task
+from google.cloud.tasks_v2.types import cloudtasks, cmek_config, queue, task
+from google.cloud.tasks_v2.types import cmek_config as gct_cmek_config
 from google.cloud.tasks_v2.types import queue as gct_queue
 from google.cloud.tasks_v2.types import task as gct_task
 
@@ -53,6 +56,8 @@ class _BaseCloudTasksRestTransport(CloudTasksTransport):
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -73,6 +78,9 @@ class _BaseCloudTasksRestTransport(CloudTasksTransport):
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -91,7 +99,43 @@ class _BaseCloudTasksRestTransport(CloudTasksTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
+
+    class _BaseBatchCreateTasks:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v2/{parent=projects/*/locations/*/queues/*}/tasks:batchCreate",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseBatchDeleteTasks:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v2/{parent=projects/*/locations/*/queues/*}/tasks:batchDelete",
+                    "body": "*",
+                },
+            ]
+            return http_options
 
     class _BaseCreateQueue:
         def __hash__(self):  # pragma: NO COVER
@@ -155,6 +199,22 @@ class _BaseCloudTasksRestTransport(CloudTasksTransport):
                 {
                     "method": "delete",
                     "uri": "/v2/{name=projects/*/locations/*/queues/*/tasks/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetCmekConfig:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v2/{name=projects/*/locations/*/cmekConfig}",
                 },
             ]
             return http_options
@@ -342,6 +402,23 @@ class _BaseCloudTasksRestTransport(CloudTasksTransport):
             ]
             return http_options
 
+    class _BaseUpdateCmekConfig:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v2/{cmek_config.name=projects/*/locations/*/cmekConfig}",
+                    "body": "cmek_config",
+                },
+            ]
+            return http_options
+
     class _BaseUpdateQueue:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -383,6 +460,20 @@ class _BaseCloudTasksRestTransport(CloudTasksTransport):
                 {
                     "method": "get",
                     "uri": "/v2/{name=projects/*}/locations",
+                },
+            ]
+            return http_options
+
+    class _BaseGetOperation:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v2/{name=projects/*/locations/*/operations/*}",
                 },
             ]
             return http_options

@@ -16,6 +16,7 @@
 
 
 from __future__ import absolute_import
+
 import os
 import pathlib
 import re
@@ -33,10 +34,11 @@ nox.options.sessions = [
 # Error if a python version is missing
 nox.options.error_on_missing_interpreters = True
 
-ALL_PYTHON = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-DEFAULT_PYTHON_VERSION = "3.14"
+ALL_PYTHON = ["3.11", "3.12", "3.13", "3.14", "3.15"]
+DEFAULT_PYTHON_VERSION = "3.15"
 BLACK_VERSION = "black==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"
+PYTEST_VERSION = "pytest"
 BLACK_PATHS = ["test_utils", "setup.py"]
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -58,10 +60,24 @@ def lint(session):
     Returns a failure if the linters find linting errors or sufficiently
     serious code quality issues.
     """
-    session.install("flake8", BLACK_VERSION)
+    session.install("flake8", RUFF_VERSION)
+    # 1. Check imports
     session.run(
-        "black",
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *BLACK_PATHS,
+    )
+    # 2. Check formatting
+    session.run(
+        "ruff",
+        "format",
         "--check",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
         *BLACK_PATHS,
     )
     session.run("flake8", *BLACK_PATHS)
@@ -140,7 +156,7 @@ def unit(session):
         "-e", "tests/unit/resources/good_package", "tests/unit/resources/bad_package"
     )
 
-    session.install("pytest", "pytest-cov")
+    session.install(PYTEST_VERSION, "pytest-cov")
     session.install("-e", ".", "-c", constraints_path)
 
     # Run py.test against the unit tests.
@@ -170,7 +186,7 @@ def system(session):
         "--package-name",
         "google-cloud-testutils",
         "--constraints-file",
-        "testing/constraints-3.10.txt",
+        "testing/constraints-3.11.txt",
     )
 
 
@@ -184,11 +200,11 @@ def update_lower_bounds(session):
         "--package-name",
         "google-cloud-testutils",
         "--constraints-file",
-        "testing/constraints-3.10.txt",
+        "testing/constraints-3.11.txt",
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -203,7 +219,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -224,7 +240,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -289,7 +305,7 @@ def prerelease_deps(session):
         "-e", "tests/unit/resources/good_package", "tests/unit/resources/bad_package"
     )
 
-    session.install("pytest", "pytest-cov")
+    session.install(PYTEST_VERSION, "pytest-cov")
     session.install("-e", ".", "-c", constraints_path)
 
     # Because we test minimum dependency versions on the minimum Python
@@ -357,7 +373,7 @@ def core_deps_from_source(session):
         "-e", "tests/unit/resources/good_package", "tests/unit/resources/bad_package"
     )
 
-    session.install("pytest", "pytest-cov")
+    session.install(PYTEST_VERSION, "pytest-cov")
     session.install("-e", ".", "-c", constraints_path)
 
     # Because we test minimum dependency versions on the minimum Python

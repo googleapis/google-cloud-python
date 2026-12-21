@@ -93,7 +93,7 @@ class Document(proto.Message):
             ``documents/docs.cloud.google.com/storage/docs/creating-buckets``
         uri (str):
             Output only. Provides the URI of the content, such as
-            ``docs.cloud.google.com/storage/docs/creating-buckets``.
+            ``https://docs.cloud.google.com/storage/docs/creating-buckets``.
         content (str):
             Output only. Contains the full content of the
             document in Markdown format.
@@ -204,14 +204,37 @@ class SearchDocumentChunksRequest(proto.Message):
               update is one that changes document's markdown content or
               metadata.
             - ``uri`` (STRING): The document URI, e.g.
-              ``https://docs.cloud.google.com/bigquery/docs/tables``.
+              ``https://docs.cloud.google.com/bigquery/docs/tables`` or
+              ``https://docs.cloud.google.com/bigquery/*``.
 
             INTEGER fields support ``=``, ``<``, ``<=``, ``>``, and
             ``>=`` operators.
 
             STRING fields support ``=`` (equals) and ``!=`` (not equals)
-            operators for **exact match** on the whole string. Partial
-            match, prefix match, and regexp match are not supported.
+            operators for **exact match** on the whole string. The
+            ``uri`` field also supports ``*`` wildcards, as described
+            below:
+
+            - Each dot-separated label in the hostname can be either a
+              literal or a single ``*`` (e.g.
+              ``uri = "https://*.google.com/bigquery/*"`` or
+              ``uri = "https://*/bigquery/*"``), where ``*`` matches
+              zero or more labels. Prefix wildcards are not supported
+              for hostnames.
+            - Each path segment can be either a literal, a single ``*``,
+              or a prefix followed by a ``*``, to a limit of 12 prefix
+              characters (e.g.
+              ``uri = "https://docs.cloud.google.com/bigquery/*"`` or
+              ``uri = "https://docs.cloud.google.com/*/*/reference/*"``
+              or
+              ``uri = "https://docs.cloud.google.com/*/docs/release-notes"``
+              or ``uri = "https://docs.cloud.google.com/big*/*"``),
+              where ``/*/`` matches a single path segment at that
+              position and a trailing ``/*`` matches zero or more
+              additional path segments.
+            - Wildcard ``uri`` filters support up to five path segments
+              before a trailing ``/*``, or four without a trailing
+              ``/*``.
 
             TIMESTAMP fields support ``=``, ``<``, ``<=``, ``>``, and
             ``>=`` operators. Timestamps must be in RFC-3339 format,
@@ -236,6 +259,10 @@ class SearchDocumentChunksRequest(proto.Message):
             - ``update_time < "2024-01-01T00:00:00Z"``
             - ``update_time >= "2025-01-22T00:00:00Z" AND (data_source = "developer.chrome.com" OR data_source = "web.dev")``
             - ``uri = "https://docs.cloud.google.com/release-notes"``
+            - ``uri = "https://docs.cloud.google.com/bigquery/*"``
+            - ``uri != "https://docs.cloud.google.com/bigquery/*"``
+            - ``uri = "https://docs.cloud.google.com/*/*/reference/*"``
+            - ``uri = "https://*.google.com/big*/*"``
 
             The ``filter`` string must not exceed 500 characters; values
             longer than 500 characters will result in an
@@ -385,7 +412,9 @@ class AnswerQueryRequest(proto.Message):
 
     Attributes:
         query (str):
-            Required. The query to answer.
+            Required. The query to answer. The query must not exceed
+            2,000 Unicode characters; values longer than 2,000 Unicode
+            characters will result in an ``INVALID_ARGUMENT`` error.
         filter (str):
             Optional. Applies a strict filter to the search results used
             to ground the answer. The expression supports a subset of
@@ -404,14 +433,37 @@ class AnswerQueryRequest(proto.Message):
               update is one that changes document's markdown content or
               metadata.
             - ``uri`` (STRING): The document URI, e.g.
-              ``https://docs.cloud.google.com/bigquery/docs/tables``.
+              ``https://docs.cloud.google.com/bigquery/docs/tables`` or
+              ``https://docs.cloud.google.com/bigquery/*``.
 
             INTEGER fields support ``=``, ``<``, ``<=``, ``>``, and
             ``>=`` operators.
 
             STRING fields support ``=`` (equals) and ``!=`` (not equals)
-            operators for **exact match** on the whole string. Partial
-            match, prefix match, and regexp match are not supported.
+            operators for **exact match** on the whole string. The
+            ``uri`` field also supports ``*`` wildcards, as described
+            below:
+
+            - Each dot-separated label in the hostname can be either a
+              literal or a single ``*`` (e.g.
+              ``uri = "https://*.google.com/bigquery/*"`` or
+              ``uri = "https://*/bigquery/*"``), where ``*`` matches
+              zero or more labels. Prefix wildcards are not supported
+              for hostnames.
+            - Each path segment can be either a literal, a single ``*``,
+              or a prefix followed by a ``*``, to a limit of 12 prefix
+              characters (e.g.
+              ``uri = "https://docs.cloud.google.com/bigquery/*"`` or
+              ``uri = "https://docs.cloud.google.com/*/*/reference/*"``
+              or
+              ``uri = "https://docs.cloud.google.com/*/docs/release-notes"``
+              or ``uri = "https://docs.cloud.google.com/big*/*"``),
+              where ``/*/`` matches a single path segment at that
+              position and a trailing ``/*`` matches zero or more
+              additional path segments.
+            - Wildcard ``uri`` filters support up to five path segments
+              before a trailing ``/*``, or four without a trailing
+              ``/*``.
 
             TIMESTAMP fields support ``=``, ``<``, ``<=``, ``>``, and
             ``>=`` operators. Timestamps must be in RFC-3339 format,
@@ -431,6 +483,10 @@ class AnswerQueryRequest(proto.Message):
             - ``update_time < "2024-01-01T00:00:00Z"``
             - ``update_time >= "2025-01-22T00:00:00Z" AND (data_source = "developer.chrome.com" OR data_source = "web.dev")``
             - ``uri = "https://docs.cloud.google.com/release-notes"``
+            - ``uri = "https://docs.cloud.google.com/bigquery/*"``
+            - ``uri != "https://docs.cloud.google.com/bigquery/*"``
+            - ``uri = "https://docs.cloud.google.com/*/*/reference/*"``
+            - ``uri = "https://*.google.com/big*/*"``
 
             The ``filter`` string must not exceed 500 characters; values
             longer than 500 characters will result in an

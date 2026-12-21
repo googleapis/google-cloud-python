@@ -13,16 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
@@ -32,6 +41,13 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.analytics.data_v1alpha._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.analytics.data_v1alpha._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.analytics.data_v1alpha.types import analytics_data_api
 
 from .base import DEFAULT_CLIENT_INFO, AlphaAnalyticsDataTransport
@@ -189,6 +205,10 @@ class AlphaAnalyticsDataGrpcAsyncIOTransport(AlphaAnalyticsDataTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -240,6 +260,12 @@ class AlphaAnalyticsDataGrpcAsyncIOTransport(AlphaAnalyticsDataTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -263,6 +289,7 @@ class AlphaAnalyticsDataGrpcAsyncIOTransport(AlphaAnalyticsDataTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -295,6 +322,7 @@ class AlphaAnalyticsDataGrpcAsyncIOTransport(AlphaAnalyticsDataTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -316,12 +344,29 @@ class AlphaAnalyticsDataGrpcAsyncIOTransport(AlphaAnalyticsDataTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -882,6 +927,44 @@ class AlphaAnalyticsDataGrpcAsyncIOTransport(AlphaAnalyticsDataTransport):
         return self._stubs["list_report_tasks"]
 
     @property
+    def chat(
+        self,
+    ) -> Callable[
+        [analytics_data_api.ChatRequest], Awaitable[analytics_data_api.ChatResponse]
+    ]:
+        r"""Return a callable for the chat method over gRPC.
+
+        Provides a chat interface for interacting with Google Analytics
+        data through the API.
+
+        This product uses AI and may display inaccurate info. Your chat
+        activity may be used to improve the product and your use is
+        subject to Google's
+        `Terms <https://policies.google.com/terms>`__, `AI Use
+        Policy <https://policies.google.com/terms/generative-ai/use-policy>`__,
+        and `Privacy Policy <https://policies.google.com/privacy>`__.
+        `Learn more about Chat AI
+        Privacy <https://support.google.com/helpguide/answer/14185196>`__.
+
+        Returns:
+            Callable[[~.ChatRequest],
+                    Awaitable[~.ChatResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "chat" not in self._stubs:
+            self._stubs["chat"] = self._logged_channel.unary_unary(
+                "/google.analytics.data.v1alpha.AlphaAnalyticsData/Chat",
+                request_serializer=analytics_data_api.ChatRequest.serialize,
+                response_deserializer=analytics_data_api.ChatResponse.deserialize,
+            )
+        return self._stubs["chat"]
+
+    @property
     def run_report(
         self,
     ) -> Callable[
@@ -957,89 +1040,108 @@ class AlphaAnalyticsDataGrpcAsyncIOTransport(AlphaAnalyticsDataTransport):
         return self._stubs["get_metadata"]
 
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.run_funnel_report: self._wrap_method(
+            self.run_funnel_report: self._wrap_async_method(
                 self.run_funnel_report,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/RunFunnelReport",
             ),
-            self.create_audience_list: self._wrap_method(
+            self.create_audience_list: self._wrap_async_method(
                 self.create_audience_list,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/CreateAudienceList",
             ),
-            self.query_audience_list: self._wrap_method(
+            self.query_audience_list: self._wrap_async_method(
                 self.query_audience_list,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/QueryAudienceList",
             ),
-            self.get_audience_list: self._wrap_method(
+            self.get_audience_list: self._wrap_async_method(
                 self.get_audience_list,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/GetAudienceList",
             ),
-            self.list_audience_lists: self._wrap_method(
+            self.list_audience_lists: self._wrap_async_method(
                 self.list_audience_lists,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/ListAudienceLists",
             ),
-            self.create_recurring_audience_list: self._wrap_method(
+            self.create_recurring_audience_list: self._wrap_async_method(
                 self.create_recurring_audience_list,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/CreateRecurringAudienceList",
             ),
-            self.get_recurring_audience_list: self._wrap_method(
+            self.get_recurring_audience_list: self._wrap_async_method(
                 self.get_recurring_audience_list,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/GetRecurringAudienceList",
             ),
-            self.list_recurring_audience_lists: self._wrap_method(
+            self.list_recurring_audience_lists: self._wrap_async_method(
                 self.list_recurring_audience_lists,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/ListRecurringAudienceLists",
             ),
-            self.get_property_quotas_snapshot: self._wrap_method(
+            self.get_property_quotas_snapshot: self._wrap_async_method(
                 self.get_property_quotas_snapshot,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/GetPropertyQuotasSnapshot",
             ),
-            self.create_report_task: self._wrap_method(
+            self.create_report_task: self._wrap_async_method(
                 self.create_report_task,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/CreateReportTask",
             ),
-            self.query_report_task: self._wrap_method(
+            self.query_report_task: self._wrap_async_method(
                 self.query_report_task,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/QueryReportTask",
             ),
-            self.get_report_task: self._wrap_method(
+            self.get_report_task: self._wrap_async_method(
                 self.get_report_task,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/GetReportTask",
             ),
-            self.list_report_tasks: self._wrap_method(
+            self.list_report_tasks: self._wrap_async_method(
                 self.list_report_tasks,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/ListReportTasks",
             ),
-            self.run_report: self._wrap_method(
+            self.chat: self._wrap_async_method(
+                self.chat,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/Chat",
+            ),
+            self.run_report: self._wrap_async_method(
                 self.run_report,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/RunReport",
             ),
-            self.get_metadata: self._wrap_method(
+            self.get_metadata: self._wrap_async_method(
                 self.get_metadata,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.analytics.data.v1alpha.AlphaAnalyticsData/GetMetadata",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

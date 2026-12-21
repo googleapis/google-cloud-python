@@ -13,18 +13,27 @@
 # limitations under the License.
 """py.test fixtures to be shared across multiple system test modules."""
 
+import os
+
+import google.auth.transport._aiohttp_requests as tr_requests  # type: ignore
+import google.auth.transport.requests as google_auth_requests  # type: ignore
+import pytest  # type: ignore
+from google.auth import compute_engine  # type: ignore
+from google.auth._default_async import default_async  # type: ignore
+from google.oauth2 import _credentials_async  # type: ignore
+
 from tests.system import utils
 
-from google.auth._default_async import default_async  # type: ignore
-import google.auth.transport._aiohttp_requests as tr_requests  # type: ignore
-import pytest  # type: ignore
 
-
-async def ensure_bucket(transport):
+async def ensure_bucket(transport, project_id=None):
     get_response = await transport.request("GET", utils.BUCKET_URL)
     if get_response.status == 404:
-        credentials = transport.credentials
-        query_params = {"project": credentials.project_id}
+        project_id = (
+            project_id
+            or os.environ.get("GOOGLE_CLOUD_PROJECT")
+            or os.environ.get("PROJECT_ID")
+        )
+        query_params = {"project": project_id}
         payload = {"name": utils.BUCKET_NAME}
         post_response = await transport.request(
             "POST", utils.BUCKET_POST_URL, params=query_params, json=payload
@@ -42,20 +51,28 @@ async def cleanup_bucket(transport):
         raise ValueError("{}: {}".format(del_response.status, del_response.reason))
 
 
-def _get_authorized_transport():
+def _get_async_credentials():
     credentials, project_id = default_async(scopes=(utils.GCS_RW_SCOPE,))
-    return tr_requests.AuthorizedSession(credentials)
+    # TODO(https://github.com/googleapis/google-cloud-python/issues/19428):
+    # Remove this conversion once google.auth._default_async.default_async()
+    # returns async Compute Engine credentials instead of synchronous ones.
+    if isinstance(credentials, compute_engine.Credentials):
+        credentials = credentials.with_scopes((utils.GCS_RW_SCOPE,))
+        credentials.refresh(google_auth_requests.Request())
+        credentials = _credentials_async.Credentials(token=credentials.token)
+    return credentials, project_id
 
 
 @pytest.fixture(scope="module")
 async def authorized_transport():
-    credentials, project_id = default_async(scopes=(utils.GCS_RW_SCOPE,))
-    yield _get_authorized_transport()
+    credentials, _ = _get_async_credentials()
+    yield tr_requests.AuthorizedSession(credentials)
 
 
 @pytest.fixture(scope="session")
 async def bucket():
-    authorized_transport = _get_authorized_transport()
-    await ensure_bucket(authorized_transport)
+    credentials, project_id = _get_async_credentials()
+    authorized_transport = tr_requests.AuthorizedSession(credentials)
+    await ensure_bucket(authorized_transport, project_id=project_id)
     yield utils.BUCKET_URL
     await cleanup_bucket(authorized_transport)

@@ -4,6 +4,92 @@
 
 [1]: https://pypi.org/project/google-cloud-storage/#history
 
+## [3.18.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.1...google-cloud-storage-v3.18.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **storage:** require a universe domain for IAM signBlob signing ([22bea1a](https://github.com/googleapis/google-cloud-python/commit/22bea1ab3f78bdb6e38c1f5c7026f9cf573fb9fb))
+
+
+### Documentation
+
+* **storage:** use Markdown link in V2 signed URL warning ([#19485](https://github.com/googleapis/google-cloud-python/issues/19485)) ([7087058](https://github.com/googleapis/google-cloud-python/commit/7087058dd03fd6509043c3ec17a285e8724bc03a))
+* **storage:** warn to migrate from legacy V2 to V4 signed URLs ([#19482](https://github.com/googleapis/google-cloud-python/issues/19482)) ([a138dc1](https://github.com/googleapis/google-cloud-python/commit/a138dc1977393f36dbc66b121ab54dd835e12cf5))
+
+## [3.18.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.18.0...google-cloud-storage-v3.18.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **storage:** close the write stream RPC when open or close fails ([#19324](https://github.com/googleapis/google-cloud-python/issues/19324)) ([e70d48b](https://github.com/googleapis/google-cloud-python/commit/e70d48bb29a3c63df9f7679ce259d3796e6745a0))
+
+## [3.18.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.3...google-cloud-storage-v3.18.0) (2026-12-08)
+
+
+### Features
+
+* **storage:** add enterprise storage class constants and tuple entries ([#18949](https://github.com/googleapis/google-cloud-python/issues/18949)) ([3f5856a](https://github.com/googleapis/google-cloud-python/commit/3f5856ae33310fba04d78a5c17279c496b6fa861))
+
+## [3.17.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.2...google-cloud-storage-v3.17.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **storage:** honor GOOGLE_CLOUD_UNIVERSE_DOMAIN in the REST client ([#19248](https://github.com/googleapis/google-cloud-python/issues/19248)) ([62853f2](https://github.com/googleapis/google-cloud-python/commit/62853f2e6b6109eb69822af5b681b215b53fc04a))
+* **storage:** pass universe_domain in generate_signed_post_policy_v4 ([#19243](https://github.com/googleapis/google-cloud-python/issues/19243)) ([4e60cbf](https://github.com/googleapis/google-cloud-python/commit/4e60cbfe6afe65bc83572350fb62914ba5c5d9ef))
+* **storage:** send gRPC keepalive pings on AsyncGrpcClient channels ([#19167](https://github.com/googleapis/google-cloud-python/issues/19167)) ([f935689](https://github.com/googleapis/google-cloud-python/commit/f93568930b3506c76cb6b5afb8696fa8063fd186))
+
+## [3.17.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.1...google-cloud-storage-v3.17.2) (2026-11-23)
+
+
+### Bug Fixes
+
+* **storage:** support universe_domain in gRPC clients ([#19188](https://github.com/googleapis/google-cloud-python/issues/19188)) ([d2d5dee](https://github.com/googleapis/google-cloud-python/commit/d2d5deed7b5058f916237556e88140182b580b29))
+
+## [3.17.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.17.0...google-cloud-storage-v3.17.1) (2026-10-15)
+
+
+### Bug Fixes
+
+* **storage:** set GRPC_ALTS_MAX_CONCURRENT_HANDSHAKES=2 in benchmark runner ([#18703](https://github.com/googleapis/google-cloud-python/issues/18703)) ([a9ca134](https://github.com/googleapis/google-cloud-python/commit/a9ca134cf2adf5b487e197682e064af5915c112b))
+
+## [3.17.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.16.0...google-cloud-storage-v3.17.0) (2026-10-08)
+
+
+### Features
+
+* **storage:** add OpenTelemetry metrics gating and configuration module ([#18407](https://github.com/googleapis/google-cloud-python/issues/18407)) ([654e768](https://github.com/googleapis/google-cloud-python/commit/654e7682083e920ab28db8d65f4e896decaf8a69))
+
+## [3.16.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.15.1...google-cloud-storage-v3.16.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [3.15.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.15.0...google-cloud-storage-v3.15.1) (2026-09-29)
+
+
+### Bug Fixes
+
+* **storage:** add correct app hub uri prefix to aco traces ([#18483](https://github.com/googleapis/google-cloud-python/issues/18483)) ([7cead02](https://github.com/googleapis/google-cloud-python/commit/7cead0276b56d3d109114109a3a70343d7872de3))
+
+## [3.15.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.14.1...google-cloud-storage-v3.15.0) (2026-09-24)
+
+
+### Features
+
+* **storage:** support storage_class in AsyncAppendableObjectWriter ([#18289](https://github.com/googleapis/google-cloud-python/issues/18289)) ([dc30df2](https://github.com/googleapis/google-cloud-python/commit/dc30df20164dc2edf28b7373642466d2c5c3bb81))
+* **storage:** support storage_class via Blob in AsyncAppendableObjectWriter ([#18318](https://github.com/googleapis/google-cloud-python/issues/18318)) ([b0872f2](https://github.com/googleapis/google-cloud-python/commit/b0872f267ab57a28f132558f3ceff840661f2b7b))
+
+## [3.14.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.14.0...google-cloud-storage-v3.14.1) (2026-09-08)
+
+
+### Bug Fixes
+
+* **storage:** resolve reST link target mismatch in README and add long_description_content_type ([#18210](https://github.com/googleapis/google-cloud-python/issues/18210)) ([400f465](https://github.com/googleapis/google-cloud-python/commit/400f46526893ae07506301d9852c1207e827f02a)), refs [#18211](https://github.com/googleapis/google-cloud-python/issues/18211)
+
 ## [3.14.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storage-v3.13.1...google-cloud-storage-v3.14.0) (2026-08-21)
 
 

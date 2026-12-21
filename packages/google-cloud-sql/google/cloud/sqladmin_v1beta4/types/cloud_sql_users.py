@@ -33,6 +33,7 @@ __protobuf__ = proto.module(
         "PasswordStatus",
         "User",
         "SqlServerUserDetails",
+        "SqlServerUserPasswordPolicy",
         "UsersListResponse",
     },
 )
@@ -52,6 +53,8 @@ class SqlUsersDeleteRequest(proto.Message):
         project (str):
             Project ID of the project that contains the
             instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     host: str = proto.Field(
@@ -69,6 +72,10 @@ class SqlUsersDeleteRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=4,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=5,
     )
 
 
@@ -86,6 +93,8 @@ class SqlUsersGetRequest(proto.Message):
             instance.
         host (str):
             Host of a user of the instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -104,6 +113,10 @@ class SqlUsersGetRequest(proto.Message):
         proto.STRING,
         number=4,
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
 
 
 class SqlUsersInsertRequest(proto.Message):
@@ -118,6 +131,8 @@ class SqlUsersInsertRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1beta4.types.User):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -133,6 +148,10 @@ class SqlUsersInsertRequest(proto.Message):
         number=100,
         message="User",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlUsersListRequest(proto.Message):
@@ -145,6 +164,8 @@ class SqlUsersListRequest(proto.Message):
         project (str):
             Project ID of the project that contains the
             instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -154,6 +175,10 @@ class SqlUsersListRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -197,6 +222,8 @@ class SqlUsersUpdateRequest(proto.Message):
             This field is a member of `oneof`_ ``_revoke_existing_server_roles``.
         body (google.cloud.sqladmin_v1beta4.types.User):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     host: str = proto.Field(
@@ -237,6 +264,10 @@ class SqlUsersUpdateRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="User",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=9,
     )
 
 
@@ -389,10 +420,12 @@ class User(proto.Message):
                 Read-only. Login for a service account that
                 belongs to the Cloud IAM group.
             CLOUD_IAM_WORKFORCE_IDENTITY (6):
-                Cloud IAM workforce identity user managed via
-                workforce identity federation.
+                Cloud IAM workforce identity managed by
+                Workforce Identity Federation.
             ENTRAID_USER (7):
                 Microsoft Entra ID user.
+            ACTIVE_DIRECTORY_USER (8):
+                Active Directory user.
         """
 
         BUILT_IN = 0
@@ -403,6 +436,7 @@ class User(proto.Message):
         CLOUD_IAM_GROUP_SERVICE_ACCOUNT = 5
         CLOUD_IAM_WORKFORCE_IDENTITY = 6
         ENTRAID_USER = 7
+        ACTIVE_DIRECTORY_USER = 8
 
     class DualPasswordType(proto.Enum):
         r"""The type of retained password.
@@ -524,9 +558,15 @@ class SqlServerUserDetails(proto.Message):
 
     Attributes:
         disabled (bool):
-            If the user has been disabled
+            Indicates if the user has been disabled.
         server_roles (MutableSequence[str]):
-            The server roles for this user
+            Indicates the server roles for this user.
+        password_policy (google.cloud.sqladmin_v1beta4.types.SqlServerUserPasswordPolicy):
+            Optional. Lists the password policy boolean
+            flags for this user. This includes flags to
+            enable or disable password policy and password
+            expiration rules configured on the Cloud SQL for
+            SQL Server instance.
     """
 
     disabled: bool = proto.Field(
@@ -536,6 +576,53 @@ class SqlServerUserDetails(proto.Message):
     server_roles: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=2,
+    )
+    password_policy: "SqlServerUserPasswordPolicy" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message="SqlServerUserPasswordPolicy",
+    )
+
+
+class SqlServerUserPasswordPolicy(proto.Message):
+    r"""Represents password policy boolean flags for a SQL Server
+    login that control whether instance-level password policy and
+    expiration rules apply to this user.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        check_policy (bool):
+            Optional. Indicates whether the SQL Server ``CHECK_POLICY``
+            policy is enforced for this login. If set to ``true``, the
+            login follows the custom password policy configured on the
+            instance (or the default policy if no custom policy is
+            configured). If set to ``false``, password policy rules are
+            ignored for this login.
+
+            This field is a member of `oneof`_ ``_check_policy``.
+        check_expiry (bool):
+            Optional. Indicates whether the SQL Server
+            ``CHECK_EXPIRATION`` policy is enforced for this login. If
+            set to ``true``, the login follows the password expiration
+            rules configured on the instance, and the password
+            periodically expires, requiring the user to change it to
+            maintain access. If set to ``false``, expiration rules are
+            ignored for this login.
+
+            This field is a member of `oneof`_ ``_check_expiry``.
+    """
+
+    check_policy: bool = proto.Field(
+        proto.BOOL,
+        number=1,
+        optional=True,
+    )
+    check_expiry: bool = proto.Field(
+        proto.BOOL,
+        number=2,
+        optional=True,
     )
 
 

@@ -18,6 +18,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
@@ -49,6 +50,8 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -69,6 +72,9 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -87,7 +93,43 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
+
+    class _BaseAddAuthToken:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{token_auth_user=projects/*/locations/*/clusters/*/tokenAuthUsers/*}:addAuthToken",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseAddTokenAuthUser:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{cluster=projects/*/locations/*/clusters/*}:addTokenAuthUser",
+                    "body": "*",
+                },
+            ]
+            return http_options
 
     class _BaseBackupCluster:
         def __hash__(self):  # pragma: NO COVER
@@ -102,6 +144,25 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
                     "method": "post",
                     "uri": "/v1/{name=projects/*/locations/*/clusters/*}:backup",
                     "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseCreateAclPolicy:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "aclPolicyId": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=projects/*/locations/*}/aclPolicies",
+                    "body": "acl_policy",
                 },
             ]
             return http_options
@@ -121,6 +182,38 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
                     "method": "post",
                     "uri": "/v1/{parent=projects/*/locations/*}/clusters",
                     "body": "cluster",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteAclPolicy:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=projects/*/locations/*/aclPolicies/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteAuthToken:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=projects/*/locations/*/clusters/*/tokenAuthUsers/*/authTokens/*}",
                 },
             ]
             return http_options
@@ -157,6 +250,22 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
             ]
             return http_options
 
+    class _BaseDeleteTokenAuthUser:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=projects/*/locations/*/clusters/*/tokenAuthUsers/*}",
+                },
+            ]
+            return http_options
+
     class _BaseExportBackup:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -170,6 +279,54 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
                     "method": "post",
                     "uri": "/v1/{name=projects/*/locations/*/backupCollections/*/backups/*}:export",
                     "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseGetAclPolicy:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/aclPolicies/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetAclPolicyRevision:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/aclPolicies/*/revisions/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetAuthToken:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/clusters/*/tokenAuthUsers/*/authTokens/*}",
                 },
             ]
             return http_options
@@ -254,6 +411,70 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
             ]
             return http_options
 
+    class _BaseGetTokenAuthUser:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/clusters/*/tokenAuthUsers/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseListAclPolicies:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}/aclPolicies",
+                },
+            ]
+            return http_options
+
+    class _BaseListAclPolicyRevisions:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/aclPolicies/*}/revisions",
+                },
+            ]
+            return http_options
+
+    class _BaseListAuthTokens:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/clusters/*/tokenAuthUsers/*}/authTokens",
+                },
+            ]
+            return http_options
+
     class _BaseListBackupCollections:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -302,6 +523,22 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
             ]
             return http_options
 
+    class _BaseListTokenAuthUsers:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*/clusters/*}/tokenAuthUsers",
+                },
+            ]
+            return http_options
+
     class _BaseRescheduleClusterMaintenance:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -315,6 +552,23 @@ class _BaseCloudRedisClusterRestTransport(CloudRedisClusterTransport):
                     "method": "post",
                     "uri": "/v1/{name=projects/*/locations/*/clusters/*}:rescheduleClusterMaintenance",
                     "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateAclPolicy:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{acl_policy.name=projects/*/locations/*/aclPolicies/*}",
+                    "body": "acl_policy",
                 },
             ]
             return http_options

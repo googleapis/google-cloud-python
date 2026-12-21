@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
@@ -30,7 +31,10 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
-from google.cloud.parametermanager_v1._compat import transcode_request
+from google.cloud.parametermanager_v1._compat import (
+    trace_http_request,
+    transcode_request,
+)
 from google.cloud.parametermanager_v1.types import service
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -90,11 +94,35 @@ class ParameterManagerRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_template(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_template(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_create_template_version(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_template_version(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_delete_parameter(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def pre_delete_parameter_version(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def pre_delete_template(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def pre_delete_template_version(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
@@ -114,6 +142,22 @@ class ParameterManagerRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_template(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_template(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_get_template_version(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_template_version(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_parameters(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -130,11 +174,35 @@ class ParameterManagerRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_templates(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_templates(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_template_versions(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_template_versions(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_render_parameter_version(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_render_parameter_version(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_render_template_version(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_render_template_version(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -151,6 +219,22 @@ class ParameterManagerRestInterceptor:
                 return request, metadata
 
             def post_update_parameter_version(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_template(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_template(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_template_version(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_template_version(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -252,6 +336,98 @@ class ParameterManagerRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_template(
+        self,
+        request: service.CreateTemplateRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.CreateTemplateRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for create_template
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_create_template(self, response: service.Template) -> service.Template:
+        """Post-rpc interceptor for create_template
+
+        DEPRECATED. Please use the `post_create_template_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_create_template` interceptor runs
+        before the `post_create_template_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_template_with_metadata(
+        self,
+        response: service.Template,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.Template, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_template
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_create_template_with_metadata`
+        interceptor in new development instead of the `post_create_template` interceptor.
+        When both interceptors are used, this `post_create_template_with_metadata` interceptor runs after the
+        `post_create_template` interceptor. The (possibly modified) response returned by
+        `post_create_template` will be passed to
+        `post_create_template_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_create_template_version(
+        self,
+        request: service.CreateTemplateVersionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.CreateTemplateVersionRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for create_template_version
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_create_template_version(
+        self, response: service.TemplateVersion
+    ) -> service.TemplateVersion:
+        """Post-rpc interceptor for create_template_version
+
+        DEPRECATED. Please use the `post_create_template_version_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_create_template_version` interceptor runs
+        before the `post_create_template_version_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_template_version_with_metadata(
+        self,
+        response: service.TemplateVersion,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.TemplateVersion, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for create_template_version
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_create_template_version_with_metadata`
+        interceptor in new development instead of the `post_create_template_version` interceptor.
+        When both interceptors are used, this `post_create_template_version_with_metadata` interceptor runs after the
+        `post_create_template_version` interceptor. The (possibly modified) response returned by
+        `post_create_template_version` will be passed to
+        `post_create_template_version_with_metadata`.
+        """
+        return response, metadata
+
     def pre_delete_parameter(
         self,
         request: service.DeleteParameterRequest,
@@ -272,6 +448,32 @@ class ParameterManagerRestInterceptor:
         service.DeleteParameterVersionRequest, Sequence[Tuple[str, Union[str, bytes]]]
     ]:
         """Pre-rpc interceptor for delete_parameter_version
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def pre_delete_template(
+        self,
+        request: service.DeleteTemplateRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.DeleteTemplateRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for delete_template
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def pre_delete_template_version(
+        self,
+        request: service.DeleteTemplateVersionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.DeleteTemplateVersionRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for delete_template_version
 
         Override in a subclass to manipulate the request or metadata
         before they are sent to the ParameterManager server.
@@ -367,6 +569,98 @@ class ParameterManagerRestInterceptor:
         `post_get_parameter_version` interceptor. The (possibly modified) response returned by
         `post_get_parameter_version` will be passed to
         `post_get_parameter_version_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_template(
+        self,
+        request: service.GetTemplateRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.GetTemplateRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for get_template
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_get_template(self, response: service.Template) -> service.Template:
+        """Post-rpc interceptor for get_template
+
+        DEPRECATED. Please use the `post_get_template_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_get_template` interceptor runs
+        before the `post_get_template_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_template_with_metadata(
+        self,
+        response: service.Template,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.Template, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_template
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_get_template_with_metadata`
+        interceptor in new development instead of the `post_get_template` interceptor.
+        When both interceptors are used, this `post_get_template_with_metadata` interceptor runs after the
+        `post_get_template` interceptor. The (possibly modified) response returned by
+        `post_get_template` will be passed to
+        `post_get_template_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_template_version(
+        self,
+        request: service.GetTemplateVersionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.GetTemplateVersionRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for get_template_version
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_get_template_version(
+        self, response: service.TemplateVersion
+    ) -> service.TemplateVersion:
+        """Post-rpc interceptor for get_template_version
+
+        DEPRECATED. Please use the `post_get_template_version_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_get_template_version` interceptor runs
+        before the `post_get_template_version_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_template_version_with_metadata(
+        self,
+        response: service.TemplateVersion,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.TemplateVersion, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for get_template_version
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_get_template_version_with_metadata`
+        interceptor in new development instead of the `post_get_template_version` interceptor.
+        When both interceptors are used, this `post_get_template_version_with_metadata` interceptor runs after the
+        `post_get_template_version` interceptor. The (possibly modified) response returned by
+        `post_get_template_version` will be passed to
+        `post_get_template_version_with_metadata`.
         """
         return response, metadata
 
@@ -466,6 +760,102 @@ class ParameterManagerRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_templates(
+        self,
+        request: service.ListTemplatesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.ListTemplatesRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for list_templates
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_list_templates(
+        self, response: service.ListTemplatesResponse
+    ) -> service.ListTemplatesResponse:
+        """Post-rpc interceptor for list_templates
+
+        DEPRECATED. Please use the `post_list_templates_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_list_templates` interceptor runs
+        before the `post_list_templates_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_templates_with_metadata(
+        self,
+        response: service.ListTemplatesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.ListTemplatesResponse, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for list_templates
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_list_templates_with_metadata`
+        interceptor in new development instead of the `post_list_templates` interceptor.
+        When both interceptors are used, this `post_list_templates_with_metadata` interceptor runs after the
+        `post_list_templates` interceptor. The (possibly modified) response returned by
+        `post_list_templates` will be passed to
+        `post_list_templates_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_template_versions(
+        self,
+        request: service.ListTemplateVersionsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.ListTemplateVersionsRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for list_template_versions
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_list_template_versions(
+        self, response: service.ListTemplateVersionsResponse
+    ) -> service.ListTemplateVersionsResponse:
+        """Post-rpc interceptor for list_template_versions
+
+        DEPRECATED. Please use the `post_list_template_versions_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_list_template_versions` interceptor runs
+        before the `post_list_template_versions_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_template_versions_with_metadata(
+        self,
+        response: service.ListTemplateVersionsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.ListTemplateVersionsResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for list_template_versions
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_list_template_versions_with_metadata`
+        interceptor in new development instead of the `post_list_template_versions` interceptor.
+        When both interceptors are used, this `post_list_template_versions_with_metadata` interceptor runs after the
+        `post_list_template_versions` interceptor. The (possibly modified) response returned by
+        `post_list_template_versions` will be passed to
+        `post_list_template_versions_with_metadata`.
+        """
+        return response, metadata
+
     def pre_render_parameter_version(
         self,
         request: service.RenderParameterVersionRequest,
@@ -513,6 +903,56 @@ class ParameterManagerRestInterceptor:
         `post_render_parameter_version` interceptor. The (possibly modified) response returned by
         `post_render_parameter_version` will be passed to
         `post_render_parameter_version_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_render_template_version(
+        self,
+        request: service.RenderTemplateVersionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.RenderTemplateVersionRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for render_template_version
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_render_template_version(
+        self, response: service.RenderTemplateVersionResponse
+    ) -> service.RenderTemplateVersionResponse:
+        """Post-rpc interceptor for render_template_version
+
+        DEPRECATED. Please use the `post_render_template_version_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_render_template_version` interceptor runs
+        before the `post_render_template_version_with_metadata` interceptor.
+        """
+        return response
+
+    def post_render_template_version_with_metadata(
+        self,
+        response: service.RenderTemplateVersionResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.RenderTemplateVersionResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for render_template_version
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_render_template_version_with_metadata`
+        interceptor in new development instead of the `post_render_template_version` interceptor.
+        When both interceptors are used, this `post_render_template_version_with_metadata` interceptor runs after the
+        `post_render_template_version` interceptor. The (possibly modified) response returned by
+        `post_render_template_version` will be passed to
+        `post_render_template_version_with_metadata`.
         """
         return response, metadata
 
@@ -608,6 +1048,98 @@ class ParameterManagerRestInterceptor:
         """
         return response, metadata
 
+    def pre_update_template(
+        self,
+        request: service.UpdateTemplateRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.UpdateTemplateRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for update_template
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_update_template(self, response: service.Template) -> service.Template:
+        """Post-rpc interceptor for update_template
+
+        DEPRECATED. Please use the `post_update_template_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_update_template` interceptor runs
+        before the `post_update_template_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_template_with_metadata(
+        self,
+        response: service.Template,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.Template, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_template
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_update_template_with_metadata`
+        interceptor in new development instead of the `post_update_template` interceptor.
+        When both interceptors are used, this `post_update_template_with_metadata` interceptor runs after the
+        `post_update_template` interceptor. The (possibly modified) response returned by
+        `post_update_template` will be passed to
+        `post_update_template_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_template_version(
+        self,
+        request: service.UpdateTemplateVersionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        service.UpdateTemplateVersionRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for update_template_version
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ParameterManager server.
+        """
+        return request, metadata
+
+    def post_update_template_version(
+        self, response: service.TemplateVersion
+    ) -> service.TemplateVersion:
+        """Post-rpc interceptor for update_template_version
+
+        DEPRECATED. Please use the `post_update_template_version_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ParameterManager server but before
+        it is returned to user code. This `post_update_template_version` interceptor runs
+        before the `post_update_template_version_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_template_version_with_metadata(
+        self,
+        response: service.TemplateVersion,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[service.TemplateVersion, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_template_version
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ParameterManager server but before it is returned to user code.
+
+        We recommend only using this `post_update_template_version_with_metadata`
+        interceptor in new development instead of the `post_update_template_version` interceptor.
+        When both interceptors are used, this `post_update_template_version_with_metadata` interceptor runs after the
+        `post_update_template_version` interceptor. The (possibly modified) response returned by
+        `post_update_template_version` will be passed to
+        `post_update_template_version_with_metadata`.
+        """
+        return response, metadata
+
     def pre_get_location(
         self,
         request: locations_pb2.GetLocationRequest,
@@ -664,6 +1196,7 @@ class ParameterManagerRestStub:
     _session: AuthorizedSession
     _host: str
     _interceptor: ParameterManagerRestInterceptor
+    _client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None
 
 
 class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
@@ -692,6 +1225,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
         url_scheme: str = "https",
         interceptor: Optional[ParameterManagerRestInterceptor] = None,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
 
@@ -731,6 +1266,9 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         # TODO(yon-mg): resolve other ctor params i.e. scopes, quota, etc.
@@ -743,6 +1281,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             always_use_jwt_access=always_use_jwt_access,
             url_scheme=url_scheme,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
@@ -768,19 +1308,35 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -859,6 +1415,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -871,7 +1429,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.Parameter.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_parameter(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_parameter_with_metadata(
@@ -916,19 +1473,35 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1011,6 +1584,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1024,7 +1599,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.ParameterVersion.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_create_parameter_version(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_create_parameter_version_with_metadata(
@@ -1053,6 +1627,338 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 )
             return resp
 
+    class _CreateTemplate(
+        _BaseParameterManagerRestTransport._BaseCreateTemplate, ParameterManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.CreateTemplate")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.CreateTemplateRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.Template:
+            r"""Call the create template method over HTTP.
+
+            Args:
+                request (~.service.CreateTemplateRequest):
+                    The request object. Message for creating a Template
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.Template:
+                    Message describing Template resource
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseCreateTemplate._get_http_options()
+            request, metadata = self._interceptor.pre_create_template(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseCreateTemplate,
+                    "_BaseCreateTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.CreateTemplate",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "CreateTemplate",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ParameterManagerRestTransport._CreateTemplate._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.Template()
+            pb_resp = service.Template.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_create_template(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_template_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.Template.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.create_template",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "CreateTemplate",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _CreateTemplateVersion(
+        _BaseParameterManagerRestTransport._BaseCreateTemplateVersion,
+        ParameterManagerRestStub,
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.CreateTemplateVersion")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.CreateTemplateVersionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.TemplateVersion:
+            r"""Call the create template version method over HTTP.
+
+            Args:
+                request (~.service.CreateTemplateVersionRequest):
+                    The request object. Message for creating a
+                TemplateVersion
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.TemplateVersion:
+                    Message describing TemplateVersion
+                resource
+
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseCreateTemplateVersion._get_http_options()
+            request, metadata = self._interceptor.pre_create_template_version(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseCreateTemplateVersion,
+                    "_BaseCreateTemplateVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.CreateTemplateVersion",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "CreateTemplateVersion",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                ParameterManagerRestTransport._CreateTemplateVersion._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.TemplateVersion()
+            pb_resp = service.TemplateVersion.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_create_template_version(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_template_version_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.TemplateVersion.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.create_template_version",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "CreateTemplateVersion",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteParameter(
         _BaseParameterManagerRestTransport._BaseDeleteParameter,
         ParameterManagerRestStub,
@@ -1069,18 +1975,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1154,6 +2076,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1177,18 +2101,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1264,6 +2204,260 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+    class _DeleteTemplate(
+        _BaseParameterManagerRestTransport._BaseDeleteTemplate, ParameterManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.DeleteTemplate")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.DeleteTemplateRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the delete template method over HTTP.
+
+            Args:
+                request (~.service.DeleteTemplateRequest):
+                    The request object. Message for deleting a Template
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseDeleteTemplate._get_http_options()
+            request, metadata = self._interceptor.pre_delete_template(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseDeleteTemplate,
+                    "_BaseDeleteTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.DeleteTemplate",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "DeleteTemplate",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ParameterManagerRestTransport._DeleteTemplate._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+    class _DeleteTemplateVersion(
+        _BaseParameterManagerRestTransport._BaseDeleteTemplateVersion,
+        ParameterManagerRestStub,
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.DeleteTemplateVersion")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.DeleteTemplateVersionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the delete template version method over HTTP.
+
+            Args:
+                request (~.service.DeleteTemplateVersionRequest):
+                    The request object. Message for deleting a
+                TemplateVersion
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseDeleteTemplateVersion._get_http_options()
+            request, metadata = self._interceptor.pre_delete_template_version(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseDeleteTemplateVersion,
+                    "_BaseDeleteTemplateVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.DeleteTemplateVersion",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "DeleteTemplateVersion",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                ParameterManagerRestTransport._DeleteTemplateVersion._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1287,18 +2481,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1376,6 +2586,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1388,7 +2600,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.Parameter.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_parameter(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_parameter_with_metadata(
@@ -1433,18 +2644,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1525,6 +2752,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1537,7 +2766,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.ParameterVersion.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_get_parameter_version(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_get_parameter_version_with_metadata(
@@ -1566,6 +2794,333 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 )
             return resp
 
+    class _GetTemplate(
+        _BaseParameterManagerRestTransport._BaseGetTemplate, ParameterManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.GetTemplate")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.GetTemplateRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.Template:
+            r"""Call the get template method over HTTP.
+
+            Args:
+                request (~.service.GetTemplateRequest):
+                    The request object. Message for getting a Template
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.Template:
+                    Message describing Template resource
+            """
+
+            http_options = (
+                _BaseParameterManagerRestTransport._BaseGetTemplate._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_template(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseGetTemplate,
+                    "_BaseGetTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.GetTemplate",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "GetTemplate",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ParameterManagerRestTransport._GetTemplate._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.Template()
+            pb_resp = service.Template.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_template(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_template_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.Template.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.get_template",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "GetTemplate",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetTemplateVersion(
+        _BaseParameterManagerRestTransport._BaseGetTemplateVersion,
+        ParameterManagerRestStub,
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.GetTemplateVersion")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.GetTemplateVersionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.TemplateVersion:
+            r"""Call the get template version method over HTTP.
+
+            Args:
+                request (~.service.GetTemplateVersionRequest):
+                    The request object. Message for getting a TemplateVersion
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.TemplateVersion:
+                    Message describing TemplateVersion
+                resource
+
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseGetTemplateVersion._get_http_options()
+            request, metadata = self._interceptor.pre_get_template_version(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseGetTemplateVersion,
+                    "_BaseGetTemplateVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.GetTemplateVersion",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "GetTemplateVersion",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ParameterManagerRestTransport._GetTemplateVersion._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.TemplateVersion()
+            pb_resp = service.TemplateVersion.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_get_template_version(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_template_version_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.TemplateVersion.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.get_template_version",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "GetTemplateVersion",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListParameters(
         _BaseParameterManagerRestTransport._BaseListParameters, ParameterManagerRestStub
     ):
@@ -1581,18 +3136,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1671,6 +3242,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -1683,7 +3256,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.ListParametersResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_parameters(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_parameters_with_metadata(
@@ -1728,18 +3300,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1821,6 +3409,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1834,7 +3424,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.ListParameterVersionsResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_list_parameter_versions(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_list_parameter_versions_with_metadata(
@@ -1865,6 +3454,339 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 )
             return resp
 
+    class _ListTemplates(
+        _BaseParameterManagerRestTransport._BaseListTemplates, ParameterManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.ListTemplates")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.ListTemplatesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.ListTemplatesResponse:
+            r"""Call the list templates method over HTTP.
+
+            Args:
+                request (~.service.ListTemplatesRequest):
+                    The request object. Message for requesting list of
+                Templates
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.ListTemplatesResponse:
+                    Message for response to listing
+                Templates
+
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseListTemplates._get_http_options()
+            request, metadata = self._interceptor.pre_list_templates(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseListTemplates,
+                    "_BaseListTemplates__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.ListTemplates",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "ListTemplates",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ParameterManagerRestTransport._ListTemplates._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.ListTemplatesResponse()
+            pb_resp = service.ListTemplatesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_templates(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_templates_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.ListTemplatesResponse.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.list_templates",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "ListTemplates",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListTemplateVersions(
+        _BaseParameterManagerRestTransport._BaseListTemplateVersions,
+        ParameterManagerRestStub,
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.ListTemplateVersions")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.ListTemplateVersionsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.ListTemplateVersionsResponse:
+            r"""Call the list template versions method over HTTP.
+
+            Args:
+                request (~.service.ListTemplateVersionsRequest):
+                    The request object. Message for requesting list of
+                TemplateVersions
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.ListTemplateVersionsResponse:
+                    Message for response to listing
+                TemplateVersions
+
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseListTemplateVersions._get_http_options()
+            request, metadata = self._interceptor.pre_list_template_versions(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseListTemplateVersions,
+                    "_BaseListTemplateVersions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.ListTemplateVersions",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "ListTemplateVersions",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                ParameterManagerRestTransport._ListTemplateVersions._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.ListTemplateVersionsResponse()
+            pb_resp = service.ListTemplateVersionsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_list_template_versions(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_template_versions_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.ListTemplateVersionsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.list_template_versions",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "ListTemplateVersions",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _RenderParameterVersion(
         _BaseParameterManagerRestTransport._BaseRenderParameterVersion,
         ParameterManagerRestStub,
@@ -1881,18 +3803,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -1974,6 +3912,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                     self._session,
                     timeout,
                     transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -1987,7 +3927,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.RenderParameterVersionResponse.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_render_parameter_version(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_render_parameter_version_with_metadata(
@@ -2018,6 +3957,176 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 )
             return resp
 
+    class _RenderTemplateVersion(
+        _BaseParameterManagerRestTransport._BaseRenderTemplateVersion,
+        ParameterManagerRestStub,
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.RenderTemplateVersion")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.RenderTemplateVersionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.RenderTemplateVersionResponse:
+            r"""Call the render template version method over HTTP.
+
+            Args:
+                request (~.service.RenderTemplateVersionRequest):
+                    The request object. Message describing
+                RenderTemplateVersionRequest resource
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.RenderTemplateVersionResponse:
+                    Message describing
+                RenderTemplateVersionResponse resource
+
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseRenderTemplateVersion._get_http_options()
+            request, metadata = self._interceptor.pre_render_template_version(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseRenderTemplateVersion,
+                    "_BaseRenderTemplateVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.RenderTemplateVersion",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "RenderTemplateVersion",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                ParameterManagerRestTransport._RenderTemplateVersion._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.RenderTemplateVersionResponse()
+            pb_resp = service.RenderTemplateVersionResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_render_template_version(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_render_template_version_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.RenderTemplateVersionResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.render_template_version",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "RenderTemplateVersion",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateParameter(
         _BaseParameterManagerRestTransport._BaseUpdateParameter,
         ParameterManagerRestStub,
@@ -2034,19 +4143,35 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2125,6 +4250,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 timeout,
                 transcoded_request,
                 body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2137,7 +4264,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.Parameter.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_parameter(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_parameter_with_metadata(
@@ -2182,19 +4308,35 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-                data=body,
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2277,6 +4419,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                     timeout,
                     transcoded_request,
                     body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
                 )
             )
 
@@ -2290,7 +4434,6 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             pb_resp = service.ParameterVersion.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
-
             resp = self._interceptor.post_update_parameter_version(resp)
             response_metadata = [(k, str(v)) for k, v in response.headers.items()]
             resp, _ = self._interceptor.post_update_parameter_version_with_metadata(
@@ -2319,13 +4462,350 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 )
             return resp
 
+    class _UpdateTemplate(
+        _BaseParameterManagerRestTransport._BaseUpdateTemplate, ParameterManagerRestStub
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.UpdateTemplate")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.UpdateTemplateRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.Template:
+            r"""Call the update template method over HTTP.
+
+            Args:
+                request (~.service.UpdateTemplateRequest):
+                    The request object. Message for updating a Template
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.Template:
+                    Message describing Template resource
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseUpdateTemplate._get_http_options()
+            request, metadata = self._interceptor.pre_update_template(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseUpdateTemplate,
+                    "_BaseUpdateTemplate__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.UpdateTemplate",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "UpdateTemplate",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ParameterManagerRestTransport._UpdateTemplate._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.Template()
+            pb_resp = service.Template.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_template(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_template_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.Template.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.update_template",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "UpdateTemplate",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _UpdateTemplateVersion(
+        _BaseParameterManagerRestTransport._BaseUpdateTemplateVersion,
+        ParameterManagerRestStub,
+    ):
+        def __hash__(self):
+            return hash("ParameterManagerRestTransport.UpdateTemplateVersion")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+            client_options=None,
+            url_template=None,
+        ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
+                headers=headers,
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                    data=body,
+                )
+                trace_ctx.record_response(response)
+                return response
+
+        def __call__(
+            self,
+            request: service.UpdateTemplateVersionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> service.TemplateVersion:
+            r"""Call the update template version method over HTTP.
+
+            Args:
+                request (~.service.UpdateTemplateVersionRequest):
+                    The request object. Message for updating a
+                TemplateVersion
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.service.TemplateVersion:
+                    Message describing TemplateVersion
+                resource
+
+            """
+
+            http_options = _BaseParameterManagerRestTransport._BaseUpdateTemplateVersion._get_http_options()
+            request, metadata = self._interceptor.pre_update_template_version(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseParameterManagerRestTransport._BaseUpdateTemplateVersion,
+                    "_BaseUpdateTemplateVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.parametermanager_v1.ParameterManagerClient.UpdateTemplateVersion",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "UpdateTemplateVersion",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                ParameterManagerRestTransport._UpdateTemplateVersion._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                    client_options=getattr(self, "_client_options", None),
+                    url_template=http_options[0].get("uri") if http_options else None,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = service.TemplateVersion()
+            pb_resp = service.TemplateVersion.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+            resp = self._interceptor.post_update_template_version(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_template_version_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = service.TemplateVersion.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.parametermanager_v1.ParameterManagerClient.update_template_version",
+                    extra={
+                        "serviceName": "google.cloud.parametermanager.v1.ParameterManager",
+                        "rpcName": "UpdateTemplateVersion",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     @property
     def create_parameter(
         self,
     ) -> Callable[[service.CreateParameterRequest], service.Parameter]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._CreateParameter(self._session, self._host, self._interceptor)  # type: ignore
+        return self._CreateParameter(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def create_parameter_version(
@@ -2334,7 +4814,36 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._CreateParameterVersion(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def create_template(
+        self,
+    ) -> Callable[[service.CreateTemplateRequest], service.Template]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateTemplate(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def create_template_version(
+        self,
+    ) -> Callable[[service.CreateTemplateVersionRequest], service.TemplateVersion]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateTemplateVersion(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2343,7 +4852,12 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
     ) -> Callable[[service.DeleteParameterRequest], empty_pb2.Empty]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._DeleteParameter(self._session, self._host, self._interceptor)  # type: ignore
+        return self._DeleteParameter(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def delete_parameter_version(
@@ -2352,7 +4866,36 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteParameterVersion(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_template(
+        self,
+    ) -> Callable[[service.DeleteTemplateRequest], empty_pb2.Empty]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteTemplate(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def delete_template_version(
+        self,
+    ) -> Callable[[service.DeleteTemplateVersionRequest], empty_pb2.Empty]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteTemplateVersion(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2361,7 +4904,12 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
     ) -> Callable[[service.GetParameterRequest], service.Parameter]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetParameter(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetParameter(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def get_parameter_version(
@@ -2369,7 +4917,36 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
     ) -> Callable[[service.GetParameterVersionRequest], service.ParameterVersion]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._GetParameterVersion(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetParameterVersion(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_template(self) -> Callable[[service.GetTemplateRequest], service.Template]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetTemplate(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def get_template_version(
+        self,
+    ) -> Callable[[service.GetTemplateVersionRequest], service.TemplateVersion]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetTemplateVersion(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_parameters(
@@ -2377,7 +4954,12 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
     ) -> Callable[[service.ListParametersRequest], service.ListParametersResponse]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListParameters(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListParameters(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def list_parameter_versions(
@@ -2387,7 +4969,40 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._ListParameterVersions(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListParameterVersions(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_templates(
+        self,
+    ) -> Callable[[service.ListTemplatesRequest], service.ListTemplatesResponse]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListTemplates(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def list_template_versions(
+        self,
+    ) -> Callable[
+        [service.ListTemplateVersionsRequest], service.ListTemplateVersionsResponse
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListTemplateVersions(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def render_parameter_version(
@@ -2398,7 +5013,25 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._RenderParameterVersion(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def render_template_version(
+        self,
+    ) -> Callable[
+        [service.RenderTemplateVersionRequest], service.RenderTemplateVersionResponse
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._RenderTemplateVersion(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
@@ -2407,7 +5040,12 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
     ) -> Callable[[service.UpdateParameterRequest], service.Parameter]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
-        return self._UpdateParameter(self._session, self._host, self._interceptor)  # type: ignore
+        return self._UpdateParameter(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     @property
     def update_parameter_version(
@@ -2416,12 +5054,46 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._UpdateParameterVersion(
-            self._session, self._host, self._interceptor
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_template(
+        self,
+    ) -> Callable[[service.UpdateTemplateRequest], service.Template]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateTemplate(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
+
+    @property
+    def update_template_version(
+        self,
+    ) -> Callable[[service.UpdateTemplateVersionRequest], service.TemplateVersion]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateTemplateVersion(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
         )  # type: ignore
 
     @property
     def get_location(self):
-        return self._GetLocation(self._session, self._host, self._interceptor)  # type: ignore
+        return self._GetLocation(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _GetLocation(
         _BaseParameterManagerRestTransport._BaseGetLocation, ParameterManagerRestStub
@@ -2438,18 +5110,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2526,6 +5214,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
@@ -2562,7 +5252,12 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
 
     @property
     def list_locations(self):
-        return self._ListLocations(self._session, self._host, self._interceptor)  # type: ignore
+        return self._ListLocations(
+            self._session,
+            self._host,
+            self._interceptor,
+            getattr(self, "_client_options", None),
+        )  # type: ignore
 
     class _ListLocations(
         _BaseParameterManagerRestTransport._BaseListLocations, ParameterManagerRestStub
@@ -2579,18 +5274,34 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
             timeout,
             transcoded_request,
             body=None,
+            client_options=None,
+            url_template=None,
         ):
+            """Execute the HTTP request over the transport session with
+            OpenTelemetry tracing and metadata propagation."""
+
             uri = transcoded_request["uri"]
             method = transcoded_request["method"]
             headers = dict(metadata)
             headers["Content-Type"] = "application/json"
-            response = getattr(session, method)(
-                "{host}{uri}".format(host=host, uri=uri),
-                timeout=timeout,
+            url = "{host}{uri}".format(host=host, uri=uri)
+
+            with trace_http_request(
+                client_options=client_options,
+                method=method,
+                url=url,
+                url_template=url_template,
                 headers=headers,
-                params=rest_helpers.flatten_query_params(query_params, strict=True),
-            )
-            return response
+                body=body,
+            ) as trace_ctx:
+                response = getattr(session, method)(
+                    url,
+                    timeout=timeout,
+                    headers=headers,
+                    params=rest_helpers.flatten_query_params(query_params, strict=True),
+                )
+                trace_ctx.record_response(response)
+                return response
 
         def __call__(
             self,
@@ -2665,6 +5376,8 @@ class ParameterManagerRestTransport(_BaseParameterManagerRestTransport):
                 self._session,
                 timeout,
                 transcoded_request,
+                client_options=getattr(self, "_client_options", None),
+                url_template=http_options[0].get("uri") if http_options else None,
             )
 
             # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception

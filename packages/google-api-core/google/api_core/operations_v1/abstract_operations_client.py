@@ -13,7 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-from typing import Optional, Sequence, Tuple, Union
+from collections.abc import Mapping
+from typing import Any, Optional, Sequence, Tuple, Union
 
 import grpc
 from google.auth import credentials as ga_credentials  # type: ignore
@@ -53,7 +54,9 @@ class AbstractOperationsClient(AbstractOperationsBaseClient):
         *,
         credentials: Optional[ga_credentials.Credentials] = None,
         transport: Union[str, OperationsTransport, None] = None,
-        client_options: Optional[client_options_lib.ClientOptions] = None,
+        client_options: Optional[
+            Union[client_options_lib.ClientOptions, Mapping[str, Any]]
+        ] = None,
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
     ) -> None:
         """Instantiates the operations client.
@@ -68,7 +71,8 @@ class AbstractOperationsClient(AbstractOperationsBaseClient):
                 transport to use. If set to None, a transport is chosen
                 automatically.
             client_options (google.api_core.client_options.ClientOptions): Custom options for the
-                client. It won't take effect if a ``transport`` instance is provided.
+                client. Only ``universe_domain`` (when explicitly set) is validated
+                if a ``transport`` instance is provided.
                 (1) The ``api_endpoint`` property can be used to override the
                 default endpoint provided by the client. GOOGLE_API_USE_MTLS_ENDPOINT
                 environment variable can also be used to override the endpoint:
@@ -83,6 +87,10 @@ class AbstractOperationsClient(AbstractOperationsBaseClient):
                 not provided, the default SSL client certificate will be used if
                 present. If GOOGLE_API_USE_CLIENT_CERTIFICATE is "false" or not
                 set, no client certificate will be used.
+                (3) The ``universe_domain`` property can be used to override the
+                default "googleapis.com" universe. Note that ``api_endpoint``
+                still takes precedence and ``universe_domain`` is not supported
+                for mTLS.
             client_info (google.api_core.gapic_v1.client_info.ClientInfo):
                 The client info used to send a user-agent string along with
                 API requests. If ``None``, then default info will be used.
@@ -92,6 +100,10 @@ class AbstractOperationsClient(AbstractOperationsBaseClient):
         Raises:
             google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
                 creation failed for any reason.
+            google.api_core.universe.EmptyUniverseError: If the configured
+                universe domain is empty.
+            google.api_core.universe.UniverseMismatchError: If the credentials
+                universe domain does not match the client universe domain.
         """
         super().__init__(
             credentials=credentials,

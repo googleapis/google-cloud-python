@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.analytics.data_v1alpha import gapic_version as package_version
 from google.analytics.data_v1alpha._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -206,6 +207,21 @@ class AlphaAnalyticsDataClient(metaclass=AlphaAnalyticsDataClientMeta):
     def parse_metadata_path(path: str) -> Dict[str, str]:
         """Parses a metadata path into its component segments."""
         m = re.match(r"^properties/(?P<property>.+?)/metadata$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def property_path(
+        property: str,
+    ) -> str:
+        """Returns a fully-qualified property string."""
+        return "properties/{property}".format(
+            property=property,
+        )
+
+    @staticmethod
+    def parse_property_path(path: str) -> Dict[str, str]:
+        """Parses a property path into its component segments."""
+        m = re.match(r"^properties/(?P<property>.+?)$", path)
         return m.groupdict() if m else {}
 
     @staticmethod
@@ -630,18 +646,36 @@ class AlphaAnalyticsDataClient(metaclass=AlphaAnalyticsDataClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., AlphaAnalyticsDataTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2351,6 +2385,98 @@ class AlphaAnalyticsDataClient(metaclass=AlphaAnalyticsDataClientMeta):
             method=rpc,
             request=request,
             response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def chat(
+        self,
+        request: Optional[Union[analytics_data_api.ChatRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> analytics_data_api.ChatResponse:
+        r"""Provides a chat interface for interacting with Google Analytics
+        data through the API.
+
+        This product uses AI and may display inaccurate info. Your chat
+        activity may be used to improve the product and your use is
+        subject to Google's
+        `Terms <https://policies.google.com/terms>`__, `AI Use
+        Policy <https://policies.google.com/terms/generative-ai/use-policy>`__,
+        and `Privacy Policy <https://policies.google.com/privacy>`__.
+        `Learn more about Chat AI
+        Privacy <https://support.google.com/helpguide/answer/14185196>`__.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.analytics import data_v1alpha
+
+            def sample_chat():
+                # Create a client
+                client = data_v1alpha.AlphaAnalyticsDataClient()
+
+                # Initialize request argument(s)
+                request = data_v1alpha.ChatRequest(
+                    property="property_value",
+                    user_query="user_query_value",
+                )
+
+                # Make the request
+                response = client.chat(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.analytics.data_v1alpha.types.ChatRequest, dict]):
+                The request object. Request message for the Chat method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.analytics.data_v1alpha.types.ChatResponse:
+                Response message for the Chat method.
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, analytics_data_api.ChatRequest):
+            request = analytics_data_api.ChatRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.chat]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("property", request.property),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
             retry=retry,
             timeout=timeout,
             metadata=metadata,

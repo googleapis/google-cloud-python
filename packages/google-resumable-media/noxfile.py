@@ -13,6 +13,7 @@
 # limitations under the License.
 
 from __future__ import absolute_import
+
 import os
 import pathlib
 import re
@@ -36,8 +37,8 @@ MYPY_CONFIG_FILE = next(
 SYSTEM_TEST_ENV_VARS = ("GOOGLE_APPLICATION_CREDENTIALS",)
 RUFF_VERSION = "ruff==0.14.14"
 
-DEFAULT_PYTHON_VERSION = "3.14"
-UNIT_TEST_PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+DEFAULT_PYTHON_VERSION = "3.15"
+UNIT_TEST_PYTHON_VERSIONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 SYSTEM_TEST_PYTHON_VERSIONS = UNIT_TEST_PYTHON_VERSIONS
 
 # Error if a python version is missing
@@ -46,6 +47,7 @@ nox.options.error_on_missing_interpreters = True
 nox.options.sessions = [
     "system",
     "blacken",
+    "format",
     "mypy",
     "doctest",
 ]
@@ -83,7 +85,7 @@ def unit(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -98,7 +100,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -118,7 +120,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -175,7 +177,7 @@ def doctest(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "sphinx_rtd_theme",
         "sphinx-docstring-typing >= 0.0.3",
         "mock",
@@ -205,6 +207,20 @@ def lint(session):
     session.install("-e", ".")
     session.run(
         "flake8",
+        os.path.join("google", "resumable_media"),
+        "tests",
+        os.path.join("google", "_async_resumable_media"),
+        "tests_async",
+    )
+
+    # 1. Check imports
+    session.run(
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",
         os.path.join("google", "resumable_media"),
         "tests",
         os.path.join("google", "_async_resumable_media"),
@@ -246,6 +262,44 @@ def blacken(session):
         "format",
         f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
         "--line-length=88",
+        os.path.join("google", "resumable_media"),
+        "tests",
+        os.path.join("google", "_async_resumable_media"),
+        "tests_async",
+    )
+
+
+@nox.session(python=DEFAULT_PYTHON_VERSION)
+def format(session):
+    """
+    Run ruff to sort imports and format code.
+    """
+    # 1. Install ruff (skipped automatically if you run with --no-venv)
+    session.install(RUFF_VERSION)
+
+    # 2. Run Ruff to fix imports
+    # check --select I: Enables strict import sorting
+    # --fix: Applies the changes automatically
+    session.run(
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        "--fix",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",  # Standard Black line length
+        os.path.join("google", "resumable_media"),
+        "tests",
+        os.path.join("google", "_async_resumable_media"),
+        "tests_async",
+    )
+
+    # 3. Run Ruff to format code
+    session.run(
+        "ruff",
+        "format",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",  # Standard Black line length
         os.path.join("google", "resumable_media"),
         "tests",
         os.path.join("google", "_async_resumable_media"),

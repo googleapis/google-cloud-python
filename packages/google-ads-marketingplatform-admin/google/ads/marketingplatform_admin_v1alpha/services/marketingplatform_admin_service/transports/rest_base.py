@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.protobuf import json_format
 
 from google.ads.marketingplatform_admin_v1alpha.types import (
@@ -53,6 +54,8 @@ class _BaseMarketingplatformAdminServiceRestTransport(
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -73,6 +76,9 @@ class _BaseMarketingplatformAdminServiceRestTransport(
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -91,7 +97,26 @@ class _BaseMarketingplatformAdminServiceRestTransport(
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
+
+    class _BaseCreateAdminAccessBinding:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1alpha/{parent=organizations/*}/adminAccessBindings",
+                    "body": "admin_access_binding",
+                },
+            ]
+            return http_options
 
     class _BaseCreateAnalyticsAccountLink:
         def __hash__(self):  # pragma: NO COVER
@@ -110,6 +135,40 @@ class _BaseMarketingplatformAdminServiceRestTransport(
             ]
             return http_options
 
+    class _BaseCreateUserGroup:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1alpha/{parent=organizations/*}/userGroups",
+                    "body": "user_group",
+                },
+            ]
+            return http_options
+
+    class _BaseCreateUserGroupMember:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1alpha/{parent=organizations/*/userGroups/*}/members",
+                    "body": "user_group_member",
+                },
+            ]
+            return http_options
+
     class _BaseDeleteAnalyticsAccountLink:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -122,6 +181,38 @@ class _BaseMarketingplatformAdminServiceRestTransport(
                 {
                     "method": "delete",
                     "uri": "/v1alpha/{name=organizations/*/analyticsAccountLinks/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteUserGroup:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1alpha/{name=organizations/*/userGroups/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteUserGroupMember:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1alpha/{name=organizations/*/userGroups/*/members/*}",
                 },
             ]
             return http_options
@@ -143,6 +234,22 @@ class _BaseMarketingplatformAdminServiceRestTransport(
             ]
             return http_options
 
+    class _BaseGetAdminAccessBinding:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1alpha/{name=organizations/*/adminAccessBindings/*}",
+                },
+            ]
+            return http_options
+
     class _BaseGetOrganization:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -155,6 +262,54 @@ class _BaseMarketingplatformAdminServiceRestTransport(
                 {
                     "method": "get",
                     "uri": "/v1alpha/{name=organizations/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetUserGroup:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1alpha/{name=organizations/*/userGroups/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetUserGroupMember:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1alpha/{name=organizations/*/userGroups/*/members/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseListAdminAccessBindings:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1alpha/{parent=organizations/*}/adminAccessBindings",
                 },
             ]
             return http_options
@@ -189,6 +344,38 @@ class _BaseMarketingplatformAdminServiceRestTransport(
             ]
             return http_options
 
+    class _BaseListUserGroupMembers:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1alpha/{parent=organizations/*/userGroups/*}/members",
+                },
+            ]
+            return http_options
+
+    class _BaseListUserGroups:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1alpha/{parent=organizations/*}/userGroups",
+                },
+            ]
+            return http_options
+
     class _BaseReportPropertyUsage:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -219,6 +406,63 @@ class _BaseMarketingplatformAdminServiceRestTransport(
                     "method": "post",
                     "uri": "/v1alpha/{analytics_account_link=organizations/*/analyticsAccountLinks/*}:setPropertyServiceLevel",
                     "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateAdminAccessBinding:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1alpha/{admin_access_binding.name=organizations/*/adminAccessBindings/*}",
+                    "body": "admin_access_binding",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateUserGroup:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1alpha/{user_group.name=organizations/*/userGroups/*}",
+                    "body": "user_group",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateUserGroupMember:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1alpha/{user_group_member.name=organizations/*/userGroups/*/members/*}",
+                    "body": "user_group_member",
                 },
             ]
             return http_options

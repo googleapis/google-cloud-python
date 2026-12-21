@@ -48,12 +48,20 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.compute_v1 import gapic_version as package_version
 from google.cloud.compute_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
     read_environment_variables,
     should_use_client_cert,
 )
+
+try:
+    from google.api_core import version_header
+
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = True  # pragma: NO COVER
+except ImportError:  # pragma: NO COVER
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = False
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -74,7 +82,11 @@ import google.api_core.extended_operation as extended_operation  # type: ignore
 from google.cloud.compute_v1.services.networks import pagers
 from google.cloud.compute_v1.types import compute
 
-from .transports.base import DEFAULT_CLIENT_INFO, NetworksTransport
+from .transports.base import (
+    DEFAULT_CLIENT_INFO,
+    NetworksTransport,
+    _inherit_universe_in_client_options,
+)
 from .transports.rest import NetworksRestTransport
 
 
@@ -112,7 +124,7 @@ class NetworksClientMeta(type):
 
 
 class NetworksClient(metaclass=NetworksClientMeta):
-    """The Networks API."""
+    """The Networks API.    This class implements API version 2026-10-01-preview."""
 
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "compute.googleapis.com"
@@ -506,6 +518,40 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             self._transport = cast(NetworksTransport, transport)
             self._api_endpoint = self._transport.host
+            if (
+                client_options is not None
+                or self._universe_domain != NetworksClient._DEFAULT_UNIVERSE
+            ):
+                configure_ext_ops = getattr(
+                    self._transport,
+                    "_configure_extended_operations_client_options",
+                    None,
+                )
+                if callable(configure_ext_ops):
+                    existing_ext_ops_options = getattr(
+                        self._transport,
+                        "_extended_operations_client_options",
+                        None,
+                    )
+                    if not isinstance(
+                        existing_ext_ops_options, client_options_lib.ClientOptions
+                    ):
+                        existing_ext_ops_options = None
+                    effective_options = (
+                        existing_ext_ops_options
+                        if client_options is None
+                        else client_options
+                    )
+                    fallback_endpoint = (
+                        existing_ext_ops_options.api_endpoint
+                        if existing_ext_ops_options is not None
+                        else None
+                    )
+                    configure_ext_ops(
+                        self._universe_domain,
+                        effective_options,
+                        fallback_endpoint=fallback_endpoint,
+                    )
 
         self._api_endpoint = self._api_endpoint or get_api_endpoint(
             api_override=self._client_options.api_endpoint,
@@ -534,17 +580,42 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., NetworksTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
+            self._transport._extended_operations_client_options = (
+                _inherit_universe_in_client_options(
+                    self._universe_domain,
+                    self._client_options,
+                    clear_credentials=True,
+                )
             )
 
         if "async" not in str(self._transport):
@@ -691,6 +762,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -825,6 +901,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -996,6 +1077,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1142,6 +1228,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1287,6 +1378,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1407,6 +1503,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1556,6 +1657,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1677,6 +1783,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1793,6 +1904,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             gapic_v1.routing_header.to_grpc_metadata((("project", request.project),)),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1908,6 +2024,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((("project", request.project),)),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -2044,6 +2165,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             gapic_v1.routing_header.to_grpc_metadata((("project", request.project),)),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -2178,6 +2304,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -2319,6 +2450,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -2447,6 +2583,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -2607,6 +2748,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -2741,6 +2887,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -2909,6 +3060,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -3051,6 +3207,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -3198,6 +3359,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -3319,6 +3485,333 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        operation_service = self._transport._global_operations_client
+        operation_request = compute.GetGlobalOperationRequest()
+        operation_request.project = request.project
+        operation_request.operation = response.name
+
+        get_operation = functools.partial(operation_service.get, operation_request)
+        # Cancel is not part of extended operations yet.
+        cancel_operation = lambda: None
+
+        # Note: this class is an implementation detail to provide a uniform
+        # set of names for certain fields in the extended operation proto message.
+        # See google.api_core.extended_operation.ExtendedOperation for details
+        # on these properties and the  expected interface.
+        class _CustomOperation(extended_operation.ExtendedOperation):
+            @property
+            def error_message(self):
+                return self._extended_operation.http_error_message
+
+            @property
+            def error_code(self):
+                return self._extended_operation.http_error_status_code
+
+        response = _CustomOperation.make(get_operation, cancel_operation, response)
+
+        # Done; return the response.
+        return response
+
+    def update_network_profile_unary(
+        self,
+        request: Optional[
+            Union[compute.UpdateNetworkProfileNetworkRequest, dict]
+        ] = None,
+        *,
+        project: Optional[str] = None,
+        network: Optional[str] = None,
+        networks_update_network_profile_request_resource: Optional[
+            compute.NetworksUpdateNetworkProfileRequest
+        ] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> compute.Operation:
+        r"""Updates the network profile of the specified network.
+        Currently only the following operations are supported:
+
+          - Removing a Regionally Bound Network Profile
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import compute_v1
+
+            def sample_update_network_profile():
+                # Create a client
+                client = compute_v1.NetworksClient()
+
+                # Initialize request argument(s)
+                request = compute_v1.UpdateNetworkProfileNetworkRequest(
+                    network="network_value",
+                    project="project_value",
+                )
+
+                # Make the request
+                response = client.update_network_profile(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.compute_v1.types.UpdateNetworkProfileNetworkRequest, dict]):
+                The request object. A request message for
+                Networks.UpdateNetworkProfile. See the
+                method description for details.
+            project (str):
+                Project ID for this request.
+                This corresponds to the ``project`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            network (str):
+                Name of the network resource to
+                update the network profile for.
+
+                This corresponds to the ``network`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            networks_update_network_profile_request_resource (google.cloud.compute_v1.types.NetworksUpdateNetworkProfileRequest):
+                The body resource for this request
+                This corresponds to the ``networks_update_network_profile_request_resource`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.extended_operation.ExtendedOperation:
+                An object representing a extended
+                long-running operation.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [
+            project,
+            network,
+            networks_update_network_profile_request_resource,
+        ]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, compute.UpdateNetworkProfileNetworkRequest):
+            request = compute.UpdateNetworkProfileNetworkRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if project is not None:
+                request.project = project
+            if network is not None:
+                request.network = network
+            if networks_update_network_profile_request_resource is not None:
+                request.networks_update_network_profile_request_resource = (
+                    networks_update_network_profile_request_resource
+                )
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_network_profile]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("project", request.project),
+                    ("network", request.network),
+                )
+            ),
+        )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_network_profile(
+        self,
+        request: Optional[
+            Union[compute.UpdateNetworkProfileNetworkRequest, dict]
+        ] = None,
+        *,
+        project: Optional[str] = None,
+        network: Optional[str] = None,
+        networks_update_network_profile_request_resource: Optional[
+            compute.NetworksUpdateNetworkProfileRequest
+        ] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> extended_operation.ExtendedOperation:
+        r"""Updates the network profile of the specified network.
+        Currently only the following operations are supported:
+
+          - Removing a Regionally Bound Network Profile
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import compute_v1
+
+            def sample_update_network_profile():
+                # Create a client
+                client = compute_v1.NetworksClient()
+
+                # Initialize request argument(s)
+                request = compute_v1.UpdateNetworkProfileNetworkRequest(
+                    network="network_value",
+                    project="project_value",
+                )
+
+                # Make the request
+                response = client.update_network_profile(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.compute_v1.types.UpdateNetworkProfileNetworkRequest, dict]):
+                The request object. A request message for
+                Networks.UpdateNetworkProfile. See the
+                method description for details.
+            project (str):
+                Project ID for this request.
+                This corresponds to the ``project`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            network (str):
+                Name of the network resource to
+                update the network profile for.
+
+                This corresponds to the ``network`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            networks_update_network_profile_request_resource (google.cloud.compute_v1.types.NetworksUpdateNetworkProfileRequest):
+                The body resource for this request
+                This corresponds to the ``networks_update_network_profile_request_resource`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.extended_operation.ExtendedOperation:
+                An object representing a extended
+                long-running operation.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [
+            project,
+            network,
+            networks_update_network_profile_request_resource,
+        ]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, compute.UpdateNetworkProfileNetworkRequest):
+            request = compute.UpdateNetworkProfileNetworkRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if project is not None:
+                request.project = project
+            if network is not None:
+                request.network = network
+            if networks_update_network_profile_request_resource is not None:
+                request.networks_update_network_profile_request_resource = (
+                    networks_update_network_profile_request_resource
+                )
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_network_profile]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("project", request.project),
+                    ("network", request.network),
+                )
+            ),
+        )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -3482,6 +3975,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -3619,6 +4117,11 @@ class NetworksClient(metaclass=NetworksClientMeta):
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()

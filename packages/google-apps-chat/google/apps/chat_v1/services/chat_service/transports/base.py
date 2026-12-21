@@ -16,22 +16,37 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.apps.chat_v1 import gapic_version as package_version
+from google.apps.chat_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.apps.chat_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.apps.chat_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.apps.chat_v1 import gapic_version as package_version
 from google.apps.chat_v1.types import (
     attachment,
     availability,
     membership,
     message,
+    message_pin,
     reaction,
     section,
     space,
@@ -39,11 +54,14 @@ from google.apps.chat_v1.types import (
     space_notification_setting,
     space_read_state,
     space_setup,
+    stream_message,
+    thread,
     thread_read_state,
 )
 from google.apps.chat_v1.types import availability as gc_availability
 from google.apps.chat_v1.types import membership as gc_membership
 from google.apps.chat_v1.types import message as gc_message
+from google.apps.chat_v1.types import message_pin as gc_message_pin
 from google.apps.chat_v1.types import reaction as gc_reaction
 from google.apps.chat_v1.types import section as gc_section
 from google.apps.chat_v1.types import space as gc_space
@@ -51,6 +69,9 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import stream_message as gc_stream_message
+from google.apps.chat_v1.types import thread as gc_thread
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
@@ -93,6 +114,8 @@ class ChatServiceTransport(abc.ABC):
         "https://www.googleapis.com/auth/chat.messages.readonly",
         "https://www.googleapis.com/auth/chat.spaces",
         "https://www.googleapis.com/auth/chat.spaces.create",
+        "https://www.googleapis.com/auth/chat.spaces.pins",
+        "https://www.googleapis.com/auth/chat.spaces.pins.readonly",
         "https://www.googleapis.com/auth/chat.spaces.readonly",
         "https://www.googleapis.com/auth/chat.users.availability",
         "https://www.googleapis.com/auth/chat.users.availability.readonly",
@@ -116,6 +139,7 @@ class ChatServiceTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -146,12 +170,17 @@ class ChatServiceTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -195,16 +224,105 @@ class ChatServiceTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.create_message: gapic_v1.method.wrap_method(
+            self.create_message: self._wrap_method(
                 self.create_message,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -217,8 +335,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateMessage",
             ),
-            self.list_messages: gapic_v1.method.wrap_method(
+            self.list_messages: self._wrap_method(
                 self.list_messages,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -231,8 +350,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListMessages",
             ),
-            self.list_memberships: gapic_v1.method.wrap_method(
+            self.list_memberships: self._wrap_method(
                 self.list_memberships,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -245,8 +365,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListMemberships",
             ),
-            self.get_membership: gapic_v1.method.wrap_method(
+            self.get_membership: self._wrap_method(
                 self.get_membership,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -259,8 +380,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetMembership",
             ),
-            self.get_message: gapic_v1.method.wrap_method(
+            self.get_message: self._wrap_method(
                 self.get_message,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -273,8 +395,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetMessage",
             ),
-            self.update_message: gapic_v1.method.wrap_method(
+            self.update_message: self._wrap_method(
                 self.update_message,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -287,8 +410,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateMessage",
             ),
-            self.delete_message: gapic_v1.method.wrap_method(
+            self.delete_message: self._wrap_method(
                 self.delete_message,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -301,8 +425,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteMessage",
             ),
-            self.search_messages: gapic_v1.method.wrap_method(
+            self.search_messages: self._wrap_method(
                 self.search_messages,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -315,8 +440,84 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/SearchMessages",
             ),
-            self.get_attachment: gapic_v1.method.wrap_method(
+            self.create_stream_message: self._wrap_method(
+                self.create_stream_message,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateStreamMessage",
+            ),
+            self.append_stream_message_content: self._wrap_method(
+                self.append_stream_message_content,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/AppendStreamMessageContent",
+            ),
+            self.update_stream_message: self._wrap_method(
+                self.update_stream_message,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateStreamMessage",
+            ),
+            self.commit_stream_message: self._wrap_method(
+                self.commit_stream_message,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/CommitStreamMessage",
+            ),
+            self.delete_stream_message: self._wrap_method(
+                self.delete_stream_message,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteStreamMessage",
+            ),
+            self.get_attachment: self._wrap_method(
                 self.get_attachment,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -329,8 +530,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetAttachment",
             ),
-            self.upload_attachment: gapic_v1.method.wrap_method(
+            self.upload_attachment: self._wrap_method(
                 self.upload_attachment,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -343,8 +545,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UploadAttachment",
             ),
-            self.list_spaces: gapic_v1.method.wrap_method(
+            self.list_spaces: self._wrap_method(
                 self.list_spaces,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -357,8 +560,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListSpaces",
             ),
-            self.search_spaces: gapic_v1.method.wrap_method(
+            self.search_spaces: self._wrap_method(
                 self.search_spaces,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -371,8 +575,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/SearchSpaces",
             ),
-            self.get_space: gapic_v1.method.wrap_method(
+            self.get_space: self._wrap_method(
                 self.get_space,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -385,8 +590,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetSpace",
             ),
-            self.create_space: gapic_v1.method.wrap_method(
+            self.create_space: self._wrap_method(
                 self.create_space,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -399,8 +605,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateSpace",
             ),
-            self.set_up_space: gapic_v1.method.wrap_method(
+            self.set_up_space: self._wrap_method(
                 self.set_up_space,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -413,8 +620,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/SetUpSpace",
             ),
-            self.update_space: gapic_v1.method.wrap_method(
+            self.update_space: self._wrap_method(
                 self.update_space,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -427,8 +635,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateSpace",
             ),
-            self.delete_space: gapic_v1.method.wrap_method(
+            self.delete_space: self._wrap_method(
                 self.delete_space,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -441,8 +650,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteSpace",
             ),
-            self.complete_import_space: gapic_v1.method.wrap_method(
+            self.complete_import_space: self._wrap_method(
                 self.complete_import_space,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -455,8 +665,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/CompleteImportSpace",
             ),
-            self.find_direct_message: gapic_v1.method.wrap_method(
+            self.find_direct_message: self._wrap_method(
                 self.find_direct_message,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -469,8 +680,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/FindDirectMessage",
             ),
-            self.find_group_chats: gapic_v1.method.wrap_method(
+            self.find_group_chats: self._wrap_method(
                 self.find_group_chats,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -483,8 +695,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/FindGroupChats",
             ),
-            self.create_membership: gapic_v1.method.wrap_method(
+            self.create_membership: self._wrap_method(
                 self.create_membership,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -497,8 +710,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateMembership",
             ),
-            self.update_membership: gapic_v1.method.wrap_method(
+            self.update_membership: self._wrap_method(
                 self.update_membership,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -511,8 +725,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateMembership",
             ),
-            self.delete_membership: gapic_v1.method.wrap_method(
+            self.delete_membership: self._wrap_method(
                 self.delete_membership,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -525,8 +740,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteMembership",
             ),
-            self.create_reaction: gapic_v1.method.wrap_method(
+            self.create_reaction: self._wrap_method(
                 self.create_reaction,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -539,8 +755,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateReaction",
             ),
-            self.list_reactions: gapic_v1.method.wrap_method(
+            self.list_reactions: self._wrap_method(
                 self.list_reactions,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -553,8 +770,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListReactions",
             ),
-            self.delete_reaction: gapic_v1.method.wrap_method(
+            self.delete_reaction: self._wrap_method(
                 self.delete_reaction,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -567,8 +785,27 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteReaction",
             ),
-            self.create_custom_emoji: gapic_v1.method.wrap_method(
+            self.list_message_pins: self._wrap_method(
+                self.list_message_pins,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListMessagePins",
+            ),
+            self.create_message_pin: self._wrap_method(
+                self.create_message_pin,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateMessagePin",
+            ),
+            self.delete_message_pin: self._wrap_method(
+                self.delete_message_pin,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteMessagePin",
+            ),
+            self.create_custom_emoji: self._wrap_method(
                 self.create_custom_emoji,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -581,8 +818,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateCustomEmoji",
             ),
-            self.get_custom_emoji: gapic_v1.method.wrap_method(
+            self.get_custom_emoji: self._wrap_method(
                 self.get_custom_emoji,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -595,8 +833,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetCustomEmoji",
             ),
-            self.list_custom_emojis: gapic_v1.method.wrap_method(
+            self.list_custom_emojis: self._wrap_method(
                 self.list_custom_emojis,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -609,8 +848,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListCustomEmojis",
             ),
-            self.delete_custom_emoji: gapic_v1.method.wrap_method(
+            self.delete_custom_emoji: self._wrap_method(
                 self.delete_custom_emoji,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -623,8 +863,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteCustomEmoji",
             ),
-            self.get_space_read_state: gapic_v1.method.wrap_method(
+            self.get_space_read_state: self._wrap_method(
                 self.get_space_read_state,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -637,8 +878,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetSpaceReadState",
             ),
-            self.update_space_read_state: gapic_v1.method.wrap_method(
+            self.update_space_read_state: self._wrap_method(
                 self.update_space_read_state,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -651,8 +893,24 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateSpaceReadState",
             ),
-            self.get_thread_read_state: gapic_v1.method.wrap_method(
+            self.update_thread_read_state: self._wrap_method(
+                self.update_thread_read_state,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateThreadReadState",
+            ),
+            self.get_thread_read_state: self._wrap_method(
                 self.get_thread_read_state,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -665,8 +923,54 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetThreadReadState",
             ),
-            self.get_availability: gapic_v1.method.wrap_method(
+            self.get_thread: self._wrap_method(
+                self.get_thread,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetThread",
+            ),
+            self.update_thread: self._wrap_method(
+                self.update_thread,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateThread",
+            ),
+            self.list_threads: self._wrap_method(
+                self.list_threads,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListThreads",
+            ),
+            self.get_availability: self._wrap_method(
                 self.get_availability,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -679,8 +983,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetAvailability",
             ),
-            self.mark_as_active: gapic_v1.method.wrap_method(
+            self.mark_as_active: self._wrap_method(
                 self.mark_as_active,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -693,8 +998,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/MarkAsActive",
             ),
-            self.mark_as_away: gapic_v1.method.wrap_method(
+            self.mark_as_away: self._wrap_method(
                 self.mark_as_away,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -707,8 +1013,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/MarkAsAway",
             ),
-            self.mark_as_do_not_disturb: gapic_v1.method.wrap_method(
+            self.mark_as_do_not_disturb: self._wrap_method(
                 self.mark_as_do_not_disturb,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -721,8 +1028,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/MarkAsDoNotDisturb",
             ),
-            self.update_availability: gapic_v1.method.wrap_method(
+            self.update_availability: self._wrap_method(
                 self.update_availability,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -735,8 +1043,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateAvailability",
             ),
-            self.get_space_event: gapic_v1.method.wrap_method(
+            self.get_space_event: self._wrap_method(
                 self.get_space_event,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -749,8 +1058,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetSpaceEvent",
             ),
-            self.list_space_events: gapic_v1.method.wrap_method(
+            self.list_space_events: self._wrap_method(
                 self.list_space_events,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -763,8 +1073,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListSpaceEvents",
             ),
-            self.get_space_notification_setting: gapic_v1.method.wrap_method(
+            self.get_space_notification_setting: self._wrap_method(
                 self.get_space_notification_setting,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -777,8 +1088,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/GetSpaceNotificationSetting",
             ),
-            self.update_space_notification_setting: gapic_v1.method.wrap_method(
+            self.update_space_notification_setting: self._wrap_method(
                 self.update_space_notification_setting,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -791,8 +1103,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateSpaceNotificationSetting",
             ),
-            self.create_section: gapic_v1.method.wrap_method(
+            self.create_section: self._wrap_method(
                 self.create_section,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -805,8 +1118,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/CreateSection",
             ),
-            self.delete_section: gapic_v1.method.wrap_method(
+            self.delete_section: self._wrap_method(
                 self.delete_section,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -819,8 +1133,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/DeleteSection",
             ),
-            self.update_section: gapic_v1.method.wrap_method(
+            self.update_section: self._wrap_method(
                 self.update_section,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -833,8 +1148,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/UpdateSection",
             ),
-            self.list_sections: gapic_v1.method.wrap_method(
+            self.list_sections: self._wrap_method(
                 self.list_sections,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -847,8 +1163,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListSections",
             ),
-            self.position_section: gapic_v1.method.wrap_method(
+            self.position_section: self._wrap_method(
                 self.position_section,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -861,8 +1178,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/PositionSection",
             ),
-            self.list_section_items: gapic_v1.method.wrap_method(
+            self.list_section_items: self._wrap_method(
                 self.list_section_items,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -875,8 +1193,9 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/ListSectionItems",
             ),
-            self.move_section_item: gapic_v1.method.wrap_method(
+            self.move_section_item: self._wrap_method(
                 self.move_section_item,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -889,6 +1208,22 @@ class ChatServiceTransport(abc.ABC):
                 ),
                 default_timeout=30.0,
                 client_info=client_info,
+                method_name="google.chat.v1.ChatService/MoveSectionItem",
+            ),
+            self.replace_message_cards: self._wrap_method(
+                self.replace_message_cards,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+                method_name="google.chat.v1.ChatService/ReplaceMessageCards",
             ),
         }
 
@@ -974,6 +1309,58 @@ class ChatServiceTransport(abc.ABC):
         Union[
             message.SearchMessagesResponse, Awaitable[message.SearchMessagesResponse]
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.CreateStreamMessageRequest],
+        Union[
+            gc_stream_message.StreamMessage, Awaitable[gc_stream_message.StreamMessage]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def append_stream_message_content(
+        self,
+    ) -> Callable[
+        [stream_message.AppendStreamMessageContentRequest],
+        Union[stream_message.StreamMessage, Awaitable[stream_message.StreamMessage]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_stream_message(
+        self,
+    ) -> Callable[
+        [gc_stream_message.UpdateStreamMessageRequest],
+        Union[
+            gc_stream_message.StreamMessage, Awaitable[gc_stream_message.StreamMessage]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def commit_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.CommitStreamMessageRequest],
+        Union[
+            stream_message.CommitStreamMessageResponse,
+            Awaitable[stream_message.CommitStreamMessageResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_stream_message(
+        self,
+    ) -> Callable[
+        [stream_message.DeleteStreamMessageRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
     ]:
         raise NotImplementedError()
 
@@ -1140,6 +1527,36 @@ class ChatServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def list_message_pins(
+        self,
+    ) -> Callable[
+        [message_pin.ListMessagePinsRequest],
+        Union[
+            message_pin.ListMessagePinsResponse,
+            Awaitable[message_pin.ListMessagePinsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_message_pin(
+        self,
+    ) -> Callable[
+        [gc_message_pin.CreateMessagePinRequest],
+        Union[gc_message_pin.MessagePin, Awaitable[gc_message_pin.MessagePin]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_message_pin(
+        self,
+    ) -> Callable[
+        [message_pin.DeleteMessagePinRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def create_custom_emoji(
         self,
     ) -> Callable[
@@ -1202,6 +1619,18 @@ class ChatServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        Union[
+            gc_thread_read_state.ThreadReadState,
+            Awaitable[gc_thread_read_state.ThreadReadState],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -1210,6 +1639,32 @@ class ChatServiceTransport(abc.ABC):
             thread_read_state.ThreadReadState,
             Awaitable[thread_read_state.ThreadReadState],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_thread(
+        self,
+    ) -> Callable[
+        [thread.GetThreadRequest], Union[message.Thread, Awaitable[message.Thread]]
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_thread(
+        self,
+    ) -> Callable[
+        [gc_thread.UpdateThreadRequest],
+        Union[message.Thread, Awaitable[message.Thread]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_threads(
+        self,
+    ) -> Callable[
+        [thread.ListThreadsRequest],
+        Union[thread.ListThreadsResponse, Awaitable[thread.ListThreadsResponse]],
     ]:
         raise NotImplementedError()
 
@@ -1369,6 +1824,18 @@ class ChatServiceTransport(abc.ABC):
         [section.MoveSectionItemRequest],
         Union[
             section.MoveSectionItemResponse, Awaitable[section.MoveSectionItemResponse]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def replace_message_cards(
+        self,
+    ) -> Callable[
+        [message.ReplaceMessageCardsRequest],
+        Union[
+            message.ReplaceMessageCardsResponse,
+            Awaitable[message.ReplaceMessageCardsResponse],
         ],
     ]:
         raise NotImplementedError()

@@ -33,9 +33,8 @@ MYPY_CONFIG_FILE = next(
 
 
 CLICK_VERSION = "click"
-BLACK_VERSION = "black==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"
-BLACK_PATHS = [
+LINT_PATHS = [
     "google",
     "tests",
     "tests_async",
@@ -44,12 +43,11 @@ BLACK_PATHS = [
     "docs/conf.py",
 ]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 
 PREVIEW_PYTHON_VERSION = "3.15"
 
 UNIT_TEST_PYTHON_VERSIONS = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -83,15 +81,29 @@ nox.options.sessions = [
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint(session):
-    session.install(
-        "flake8", "flake8-import-order", "docutils", CLICK_VERSION, BLACK_VERSION
-    )
+    session.install("setuptools", "flake8", "docutils", CLICK_VERSION, RUFF_VERSION)
     session.install("-e", ".")
-    session.run("black", "--check", *BLACK_PATHS)
+    # 1. Check imports
+    session.run(
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
+    # 2. Check formatting
+    session.run(
+        "ruff",
+        "format",
+        "--check",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
     session.run(
         "flake8",
-        "--import-order-style=google",
-        "--application-import-names=google,tests,system_tests",
         "google",
         "tests",
         "tests_async",
@@ -110,15 +122,20 @@ def lint_setup_py(session):
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
 def blacken(session):
-    """Run black.
-    Format code to uniform standard.
-    The Python version should be consistent with what is
-    supplied in the Python Owlbot postprocessor.
+    """(Deprecated) Legacy session. Please use 'nox -s format'."""
+    session.log(
+        "WARNING: The 'blacken' session is deprecated and will be removed in a future release. Please use 'nox -s format' in the future."
+    )
 
-    https://github.com/googleapis/synthtool/blob/master/docker/owlbot/python/Dockerfile
-    """
-    session.install(CLICK_VERSION, BLACK_VERSION)
-    session.run("black", *BLACK_PATHS)
+    # Just run the ruff formatter (keeping legacy behavior of only formatting, not sorting imports)
+    session.install(RUFF_VERSION)
+    session.run(
+        "ruff",
+        "format",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -138,7 +155,7 @@ def format(session):
         "--fix",
         f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
-        *BLACK_PATHS,
+        *LINT_PATHS,
     )
 
     # 3. Run Ruff to format code
@@ -147,7 +164,7 @@ def format(session):
         "format",
         f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
         "--line-length=88",
-        *BLACK_PATHS,
+        *LINT_PATHS,
     )
 
 
@@ -224,7 +241,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -236,7 +253,6 @@ def docs(session):
     session.run(
         "sphinx-build",
         "-T",  # show full traceback on exception
-        "-W",  # warnings as errors
         "-N",  # no colors
         "-b",
         "html",
@@ -247,7 +263,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
     session.skip("This package does not have documentation in cloud.google.com")

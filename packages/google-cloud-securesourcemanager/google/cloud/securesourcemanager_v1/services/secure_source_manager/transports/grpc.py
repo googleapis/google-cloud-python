@@ -17,7 +17,7 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.iam.v1.iam_policy_pb2 as iam_policy_pb2  # type: ignore
@@ -25,6 +25,7 @@ import google.iam.v1.policy_pb2 as policy_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers, operations_v1
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
@@ -36,9 +37,22 @@ from google.iam.v1 import (
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.securesourcemanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.securesourcemanager_v1._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.securesourcemanager_v1.types import secure_source_manager
 
 from .base import DEFAULT_CLIENT_INFO, SecureSourceManagerTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -149,6 +163,10 @@ class SecureSourceManagerGrpcTransport(SecureSourceManagerTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -199,6 +217,12 @@ class SecureSourceManagerGrpcTransport(SecureSourceManagerTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -222,6 +246,7 @@ class SecureSourceManagerGrpcTransport(SecureSourceManagerTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -255,6 +280,7 @@ class SecureSourceManagerGrpcTransport(SecureSourceManagerTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -275,6 +301,30 @@ class SecureSourceManagerGrpcTransport(SecureSourceManagerTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -1259,6 +1309,35 @@ class SecureSourceManagerGrpcTransport(SecureSourceManagerTransport):
                 response_deserializer=secure_source_manager.FetchBlobResponse.deserialize,
             )
         return self._stubs["fetch_blob"]
+
+    @property
+    def fetch_refs(
+        self,
+    ) -> Callable[
+        [secure_source_manager.FetchRefsRequest],
+        secure_source_manager.FetchRefsResponse,
+    ]:
+        r"""Return a callable for the fetch refs method over gRPC.
+
+        Fetches git references from a repository.
+
+        Returns:
+            Callable[[~.FetchRefsRequest],
+                    ~.FetchRefsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_refs" not in self._stubs:
+            self._stubs["fetch_refs"] = self._logged_channel.unary_unary(
+                "/google.cloud.securesourcemanager.v1.SecureSourceManager/FetchRefs",
+                request_serializer=secure_source_manager.FetchRefsRequest.serialize,
+                response_deserializer=secure_source_manager.FetchRefsResponse.deserialize,
+            )
+        return self._stubs["fetch_refs"]
 
     @property
     def create_issue(

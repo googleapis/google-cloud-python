@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.commerceproducer_v1beta import gapic_version as package_version
 from google.cloud.commerceproducer_v1beta._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -693,18 +694,36 @@ class CommerceTransactionClient(metaclass=CommerceTransactionClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., CommerceTransactionTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2072,19 +2091,20 @@ class CommerceTransactionClient(metaclass=CommerceTransactionClientMeta):
 
         Returns:
             google.cloud.commerceproducer_v1beta.types.PrivateOfferDocument:
-                Message describing the
-                PrivateOfferDocument resource. Used to
-                attach documents to a private offer in
-                state DRAFT. Once a private offer is no
-                longer in state DRAFT, the set of child
-                documents is immutable. Existing
-                documents cannot be updated or deleted,
-                and new documents cannot be added.
+                Message describing the PrivateOfferDocument resource.
+                   Used to attach documents to a private offer in state
+                   DRAFT. Once a private offer is no longer in state
+                   DRAFT, the set of child documents is immutable.
+                   Existing documents cannot be updated or deleted, and
+                   new documents cannot be added.
 
-                A private offer must include a EULA,
-                either by assigning a standard EULA or
-                attaching a custom EULA document, or a
-                statement of work document.
+                   A private offer may have at most one document of each
+                   type, and may not have both a standard EULA and a
+                   custom EULA.
+
+                   Which document types are required, optional, or not
+                   permitted depends on the service the offer is for,
+                   and is returned in Service.document_requirement.
 
         """
         # Create or coerce a protobuf request object.
@@ -2193,19 +2213,20 @@ class CommerceTransactionClient(metaclass=CommerceTransactionClientMeta):
 
         Returns:
             google.cloud.commerceproducer_v1beta.types.PrivateOfferDocument:
-                Message describing the
-                PrivateOfferDocument resource. Used to
-                attach documents to a private offer in
-                state DRAFT. Once a private offer is no
-                longer in state DRAFT, the set of child
-                documents is immutable. Existing
-                documents cannot be updated or deleted,
-                and new documents cannot be added.
+                Message describing the PrivateOfferDocument resource.
+                   Used to attach documents to a private offer in state
+                   DRAFT. Once a private offer is no longer in state
+                   DRAFT, the set of child documents is immutable.
+                   Existing documents cannot be updated or deleted, and
+                   new documents cannot be added.
 
-                A private offer must include a EULA,
-                either by assigning a standard EULA or
-                attaching a custom EULA document, or a
-                statement of work document.
+                   A private offer may have at most one document of each
+                   type, and may not have both a standard EULA and a
+                   custom EULA.
+
+                   Which document types are required, optional, or not
+                   permitted depends on the service the offer is for,
+                   and is returned in Service.document_requirement.
 
         """
         # Create or coerce a protobuf request object.
@@ -2316,19 +2337,20 @@ class CommerceTransactionClient(metaclass=CommerceTransactionClientMeta):
 
         Returns:
             google.cloud.commerceproducer_v1beta.types.PrivateOfferDocument:
-                Message describing the
-                PrivateOfferDocument resource. Used to
-                attach documents to a private offer in
-                state DRAFT. Once a private offer is no
-                longer in state DRAFT, the set of child
-                documents is immutable. Existing
-                documents cannot be updated or deleted,
-                and new documents cannot be added.
+                Message describing the PrivateOfferDocument resource.
+                   Used to attach documents to a private offer in state
+                   DRAFT. Once a private offer is no longer in state
+                   DRAFT, the set of child documents is immutable.
+                   Existing documents cannot be updated or deleted, and
+                   new documents cannot be added.
 
-                A private offer must include a EULA,
-                either by assigning a standard EULA or
-                attaching a custom EULA document, or a
-                statement of work document.
+                   A private offer may have at most one document of each
+                   type, and may not have both a standard EULA and a
+                   custom EULA.
+
+                   Which document types are required, optional, or not
+                   permitted depends on the service the offer is for,
+                   and is returned in Service.document_requirement.
 
         """
         # Create or coerce a protobuf request object.

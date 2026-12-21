@@ -4,6 +4,41 @@
 
 [1]: https://pypi.org/project/google-cloud-vectorsearch/#history
 
+## [0.11.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vectorsearch-v0.11.6...google-cloud-vectorsearch-v0.11.7) (2026-12-15)
+
+
+### Features
+
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
+## [0.11.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vectorsearch-v0.11.5...google-cloud-vectorsearch-v0.11.6) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [0.11.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vectorsearch-v0.11.4...google-cloud-vectorsearch-v0.11.5) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.11.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vectorsearch-v0.11.3...google-cloud-vectorsearch-v0.11.4) (2026-09-24)
+
+
+### Features
+
+* update API sources and regenerate ([#18446](https://github.com/googleapis/google-cloud-python/issues/18446)) ([54f1019](https://github.com/googleapis/google-cloud-python/commit/54f10190a4ab7b3772010bf9006de55266f74da9))
+
+## [0.11.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vectorsearch-v0.11.2...google-cloud-vectorsearch-v0.11.3) (2026-09-14)
+
+
+### Features
+
+* update API sources and regenerate ([#18324](https://github.com/googleapis/google-cloud-python/issues/18324)) ([0766fb6](https://github.com/googleapis/google-cloud-python/commit/0766fb69c28973d5d51cffc490f195c60e8eee10))
+
 ## [0.11.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vectorsearch-v0.11.1...google-cloud-vectorsearch-v0.11.2) (2026-08-21)
 
 

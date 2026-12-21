@@ -14,11 +14,23 @@ http_archive(
 )
 
 # Load com_google_googleapis first so we can choose which version will be used
-_googleapis_sha256 = "2638026851b9110c280d75338581a752a4271340"
+_googleapis_sha256 = "87352afc822946dbb5e19de59e31af4821e299e7ae927612cfeda980dc5cebc2"
+_googleapis_commit = "2638026851b9110c280d75338581a752a4271340"
 http_archive(
     name = "com_google_googleapis",
-    strip_prefix = "googleapis-{}".format(_googleapis_sha256),
-    urls = ["https://github.com/googleapis/googleapis/archive/{0}.zip".format(_googleapis_sha256)],
+    sha256 = _googleapis_sha256,
+    strip_prefix = "googleapis-{}".format(_googleapis_commit),
+    urls = ["https://github.com/googleapis/googleapis/archive/{0}.zip".format(_googleapis_commit)],
+)
+
+# Load com_google_gapic_showcase used for testing
+_gapic_showcase_version = "0.44.0"
+_gapic_showcase_sha256 = "ce84e2ecda862e5def6a1d3b0823ca1c378c3adef8e5fb38098c5ae64443487a"
+http_archive(
+    name = "com_google_gapic_showcase",
+    sha256 = _gapic_showcase_sha256,
+    build_file = "//tests/integration:showcase.BUILD.bazel",
+    urls = ["https://github.com/googleapis/gapic-showcase/releases/download/v{0}/gapic-showcase-{0}-protos.tar.gz".format(_gapic_showcase_version)],
 )
 
 # Load rules_gapic v1.0.0. We patch rules_gapic's .bzl files to inject the
@@ -91,7 +103,7 @@ http_archive(
 load("@rules_python//python:repositories.bzl", "py_repositories", "python_register_multi_toolchains")
 py_repositories()
 
-# Register multi-version hermetic Python toolchains (3.10 - 3.13) to ensure
+# Register multi-version hermetic Python toolchains (see python_versions below) to ensure
 # Bazel can resolve both execution and C-header toolchains for any Python target.
 # Set ignore_root_user_error = True so toolchains unpack safely in Docker CI containers (EUID=0).
 python_register_multi_toolchains(

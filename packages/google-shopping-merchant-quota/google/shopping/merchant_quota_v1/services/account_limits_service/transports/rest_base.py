@@ -18,6 +18,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.protobuf import json_format
 
 from google.shopping.merchant_quota_v1.types import accountlimits
@@ -47,6 +48,8 @@ class _BaseAccountLimitsServiceRestTransport(AccountLimitsServiceTransport):
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -67,6 +70,9 @@ class _BaseAccountLimitsServiceRestTransport(AccountLimitsServiceTransport):
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -85,6 +91,8 @@ class _BaseAccountLimitsServiceRestTransport(AccountLimitsServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
 
     class _BaseGetAccountLimit:
@@ -98,7 +106,7 @@ class _BaseAccountLimitsServiceRestTransport(AccountLimitsServiceTransport):
             http_options: List[Dict[str, str]] = [
                 {
                     "method": "get",
-                    "uri": "/accounts/v1/{name=accounts/*/limits/*}",
+                    "uri": "/quota/v1/{name=accounts/*/limits/*}",
                 },
             ]
             return http_options
@@ -116,7 +124,7 @@ class _BaseAccountLimitsServiceRestTransport(AccountLimitsServiceTransport):
             http_options: List[Dict[str, str]] = [
                 {
                     "method": "get",
-                    "uri": "/accounts/v1/{parent=accounts/*}/limits",
+                    "uri": "/quota/v1/{parent=accounts/*}/limits",
                 },
             ]
             return http_options

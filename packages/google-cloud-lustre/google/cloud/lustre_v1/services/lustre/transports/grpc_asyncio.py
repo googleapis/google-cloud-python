@@ -13,28 +13,50 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
+from google.iam.v1 import (
+    iam_policy_pb2,  # type: ignore
+    policy_pb2,  # type: ignore
+)
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
-from google.cloud.lustre_v1.types import instance, transfer
+from google.cloud.lustre_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.lustre_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
+from google.cloud.lustre_v1.types import directory_policy, instance, mirror, transfer
+from google.cloud.lustre_v1.types import directory_policy as gcl_directory_policy
 from google.cloud.lustre_v1.types import instance as gcl_instance
+from google.cloud.lustre_v1.types import mirror as gcl_mirror
 
 from .base import DEFAULT_CLIENT_INFO, LustreTransport
 from .grpc import LustreGrpcTransport
@@ -191,6 +213,10 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -242,6 +268,12 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -265,6 +297,7 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -297,6 +330,7 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -318,12 +352,29 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -493,6 +544,35 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
         return self._stubs["delete_instance"]
 
     @property
+    def reschedule_maintenance(
+        self,
+    ) -> Callable[
+        [instance.RescheduleMaintenanceRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the reschedule maintenance method over gRPC.
+
+        Reschedules a planned maintenance event for a
+        specific instance.
+
+        Returns:
+            Callable[[~.RescheduleMaintenanceRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "reschedule_maintenance" not in self._stubs:
+            self._stubs["reschedule_maintenance"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/RescheduleMaintenance",
+                request_serializer=instance.RescheduleMaintenanceRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["reschedule_maintenance"]
+
+    @property
     def import_data(
         self,
     ) -> Callable[[transfer.ImportDataRequest], Awaitable[operations_pb2.Operation]]:
@@ -546,80 +626,421 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
             )
         return self._stubs["export_data"]
 
+    @property
+    def create_mirror(
+        self,
+    ) -> Callable[
+        [gcl_mirror.CreateMirrorRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the create mirror method over gRPC.
+
+        Creates a new mirror in a given instance.
+
+        Returns:
+            Callable[[~.CreateMirrorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_mirror" not in self._stubs:
+            self._stubs["create_mirror"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/CreateMirror",
+                request_serializer=gcl_mirror.CreateMirrorRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["create_mirror"]
+
+    @property
+    def update_mirror(
+        self,
+    ) -> Callable[
+        [gcl_mirror.UpdateMirrorRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update mirror method over gRPC.
+
+        Updates the parameters of a single mirror.
+
+        Returns:
+            Callable[[~.UpdateMirrorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_mirror" not in self._stubs:
+            self._stubs["update_mirror"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/UpdateMirror",
+                request_serializer=gcl_mirror.UpdateMirrorRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_mirror"]
+
+    @property
+    def delete_mirror(
+        self,
+    ) -> Callable[[mirror.DeleteMirrorRequest], Awaitable[operations_pb2.Operation]]:
+        r"""Return a callable for the delete mirror method over gRPC.
+
+        Deletes a single mirror.
+
+        Returns:
+            Callable[[~.DeleteMirrorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_mirror" not in self._stubs:
+            self._stubs["delete_mirror"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/DeleteMirror",
+                request_serializer=mirror.DeleteMirrorRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_mirror"]
+
+    @property
+    def get_mirror(
+        self,
+    ) -> Callable[[mirror.GetMirrorRequest], Awaitable[mirror.Mirror]]:
+        r"""Return a callable for the get mirror method over gRPC.
+
+        Gets details of a single mirror.
+
+        Returns:
+            Callable[[~.GetMirrorRequest],
+                    Awaitable[~.Mirror]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_mirror" not in self._stubs:
+            self._stubs["get_mirror"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/GetMirror",
+                request_serializer=mirror.GetMirrorRequest.serialize,
+                response_deserializer=mirror.Mirror.deserialize,
+            )
+        return self._stubs["get_mirror"]
+
+    @property
+    def list_mirrors(
+        self,
+    ) -> Callable[[mirror.ListMirrorsRequest], Awaitable[mirror.ListMirrorsResponse]]:
+        r"""Return a callable for the list mirrors method over gRPC.
+
+        Gets details of multiple mirrors under a given
+        instance.
+
+        Returns:
+            Callable[[~.ListMirrorsRequest],
+                    Awaitable[~.ListMirrorsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_mirrors" not in self._stubs:
+            self._stubs["list_mirrors"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/ListMirrors",
+                request_serializer=mirror.ListMirrorsRequest.serialize,
+                response_deserializer=mirror.ListMirrorsResponse.deserialize,
+            )
+        return self._stubs["list_mirrors"]
+
+    @property
+    def create_directory_policy(
+        self,
+    ) -> Callable[
+        [gcl_directory_policy.CreateDirectoryPolicyRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create directory policy method over gRPC.
+
+        Creates a directory policy resource.
+
+        Returns:
+            Callable[[~.CreateDirectoryPolicyRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_directory_policy" not in self._stubs:
+            self._stubs["create_directory_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/CreateDirectoryPolicy",
+                request_serializer=gcl_directory_policy.CreateDirectoryPolicyRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["create_directory_policy"]
+
+    @property
+    def delete_directory_policy(
+        self,
+    ) -> Callable[
+        [directory_policy.DeleteDirectoryPolicyRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete directory policy method over gRPC.
+
+        Deletes a directory policy resource.
+
+        Returns:
+            Callable[[~.DeleteDirectoryPolicyRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_directory_policy" not in self._stubs:
+            self._stubs["delete_directory_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/DeleteDirectoryPolicy",
+                request_serializer=directory_policy.DeleteDirectoryPolicyRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_directory_policy"]
+
+    @property
+    def get_directory_policy(
+        self,
+    ) -> Callable[
+        [directory_policy.GetDirectoryPolicyRequest],
+        Awaitable[directory_policy.DirectoryPolicy],
+    ]:
+        r"""Return a callable for the get directory policy method over gRPC.
+
+        Gets details of a single directory policy.
+
+        Returns:
+            Callable[[~.GetDirectoryPolicyRequest],
+                    Awaitable[~.DirectoryPolicy]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_directory_policy" not in self._stubs:
+            self._stubs["get_directory_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/GetDirectoryPolicy",
+                request_serializer=directory_policy.GetDirectoryPolicyRequest.serialize,
+                response_deserializer=directory_policy.DirectoryPolicy.deserialize,
+            )
+        return self._stubs["get_directory_policy"]
+
+    @property
+    def list_directory_policies(
+        self,
+    ) -> Callable[
+        [directory_policy.ListDirectoryPoliciesRequest],
+        Awaitable[directory_policy.ListDirectoryPoliciesResponse],
+    ]:
+        r"""Return a callable for the list directory policies method over gRPC.
+
+        Gets details of multiple directory policies under a
+        given instance.
+
+        Returns:
+            Callable[[~.ListDirectoryPoliciesRequest],
+                    Awaitable[~.ListDirectoryPoliciesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_directory_policies" not in self._stubs:
+            self._stubs["list_directory_policies"] = self._logged_channel.unary_unary(
+                "/google.cloud.lustre.v1.Lustre/ListDirectoryPolicies",
+                request_serializer=directory_policy.ListDirectoryPoliciesRequest.serialize,
+                response_deserializer=directory_policy.ListDirectoryPoliciesResponse.deserialize,
+            )
+        return self._stubs["list_directory_policies"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.list_instances: self._wrap_method(
+            self.list_instances: self._wrap_async_method(
                 self.list_instances,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/ListInstances",
             ),
-            self.get_instance: self._wrap_method(
+            self.get_instance: self._wrap_async_method(
                 self.get_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/GetInstance",
             ),
-            self.create_instance: self._wrap_method(
+            self.create_instance: self._wrap_async_method(
                 self.create_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/CreateInstance",
             ),
-            self.update_instance: self._wrap_method(
+            self.update_instance: self._wrap_async_method(
                 self.update_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/UpdateInstance",
             ),
-            self.delete_instance: self._wrap_method(
+            self.delete_instance: self._wrap_async_method(
                 self.delete_instance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/DeleteInstance",
             ),
-            self.import_data: self._wrap_method(
+            self.reschedule_maintenance: self._wrap_async_method(
+                self.reschedule_maintenance,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/RescheduleMaintenance",
+            ),
+            self.import_data: self._wrap_async_method(
                 self.import_data,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/ImportData",
             ),
-            self.export_data: self._wrap_method(
+            self.export_data: self._wrap_async_method(
                 self.export_data,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/ExportData",
             ),
-            self.get_location: self._wrap_method(
+            self.create_mirror: self._wrap_async_method(
+                self.create_mirror,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/CreateMirror",
+            ),
+            self.update_mirror: self._wrap_async_method(
+                self.update_mirror,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/UpdateMirror",
+            ),
+            self.delete_mirror: self._wrap_async_method(
+                self.delete_mirror,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/DeleteMirror",
+            ),
+            self.get_mirror: self._wrap_async_method(
+                self.get_mirror,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/GetMirror",
+            ),
+            self.list_mirrors: self._wrap_async_method(
+                self.list_mirrors,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/ListMirrors",
+            ),
+            self.create_directory_policy: self._wrap_async_method(
+                self.create_directory_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/CreateDirectoryPolicy",
+            ),
+            self.delete_directory_policy: self._wrap_async_method(
+                self.delete_directory_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/DeleteDirectoryPolicy",
+            ),
+            self.get_directory_policy: self._wrap_async_method(
+                self.get_directory_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/GetDirectoryPolicy",
+            ),
+            self.list_directory_policies: self._wrap_async_method(
+                self.list_directory_policies,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.lustre.v1.Lustre/ListDirectoryPolicies",
+            ),
+            self.get_location: self._wrap_async_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: self._wrap_method(
+            self.list_locations: self._wrap_async_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.cancel_operation: self._wrap_method(
+            self.get_iam_policy: self._wrap_async_method(
+                self.get_iam_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
+            ),
+            self.set_iam_policy: self._wrap_async_method(
+                self.set_iam_policy,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
+            ),
+            self.test_iam_permissions: self._wrap_async_method(
+                self.test_iam_permissions,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
+            ),
+            self.cancel_operation: self._wrap_async_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()
@@ -733,6 +1154,86 @@ class LustreGrpcAsyncIOTransport(LustreTransport):
                 response_deserializer=locations_pb2.Location.FromString,
             )
         return self._stubs["get_location"]
+
+    @property
+    def set_iam_policy(
+        self,
+    ) -> Callable[[iam_policy_pb2.SetIamPolicyRequest], policy_pb2.Policy]:
+        r"""Return a callable for the set iam policy method over gRPC.
+        Sets the IAM access control policy on the specified
+        function. Replaces any existing policy.
+        Returns:
+            Callable[[~.SetIamPolicyRequest],
+                    ~.Policy]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "set_iam_policy" not in self._stubs:
+            self._stubs["set_iam_policy"] = self._logged_channel.unary_unary(
+                "/google.iam.v1.IAMPolicy/SetIamPolicy",
+                request_serializer=iam_policy_pb2.SetIamPolicyRequest.SerializeToString,
+                response_deserializer=policy_pb2.Policy.FromString,
+            )
+        return self._stubs["set_iam_policy"]
+
+    @property
+    def get_iam_policy(
+        self,
+    ) -> Callable[[iam_policy_pb2.GetIamPolicyRequest], policy_pb2.Policy]:
+        r"""Return a callable for the get iam policy method over gRPC.
+        Gets the IAM access control policy for a function.
+        Returns an empty policy if the function exists and does
+        not have a policy set.
+        Returns:
+            Callable[[~.GetIamPolicyRequest],
+                    ~.Policy]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_iam_policy" not in self._stubs:
+            self._stubs["get_iam_policy"] = self._logged_channel.unary_unary(
+                "/google.iam.v1.IAMPolicy/GetIamPolicy",
+                request_serializer=iam_policy_pb2.GetIamPolicyRequest.SerializeToString,
+                response_deserializer=policy_pb2.Policy.FromString,
+            )
+        return self._stubs["get_iam_policy"]
+
+    @property
+    def test_iam_permissions(
+        self,
+    ) -> Callable[
+        [iam_policy_pb2.TestIamPermissionsRequest],
+        iam_policy_pb2.TestIamPermissionsResponse,
+    ]:
+        r"""Return a callable for the test iam permissions method over gRPC.
+        Tests the specified permissions against the IAM access control
+        policy for a function. If the function does not exist, this will
+        return an empty set of permissions, not a NOT_FOUND error.
+        Returns:
+            Callable[[~.TestIamPermissionsRequest],
+                    ~.TestIamPermissionsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "test_iam_permissions" not in self._stubs:
+            self._stubs["test_iam_permissions"] = self._logged_channel.unary_unary(
+                "/google.iam.v1.IAMPolicy/TestIamPermissions",
+                request_serializer=iam_policy_pb2.TestIamPermissionsRequest.SerializeToString,
+                response_deserializer=iam_policy_pb2.TestIamPermissionsResponse.FromString,
+            )
+        return self._stubs["test_iam_permissions"]
 
 
 __all__ = ("LustreGrpcAsyncIOTransport",)

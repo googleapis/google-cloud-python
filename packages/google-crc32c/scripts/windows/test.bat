@@ -17,16 +17,13 @@
 
 set PYTHON_VERSION=%1
 if "%PYTHON_VERSION%"=="" (
-  echo "Python version was not provided, using Python 3.10"
-  set PYTHON_VERSION=3.10
+  echo "Python version was not provided, using Python 3.11"
+  set PYTHON_VERSION=3.11
 )
 
 py -%PYTHON_VERSION%-64 -m pip install --no-index --find-links=wheels google-crc32c --force-reinstall
 
 py -%PYTHON_VERSION%-64 ./scripts/check_crc32c_extension.py
 
-@rem pyreadline is removed here because pytest will opportunistically use it if
-@rem available, but the installed version is too old to work.
-py -%PYTHON_VERSION%-64 -m pip uninstall -y pyreadline
 py -%PYTHON_VERSION%-64 -m pip install pytest
-py -%PYTHON_VERSION%-64 -m pytest tests
+py -%PYTHON_VERSION%-64 -m pytest tests --junitxml=%PYTHON_VERSION%_sponge_log.xml

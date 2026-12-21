@@ -18,6 +18,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 
@@ -51,6 +52,8 @@ class _BaseAudienceSegmentServiceRestTransport(AudienceSegmentServiceTransport):
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -71,6 +74,9 @@ class _BaseAudienceSegmentServiceRestTransport(AudienceSegmentServiceTransport):
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -89,6 +95,8 @@ class _BaseAudienceSegmentServiceRestTransport(AudienceSegmentServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
 
     class _BaseBatchActivateAudienceSegments:
@@ -120,6 +128,23 @@ class _BaseAudienceSegmentServiceRestTransport(AudienceSegmentServiceTransport):
                 {
                     "method": "post",
                     "uri": "/v1/{parent=networks/*}/audienceSegments:batchApprove",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseBatchCreateAudienceSegments:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=networks/*}/audienceSegments:batchCreate",
                     "body": "*",
                 },
             ]
@@ -176,6 +201,40 @@ class _BaseAudienceSegmentServiceRestTransport(AudienceSegmentServiceTransport):
             ]
             return http_options
 
+    class _BaseBatchUpdateAudienceSegments:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=networks/*}/audienceSegments:batchUpdate",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseCreateAudienceSegment:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=networks/*}/audienceSegments",
+                    "body": "audience_segment",
+                },
+            ]
+            return http_options
+
     class _BaseGetAudienceSegment:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -204,6 +263,23 @@ class _BaseAudienceSegmentServiceRestTransport(AudienceSegmentServiceTransport):
                 {
                     "method": "get",
                     "uri": "/v1/{parent=networks/*}/audienceSegments",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateAudienceSegment:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{audience_segment.name=networks/*/audienceSegments/*}",
+                    "body": "audience_segment",
                 },
             ]
             return http_options

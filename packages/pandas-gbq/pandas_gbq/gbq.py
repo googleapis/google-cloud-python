@@ -2,12 +2,18 @@
 # Use of this source code is governed by a BSD-style
 # license that can be found in the LICENSE file.
 
+from __future__ import annotations
+
 import copy
 import logging
 import re
 import typing
 import warnings
+from collections.abc import Mapping
 from datetime import datetime
+
+if typing.TYPE_CHECKING:  # pragma: NO COVER
+    import google.api_core.client_options
 
 import pandas
 
@@ -66,7 +72,9 @@ def _test_google_api_imports():
         # This import is solely to test if the package is installed, so we ignore the "unused import" warning.
         # Remove this comment and the ignore pragma upon completing:
         # https://github.com/googleapis/google-cloud-python/issues/17045
-        from google_auth_oauthlib.flow import InstalledAppFlow  # type: ignore[import-untyped] # noqa: F401
+        from google_auth_oauthlib.flow import (  # type: ignore[import-untyped] # noqa: F401
+            InstalledAppFlow,
+        )
     except ImportError as ex:  # pragma: NO COVER
         raise ImportError("pandas-gbq requires google-auth-oauthlib") from ex
 
@@ -131,6 +139,9 @@ def read_gbq(
     col_order=None,
     bigquery_client=None,
     dry_run: bool = False,
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, typing.Any] | None
+    ) = None,
 ):
     r"""Read data from Google BigQuery to a pandas DataFrame.
 
@@ -167,6 +178,8 @@ def read_gbq(
     reauth : boolean, default False
         Force Google BigQuery to re-authenticate the user. This is useful
         if multiple accounts are used.
+        The credentials and project used by this call replace the ones
+        saved in ``pandas_gbq.context``, so later calls use them too.
     auth_local_webserver : bool, default True
         Use the `local webserver flow
         <https://googleapis.dev/python/google-auth-oauthlib/latest/reference/google_auth_oauthlib.flow.html#google_auth_oauthlib.flow.InstalledAppFlow.run_local_server>`_
@@ -280,9 +293,12 @@ def read_gbq(
         Alias for columns, retained for backwards compatibility.
     bigquery_client : google.cloud.bigquery.Client, optional
         A Google Cloud BigQuery Python Client instance. If provided, it will be used for reading
-        data, while the project and credentials parameters will be ignored.
+        data, while the ``project``, ``credentials``, and ``client_options`` parameters will be ignored.
     dry_run : bool, default False
         If True, run a dry run query.
+    client_options : google.api_core.client_options.ClientOptions or Mapping, optional
+        Client options (such as ``universe_domain`` or ``api_endpoint``) used to
+        construct the BigQuery client when ``bigquery_client`` is not provided.
     Returns
     -------
     df: DataFrame or Series
@@ -333,6 +349,7 @@ def read_gbq(
         client_id=client_id,
         client_secret=client_secret,
         bigquery_client=bigquery_client,
+        client_options=client_options,
     )
 
     if _is_query(query_or_table):
@@ -417,6 +434,9 @@ def to_gbq(
     user_agent=None,
     rfc9110_delimiter=False,
     bigquery_client=None,
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, typing.Any] | None
+    ) = None,
 ):
     """Write a DataFrame to a Google BigQuery table.
 
@@ -456,6 +476,8 @@ def to_gbq(
     reauth : bool, default False
         Force Google BigQuery to re-authenticate the user. This is useful
         if multiple accounts are used.
+        The credentials and project used by this call replace the ones
+        saved in ``pandas_gbq.context``, so later calls use them too.
     if_exists : str, default 'fail'
         Behavior when the destination table exists. Value can be one of:
 
@@ -547,9 +569,13 @@ def to_gbq(
         Default is False, meaning a hyphen will be used.
     bigquery_client : google.cloud.bigquery.Client, optional
         A Google Cloud BigQuery Python Client instance. If provided, it will be used for reading
-        data, while the project, user_agent, and credentials parameters will be ignored.
+        data, while the ``project``, ``user_agent``, ``credentials``, and ``client_options``
+        parameters will be ignored.
 
         .. versionadded:: 0.23.3
+    client_options : google.api_core.client_options.ClientOptions or Mapping, optional
+        Client options (such as ``universe_domain`` or ``api_endpoint``) used to
+        construct the BigQuery client when ``bigquery_client`` is not provided.
     """
 
     # If we get a bigframes.pandas.DataFrame object, it may be possible to use
@@ -619,6 +645,7 @@ def to_gbq(
         user_agent=user_agent,
         rfc9110_delimiter=rfc9110_delimiter,
         bigquery_client=bigquery_client,
+        client_options=client_options,
     )
     bqclient = connector.client
 
@@ -650,6 +677,8 @@ def to_gbq(
             dataset_id,
             location=location,
             credentials=connector.credentials,
+            client_options=client_options,
+            bigquery_client=bqclient,
         )
         table_connector.create(
             table_id,
@@ -665,6 +694,10 @@ def to_gbq(
         if if_exists == "append":
             # Convert original schema (the schema that already exists) to pandas-gbq API format
             original_schema = pandas_gbq.schema.to_pandas_gbq(table.schema)
+
+            # Sending the table's own policy tags back in the load job can
+            # fail with a 403 error, so leave them out.
+            original_schema = pandas_gbq.schema.remove_policy_tags(original_schema)
 
             # Update the local `table_schema` so mode (NULLABLE/REQUIRED)
             # matches. See: https://github.com/pydata/pandas-gbq/issues/315
@@ -739,6 +772,12 @@ class _Table(GbqConnector):
         location=None,
         credentials=None,
         private_key=None,
+        client_options: (
+            google.api_core.client_options.ClientOptions
+            | Mapping[str, typing.Any]
+            | None
+        ) = None,
+        bigquery_client=None,
     ):
         self.dataset_id = dataset_id
         super(_Table, self).__init__(
@@ -747,7 +786,14 @@ class _Table(GbqConnector):
             location=location,
             credentials=credentials,
             private_key=private_key,
+            client_options=client_options,
+            bigquery_client=bigquery_client,
         )
+        # A provided client overrides project_id with its own project, but
+        # this table lives in the project that was asked for. The client's
+        # project is only the default project for jobs.
+        if project_id is not None:
+            self.project_id = project_id
 
     def _table_ref(self, table_id):
         """Return a BigQuery client library table reference"""
@@ -826,13 +872,16 @@ class _Table(GbqConnector):
         if self.exists(table_id):
             raise TableCreationError("Table {0} already exists".format(table_id))
 
-        if not _Dataset(self.project_id, credentials=self.credentials).exists(
-            self.dataset_id
-        ):
+        if not _Dataset(
+            self.project_id,
+            credentials=self.credentials,
+            bigquery_client=self.client,
+        ).exists(self.dataset_id):
             _Dataset(
                 self.project_id,
                 credentials=self.credentials,
                 location=self.location,
+                bigquery_client=self.client,
             ).create(self.dataset_id)
 
         table_ref = TableReference(
@@ -894,6 +943,12 @@ class _Dataset(GbqConnector):
         location=None,
         credentials=None,
         private_key=None,
+        client_options: (
+            google.api_core.client_options.ClientOptions
+            | Mapping[str, typing.Any]
+            | None
+        ) = None,
+        bigquery_client=None,
     ):
         super(_Dataset, self).__init__(
             project_id,
@@ -901,7 +956,12 @@ class _Dataset(GbqConnector):
             credentials=credentials,
             location=location,
             private_key=private_key,
+            client_options=client_options,
+            bigquery_client=bigquery_client,
         )
+        # Keep the requested project even if the client belongs to another one.
+        if project_id is not None:
+            self.project_id = project_id
 
     def _dataset_ref(self, dataset_id):
         """Return a BigQuery client library dataset reference"""

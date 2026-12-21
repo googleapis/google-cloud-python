@@ -15,6 +15,7 @@
 import io
 import os
 import re
+
 import setuptools  # type: ignore
 
 version = None
@@ -49,7 +50,7 @@ setuptools.setup(
     author="Google LLC",
     author_email="googleapis-packages@google.com",
     license="Apache 2.0",
-    url="https://github.com/googleapis/google-cloud-python/packages/google-cloud-testutils",
+    url="https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-testutils",
     packages=packages,
     entry_points={"console_scripts": scripts},
     platforms="Posix; MacOS X; Windows",
@@ -59,17 +60,17 @@ setuptools.setup(
         "click>=7.0.0",
         "packaging>=22.0",
     ),
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     classifiers=[
         "Development Status :: 4 - Beta",
         "Intended Audience :: Developers",
         "Operating System :: OS Independent",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Topic :: Internet",
         "Topic :: Software Development :: Libraries :: Python Modules",
     ],

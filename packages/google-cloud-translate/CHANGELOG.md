@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-translate/#history
 
+## [3.29.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-translate-v3.28.0...google-cloud-translate-v3.29.0) (2026-12-10)
+
+
+### Features
+
+* **translate:** support custom universe domains in translate_v2 ([#19235](https://github.com/googleapis/google-cloud-python/issues/19235)) ([3b06eca](https://github.com/googleapis/google-cloud-python/commit/3b06ecaa8ded9788c6e86670ad6ac318e453a2d8))
+
+## [3.28.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-translate-v3.27.0...google-cloud-translate-v3.28.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
 ## [3.27.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-translate-v3.26.0...google-cloud-translate-v3.27.0) (2026-06-22)
 
 

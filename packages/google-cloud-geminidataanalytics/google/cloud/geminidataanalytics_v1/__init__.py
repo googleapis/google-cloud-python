@@ -57,6 +57,7 @@ from .types.context import (
     Context,
     ConversationOptions,
     DatasourceOptions,
+    DynamicField,
     ExampleQuery,
     GlossaryTerm,
     LookerGoldenQuery,
@@ -73,6 +74,7 @@ from .types.conversation import (
     GetConversationRequest,
     ListConversationsRequest,
     ListConversationsResponse,
+    UpdateConversationRequest,
 )
 from .types.credentials import Credentials, OAuthCredentials
 from .types.data_agent import DataAgent
@@ -85,6 +87,11 @@ from .types.data_agent_service import (
     ListDataAgentsRequest,
     ListDataAgentsResponse,
     OperationMetadata,
+    RetrieveAgentOpsObservabilityRequest,
+    RetrieveAgentOpsObservabilityResponse,
+    SetAgentOpsObservabilityMetadata,
+    SetAgentOpsObservabilityRequest,
+    SetAgentOpsObservabilityResponse,
     UpdateDataAgentRequest,
 )
 from .types.data_analytics_agent import DataAnalyticsAgent
@@ -119,6 +126,7 @@ from .types.data_chat_service import (
     UserMessage,
 )
 from .types.datasource import (
+    BigQueryDatasetReference,
     BigQueryPropertyGraphReference,
     BigQueryTableReference,
     BigQueryTableReferences,
@@ -131,6 +139,7 @@ from .types.datasource import (
     LookerExploreReferences,
     PrivateLookerInstanceInfo,
     Schema,
+    SearchScope,
     StudioDatasourceReference,
     StudioDatasourceReferences,
 )
@@ -142,6 +151,7 @@ __all__ = (
     "AnalysisMessage",
     "AnalysisOptions",
     "AnalysisQuery",
+    "BigQueryDatasetReference",
     "BigQueryJob",
     "BigQueryPropertyGraphReference",
     "BigQueryRoutine",
@@ -179,6 +189,7 @@ __all__ = (
     "DatasourceReferences",
     "DeleteConversationRequest",
     "DeleteDataAgentRequest",
+    "DynamicField",
     "ErrorMessage",
     "ExampleQueries",
     "ExampleQuery",
@@ -206,15 +217,22 @@ __all__ = (
     "PrivateLookerInstanceInfo",
     "QueryParameter",
     "QueryParameterValues",
+    "RetrieveAgentOpsObservabilityRequest",
+    "RetrieveAgentOpsObservabilityResponse",
     "Schema",
     "SchemaMessage",
     "SchemaQuery",
     "SchemaResult",
+    "SearchScope",
+    "SetAgentOpsObservabilityMetadata",
+    "SetAgentOpsObservabilityRequest",
+    "SetAgentOpsObservabilityResponse",
     "StorageMessage",
     "StudioDatasourceReference",
     "StudioDatasourceReferences",
     "SystemMessage",
     "TextMessage",
+    "UpdateConversationRequest",
     "UpdateDataAgentRequest",
     "UserFunctions",
     "UserMessage",

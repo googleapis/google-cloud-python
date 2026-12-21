@@ -16,9 +16,25 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.ads.admanager_v1 import gapic_version as package_version
+from google.ads.admanager_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.ads.admanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.ads.admanager_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
+import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
@@ -26,7 +42,6 @@ from google.auth import credentials as ga_credentials  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1.types import line_item_messages, line_item_service
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
@@ -56,6 +71,7 @@ class LineItemServiceTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -86,12 +102,17 @@ class LineItemServiceTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -135,34 +156,199 @@ class LineItemServiceTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.get_line_item: gapic_v1.method.wrap_method(
+            self.get_line_item: self._wrap_method(
                 self.get_line_item,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/GetLineItem",
             ),
-            self.list_line_items: gapic_v1.method.wrap_method(
+            self.list_line_items: self._wrap_method(
                 self.list_line_items,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/ListLineItems",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.create_line_item: self._wrap_method(
+                self.create_line_item,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/CreateLineItem",
+            ),
+            self.batch_create_line_items: self._wrap_method(
+                self.batch_create_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchCreateLineItems",
+            ),
+            self.update_line_item: self._wrap_method(
+                self.update_line_item,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/UpdateLineItem",
+            ),
+            self.batch_update_line_items: self._wrap_method(
+                self.batch_update_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchUpdateLineItems",
+            ),
+            self.batch_activate_line_items: self._wrap_method(
+                self.batch_activate_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchActivateLineItems",
+            ),
+            self.batch_pause_line_items: self._wrap_method(
+                self.batch_pause_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchPauseLineItems",
+            ),
+            self.batch_resume_line_items: self._wrap_method(
+                self.batch_resume_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchResumeLineItems",
+            ),
+            self.batch_delete_line_items: self._wrap_method(
+                self.batch_delete_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchDeleteLineItems",
+            ),
+            self.batch_reserve_line_items: self._wrap_method(
+                self.batch_reserve_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchReserveLineItems",
+            ),
+            self.batch_release_line_items: self._wrap_method(
+                self.batch_release_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchReleaseLineItems",
+            ),
+            self.batch_archive_line_items: self._wrap_method(
+                self.batch_archive_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchArchiveLineItems",
+            ),
+            self.batch_unarchive_line_items: self._wrap_method(
+                self.batch_unarchive_line_items,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.LineItemService/BatchUnarchiveLineItems",
+            ),
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
         }
 
@@ -192,6 +378,141 @@ class LineItemServiceTransport(abc.ABC):
         Union[
             line_item_service.ListLineItemsResponse,
             Awaitable[line_item_service.ListLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_line_item(
+        self,
+    ) -> Callable[
+        [line_item_service.CreateLineItemRequest],
+        Union[line_item_messages.LineItem, Awaitable[line_item_messages.LineItem]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_create_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchCreateLineItemsRequest],
+        Union[
+            line_item_service.BatchCreateLineItemsResponse,
+            Awaitable[line_item_service.BatchCreateLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_line_item(
+        self,
+    ) -> Callable[
+        [line_item_service.UpdateLineItemRequest],
+        Union[line_item_messages.LineItem, Awaitable[line_item_messages.LineItem]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_update_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchUpdateLineItemsRequest],
+        Union[
+            line_item_service.BatchUpdateLineItemsResponse,
+            Awaitable[line_item_service.BatchUpdateLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_activate_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchActivateLineItemsRequest],
+        Union[
+            line_item_service.BatchActivateLineItemsResponse,
+            Awaitable[line_item_service.BatchActivateLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_pause_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchPauseLineItemsRequest],
+        Union[
+            line_item_service.BatchPauseLineItemsResponse,
+            Awaitable[line_item_service.BatchPauseLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_resume_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchResumeLineItemsRequest],
+        Union[
+            line_item_service.BatchResumeLineItemsResponse,
+            Awaitable[line_item_service.BatchResumeLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_delete_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchDeleteLineItemsRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_reserve_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchReserveLineItemsRequest],
+        Union[
+            line_item_service.BatchReserveLineItemsResponse,
+            Awaitable[line_item_service.BatchReserveLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_release_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchReleaseLineItemsRequest],
+        Union[
+            line_item_service.BatchReleaseLineItemsResponse,
+            Awaitable[line_item_service.BatchReleaseLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_archive_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchArchiveLineItemsRequest],
+        Union[
+            line_item_service.BatchArchiveLineItemsResponse,
+            Awaitable[line_item_service.BatchArchiveLineItemsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_unarchive_line_items(
+        self,
+    ) -> Callable[
+        [line_item_service.BatchUnarchiveLineItemsRequest],
+        Union[
+            line_item_service.BatchUnarchiveLineItemsResponse,
+            Awaitable[line_item_service.BatchUnarchiveLineItemsResponse],
         ],
     ]:
         raise NotImplementedError()

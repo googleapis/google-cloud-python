@@ -16,9 +16,24 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.ads.admanager_v1 import gapic_version as package_version
+from google.ads.admanager_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.ads.admanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.ads.admanager_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
@@ -26,7 +41,6 @@ from google.auth import credentials as ga_credentials  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1.types import user_messages, user_service
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
@@ -56,6 +70,7 @@ class UserServiceTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -86,12 +101,17 @@ class UserServiceTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -135,29 +155,163 @@ class UserServiceTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.get_user: gapic_v1.method.wrap_method(
+            self.get_user: self._wrap_method(
                 self.get_user,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/GetUser",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.list_users: self._wrap_method(
+                self.list_users,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/ListUsers",
+            ),
+            self.create_user: self._wrap_method(
+                self.create_user,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/CreateUser",
+            ),
+            self.batch_create_users: self._wrap_method(
+                self.batch_create_users,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/BatchCreateUsers",
+            ),
+            self.batch_activate_users: self._wrap_method(
+                self.batch_activate_users,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/BatchActivateUsers",
+            ),
+            self.batch_deactivate_users: self._wrap_method(
+                self.batch_deactivate_users,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/BatchDeactivateUsers",
+            ),
+            self.update_user: self._wrap_method(
+                self.update_user,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/UpdateUser",
+            ),
+            self.batch_update_users: self._wrap_method(
+                self.batch_update_users,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.ads.admanager.v1.UserService/BatchUpdateUsers",
+            ),
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
         }
 
@@ -176,6 +330,83 @@ class UserServiceTransport(abc.ABC):
     ) -> Callable[
         [user_service.GetUserRequest],
         Union[user_messages.User, Awaitable[user_messages.User]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_users(
+        self,
+    ) -> Callable[
+        [user_service.ListUsersRequest],
+        Union[
+            user_service.ListUsersResponse, Awaitable[user_service.ListUsersResponse]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_user(
+        self,
+    ) -> Callable[
+        [user_service.CreateUserRequest],
+        Union[user_messages.User, Awaitable[user_messages.User]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_create_users(
+        self,
+    ) -> Callable[
+        [user_service.BatchCreateUsersRequest],
+        Union[
+            user_service.BatchCreateUsersResponse,
+            Awaitable[user_service.BatchCreateUsersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_activate_users(
+        self,
+    ) -> Callable[
+        [user_service.BatchActivateUsersRequest],
+        Union[
+            user_service.BatchActivateUsersResponse,
+            Awaitable[user_service.BatchActivateUsersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_deactivate_users(
+        self,
+    ) -> Callable[
+        [user_service.BatchDeactivateUsersRequest],
+        Union[
+            user_service.BatchDeactivateUsersResponse,
+            Awaitable[user_service.BatchDeactivateUsersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_user(
+        self,
+    ) -> Callable[
+        [user_service.UpdateUserRequest],
+        Union[user_messages.User, Awaitable[user_messages.User]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_update_users(
+        self,
+    ) -> Callable[
+        [user_service.BatchUpdateUsersRequest],
+        Union[
+            user_service.BatchUpdateUsersResponse,
+            Awaitable[user_service.BatchUpdateUsersResponse],
+        ],
     ]:
         raise NotImplementedError()
 

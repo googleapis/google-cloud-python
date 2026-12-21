@@ -17,12 +17,13 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
@@ -30,9 +31,22 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.ces_v1beta._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.ces_v1beta._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.ces_v1beta.types import session_service
 
 from .base import DEFAULT_CLIENT_INFO, SessionServiceTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -141,6 +155,10 @@ class SessionServiceGrpcTransport(SessionServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -191,6 +209,12 @@ class SessionServiceGrpcTransport(SessionServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -213,6 +237,7 @@ class SessionServiceGrpcTransport(SessionServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -246,6 +271,7 @@ class SessionServiceGrpcTransport(SessionServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -266,6 +292,30 @@ class SessionServiceGrpcTransport(SessionServiceTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -482,6 +532,106 @@ class SessionServiceGrpcTransport(SessionServiceTransport):
                 response_deserializer=session_service.BidiSessionServerMessage.deserialize,
             )
         return self._stubs["bidi_run_session"]
+
+    @property
+    def stream_chat_ai_assistant(
+        self,
+    ) -> Callable[
+        [session_service.StreamChatAiAssistantRequest],
+        session_service.StreamChatAiAssistantResponse,
+    ]:
+        r"""Return a callable for the stream chat ai assistant method over gRPC.
+
+        Runs Arc, the AI assistant, for the specified
+        assistant session in a streaming fashion.
+
+        Returns:
+            Callable[[~.StreamChatAiAssistantRequest],
+                    ~.StreamChatAiAssistantResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "stream_chat_ai_assistant" not in self._stubs:
+            self._stubs["stream_chat_ai_assistant"] = self._logged_channel.unary_stream(
+                "/google.cloud.ces.v1beta.SessionService/StreamChatAiAssistant",
+                request_serializer=session_service.StreamChatAiAssistantRequest.serialize,
+                response_deserializer=session_service.StreamChatAiAssistantResponse.deserialize,
+            )
+        return self._stubs["stream_chat_ai_assistant"]
+
+    @property
+    def cancel_assistant_turn(
+        self,
+    ) -> Callable[
+        [session_service.CancelAssistantTurnRequest],
+        session_service.CancelAssistantTurnResponse,
+    ]:
+        r"""Return a callable for the cancel assistant turn method over gRPC.
+
+        Cancels the assistant session's in-flight turn, if
+        any: the explicit user stop for a turn running detached
+        from any stream. A cancel landing on a task that does
+        not host the turn preempts it through the session turn
+        epoch instead, ending it within one lease renewal.
+
+        Returns:
+            Callable[[~.CancelAssistantTurnRequest],
+                    ~.CancelAssistantTurnResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "cancel_assistant_turn" not in self._stubs:
+            self._stubs["cancel_assistant_turn"] = self._logged_channel.unary_unary(
+                "/google.cloud.ces.v1beta.SessionService/CancelAssistantTurn",
+                request_serializer=session_service.CancelAssistantTurnRequest.serialize,
+                response_deserializer=session_service.CancelAssistantTurnResponse.deserialize,
+            )
+        return self._stubs["cancel_assistant_turn"]
+
+    @property
+    def generate_onboarding_suggestions(
+        self,
+    ) -> Callable[
+        [session_service.GenerateOnboardingSuggestionsRequest],
+        session_service.GenerateOnboardingSuggestionsResponse,
+    ]:
+        r"""Return a callable for the generate onboarding
+        suggestions method over gRPC.
+
+        Generates personalized onboarding suggestions for the
+        Arc zero state: classifies the requesting user (new /
+        exploring / returning) from their assistant-session
+        history in the app and returns suggestion chips (resume
+        a session, continue work, or start something new) to
+        render before any message is sent.
+
+        Returns:
+            Callable[[~.GenerateOnboardingSuggestionsRequest],
+                    ~.GenerateOnboardingSuggestionsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "generate_onboarding_suggestions" not in self._stubs:
+            self._stubs["generate_onboarding_suggestions"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.ces.v1beta.SessionService/GenerateOnboardingSuggestions",
+                    request_serializer=session_service.GenerateOnboardingSuggestionsRequest.serialize,
+                    response_deserializer=session_service.GenerateOnboardingSuggestionsResponse.deserialize,
+                )
+            )
+        return self._stubs["generate_onboarding_suggestions"]
 
     def close(self):
         self._logged_channel.close()

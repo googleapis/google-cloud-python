@@ -61,6 +61,26 @@ _VARIABLE_RE = re.compile(
 # Segment expressions used for validating paths against a template.
 _SINGLE_SEGMENT_PATTERN = r"([^/]+)"
 _MULTI_SEGMENT_PATTERN = r"(.+)"
+_PATH_SEPARATOR_RE = re.compile(r"[/\\]")
+
+
+def _contains_dot_segment(value: str) -> bool:
+    """Return True if ``value`` contains a ``.`` or ``..`` path segment.
+
+    Checks both raw and single-percent-decoded forms across ``/`` and ``\\``
+    separators to catch literal dot segments, percent-encoded dot segments
+    (e.g., ``%2e``, ``%2e%2e``, ``%2E%2E``), percent-encoded separators
+    (e.g., ``..%2f..``, ``..%5c..``), and backslash separators (e.g., ``..\\..``).
+    """
+    if "." not in value and "%2e" not in value and "%2E" not in value:
+        return False
+    if any(seg in (".", "..") for seg in _PATH_SEPARATOR_RE.split(value)):
+        return True
+    if "%" in value:
+        decoded = urllib.parse.unquote(value)
+        if any(seg in (".", "..") for seg in _PATH_SEPARATOR_RE.split(decoded)):
+            return True
+    return False
 
 
 def _extract_and_validate_wildcards(
@@ -70,10 +90,12 @@ def _extract_and_validate_wildcards(
 
     Ensures that values matched against single-segment wildcards ('*') are
     not '.' or '..', and values matched against multi-segment wildcards ('**')
-    do not contain '.' or '..' segments.
+    do not contain '.' or '..' segments (including percent-encoded dot
+    segments/separators and backslash separators).
 
-    If the value does not match the sub-template structure, validation is
-    deferred to allow subsequent bindings to be evaluated.
+    If the value does not match the sub-template structure and contains no
+    dot segments, validation is deferred to allow subsequent bindings to be
+    evaluated.
 
     Args:
         val (str): The raw string value to validate.
@@ -90,12 +112,16 @@ def _extract_and_validate_wildcards(
     if m is not None:
         groups = m.groups()
         for g in groups:
-            if "." in g and any(seg in (".", "..") for seg in g.split("/")):
+            if _contains_dot_segment(g):
                 if "**" in tmpl or "/" in tmpl:
                     raise ValueError(
                         f"Value for {property_name} must not contain segments that are exactly . or .. ."
                     )
                 raise ValueError(f"Invalid value {g} for {property_name}.")
+    elif _contains_dot_segment(val):
+        raise ValueError(
+            f"Value for {property_name} must not contain segments that are exactly . or .. ."
+        )
 
 
 def _expand_variable_match(positional_vars, named_vars, match):

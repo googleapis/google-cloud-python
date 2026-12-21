@@ -47,6 +47,7 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.ads.admanager_v1 import gapic_version as package_version
 from google.ads.admanager_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
@@ -577,18 +578,36 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
                 if isinstance(transport, str) or transport is None
                 else cast(Callable[..., ChildPublisherServiceTransport], transport)
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
-            )
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -655,7 +674,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.GetChildPublisherRequest, dict]):
-                The request object. Request object for [GetChildPublisher][] method.
+                The request object. Request object for ``GetChildPublisher`` method.
             name (str):
                 Required. The resource name of the
                 [ChildPublisher][google.ads.admanager.v1.ChildPublisher].
@@ -769,10 +788,10 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.ListChildPublishersRequest, dict]):
-                The request object. Request object for [ListChildPublishers][] method.
+                The request object. Request object for ``ListChildPublishers`` method.
             parent (str):
                 Required. The parent, which owns this collection of
-                [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s.
+                [ChildPublishers][google.ads.admanager.v1.ChildPublisher].
                 Format: ``networks/{network_code}``
 
                 This corresponds to the ``parent`` field
@@ -788,7 +807,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.services.child_publisher_service.pagers.ListChildPublishersPager:
-                Response object for [ListChildPublishers][] containing matching
+                Response object for ListChildPublishers containing matching
                    [ChildPublisher][google.ads.admanager.v1.ChildPublisher]
                    objects.
 
@@ -896,7 +915,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.CreateChildPublisherRequest, dict]):
-                The request object. Request object for [CreateChildPublisher][] method.
+                The request object. Request object for ``CreateChildPublisher`` method.
             parent (str):
                 Required. The parent resource where this
                 [ChildPublisher][google.ads.admanager.v1.ChildPublisher]
@@ -1025,11 +1044,11 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchCreateChildPublishersRequest, dict]):
-                The request object. Request object for [BatchCreateChildPublishers][]
+                The request object. Request object for ``BatchCreateChildPublishers``
                 method.
             parent (str):
                 Required. The parent resource where
-                [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s
+                [ChildPublishers][google.ads.admanager.v1.ChildPublisher]
                 will be created. Format: ``networks/{network_code}`` The
                 parent field in the CreateChildPublisherRequest must
                 match this field.
@@ -1056,9 +1075,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.types.BatchCreateChildPublishersResponse:
-                Response object for [BatchCreateChildPublishers][]
-                method.
-
+                Response object for BatchCreateChildPublishers method.
         """
         # Create or coerce a protobuf request object.
         # - Quick check: If we got a request object, we should *not* have
@@ -1154,7 +1171,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.UpdateChildPublisherRequest, dict]):
-                The request object. Request object for [UpdateChildPublisher][] method.
+                The request object. Request object for ``UpdateChildPublisher`` method.
             child_publisher (google.ads.admanager_v1.types.ChildPublisher):
                 Required. The
                 [ChildPublisher][google.ads.admanager.v1.ChildPublisher]
@@ -1287,11 +1304,11 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchUpdateChildPublishersRequest, dict]):
-                The request object. Request object for [BatchUpdateChildPublishers][]
+                The request object. Request object for ``BatchUpdateChildPublishers``
                 method.
             parent (str):
                 Required. The parent resource where
-                [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s
+                [ChildPublishers][google.ads.admanager.v1.ChildPublisher]
                 will be updated. Format: ``networks/{network_code}`` The
                 parent field in the UpdateChildPublisherRequest must
                 match this field.
@@ -1318,9 +1335,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.types.BatchUpdateChildPublishersResponse:
-                Response object for [BatchUpdateChildPublishers][]
-                method.
-
+                Response object for BatchUpdateChildPublishers method.
         """
         # Create or coerce a protobuf request object.
         # - Quick check: If we got a request object, we should *not* have
@@ -1428,7 +1443,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
         Args:
             request (Union[google.ads.admanager_v1.types.BatchResendChildPublisherInvitationEmailsRequest, dict]):
                 The request object. Request message for
-                [BatchResendChildPublisherInvitationEmails][] method.
+                ``BatchResendChildPublisherInvitationEmails`` method.
             parent (str):
                 Required. Format: ``networks/{network_code}``
                 This corresponds to the ``parent`` field
@@ -1436,9 +1451,9 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
                 should not be set.
             names (MutableSequence[str]):
                 Required. Resource names of the
-                [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s
+                [ChildPublishers][google.ads.admanager.v1.ChildPublisher]
                 that should be resent invitation emails. Format:
-                ``networks/{network_code}/childPublisher/{child_publisher_id}``
+                ``networks/{network_code}/childPublishers/{child_publisher_id}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1454,7 +1469,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
         Returns:
             google.ads.admanager_v1.types.BatchResendChildPublisherInvitationEmailsResponse:
                 Response message for
-                [BatchResendChildPublisherInvitationEmails][] method.
+                BatchResendChildPublisherInvitationEmails method.
 
         """
         # Create or coerce a protobuf request object.
@@ -1574,7 +1589,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
         Args:
             request (Union[google.ads.admanager_v1.types.BatchRenegotiateChildPublisherAgreementsRequest, dict]):
                 The request object. Request message for
-                [BatchRenegotiateChildPublisherAgreements][] method.
+                ``BatchRenegotiateChildPublisherAgreements`` method.
             parent (str):
                 Required. Format: ``networks/{network_code}``
                 This corresponds to the ``parent`` field
@@ -1599,7 +1614,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
         Returns:
             google.ads.admanager_v1.types.BatchRenegotiateChildPublisherAgreementsResponse:
                 Response message for
-                [BatchRenegotiateChildPublisherAgreements][] method.
+                BatchRenegotiateChildPublisherAgreements method.
 
         """
         # Create or coerce a protobuf request object.
@@ -1659,146 +1674,6 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
         # Done; return the response.
         return response
 
-    def batch_reject_child_publishers(
-        self,
-        request: Optional[
-            Union[child_publisher_service.BatchRejectChildPublishersRequest, dict]
-        ] = None,
-        *,
-        parent: Optional[str] = None,
-        names: Optional[MutableSequence[str]] = None,
-        retry: OptionalRetry = gapic_v1.method.DEFAULT,
-        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
-        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-    ) -> child_publisher_service.BatchRejectChildPublishersResponse:
-        r"""Batch rejects
-        [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s.
-
-        Only pending or active
-        [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s can be
-        rejected. Expired, rejected, and withdrawn
-        [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s will
-        be ignored.
-
-        This method is only intended to be called in response to a child
-        user rejecting an invitation and exists to support the rejection
-        of [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s
-        that are not yet associated with an Ad Manager network.
-
-        To sever the relationship from the parent publisher's side, use
-        [BatchWithdrawChildPublisher][].
-
-        .. code-block:: python
-
-            # This snippet has been automatically generated and should be regarded as a
-            # code template only.
-            # It will require modifications to work:
-            # - It may require correct/in-range values for request initialization.
-            # - It may require specifying regional endpoints when creating the service
-            #   client as shown in:
-            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
-            from google.ads import admanager_v1
-
-            def sample_batch_reject_child_publishers():
-                # Create a client
-                client = admanager_v1.ChildPublisherServiceClient()
-
-                # Initialize request argument(s)
-                request = admanager_v1.BatchRejectChildPublishersRequest(
-                    parent="parent_value",
-                    names=['names_value1', 'names_value2'],
-                )
-
-                # Make the request
-                response = client.batch_reject_child_publishers(request=request)
-
-                # Handle the response
-                print(response)
-
-        Args:
-            request (Union[google.ads.admanager_v1.types.BatchRejectChildPublishersRequest, dict]):
-                The request object. Request message for [BatchRejectChildPublishers][]
-                method.
-            parent (str):
-                Required. Format: ``networks/{network_code}``
-                This corresponds to the ``parent`` field
-                on the ``request`` instance; if ``request`` is provided, this
-                should not be set.
-            names (MutableSequence[str]):
-                Required. Resource names of the
-                [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s
-                to reject. Format:
-                ``networks/{network_code}/childPublisher/{child_publisher_id}``
-
-                This corresponds to the ``names`` field
-                on the ``request`` instance; if ``request`` is provided, this
-                should not be set.
-            retry (google.api_core.retry.Retry): Designation of what errors, if any,
-                should be retried.
-            timeout (float): The timeout for this request.
-            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
-                sent along with the request as metadata. Normally, each value must be of type `str`,
-                but for metadata keys ending with the suffix `-bin`, the corresponding values must
-                be of type `bytes`.
-
-        Returns:
-            google.ads.admanager_v1.types.BatchRejectChildPublishersResponse:
-                Response message for [BatchRejectChildPublishers][]
-                method.
-
-        """
-        # Create or coerce a protobuf request object.
-        # - Quick check: If we got a request object, we should *not* have
-        #   gotten any keyword arguments that map to the request.
-        flattened_params = [parent, names]
-        has_flattened_params = (
-            len([param for param in flattened_params if param is not None]) > 0
-        )
-        if request is not None and has_flattened_params:
-            raise ValueError(
-                "If the `request` argument is set, then none of "
-                "the individual field arguments should be set."
-            )
-
-        # - Use the request object if provided (there's no risk of modifying the input as
-        #   there are no flattened fields), or create one.
-        if not isinstance(
-            request, child_publisher_service.BatchRejectChildPublishersRequest
-        ):
-            request = child_publisher_service.BatchRejectChildPublishersRequest(request)
-            # If we have keyword arguments corresponding to fields on the
-            # request, apply these.
-            if parent is not None:
-                request.parent = parent
-            if names is not None:
-                request.names = names
-
-        # Wrap the RPC method; this adds retry and timeout information,
-        # and friendly error handling.
-        rpc = self._transport._wrapped_methods[
-            self._transport.batch_reject_child_publishers
-        ]
-
-        # Certain fields should be provided within the metadata header;
-        # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
-        )
-
-        # Validate the universe domain.
-        self._validate_universe_domain()
-
-        # Send the request.
-        response = rpc(
-            request,
-            retry=retry,
-            timeout=timeout,
-            metadata=metadata,
-        )
-
-        # Done; return the response.
-        return response
-
     def batch_withdraw_child_publishers(
         self,
         request: Optional[
@@ -1812,12 +1687,12 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> child_publisher_service.BatchWithdrawChildPublishersResponse:
         r"""Batch withdraws
-        [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s.
+        [ChildPublishers][google.ads.admanager.v1.ChildPublisher].
 
         Only expired, pending, and accepted
-        [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s can be
+        [ChildPublishers][google.ads.admanager.v1.ChildPublisher] can be
         withdrawn. Rejected or withdrawn
-        [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s will
+        [ChildPublishers][google.ads.admanager.v1.ChildPublisher] will
         be ignored.
 
         .. code-block:: python
@@ -1849,7 +1724,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Args:
             request (Union[google.ads.admanager_v1.types.BatchWithdrawChildPublishersRequest, dict]):
-                The request object. Request message for [BatchWithdrawChildPublishers][]
+                The request object. Request message for ``BatchWithdrawChildPublishers``
                 method.
             parent (str):
                 Required. Format: ``networks/{network_code}``
@@ -1858,9 +1733,9 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
                 should not be set.
             names (MutableSequence[str]):
                 Required. Resource names of the
-                [ChildPublisher][google.ads.admanager.v1.ChildPublisher]s
+                [ChildPublishers][google.ads.admanager.v1.ChildPublisher]
                 to withdraw. Format:
-                ``networks/{network_code}/childPublisher/{child_publisher_id}``
+                ``networks/{network_code}/childPublishers/{child_publisher_id}``
 
                 This corresponds to the ``names`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -1875,7 +1750,7 @@ class ChildPublisherServiceClient(metaclass=ChildPublisherServiceClientMeta):
 
         Returns:
             google.ads.admanager_v1.types.BatchWithdrawChildPublishersResponse:
-                Response message for [BatchWithdrawChildPublishers][]
+                Response message for BatchWithdrawChildPublishers
                 method.
 
         """

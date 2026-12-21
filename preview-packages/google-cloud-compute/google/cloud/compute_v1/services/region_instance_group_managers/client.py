@@ -48,12 +48,20 @@ from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.compute_v1 import gapic_version as package_version
 from google.cloud.compute_v1._compat import (
+    _observability,
     get_api_endpoint,
     get_default_mtls_endpoint,
     get_universe_domain,
     read_environment_variables,
     should_use_client_cert,
 )
+
+try:
+    from google.api_core import version_header
+
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = True  # pragma: NO COVER
+except ImportError:  # pragma: NO COVER
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = False
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -74,7 +82,11 @@ import google.api_core.extended_operation as extended_operation  # type: ignore
 from google.cloud.compute_v1.services.region_instance_group_managers import pagers
 from google.cloud.compute_v1.types import compute
 
-from .transports.base import DEFAULT_CLIENT_INFO, RegionInstanceGroupManagersTransport
+from .transports.base import (
+    DEFAULT_CLIENT_INFO,
+    RegionInstanceGroupManagersTransport,
+    _inherit_universe_in_client_options,
+)
 from .transports.rest import RegionInstanceGroupManagersRestTransport
 
 
@@ -114,7 +126,7 @@ class RegionInstanceGroupManagersClientMeta(type):
 class RegionInstanceGroupManagersClient(
     metaclass=RegionInstanceGroupManagersClientMeta
 ):
-    """The RegionInstanceGroupManagers API."""
+    """The RegionInstanceGroupManagers API.    This class implements API version 2026-10-01-preview."""
 
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "compute.googleapis.com"
@@ -514,6 +526,41 @@ class RegionInstanceGroupManagersClient(
                 )
             self._transport = cast(RegionInstanceGroupManagersTransport, transport)
             self._api_endpoint = self._transport.host
+            if (
+                client_options is not None
+                or self._universe_domain
+                != RegionInstanceGroupManagersClient._DEFAULT_UNIVERSE
+            ):
+                configure_ext_ops = getattr(
+                    self._transport,
+                    "_configure_extended_operations_client_options",
+                    None,
+                )
+                if callable(configure_ext_ops):
+                    existing_ext_ops_options = getattr(
+                        self._transport,
+                        "_extended_operations_client_options",
+                        None,
+                    )
+                    if not isinstance(
+                        existing_ext_ops_options, client_options_lib.ClientOptions
+                    ):
+                        existing_ext_ops_options = None
+                    effective_options = (
+                        existing_ext_ops_options
+                        if client_options is None
+                        else client_options
+                    )
+                    fallback_endpoint = (
+                        existing_ext_ops_options.api_endpoint
+                        if existing_ext_ops_options is not None
+                        else None
+                    )
+                    configure_ext_ops(
+                        self._universe_domain,
+                        effective_options,
+                        fallback_endpoint=fallback_endpoint,
+                    )
 
         self._api_endpoint = self._api_endpoint or get_api_endpoint(
             api_override=self._client_options.api_endpoint,
@@ -545,17 +592,42 @@ class RegionInstanceGroupManagersClient(
                     Callable[..., RegionInstanceGroupManagersTransport], transport
                 )
             )
+            # When OpenTelemetry tracing is enabled, pass client_options to the transport
+            # so it can wire tracing interceptors and method spans.
+            client_options = None
+            if (
+                _observability is not None
+                and _observability.is_otel_capabilities_enabled(self._client_options)
+            ):
+                # NOTE: Coverage tool ignores this line in environments running
+                # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+                # Lifecycle: Can be lifted once lowest constraints require google-api-core >= 2.36.0.
+                client_options = self._client_options  # pragma: NO COVER
+
             # initialize with the provided callable or the passed in class
-            self._transport = transport_init(
-                credentials=credentials,
-                credentials_file=self._client_options.credentials_file,
-                host=self._api_endpoint,
-                scopes=self._client_options.scopes,
-                client_cert_source_for_mtls=self._client_cert_source,
-                quota_project_id=self._client_options.quota_project_id,
-                client_info=client_info,
-                always_use_jwt_access=True,
-                api_audience=self._client_options.api_audience,
+            transport_kwargs = {
+                "credentials": credentials,
+                "credentials_file": self._client_options.credentials_file,
+                "host": self._api_endpoint,
+                "scopes": self._client_options.scopes,
+                "client_cert_source_for_mtls": self._client_cert_source,
+                "quota_project_id": self._client_options.quota_project_id,
+                "client_info": client_info,
+                "always_use_jwt_access": True,
+                "api_audience": self._client_options.api_audience,
+                **(
+                    {"client_options": client_options}
+                    if client_options is not None
+                    else {}
+                ),
+            }
+            self._transport = transport_init(**transport_kwargs)
+            self._transport._extended_operations_client_options = (
+                _inherit_universe_in_client_options(
+                    self._universe_domain,
+                    self._client_options,
+                    clear_credentials=True,
+                )
             )
 
         if "async" not in str(self._transport):
@@ -741,6 +813,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -914,6 +991,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1104,6 +1186,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1267,6 +1354,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -1458,6 +1550,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1623,6 +1720,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1786,6 +1888,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -1923,6 +2030,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -2123,6 +2235,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -2296,6 +2413,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -2486,6 +2608,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -2649,6 +2776,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -2823,6 +2955,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -2969,6 +3106,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -3114,6 +3256,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -3270,6 +3417,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -3425,6 +3577,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -3585,6 +3742,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -3744,6 +3906,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -3924,6 +4091,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -4091,6 +4263,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -4283,6 +4460,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -4448,6 +4630,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -4647,6 +4834,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -4819,6 +5011,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -5007,6 +5204,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -5168,6 +5370,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -5369,6 +5576,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -5543,6 +5755,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -5729,6 +5946,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -5888,6 +6110,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -6071,6 +6298,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -6227,6 +6459,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -6428,6 +6665,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -6602,6 +6844,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -6817,6 +7064,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -7005,6 +7257,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -7218,6 +7475,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -7404,6 +7666,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()
@@ -7596,6 +7863,11 @@ class RegionInstanceGroupManagersClient(
             ),
         )
 
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
+
         # Validate the universe domain.
         self._validate_universe_domain()
 
@@ -7761,6 +8033,11 @@ class RegionInstanceGroupManagersClient(
                 )
             ),
         )
+
+        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
+            metadata = tuple(metadata) + (
+                version_header.to_api_version_header("2026-10-01-preview"),
+            )
 
         # Validate the universe domain.
         self._validate_universe_domain()

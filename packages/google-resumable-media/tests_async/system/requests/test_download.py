@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import base64
 import copy
 import hashlib
@@ -19,18 +20,14 @@ import http.client
 import io
 import os
 
-import asyncio
-from google.auth._default_async import default_async  # type: ignore
 import google.auth.transport._aiohttp_requests as tr_requests  # type: ignore
 import multidict  # type: ignore
 import pytest  # type: ignore
 
 import google._async_resumable_media.requests as resumable_requests
-from google.resumable_media import _helpers
 import google._async_resumable_media.requests.download as download_mod
-from google.resumable_media import common
+from google.resumable_media import _helpers, common
 from tests.system import utils
-
 
 CURR_DIR = os.path.dirname(os.path.realpath(__file__))
 DATA_DIR = os.path.join(CURR_DIR, "..", "..", "data")
@@ -183,9 +180,8 @@ async def secret_file(authorized_transport, bucket):
 
 # Transport that returns corrupt data, so we can exercise checksum handling.
 @pytest.fixture(scope="module")
-async def corrupting_transport():
-    credentials, _ = default_async(scopes=(utils.GCS_RW_SCOPE,))
-    yield CorruptingAuthorizedSession(credentials)
+async def corrupting_transport(authorized_transport):
+    yield CorruptingAuthorizedSession(authorized_transport.credentials)
 
 
 @pytest.fixture(scope="module")

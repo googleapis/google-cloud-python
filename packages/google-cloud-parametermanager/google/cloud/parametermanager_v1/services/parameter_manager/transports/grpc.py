@@ -17,22 +17,36 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1, grpc_helpers
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
+from google.cloud.parametermanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.parametermanager_v1._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
 from google.cloud.parametermanager_v1.types import service
 
 from .base import DEFAULT_CLIENT_INFO, ParameterManagerTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -140,6 +154,10 @@ class ParameterManagerGrpcTransport(ParameterManagerTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -190,6 +208,12 @@ class ParameterManagerGrpcTransport(ParameterManagerTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -212,6 +236,7 @@ class ParameterManagerGrpcTransport(ParameterManagerTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -245,6 +270,7 @@ class ParameterManagerGrpcTransport(ParameterManagerTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -265,6 +291,30 @@ class ParameterManagerGrpcTransport(ParameterManagerTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -619,6 +669,297 @@ class ParameterManagerGrpcTransport(ParameterManagerTransport):
                 response_deserializer=empty_pb2.Empty.FromString,
             )
         return self._stubs["delete_parameter_version"]
+
+    @property
+    def list_templates(
+        self,
+    ) -> Callable[[service.ListTemplatesRequest], service.ListTemplatesResponse]:
+        r"""Return a callable for the list templates method over gRPC.
+
+        Lists Templates in a given project and location.
+
+        Returns:
+            Callable[[~.ListTemplatesRequest],
+                    ~.ListTemplatesResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_templates" not in self._stubs:
+            self._stubs["list_templates"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/ListTemplates",
+                request_serializer=service.ListTemplatesRequest.serialize,
+                response_deserializer=service.ListTemplatesResponse.deserialize,
+            )
+        return self._stubs["list_templates"]
+
+    @property
+    def get_template(self) -> Callable[[service.GetTemplateRequest], service.Template]:
+        r"""Return a callable for the get template method over gRPC.
+
+        Gets details of a single Template.
+
+        Returns:
+            Callable[[~.GetTemplateRequest],
+                    ~.Template]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_template" not in self._stubs:
+            self._stubs["get_template"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/GetTemplate",
+                request_serializer=service.GetTemplateRequest.serialize,
+                response_deserializer=service.Template.deserialize,
+            )
+        return self._stubs["get_template"]
+
+    @property
+    def create_template(
+        self,
+    ) -> Callable[[service.CreateTemplateRequest], service.Template]:
+        r"""Return a callable for the create template method over gRPC.
+
+        Creates a new Template in a given project and
+        location.
+
+        Returns:
+            Callable[[~.CreateTemplateRequest],
+                    ~.Template]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_template" not in self._stubs:
+            self._stubs["create_template"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/CreateTemplate",
+                request_serializer=service.CreateTemplateRequest.serialize,
+                response_deserializer=service.Template.deserialize,
+            )
+        return self._stubs["create_template"]
+
+    @property
+    def update_template(
+        self,
+    ) -> Callable[[service.UpdateTemplateRequest], service.Template]:
+        r"""Return a callable for the update template method over gRPC.
+
+        Updates a single Template.
+
+        Returns:
+            Callable[[~.UpdateTemplateRequest],
+                    ~.Template]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_template" not in self._stubs:
+            self._stubs["update_template"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/UpdateTemplate",
+                request_serializer=service.UpdateTemplateRequest.serialize,
+                response_deserializer=service.Template.deserialize,
+            )
+        return self._stubs["update_template"]
+
+    @property
+    def delete_template(
+        self,
+    ) -> Callable[[service.DeleteTemplateRequest], empty_pb2.Empty]:
+        r"""Return a callable for the delete template method over gRPC.
+
+        Deletes a single Template.
+
+        Returns:
+            Callable[[~.DeleteTemplateRequest],
+                    ~.Empty]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_template" not in self._stubs:
+            self._stubs["delete_template"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/DeleteTemplate",
+                request_serializer=service.DeleteTemplateRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_template"]
+
+    @property
+    def list_template_versions(
+        self,
+    ) -> Callable[
+        [service.ListTemplateVersionsRequest], service.ListTemplateVersionsResponse
+    ]:
+        r"""Return a callable for the list template versions method over gRPC.
+
+        Lists TemplateVersions in a given project, location,
+        and template.
+
+        Returns:
+            Callable[[~.ListTemplateVersionsRequest],
+                    ~.ListTemplateVersionsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_template_versions" not in self._stubs:
+            self._stubs["list_template_versions"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/ListTemplateVersions",
+                request_serializer=service.ListTemplateVersionsRequest.serialize,
+                response_deserializer=service.ListTemplateVersionsResponse.deserialize,
+            )
+        return self._stubs["list_template_versions"]
+
+    @property
+    def get_template_version(
+        self,
+    ) -> Callable[[service.GetTemplateVersionRequest], service.TemplateVersion]:
+        r"""Return a callable for the get template version method over gRPC.
+
+        Gets details of a single TemplateVersion.
+
+        Returns:
+            Callable[[~.GetTemplateVersionRequest],
+                    ~.TemplateVersion]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_template_version" not in self._stubs:
+            self._stubs["get_template_version"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/GetTemplateVersion",
+                request_serializer=service.GetTemplateVersionRequest.serialize,
+                response_deserializer=service.TemplateVersion.deserialize,
+            )
+        return self._stubs["get_template_version"]
+
+    @property
+    def create_template_version(
+        self,
+    ) -> Callable[[service.CreateTemplateVersionRequest], service.TemplateVersion]:
+        r"""Return a callable for the create template version method over gRPC.
+
+        Creates a new TemplateVersion in a given project,
+        location, and template.
+
+        Returns:
+            Callable[[~.CreateTemplateVersionRequest],
+                    ~.TemplateVersion]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_template_version" not in self._stubs:
+            self._stubs["create_template_version"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/CreateTemplateVersion",
+                request_serializer=service.CreateTemplateVersionRequest.serialize,
+                response_deserializer=service.TemplateVersion.deserialize,
+            )
+        return self._stubs["create_template_version"]
+
+    @property
+    def update_template_version(
+        self,
+    ) -> Callable[[service.UpdateTemplateVersionRequest], service.TemplateVersion]:
+        r"""Return a callable for the update template version method over gRPC.
+
+        Updates a single TemplateVersion.
+
+        Returns:
+            Callable[[~.UpdateTemplateVersionRequest],
+                    ~.TemplateVersion]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_template_version" not in self._stubs:
+            self._stubs["update_template_version"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/UpdateTemplateVersion",
+                request_serializer=service.UpdateTemplateVersionRequest.serialize,
+                response_deserializer=service.TemplateVersion.deserialize,
+            )
+        return self._stubs["update_template_version"]
+
+    @property
+    def delete_template_version(
+        self,
+    ) -> Callable[[service.DeleteTemplateVersionRequest], empty_pb2.Empty]:
+        r"""Return a callable for the delete template version method over gRPC.
+
+        Deletes a single TemplateVersion.
+
+        Returns:
+            Callable[[~.DeleteTemplateVersionRequest],
+                    ~.Empty]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_template_version" not in self._stubs:
+            self._stubs["delete_template_version"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/DeleteTemplateVersion",
+                request_serializer=service.DeleteTemplateVersionRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_template_version"]
+
+    @property
+    def render_template_version(
+        self,
+    ) -> Callable[
+        [service.RenderTemplateVersionRequest], service.RenderTemplateVersionResponse
+    ]:
+        r"""Return a callable for the render template version method over gRPC.
+
+        Gets rendered version of a TemplateVersion.
+
+        Returns:
+            Callable[[~.RenderTemplateVersionRequest],
+                    ~.RenderTemplateVersionResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "render_template_version" not in self._stubs:
+            self._stubs["render_template_version"] = self._logged_channel.unary_unary(
+                "/google.cloud.parametermanager.v1.ParameterManager/RenderTemplateVersion",
+                request_serializer=service.RenderTemplateVersionRequest.serialize,
+                response_deserializer=service.RenderTemplateVersionResponse.deserialize,
+            )
+        return self._stubs["render_template_version"]
 
     def close(self):
         self._logged_channel.close()

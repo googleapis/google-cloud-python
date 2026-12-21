@@ -13,16 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async
 from google.api_core import retry_async as retries
@@ -33,6 +42,13 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.sqladmin_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.sqladmin_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.sqladmin_v1.types import cloud_sql_instances, cloud_sql_resources
 
 from .base import DEFAULT_CLIENT_INFO, SqlInstancesServiceTransport
@@ -118,6 +134,8 @@ class _LoggingClientAIOInterceptor(
 class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
     """gRPC AsyncIO backend transport for SqlInstancesService.
 
+    Service to manage Cloud SQL instances.
+
     This class defines the same methods as the primary client, so the
     primary client can load the underlying transport implementation
     and call it.
@@ -188,6 +206,10 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -239,6 +261,12 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -261,6 +289,7 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -293,6 +322,7 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -314,12 +344,29 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -1033,6 +1080,64 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
         return self._stubs["restart"]
 
     @property
+    def start(
+        self,
+    ) -> Callable[
+        [cloud_sql_instances.SqlInstancesStartRequest],
+        Awaitable[cloud_sql_resources.Operation],
+    ]:
+        r"""Return a callable for the start method over gRPC.
+
+        Starts a Cloud SQL instance.
+
+        Returns:
+            Callable[[~.SqlInstancesStartRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "start" not in self._stubs:
+            self._stubs["start"] = self._logged_channel.unary_unary(
+                "/google.cloud.sql.v1.SqlInstancesService/Start",
+                request_serializer=cloud_sql_instances.SqlInstancesStartRequest.serialize,
+                response_deserializer=cloud_sql_resources.Operation.deserialize,
+            )
+        return self._stubs["start"]
+
+    @property
+    def stop(
+        self,
+    ) -> Callable[
+        [cloud_sql_instances.SqlInstancesStopRequest],
+        Awaitable[cloud_sql_resources.Operation],
+    ]:
+        r"""Return a callable for the stop method over gRPC.
+
+        Stops a Cloud SQL instance.
+
+        Returns:
+            Callable[[~.SqlInstancesStopRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "stop" not in self._stubs:
+            self._stubs["stop"] = self._logged_channel.unary_unary(
+                "/google.cloud.sql.v1.SqlInstancesService/Stop",
+                request_serializer=cloud_sql_instances.SqlInstancesStopRequest.serialize,
+                response_deserializer=cloud_sql_resources.Operation.deserialize,
+            )
+        return self._stubs["stop"]
+
+    @property
     def restore_backup(
         self,
     ) -> Callable[
@@ -1518,6 +1623,35 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
         return self._stubs["get_latest_recovery_time"]
 
     @property
+    def execute_sql_read_only(
+        self,
+    ) -> Callable[
+        [cloud_sql_instances.SqlInstancesExecuteSqlReadOnlyRequest],
+        Awaitable[cloud_sql_instances.SqlInstancesExecuteSqlReadOnlyResponse],
+    ]:
+        r"""Return a callable for the execute sql read only method over gRPC.
+
+        Execute SQL statements in read-only mode.
+
+        Returns:
+            Callable[[~.SqlInstancesExecuteSqlReadOnlyRequest],
+                    Awaitable[~.SqlInstancesExecuteSqlReadOnlyResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "execute_sql_read_only" not in self._stubs:
+            self._stubs["execute_sql_read_only"] = self._logged_channel.unary_unary(
+                "/google.cloud.sql.v1.SqlInstancesService/ExecuteSqlReadOnly",
+                request_serializer=cloud_sql_instances.SqlInstancesExecuteSqlReadOnlyRequest.serialize,
+                response_deserializer=cloud_sql_instances.SqlInstancesExecuteSqlReadOnlyResponse.deserialize,
+            )
+        return self._stubs["execute_sql_read_only"]
+
+    @property
     def execute_sql(
         self,
     ) -> Callable[
@@ -1668,230 +1802,328 @@ class SqlInstancesServiceGrpcAsyncIOTransport(SqlInstancesServiceTransport):
             )
         return self._stubs["point_in_time_restore"]
 
+    @property
+    def reconcile_networking(
+        self,
+    ) -> Callable[
+        [cloud_sql_instances.SqlInstancesReconcileNetworkingRequest],
+        Awaitable[cloud_sql_resources.Operation],
+    ]:
+        r"""Return a callable for the reconcile networking method over gRPC.
+
+        Repairs and recreates networking resources for a
+        Cloud SQL instance. For Private Service Connect (PSC),
+        this operation recreates PSC DNS write endpoints on
+        specified VPC networks and reconciles Private Service
+        Connect connectivity infrastructure for the instance.
+
+        Returns:
+            Callable[[~.SqlInstancesReconcileNetworkingRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "reconcile_networking" not in self._stubs:
+            self._stubs["reconcile_networking"] = self._logged_channel.unary_unary(
+                "/google.cloud.sql.v1.SqlInstancesService/ReconcileNetworking",
+                request_serializer=cloud_sql_instances.SqlInstancesReconcileNetworkingRequest.serialize,
+                response_deserializer=cloud_sql_resources.Operation.deserialize,
+            )
+        return self._stubs["reconcile_networking"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.add_server_ca: self._wrap_method(
+            self.add_server_ca: self._wrap_async_method(
                 self.add_server_ca,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/AddServerCa",
             ),
-            self.add_server_certificate: self._wrap_method(
+            self.add_server_certificate: self._wrap_async_method(
                 self.add_server_certificate,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/AddServerCertificate",
             ),
-            self.add_entra_id_certificate: self._wrap_method(
+            self.add_entra_id_certificate: self._wrap_async_method(
                 self.add_entra_id_certificate,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/AddEntraIdCertificate",
             ),
-            self.clone: self._wrap_method(
+            self.clone: self._wrap_async_method(
                 self.clone,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Clone",
             ),
-            self.delete: self._wrap_method(
+            self.delete: self._wrap_async_method(
                 self.delete,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Delete",
             ),
-            self.demote_master: self._wrap_method(
+            self.demote_master: self._wrap_async_method(
                 self.demote_master,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/DemoteMaster",
             ),
-            self.demote: self._wrap_method(
+            self.demote: self._wrap_async_method(
                 self.demote,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Demote",
             ),
-            self.export: self._wrap_method(
+            self.export: self._wrap_async_method(
                 self.export,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Export",
             ),
-            self.failover: self._wrap_method(
+            self.failover: self._wrap_async_method(
                 self.failover,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Failover",
             ),
-            self.reencrypt: self._wrap_method(
+            self.reencrypt: self._wrap_async_method(
                 self.reencrypt,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Reencrypt",
             ),
-            self.get: self._wrap_method(
+            self.get: self._wrap_async_method(
                 self.get,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Get",
             ),
-            self.import_: self._wrap_method(
+            self.import_: self._wrap_async_method(
                 self.import_,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Import",
             ),
-            self.insert: self._wrap_method(
+            self.insert: self._wrap_async_method(
                 self.insert,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Insert",
             ),
-            self.list: self._wrap_method(
+            self.list: self._wrap_async_method(
                 self.list,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/List",
             ),
-            self.list_server_cas: self._wrap_method(
+            self.list_server_cas: self._wrap_async_method(
                 self.list_server_cas,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ListServerCas",
             ),
-            self.list_server_certificates: self._wrap_method(
+            self.list_server_certificates: self._wrap_async_method(
                 self.list_server_certificates,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ListServerCertificates",
             ),
-            self.list_entra_id_certificates: self._wrap_method(
+            self.list_entra_id_certificates: self._wrap_async_method(
                 self.list_entra_id_certificates,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ListEntraIdCertificates",
             ),
-            self.patch: self._wrap_method(
+            self.patch: self._wrap_async_method(
                 self.patch,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Patch",
             ),
-            self.promote_replica: self._wrap_method(
+            self.promote_replica: self._wrap_async_method(
                 self.promote_replica,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/PromoteReplica",
             ),
-            self.switchover: self._wrap_method(
+            self.switchover: self._wrap_async_method(
                 self.switchover,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Switchover",
             ),
-            self.reset_ssl_config: self._wrap_method(
+            self.reset_ssl_config: self._wrap_async_method(
                 self.reset_ssl_config,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ResetSslConfig",
             ),
-            self.restart: self._wrap_method(
+            self.restart: self._wrap_async_method(
                 self.restart,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Restart",
             ),
-            self.restore_backup: self._wrap_method(
+            self.start: self._wrap_async_method(
+                self.start,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Start",
+            ),
+            self.stop: self._wrap_async_method(
+                self.stop,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Stop",
+            ),
+            self.restore_backup: self._wrap_async_method(
                 self.restore_backup,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/RestoreBackup",
             ),
-            self.rotate_server_ca: self._wrap_method(
+            self.rotate_server_ca: self._wrap_async_method(
                 self.rotate_server_ca,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/RotateServerCa",
             ),
-            self.rotate_server_certificate: self._wrap_method(
+            self.rotate_server_certificate: self._wrap_async_method(
                 self.rotate_server_certificate,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/RotateServerCertificate",
             ),
-            self.rotate_entra_id_certificate: self._wrap_method(
+            self.rotate_entra_id_certificate: self._wrap_async_method(
                 self.rotate_entra_id_certificate,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/RotateEntraIdCertificate",
             ),
-            self.start_replica: self._wrap_method(
+            self.start_replica: self._wrap_async_method(
                 self.start_replica,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/StartReplica",
             ),
-            self.stop_replica: self._wrap_method(
+            self.stop_replica: self._wrap_async_method(
                 self.stop_replica,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/StopReplica",
             ),
-            self.truncate_log: self._wrap_method(
+            self.truncate_log: self._wrap_async_method(
                 self.truncate_log,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/TruncateLog",
             ),
-            self.update: self._wrap_method(
+            self.update: self._wrap_async_method(
                 self.update,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/Update",
             ),
-            self.create_ephemeral: self._wrap_method(
+            self.create_ephemeral: self._wrap_async_method(
                 self.create_ephemeral,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/CreateEphemeral",
             ),
-            self.reschedule_maintenance: self._wrap_method(
+            self.reschedule_maintenance: self._wrap_async_method(
                 self.reschedule_maintenance,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/RescheduleMaintenance",
             ),
-            self.verify_external_sync_settings: self._wrap_method(
+            self.verify_external_sync_settings: self._wrap_async_method(
                 self.verify_external_sync_settings,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/VerifyExternalSyncSettings",
             ),
-            self.start_external_sync: self._wrap_method(
+            self.start_external_sync: self._wrap_async_method(
                 self.start_external_sync,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/StartExternalSync",
             ),
-            self.perform_disk_shrink: self._wrap_method(
+            self.perform_disk_shrink: self._wrap_async_method(
                 self.perform_disk_shrink,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/PerformDiskShrink",
             ),
-            self.get_disk_shrink_config: self._wrap_method(
+            self.get_disk_shrink_config: self._wrap_async_method(
                 self.get_disk_shrink_config,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/GetDiskShrinkConfig",
             ),
-            self.reset_replica_size: self._wrap_method(
+            self.reset_replica_size: self._wrap_async_method(
                 self.reset_replica_size,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ResetReplicaSize",
             ),
-            self.get_latest_recovery_time: self._wrap_method(
+            self.get_latest_recovery_time: self._wrap_async_method(
                 self.get_latest_recovery_time,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/GetLatestRecoveryTime",
             ),
-            self.execute_sql: self._wrap_method(
+            self.execute_sql_read_only: self._wrap_async_method(
+                self.execute_sql_read_only,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ExecuteSqlReadOnly",
+            ),
+            self.execute_sql: self._wrap_async_method(
                 self.execute_sql,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ExecuteSql",
             ),
-            self.acquire_ssrs_lease: self._wrap_method(
+            self.acquire_ssrs_lease: self._wrap_async_method(
                 self.acquire_ssrs_lease,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/AcquireSsrsLease",
             ),
-            self.release_ssrs_lease: self._wrap_method(
+            self.release_ssrs_lease: self._wrap_async_method(
                 self.release_ssrs_lease,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ReleaseSsrsLease",
             ),
-            self.pre_check_major_version_upgrade: self._wrap_method(
+            self.pre_check_major_version_upgrade: self._wrap_async_method(
                 self.pre_check_major_version_upgrade,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/PreCheckMajorVersionUpgrade",
             ),
-            self.point_in_time_restore: self._wrap_method(
+            self.point_in_time_restore: self._wrap_async_method(
                 self.point_in_time_restore,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/PointInTimeRestore",
+            ),
+            self.reconcile_networking: self._wrap_async_method(
+                self.reconcile_networking,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.sql.v1.SqlInstancesService/ReconcileNetworking",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

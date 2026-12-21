@@ -17,7 +17,7 @@ import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Sequence, Tuple, Union
 
 import google.auth  # type: ignore
 import google.iam.v1.iam_policy_pb2 as iam_policy_pb2  # type: ignore
@@ -26,17 +26,33 @@ import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
-from google.api_core import gapic_v1, grpc_helpers
+from google.api_core import client_options as client_options_lib
+from google.api_core import gapic_v1, grpc_helpers, operations_v1
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
+from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 
-from google.cloud.tasks_v2.types import cloudtasks, queue, task
+from google.cloud.tasks_v2._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.tasks_v2._compat import (
+    _observability,
+    apply_channel_interceptors,
+)
+from google.cloud.tasks_v2.types import cloudtasks, cmek_config, queue, task
+from google.cloud.tasks_v2.types import cmek_config as gct_cmek_config
 from google.cloud.tasks_v2.types import queue as gct_queue
 from google.cloud.tasks_v2.types import task as gct_task
 
 from .base import DEFAULT_CLIENT_INFO, CloudTasksTransport
+
+if TYPE_CHECKING:  # pragma: NO COVER
+    # ClientInterceptor was added in google-api-core 2.36.0+; ignore attribute-defined for older api-core versions during type checking
+    from google.api_core.grpc_helpers import (
+        ClientInterceptor,  # type: ignore[attr-defined]
+    )
 
 try:
     from google.api_core import client_logging  # type: ignore
@@ -145,6 +161,10 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union["ClientInterceptor", Callable[[grpc.Channel], grpc.Channel]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -195,6 +215,12 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[ClientInterceptor, Callable[[grpc.Channel], grpc.Channel]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
           google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
@@ -205,6 +231,7 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
         self._grpc_channel = None
         self._ssl_channel_credentials = ssl_channel_credentials
         self._stubs: Dict[str, Callable] = {}
+        self._operations_client: Optional[operations_v1.OperationsClient] = None
 
         if api_mtls_endpoint:
             warnings.warn("api_mtls_endpoint is deprecated", DeprecationWarning)
@@ -217,6 +244,7 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
 
         else:
@@ -250,6 +278,7 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -270,6 +299,30 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
                     ("grpc.max_receive_message_length", -1),
                 ],
             )
+
+        channel_interceptors = list(interceptors) if interceptors else []
+        _otel_interceptor_kwargs = (
+            {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+        )
+        if (
+            _observability is not None
+            and (
+                otel_interceptor := _observability.get_otel_interceptor(
+                    self._client_options, **_otel_interceptor_kwargs
+                )
+            )
+            is not None
+            and otel_interceptor not in channel_interceptors
+            and not any(
+                getattr(i, "_is_otel_interceptor", None) is True
+                for i in channel_interceptors
+            )
+        ):
+            channel_interceptors.append(otel_interceptor)
+
+        self._grpc_channel = apply_channel_interceptors(
+            self._grpc_channel, channel_interceptors
+        )
 
         self._interceptor = _LoggingClientInterceptor()
         self._logged_channel = grpc.intercept_channel(
@@ -331,6 +384,22 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
     def grpc_channel(self) -> grpc.Channel:
         """Return the channel designed to connect to this service."""
         return self._grpc_channel
+
+    @property
+    def operations_client(self) -> operations_v1.OperationsClient:
+        """Create the client designed to process long-running operations.
+
+        This property caches on the instance; repeated calls return the same
+        client.
+        """
+        # Quick check: Only create a new client if we do not already have one.
+        if self._operations_client is None:
+            self._operations_client = operations_v1.OperationsClient(
+                self._logged_channel
+            )
+
+        # Return the client from cache.
+        return self._operations_client
 
     @property
     def list_queues(
@@ -469,8 +538,16 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
 
         This command will delete the queue even if it has tasks in it.
 
-        Note: If you delete a queue, a queue with the same name can't be
-        created for 7 days.
+        Note: If you delete a queue, you may be prevented from creating
+        a new queue with the same name as the deleted queue for a
+        tombstone window of up to 3 days. During this window, the
+        CreateQueue operation may appear to recreate the queue, but this
+        can be misleading. If you attempt to create a queue with the
+        same name as one that is in the tombstone window, run GetQueue
+        to confirm that the queue creation was successful. If GetQueue
+        returns 200 response code, your queue was successfully created
+        with the name of the previously deleted queue. Otherwise, your
+        queue did not successfully recreate.
 
         WARNING: Using this method may have unintended side effects if
         you are using an App Engine ``queue.yaml`` or ``queue.xml`` file
@@ -746,6 +823,10 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
 
         Gets a task.
 
+        After a task is successfully executed or has exhausted its retry
+        attempts, the task is deleted. A ``GetTask`` request for a
+        deleted task returns a ``NOT_FOUND`` error.
+
         Returns:
             Callable[[~.GetTaskRequest],
                     ~.Task]:
@@ -794,6 +875,35 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
         return self._stubs["create_task"]
 
     @property
+    def batch_create_tasks(
+        self,
+    ) -> Callable[[cloudtasks.BatchCreateTasksRequest], operations_pb2.Operation]:
+        r"""Return a callable for the batch create tasks method over gRPC.
+
+        Creates a batch of tasks and adds them to a queue.
+
+        All tasks must be for the same queue.
+        A maximum of 100 tasks can be created in a single batch.
+
+        Returns:
+            Callable[[~.BatchCreateTasksRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "batch_create_tasks" not in self._stubs:
+            self._stubs["batch_create_tasks"] = self._logged_channel.unary_unary(
+                "/google.cloud.tasks.v2.CloudTasks/BatchCreateTasks",
+                request_serializer=cloudtasks.BatchCreateTasksRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["batch_create_tasks"]
+
+    @property
     def delete_task(self) -> Callable[[cloudtasks.DeleteTaskRequest], empty_pb2.Empty]:
         r"""Return a callable for the delete task method over gRPC.
 
@@ -822,6 +932,37 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
         return self._stubs["delete_task"]
 
     @property
+    def batch_delete_tasks(
+        self,
+    ) -> Callable[[cloudtasks.BatchDeleteTasksRequest], operations_pb2.Operation]:
+        r"""Return a callable for the batch delete tasks method over gRPC.
+
+        Deletes a batch of tasks.
+        This is a non-atomic operation: if deletion fails for
+        some tasks, it can still succeed for others. The
+        metadata field of google.longrunning.Operation contains
+        details of failed deletions. A maximum of 1000 tasks can
+        be deleted in a batch.
+
+        Returns:
+            Callable[[~.BatchDeleteTasksRequest],
+                    ~.Operation]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "batch_delete_tasks" not in self._stubs:
+            self._stubs["batch_delete_tasks"] = self._logged_channel.unary_unary(
+                "/google.cloud.tasks.v2.CloudTasks/BatchDeleteTasks",
+                request_serializer=cloudtasks.BatchDeleteTasksRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["batch_delete_tasks"]
+
+    @property
     def run_task(self) -> Callable[[cloudtasks.RunTaskRequest], task.Task]:
         r"""Return a callable for the run task method over gRPC.
 
@@ -836,10 +977,6 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
         example, [RunTask][google.cloud.tasks.v2.CloudTasks.RunTask] can
         be used to retry a failed task after a fix has been made or to
         manually force a task to be dispatched now.
-
-        The dispatched task is returned. That is, the task that is
-        returned contains the [status][Task.status] after the task is
-        dispatched but before the task is received by its target.
 
         If Cloud Tasks receives a successful response from the task's
         target, then the task will be deleted; otherwise the task's
@@ -871,8 +1008,86 @@ class CloudTasksGrpcTransport(CloudTasksTransport):
             )
         return self._stubs["run_task"]
 
+    @property
+    def update_cmek_config(
+        self,
+    ) -> Callable[[cloudtasks.UpdateCmekConfigRequest], gct_cmek_config.CmekConfig]:
+        r"""Return a callable for the update cmek config method over gRPC.
+
+        Creates or Updates a CMEK config.
+
+        Updates the Customer Managed Encryption Key associated
+        with the Cloud Tasks location (Creates if the key does
+        not already exist). All new tasks created in the
+        location will be encrypted at-rest with the KMS-key
+        provided in the config.
+
+        Returns:
+            Callable[[~.UpdateCmekConfigRequest],
+                    ~.CmekConfig]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_cmek_config" not in self._stubs:
+            self._stubs["update_cmek_config"] = self._logged_channel.unary_unary(
+                "/google.cloud.tasks.v2.CloudTasks/UpdateCmekConfig",
+                request_serializer=cloudtasks.UpdateCmekConfigRequest.serialize,
+                response_deserializer=gct_cmek_config.CmekConfig.deserialize,
+            )
+        return self._stubs["update_cmek_config"]
+
+    @property
+    def get_cmek_config(
+        self,
+    ) -> Callable[[cloudtasks.GetCmekConfigRequest], cmek_config.CmekConfig]:
+        r"""Return a callable for the get cmek config method over gRPC.
+
+        Gets the CMEK config.
+
+        Gets the Customer Managed Encryption Key configured with the
+        Cloud Tasks location. By default there is no kms_key configured.
+
+        Returns:
+            Callable[[~.GetCmekConfigRequest],
+                    ~.CmekConfig]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_cmek_config" not in self._stubs:
+            self._stubs["get_cmek_config"] = self._logged_channel.unary_unary(
+                "/google.cloud.tasks.v2.CloudTasks/GetCmekConfig",
+                request_serializer=cloudtasks.GetCmekConfigRequest.serialize,
+                response_deserializer=cmek_config.CmekConfig.deserialize,
+            )
+        return self._stubs["get_cmek_config"]
+
     def close(self):
         self._logged_channel.close()
+
+    @property
+    def get_operation(
+        self,
+    ) -> Callable[[operations_pb2.GetOperationRequest], operations_pb2.Operation]:
+        r"""Return a callable for the get_operation method over gRPC."""
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_operation" not in self._stubs:
+            self._stubs["get_operation"] = self._logged_channel.unary_unary(
+                "/google.longrunning.Operations/GetOperation",
+                request_serializer=operations_pb2.GetOperationRequest.SerializeToString,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["get_operation"]
 
     @property
     def list_locations(

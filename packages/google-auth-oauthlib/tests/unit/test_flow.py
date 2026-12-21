@@ -14,22 +14,31 @@
 
 import concurrent.futures
 import datetime
-from functools import partial
+import inspect
 import json
 import logging
 import os
 import re
 import socket
 import time
-from unittest import mock
 import urllib
 import webbrowser
 import wsgiref.simple_server
+from functools import partial
+from unittest import mock
 
 import pytest
 import requests
+from google.auth import external_account_authorized_user
 
 from google_auth_oauthlib import flow
+
+_SUPPORTS_UNIVERSE_DOMAIN = (
+    "universe_domain"
+    in inspect.signature(
+        external_account_authorized_user.Credentials.__init__
+    ).parameters
+)
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 CLIENT_SECRETS_FILE = os.path.join(DATA_DIR, "client_secrets.json")
@@ -245,6 +254,54 @@ class TestFlow(object):
         session = instance.authorized_session()
 
         assert session.credentials.token == mock.sentinel.access_token
+
+    def test_from_client_config_top_level_universe_domain(self):
+        inner = CLIENT_SECRETS_INFO["web"].copy()
+        client_config = {"web": inner, "universe_domain": "example.com"}
+
+        instance = flow.Flow.from_client_config(
+            client_config, scopes=mock.sentinel.scopes
+        )
+
+        assert instance.client_config["universe_domain"] == "example.com"
+        assert "universe_domain" not in inner
+
+    def test_from_client_config_nested_universe_domain_precedence(self):
+        inner = CLIENT_SECRETS_INFO["web"].copy()
+        inner["universe_domain"] = "nested.example.com"
+        client_config = {"web": inner, "universe_domain": "top.example.com"}
+
+        instance = flow.Flow.from_client_config(
+            client_config, scopes=mock.sentinel.scopes
+        )
+
+        assert instance.client_config["universe_domain"] == "nested.example.com"
+
+    @pytest.mark.skipif(
+        not _SUPPORTS_UNIVERSE_DOMAIN,
+        reason="Requires google-auth with universe_domain support",
+    )
+    def test_credentials_3pi_top_level_universe_domain(self):
+        """Tests propagation of Third-Party Identity (3pi) domains."""
+        inner = CLIENT_SECRETS_INFO["web"].copy()
+        inner["3pi"] = True
+        inner["token_uri"] = "https://sts.example.com/v1/token"
+        inner["token_info_url"] = "https://sts.example.com/v1/introspect"
+        client_config = {"web": inner, "universe_domain": "example.com"}
+
+        instance = flow.Flow.from_client_config(
+            client_config, scopes=mock.sentinel.scopes
+        )
+        instance.oauth2session.token = {
+            "access_token": mock.sentinel.access_token,
+            "refresh_token": mock.sentinel.refresh_token,
+            "expires_at": 643969200.0,
+        }
+
+        credentials = instance.credentials
+
+        assert isinstance(credentials, external_account_authorized_user.Credentials)
+        assert credentials.universe_domain == "example.com"
 
 
 class TestInstalledAppFlow(object):
@@ -566,14 +623,19 @@ class TestInstalledAppFlow(object):
 
 class TestExclusiveWSGIServer(object):
     def test_exclusive_wsgi_server_bind_windows(self):
-        with mock.patch("sys.platform", "win32"), mock.patch(
-            "google_auth_oauthlib.flow.socket"
-        ) as mock_socket:
+        with (
+            mock.patch("sys.platform", "win32"),
+            mock.patch("google_auth_oauthlib.flow.socket") as mock_socket,
+        ):
             mock_socket.SOL_SOCKET = socket.SOL_SOCKET
             mock_socket.SO_EXCLUSIVEADDRUSE = getattr(socket, "SO_EXCLUSIVEADDRUSE", 1)
+            mock_socket.AF_INET = socket.AF_INET
+            mock_socket.AF_INET6 = socket.AF_INET6
+            mock_socket.SOCK_STREAM = socket.SOCK_STREAM
+            mock_socket.socket.return_value.__enter__.return_value.connect_ex.return_value = 1
 
             server = flow._ExclusiveWSGIServer(
-                ("localhost", 0), flow._WSGIRequestHandler, bind_and_activate=False
+                ("localhost", 8085), flow._WSGIRequestHandler, bind_and_activate=False
             )
             server.socket = mock.Mock()
 
@@ -582,6 +644,12 @@ class TestExclusiveWSGIServer(object):
                 server.socket.setsockopt.assert_called_once_with(
                     mock_socket.SOL_SOCKET, mock_socket.SO_EXCLUSIVEADDRUSE, 1
                 )
+                server._ipv6_socket.setsockopt.assert_called_once_with(
+                    mock_socket.SOL_SOCKET, mock_socket.SO_EXCLUSIVEADDRUSE, 1
+                )
+                server._ipv6_socket.bind.assert_called_once_with(("::1", 8085))
+                server.server_close()
+                assert server._ipv6_socket is None
 
     def test_exclusive_wsgi_server_bind_non_windows(self):
         with mock.patch("sys.platform", "linux"):
@@ -593,3 +661,84 @@ class TestExclusiveWSGIServer(object):
             with mock.patch.object(wsgiref.simple_server.WSGIServer, "server_bind"):
                 server.server_bind()
                 server.socket.setsockopt.assert_not_called()
+                server.server_close()
+
+    def test_exclusive_wsgi_server_detects_existing_listeners(self):
+        with (
+            mock.patch("sys.platform", "win32"),
+            mock.patch("google_auth_oauthlib.flow.socket") as mock_socket,
+        ):
+            mock_socket.SOL_SOCKET = socket.SOL_SOCKET
+            mock_socket.SO_EXCLUSIVEADDRUSE = 1
+            mock_socket.AF_INET = socket.AF_INET
+            mock_socket.AF_INET6 = socket.AF_INET6
+            mock_socket.SOCK_STREAM = socket.SOCK_STREAM
+
+            server = flow._ExclusiveWSGIServer(
+                ("localhost", 8085), flow._WSGIRequestHandler, bind_and_activate=False
+            )
+            server.socket = mock.Mock()
+
+            # 1. Pre-existing IPv6 listener on ::1 / [::]
+            mock_socket.socket.return_value.__enter__.return_value.connect_ex.return_value = 0
+            with mock.patch.object(wsgiref.simple_server.WSGIServer, "server_bind"):
+                with pytest.raises(OSError):
+                    server.server_bind()
+
+            # 2. is_listener_present returns False when socket() raises OSError
+            mock_socket.socket.side_effect = OSError("socket error")
+            assert not flow._ExclusiveWSGIServer.is_listener_present(
+                socket.AF_INET6, "::1", 8085
+            )
+
+    def test_exclusive_wsgi_server_ipv4_literal_ignores_ipv6(self):
+        # An address literal is served verbatim in redirect_uri, so the browser
+        # never resolves `localhost` and `::1` is irrelevant.
+        server = flow._ExclusiveWSGIServer(
+            ("127.0.0.1", 8085), flow._WSGIRequestHandler, bind_and_activate=False
+        )
+        server.socket = mock.Mock()
+
+        with (
+            mock.patch.object(wsgiref.simple_server.WSGIServer, "server_bind"),
+            mock.patch.object(
+                flow._ExclusiveWSGIServer, "is_listener_present", return_value=True
+            ) as is_listener_present,
+        ):
+            server.server_bind()
+
+        is_listener_present.assert_not_called()
+        assert server._ipv6_socket is None
+
+    def test_exclusive_wsgi_server_ipv6_bind_errors(self):
+        import errno
+
+        server = flow._ExclusiveWSGIServer(
+            ("localhost", 8085), flow._WSGIRequestHandler, bind_and_activate=False
+        )
+        server.socket = mock.Mock()
+
+        with (
+            mock.patch.object(wsgiref.simple_server.WSGIServer, "server_bind"),
+            mock.patch.object(
+                flow._ExclusiveWSGIServer, "is_listener_present", return_value=False
+            ),
+            mock.patch("google_auth_oauthlib.flow.socket") as mock_socket,
+        ):
+            mock_socket.AF_INET6 = socket.AF_INET6
+            mock_socket.SOCK_STREAM = socket.SOCK_STREAM
+
+            # 1. Ignored when socket(AF_INET6) itself raises EAFNOSUPPORT
+            mock_socket.socket.side_effect = OSError(
+                errno.EAFNOSUPPORT, "IPv6 disabled in kernel"
+            )
+            server.server_bind()
+            assert server._ipv6_socket is None
+
+            # 2. Non-fatal when bind(("::1", ...)) fails but no listener is present
+            mock_socket.socket.side_effect = None
+            mock_socket.socket.return_value.bind.side_effect = OSError(
+                errno.EADDRINUSE, "Held by non-listening socket"
+            )
+            server.server_bind()
+            assert server._ipv6_socket is None

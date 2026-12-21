@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import importlib.metadata
 import warnings
+from unittest import mock
 from unittest.mock import patch
 
 import pytest
@@ -21,11 +23,54 @@ from google.api_core._python_package_support import (
     PQC_GRPC_WARNING_TEMPLATE,
     DependencyConstraint,
     DependencyVersion,
+    _flatten_message,
+    _get_distribution_and_import_packages,
     check_dependency_versions,
     get_dependency_version,
     parse_version_to_tuple,
     warn_deprecation_for_versions_less_than,
 )
+
+
+@pytest.mark.parametrize(
+    "input_text, expected_output",
+    [
+        pytest.param("", "", id="empty"),
+        pytest.param("   \n\t  ", "", id="whitespace_only"),
+        pytest.param("single", "single", id="single_word"),
+        pytest.param("a\t\tb   c\nd", "a b c d", id="mixed_whitespace"),
+        pytest.param(
+            """
+                This is a multi-line
+                string with some
+                    indentation.
+            """,
+            "This is a multi-line string with some indentation.",
+            id="multiline_indented",
+        ),
+    ],
+)
+def test_flatten_message(input_text, expected_output):
+    """Test that _flatten_message correctly dedents and flattens a string."""
+    assert _flatten_message(input_text) == expected_output
+
+
+@pytest.mark.parametrize(
+    "import_package",
+    ["google.api_core", "google.cloud.foo_v1", ""],
+    ids=["api_core", "gapic_package", "empty"],
+)
+def test_get_distribution_and_import_packages_does_not_scan_distributions(
+    import_package,
+):
+    """Verify helper returns (import_package, None) without scanning distributions."""
+    with mock.patch.object(
+        importlib.metadata, "packages_distributions", autospec=True
+    ) as mock_pkg_dists:
+        result = _get_distribution_and_import_packages(import_package)
+
+    assert result == (import_package, None)
+    mock_pkg_dists.assert_not_called()
 
 
 @pytest.mark.parametrize("version_string_to_test", ["1.2.3", "1.2.3b1"])

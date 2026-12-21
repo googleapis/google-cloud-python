@@ -30,7 +30,7 @@ with io.open("README.rst", "r") as fh:
     long_description = fh.read()
 
 
-version = "1.4.1"
+version = "1.6.0"
 
 setup(
     name="google-auth-oauthlib",
@@ -51,19 +51,19 @@ setup(
     extras_require={"tool": TOOL_DEPENDENCIES},
     entry_points={
         "console_scripts": [
-            "google-oauthlib-tool" "=google_auth_oauthlib.tool.__main__:main [tool]"
+            "google-oauthlib-tool=google_auth_oauthlib.tool.__main__:main [tool]"
         ]
     },
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     license="Apache 2.0",
     keywords="google auth oauth client oauthlib",
     classifiers=[
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Development Status :: 5 - Production/Stable",
         "Intended Audience :: Developers",
         "License :: OSI Approved :: Apache Software License",

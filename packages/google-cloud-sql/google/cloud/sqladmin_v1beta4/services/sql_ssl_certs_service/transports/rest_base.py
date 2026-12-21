@@ -18,6 +18,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
@@ -49,6 +50,8 @@ class _BaseSqlSslCertsServiceRestTransport(SqlSslCertsServiceTransport):
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -69,6 +72,9 @@ class _BaseSqlSslCertsServiceRestTransport(SqlSslCertsServiceTransport):
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -87,6 +93,8 @@ class _BaseSqlSslCertsServiceRestTransport(SqlSslCertsServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
 
     class _BaseDelete:
@@ -99,6 +107,22 @@ class _BaseSqlSslCertsServiceRestTransport(SqlSslCertsServiceTransport):
                 {
                     "method": "delete",
                     "uri": "/sql/v1beta4/projects/{project}/instances/{instance}/sslCerts/{sha1_fingerprint}",
+                },
+            ]
+            return http_options
+
+    class _BaseDeleteCustomerManagedCertificate:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/sql/v1beta4/projects/{project}/instances/{instance}/customerManagedCertificates/{certificate_bundle}",
                 },
             ]
             return http_options
@@ -142,6 +166,39 @@ class _BaseSqlSslCertsServiceRestTransport(SqlSslCertsServiceTransport):
                 {
                     "method": "get",
                     "uri": "/sql/v1beta4/projects/{project}/instances/{instance}/sslCerts",
+                },
+            ]
+            return http_options
+
+    class _BaseListCustomerManagedCertificates:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/sql/v1beta4/projects/{project}/instances/{instance}/customerManagedCertificates",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateCustomerManagedCertificate:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/sql/v1beta4/projects/{project}/instances/{instance}/customerManagedCertificates/{certificate_bundle}",
+                    "body": "*",
                 },
             ]
             return http_options

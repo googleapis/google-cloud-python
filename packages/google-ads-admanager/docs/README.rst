@@ -1,22 +1,22 @@
 Python Client for Google Ad Manager
 ===================================
 
-|preview| |pypi| |versions|
+|stable| |pypi| |versions|
 
 `Google Ad Manager`_: Manage your Ad Manager inventory, run reports and more.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
 
-.. |preview| image:: https://img.shields.io/badge/support-preview-orange.svg
+.. |stable| image:: https://img.shields.io/badge/support-stable-gold.svg
    :target: https://github.com/googleapis/google-cloud-python/blob/main/README.rst#stability-levels
 .. |pypi| image:: https://img.shields.io/pypi/v/google-ads-admanager.svg
    :target: https://pypi.org/project/google-ads-admanager/
 .. |versions| image:: https://img.shields.io/pypi/pyversions/google-ads-admanager.svg
    :target: https://pypi.org/project/google-ads-admanager/
-.. _Google Ad Manager: https://developers.google.com/ad-manager/api/beta
+.. _Google Ad Manager: https://developers.google.com/ad-manager/api
 .. _Client Library Documentation: https://googleapis.dev/python/google-ads-admanager/latest
-.. _Product Documentation:  https://developers.google.com/ad-manager/api/beta
+.. _Product Documentation:  https://developers.google.com/ad-manager/api
 
 Quick Start
 -----------
@@ -30,7 +30,7 @@ In order to use this library, you first need to go through the following steps:
 
 .. _Select or create a Cloud Platform project.: https://console.cloud.google.com/project
 .. _Enable billing for your project.: https://cloud.google.com/billing/docs/how-to/modify-project#enable_billing_for_a_project
-.. _Enable the Google Ad Manager.:  https://developers.google.com/ad-manager/api/beta
+.. _Enable the Google Ad Manager.:  https://developers.google.com/ad-manager/api
 .. _Set up Authentication.: https://googleapis.dev/python/google-api-core/latest/auth.html
 
 Installation
@@ -54,27 +54,6 @@ Code samples and snippets
 Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-ads-admanager/samples
-
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.10, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.9
-
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
 
 Mac/Linux
 ^^^^^^^^^
@@ -105,7 +84,7 @@ Next Steps
 -  View this `README`_ to see the full list of Cloud
    APIs that we cover.
 
-.. _Google Ad Manager Product documentation:  https://developers.google.com/ad-manager/api/beta
+.. _Google Ad Manager Product documentation:  https://developers.google.com/ad-manager/api
 .. _README: https://github.com/googleapis/google-cloud-python/blob/main/README.rst
 
 Logging

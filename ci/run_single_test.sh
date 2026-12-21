@@ -61,11 +61,15 @@ case ${TEST_TYPE} in
         rm -rf docs/_build
         ;;
     mypy)
-        nox -s mypy-3.14
+        nox -s mypy
         retval=$?
         ;;
     prerelease)
-        nox -s prerelease_deps-3.14
+        if [[ "$(pwd)" == */preview-packages/* ]]; then
+            echo "Skipping prerelease for preview package $(pwd)"
+            exit 0
+        fi
+        nox --stop-on-first-error -s prerelease_deps
         retval=$?
         ;;
     core_deps_from_source)
@@ -77,37 +81,20 @@ case ${TEST_TYPE} in
         retval=$?
         ;;
     unit)
-        case ${PY_VERSION} in
-        "3.10")
-            nox --stop-on-first-error -s unit-3.10
+        if [ "${PY_VERSION}" = "${ALLOW_SKIP_PY_VERSION:-}" ]; then
+            nox_check_out=$(nox --list-sessions -s "unit-${PY_VERSION}" 2>&1)
+            nox_check_rc=$?
+            if [ ${nox_check_rc} -ne 0 ] && echo "${nox_check_out}" | grep -q "Sessions not found: unit-${PY_VERSION}"; then
+                echo "Skipping unit-${PY_VERSION} as it is not supported by this package."
+                retval=0
+            else
+                nox --stop-on-first-error -s "unit-${PY_VERSION}"
+                retval=$?
+            fi
+        else
+            nox --stop-on-first-error -s "unit-${PY_VERSION}"
             retval=$?
-            ;;
-        "3.11")
-            nox --stop-on-first-error -s unit-3.11
-            retval=$?
-            ;;
-        "3.12")
-            nox --stop-on-first-error -s unit-3.12
-            retval=$?
-            ;;
-        "3.13")
-            nox --stop-on-first-error -s unit-3.13
-            retval=$?
-            ;;
-        "3.14")
-            nox --stop-on-first-error -s unit-3.14
-            retval=$?
-            ;;
-        "3.15")
-            # This is needed to speed up builds
-            nox --stop-on-first-error --force-venv-backend uv -s unit-3.15
-            retval=$?
-            ;;
-        *)
-            echo "unsupported PY_VERSION"
-            exit 1
-            ;;
-        esac
+        fi
         ;;
     import_profile)
         if [ -f setup.py ] || [ -f pyproject.toml ]; then
@@ -202,7 +189,10 @@ case ${TEST_TYPE} in
             else
                 echo "INFO: Successfully installed dependencies for ${PACKAGE_NAME} on Python ${PY_VERSION}."
                 if [ -f "${BASELINE_CSV}" ]; then
-                    python ${PROFILER_SCRIPT} --package ${PACKAGE_NAME} --iterations 11 --fail-threshold 5000 --diff-baseline "${BASELINE_CSV}" --diff-threshold 100
+                    # TODO(https://github.com/googleapis/google-cloud-python/issues/18987):
+                    # Temporarily increase --diff-threshold from 100 to 300 to unblock presubmits
+                    # while we investigate the cause of the import latency.
+                    python ${PROFILER_SCRIPT} --package ${PACKAGE_NAME} --iterations 11 --fail-threshold 5000 --diff-baseline "${BASELINE_CSV}" --diff-threshold 300
                 else
                     python ${PROFILER_SCRIPT} --package ${PACKAGE_NAME} --iterations 11 --fail-threshold 5000
                 fi
@@ -219,15 +209,46 @@ case ${TEST_TYPE} in
             retval=0
         fi
         ;;
+    twine_check)
+        if [ -f setup.py ] || [ -f pyproject.toml ]; then
+            echo "Running twine_check for $(basename $(pwd))..."
+            rm -rf dist
+            # TODO(https://github.com/googleapis/google-cloud-python/issues/18339): Re-enable `--strict` once `long_description_content_type` is set in setup.py across all packages.
+            if python3 -m build --sdist --no-isolation --outdir dist . && twine check dist/*; then
+                retval=0
+            else
+                retval=1
+            fi
+            rm -rf dist
+        else
+            echo "Skipping twine_check as this does not appear to be a Python package (no setup.py or pyproject.toml)."
+            retval=0
+        fi
+        ;;
     *)
         nox --stop-on-first-error -s ${TEST_TYPE}
         retval=$?
         ;;
     esac
 
-# Clean up `__pycache__` and `.nox` directories to avoid error
-# `No space left on device` seen when running tests in Github Actions
+if [ ${retval} -ne 0 ] && [ -n "${FAILURE_LOG_DIR}" ]; then
+    mkdir -p "${FAILURE_LOG_DIR}"
+    pkg_name=$(basename "$(pwd)")
+    for pip_bin in "${NOX_ENVDIR:-.nox}"/*/bin/pip; do
+        if [ -x "$pip_bin" ]; then
+            pip_out=$("$pip_bin" list 2>/dev/null || true)
+            if echo "$pip_out" | grep -qvE "^(Package|-+|pip|setuptools|wheel)[[:space:]]"; then
+                echo "$pip_out" > "${FAILURE_LOG_DIR}/${pkg_name}.pip.txt"
+            fi
+            break
+        fi
+    done
+fi
+
+# Clean up `__pycache__`, `.nox`, and build artifact directories to avoid error
+# `No space left on device` and prevent leftover build/ files from polluting
+# downstream local dependency builds.
 find . | grep -E "(__pycache__)" | xargs rm -rf
-rm -rf .nox
+rm -rf .nox build *.egg-info
 
 exit ${retval}

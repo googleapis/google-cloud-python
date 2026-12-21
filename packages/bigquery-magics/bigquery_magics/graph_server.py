@@ -17,11 +17,63 @@ import http.server
 import json
 import socketserver
 import threading
-from typing import Any, Dict, List
+import urllib.parse
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
 
 from google.cloud import bigquery
 
 from bigquery_magics import core
+
+# The graph widget only ever reaches this server over the loopback interface.
+# Requests carrying any other Host are cross-site (e.g. a DNS-rebinding page in
+# the notebook user's browser) and are refused.
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_MAX_WIDGET_CONTEXTS = 64
+
+
+@dataclass(frozen=True)
+class _WidgetContext:
+    args: Dict[str, Any]
+    destination_table: Dict[str, Any]
+    schema: Optional[str] = None
+    query_result: Optional[Dict[str, Any]] = None
+
+
+_widget_contexts_lock = threading.Lock()
+_widget_contexts: "OrderedDict[str, _WidgetContext]" = OrderedDict()
+
+
+def register_widget_context(
+    *,
+    args: Dict[str, Any],
+    destination_table: Dict[str, Any],
+    schema: Optional[str] = None,
+    query_result: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Stores graph widget metadata in memory and returns its widget ID."""
+    widget_id = uuid.uuid4().hex
+    widget_context = _WidgetContext(
+        args=dict(args),
+        destination_table=dict(destination_table),
+        schema=schema,
+        query_result=query_result,
+    )
+    with _widget_contexts_lock:
+        _widget_contexts[widget_id] = widget_context
+        while len(_widget_contexts) > _MAX_WIDGET_CONTEXTS:
+            _widget_contexts.popitem(last=False)
+    return widget_id
+
+
+def get_widget_context(widget_id: Any) -> Optional[_WidgetContext]:
+    """Returns stored metadata for ``widget_id``, or ``None`` if absent."""
+    if not isinstance(widget_id, str) or not widget_id:
+        return None
+    with _widget_contexts_lock:
+        return _widget_contexts.get(widget_id)
 
 
 def execute_node_expansion(params, request):
@@ -255,22 +307,29 @@ def _convert_graph_data(query_results: Dict[str, Dict[str, str]], schema: Dict =
 
 
 def convert_graph_params(params: Dict[str, Any]):
-    query_results = None
-    if "query_result" in params:
-        query_results = params["query_result"]
+    widget_id = params.get("widget_id") if isinstance(params, dict) else None
+    widget_context = get_widget_context(widget_id)
+    if widget_context is None:
+        return {"error": "Invalid or missing widget_id."}
+
+    if widget_context.query_result is not None:
+        query_results = widget_context.query_result
     else:
         bq_client = core.create_bq_client(
-            project=params["args"]["project"],
-            bigquery_api_endpoint=params["args"]["bigquery_api_endpoint"],
-            location=params["args"]["location"],
+            project=widget_context.args["project"],
+            bigquery_api_endpoint=widget_context.args["bigquery_api_endpoint"],
+            location=widget_context.args["location"],
         )
 
-        table_ref = bigquery.TableReference.from_api_repr(params["destination_table"])
+        table_ref = bigquery.TableReference.from_api_repr(
+            widget_context.destination_table
+        )
         query_results = json.loads(
             bq_client.list_rows(table_ref).to_dataframe().to_json()
         )
-    schema_json = params.get("schema")
-    schema = json.loads(schema_json) if schema_json is not None else None
+    schema = (
+        json.loads(widget_context.schema) if widget_context.schema is not None else None
+    )
     return _convert_graph_data(query_results=query_results, schema=schema)
 
 
@@ -297,6 +356,7 @@ class GraphServer:
         self.port = None
         self.url = None
         self._server = None
+        self._server_ready = threading.Event()
 
     def build_route(self, endpoint):
         """
@@ -317,6 +377,7 @@ class GraphServer:
 
         with ThreadedTCPServer(("127.0.0.1", self.port), GraphServerHandler) as httpd:
             self._server = httpd
+            self._server_ready.set()
             self._server.serve_forever()
 
     def init(self):
@@ -327,9 +388,11 @@ class GraphServer:
 
         self.port = portpicker.pick_unused_port()
         self.url = f"{GraphServer.host}:{self.port}"
+        self._server_ready.clear()
 
         server_thread = threading.Thread(target=self._start_server)
         server_thread.start()
+        self._server_ready.wait()
         return server_thread
 
     def stop_server(self):
@@ -353,6 +416,39 @@ class GraphServerHandler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass
+
+    def _is_request_safe(self) -> bool:
+        """Return True if the request targets and originates from loopback.
+
+        The Host header guards against DNS rebinding: legitimate widget traffic
+        always carries a loopback name even though the notebook page and this
+        server live on different ports. Origin and Referer, when present, are
+        checked too so a page on a non-loopback site cannot drive the server
+        with a direct cross-site request; their port differs from ours but the
+        hostname is still loopback for real traffic.
+        """
+        host = self.headers.get("Host")
+        if not host:
+            return False
+        try:
+            hostname = urllib.parse.urlsplit(f"//{host.strip()}").hostname
+        except ValueError:
+            return False
+        if hostname not in _LOOPBACK_HOSTS:
+            return False
+
+        for header_name in ("Origin", "Referer"):
+            value = self.headers.get(header_name)
+            if not value:
+                continue
+            try:
+                origin_hostname = urllib.parse.urlsplit(value.strip()).hostname
+            except ValueError:
+                return False
+            if origin_hostname not in _LOOPBACK_HOSTS:
+                return False
+
+        return True
 
     def do_json_response(self, data):
         self.send_response(200)
@@ -406,10 +502,16 @@ class GraphServerHandler(http.server.SimpleHTTPRequestHandler):
         )
 
     def do_GET(self):
+        if not self._is_request_safe():
+            self.send_error(403, "Forbidden")
+            return
         assert self.path == GraphServer.endpoints["get_ping"]
         self.handle_get_ping()
 
     def do_POST(self):
+        if not self._is_request_safe():
+            self.send_error(403, "Forbidden")
+            return
         if self.path == GraphServer.endpoints["post_ping"]:
             self.handle_post_ping()
         elif self.path == GraphServer.endpoints["post_node_expansion"]:

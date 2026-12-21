@@ -18,6 +18,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from google.api_core import gapic_v1, path_template
+from google.api_core.client_options import ClientOptions
 from google.protobuf import json_format
 
 from google.cloud.compute_v1beta.types import compute
@@ -47,6 +48,8 @@ class _BaseRegionSslPoliciesRestTransport(RegionSslPoliciesTransport):
         always_use_jwt_access: Optional[bool] = False,
         url_scheme: str = "https",
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[ClientOptions, dict]] = None,
+        **kwargs,
     ) -> None:
         """Instantiate the transport.
         Args:
@@ -67,6 +70,9 @@ class _BaseRegionSslPoliciesRestTransport(RegionSslPoliciesTransport):
             url_scheme: the protocol scheme for the API endpoint.  Normally
                 "https", but for testing or local servers,
                 "http" can be specified.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         # Run the base constructor
         maybe_url_match = re.match("^(?P<scheme>http(?:s)?://)?(?P<host>.*)$", host)
@@ -85,6 +91,8 @@ class _BaseRegionSslPoliciesRestTransport(RegionSslPoliciesTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
+            **kwargs,
         )
 
     class _BaseDelete:
@@ -115,6 +123,22 @@ class _BaseRegionSslPoliciesRestTransport(RegionSslPoliciesTransport):
                 {
                     "method": "get",
                     "uri": "/compute/beta/projects/{project}/regions/{region}/sslPolicies/{ssl_policy}",
+                },
+            ]
+            return http_options
+
+    class _BaseGetIamPolicy:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/compute/beta/projects/{project}/regions/{region}/sslPolicies/{resource}/getIamPolicy",
                 },
             ]
             return http_options
@@ -181,6 +205,23 @@ class _BaseRegionSslPoliciesRestTransport(RegionSslPoliciesTransport):
                     "method": "patch",
                     "uri": "/compute/beta/projects/{project}/regions/{region}/sslPolicies/{ssl_policy}",
                     "body": "ssl_policy_resource",
+                },
+            ]
+            return http_options
+
+    class _BaseSetIamPolicy:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/compute/beta/projects/{project}/regions/{region}/sslPolicies/{resource}/setIamPolicy",
+                    "body": "region_set_policy_request_resource",
                 },
             ]
             return http_options

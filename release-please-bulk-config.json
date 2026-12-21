@@ -2,15 +2,6 @@
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": true,
   "packages": {
-    "packages/bigquery-magics": {
-      "component": "bigquery-magics"
-    },
-    "packages/db-dtypes": {
-      "component": "db-dtypes"
-    },
-    "packages/django-google-spanner": {
-      "component": "django-google-spanner"
-    },
     "packages/gapic-generator": {
       "component": "gapic-generator"
     },
@@ -186,24 +177,10 @@
         "google/apps/script/type/drive/gapic_version.py",
         "google/apps/script/type/gapic_version.py",
         "google/apps/script/type/gmail/gapic_version.py",
+        "google/apps/script/type/meet/gapic_version.py",
         "google/apps/script/type/sheets/gapic_version.py",
         "google/apps/script/type/slides/gapic_version.py"
       ]
-    },
-    "packages/google-area120-tables": {
-      "component": "google-area120-tables",
-      "extra-files": [
-        "google/area120/tables/gapic_version.py",
-        "google/area120/tables_v1alpha1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.area120.tables.v1alpha1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-auth": {
-      "component": "google-auth"
     },
     "packages/google-auth-httplib2": {
       "component": "google-auth-httplib2"
@@ -288,6 +265,18 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.agentregistry.v1.json",
+          "type": "json"
+        }
+      ]
+    },
+    "packages/google-cloud-agentregistryendpoint": {
+      "component": "google-cloud-agentregistryendpoint",
+      "extra-files": [
+        "google/cloud/agentregistryendpoint/gapic_version.py",
+        "google/cloud/agentregistryendpoint_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.agentregistryendpoint.v1.json",
           "type": "json"
         }
       ]
@@ -428,6 +417,18 @@
         }
       ]
     },
+    "packages/google-cloud-apptopology": {
+      "component": "google-cloud-apptopology",
+      "extra-files": [
+        "google/cloud/apptopology/gapic_version.py",
+        "google/cloud/apptopology_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.apptopology.v1.json",
+          "type": "json"
+        }
+      ]
+    },
     "packages/google-cloud-artifact-registry": {
       "component": "google-cloud-artifact-registry",
       "extra-files": [
@@ -532,9 +533,15 @@
       "extra-files": [
         "google/cloud/backupdr/gapic_version.py",
         "google/cloud/backupdr_v1/gapic_version.py",
+        "google/cloud/backupdr_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.backupdr.v1.json",
+          "type": "json"
+        },
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.backupdr.v1beta.json",
           "type": "json"
         }
       ]
@@ -569,66 +576,6 @@
         }
       ]
     },
-    "packages/google-cloud-beyondcorp-appconnections": {
-      "component": "google-cloud-beyondcorp-appconnections",
-      "extra-files": [
-        "google/cloud/beyondcorp_appconnections/gapic_version.py",
-        "google/cloud/beyondcorp_appconnections_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.beyondcorp.appconnections.v1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-beyondcorp-appconnectors": {
-      "component": "google-cloud-beyondcorp-appconnectors",
-      "extra-files": [
-        "google/cloud/beyondcorp_appconnectors/gapic_version.py",
-        "google/cloud/beyondcorp_appconnectors_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.beyondcorp.appconnectors.v1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-beyondcorp-appgateways": {
-      "component": "google-cloud-beyondcorp-appgateways",
-      "extra-files": [
-        "google/cloud/beyondcorp_appgateways/gapic_version.py",
-        "google/cloud/beyondcorp_appgateways_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.beyondcorp.appgateways.v1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-beyondcorp-clientconnectorservices": {
-      "component": "google-cloud-beyondcorp-clientconnectorservices",
-      "extra-files": [
-        "google/cloud/beyondcorp_clientconnectorservices/gapic_version.py",
-        "google/cloud/beyondcorp_clientconnectorservices_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.beyondcorp.clientconnectorservices.v1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-beyondcorp-clientgateways": {
-      "component": "google-cloud-beyondcorp-clientgateways",
-      "extra-files": [
-        "google/cloud/beyondcorp_clientgateways/gapic_version.py",
-        "google/cloud/beyondcorp_clientgateways_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.beyondcorp.clientgateways.v1.json",
-          "type": "json"
-        }
-      ]
-    },
     "packages/google-cloud-biglake": {
       "component": "google-cloud-biglake",
       "extra-files": [
@@ -658,9 +605,6 @@
           "type": "json"
         }
       ]
-    },
-    "packages/google-cloud-bigquery": {
-      "component": "google-cloud-bigquery"
     },
     "packages/google-cloud-bigquery-analyticshub": {
       "component": "google-cloud-bigquery-analyticshub",
@@ -791,50 +735,6 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.bigquery.reservation.v1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-bigquery-storage": {
-      "component": "google-cloud-bigquery-storage",
-      "extra-files": [
-        "google/cloud/bigquery_storage/gapic_version.py",
-        "google/cloud/bigquery_storage_v1/gapic_version.py",
-        "google/cloud/bigquery_storage_v1alpha/gapic_version.py",
-        "google/cloud/bigquery_storage_v1beta/gapic_version.py",
-        "google/cloud/bigquery_storage_v1beta2/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.bigquery.storage.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.bigquery.storage.v1alpha.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.bigquery.storage.v1beta.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.bigquery.storage.v1beta2.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-bigtable": {
-      "component": "google-cloud-bigtable",
-      "extra-files": [
-        "google/cloud/bigtable/gapic_version.py",
-        "google/cloud/bigtable_admin/gapic_version.py",
-        "google/cloud/bigtable_admin_v2/gapic_version.py",
-        "google/cloud/bigtable_v2/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.bigtable.admin.v2.json",
           "type": "json"
         }
       ]
@@ -1334,25 +1234,6 @@
         }
       ]
     },
-    "packages/google-cloud-datastore": {
-      "component": "google-cloud-datastore",
-      "extra-files": [
-        "google/cloud/datastore/gapic_version.py",
-        "google/cloud/datastore_admin/gapic_version.py",
-        "google/cloud/datastore_admin_v1/gapic_version.py",
-        "google/cloud/datastore_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.datastore.admin.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.datastore.v1.json",
-          "type": "json"
-        }
-      ]
-    },
     "packages/google-cloud-datastream": {
       "component": "google-cloud-datastream",
       "extra-files": [
@@ -1379,6 +1260,18 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.deploy.v1.json",
+          "type": "json"
+        }
+      ]
+    },
+    "packages/google-cloud-designcenter": {
+      "component": "google-cloud-designcenter",
+      "extra-files": [
+        "google/cloud/designcenter/gapic_version.py",
+        "google/cloud/designcenter_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.designcenter.v1.json",
           "type": "json"
         }
       ]
@@ -1642,22 +1535,14 @@
         }
       ]
     },
-    "packages/google-cloud-firestore": {
-      "component": "google-cloud-firestore",
+    "packages/google-cloud-ftp": {
+      "component": "google-cloud-ftp",
       "extra-files": [
-        "google/cloud/firestore/gapic_version.py",
-        "google/cloud/firestore_admin/gapic_version.py",
-        "google/cloud/firestore_admin_v1/gapic_version.py",
-        "google/cloud/firestore_bundle/gapic_version.py",
-        "google/cloud/firestore_v1/gapic_version.py",
+        "google/cloud/ftp/gapic_version.py",
+        "google/cloud/ftp_v1/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.firestore.admin.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.firestore.v1.json",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.ftp.v1.json",
           "type": "json"
         }
       ]
@@ -1992,18 +1877,6 @@
         }
       ]
     },
-    "packages/google-cloud-logging": {
-      "component": "google-cloud-logging",
-      "extra-files": [
-        "google/cloud/logging/gapic_version.py",
-        "google/cloud/logging_v2/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.logging.v2.json",
-          "type": "json"
-        }
-      ]
-    },
     "packages/google-cloud-lustre": {
       "component": "google-cloud-lustre",
       "extra-files": [
@@ -2184,9 +2057,6 @@
         }
       ]
     },
-    "packages/google-cloud-ndb": {
-      "component": "google-cloud-ndb"
-    },
     "packages/google-cloud-netapp": {
       "component": "google-cloud-netapp",
       "extra-files": [
@@ -2264,9 +2134,15 @@
       "extra-files": [
         "google/cloud/network_services/gapic_version.py",
         "google/cloud/network_services_v1/gapic_version.py",
+        "google/cloud/network_services_v1beta1/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.networkservices.v1.json",
+          "type": "json"
+        },
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.networkservices.v1beta1.json",
           "type": "json"
         }
       ]
@@ -2375,24 +2251,6 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.oslogin.v1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-parallelstore": {
-      "component": "google-cloud-parallelstore",
-      "extra-files": [
-        "google/cloud/parallelstore/gapic_version.py",
-        "google/cloud/parallelstore_v1/gapic_version.py",
-        "google/cloud/parallelstore_v1beta/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.parallelstore.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.cloud.parallelstore.v1beta.json",
           "type": "json"
         }
       ]
@@ -2507,18 +2365,6 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.productregistry.v1.json",
-          "type": "json"
-        }
-      ]
-    },
-    "packages/google-cloud-pubsub": {
-      "component": "google-cloud-pubsub",
-      "extra-files": [
-        "google/pubsub/gapic_version.py",
-        "google/pubsub_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.pubsub.v1.json",
           "type": "json"
         }
       ]
@@ -2686,7 +2532,13 @@
       "component": "google-cloud-saasplatform-saasservicemgmt",
       "extra-files": [
         "google/cloud/saasplatform_saasservicemgmt/gapic_version.py",
+        "google/cloud/saasplatform_saasservicemgmt_v1/gapic_version.py",
         "google/cloud/saasplatform_saasservicemgmt_v1beta1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.saasplatform.saasservicemgmt.v1.json",
+          "type": "json"
+        },
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.saasplatform.saasservicemgmt.v1beta1.json",
@@ -2899,32 +2751,6 @@
         "google/cloud/source_context_v1/gapic_version.py"
       ]
     },
-    "packages/google-cloud-spanner": {
-      "component": "google-cloud-spanner",
-      "extra-files": [
-        "google/cloud/spanner/gapic_version.py",
-        "google/cloud/spanner_admin_database/gapic_version.py",
-        "google/cloud/spanner_admin_database_v1/gapic_version.py",
-        "google/cloud/spanner_admin_instance/gapic_version.py",
-        "google/cloud/spanner_admin_instance_v1/gapic_version.py",
-        "google/cloud/spanner_v1/gapic_version.py",
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.spanner.admin.database.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.spanner.admin.instance.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.spanner.v1.json",
-          "type": "json"
-        }
-      ]
-    },
     "packages/google-cloud-speech": {
       "component": "google-cloud-speech",
       "extra-files": [
@@ -2949,14 +2775,20 @@
         }
       ]
     },
-    "packages/google-cloud-storage": {
-      "component": "google-cloud-storage",
+    "packages/google-cloud-sql": {
+      "component": "google-cloud-sql",
       "extra-files": [
-        "google/cloud/_storage/gapic_version.py",
-        "google/cloud/_storage_v2/gapic_version.py",
+        "google/cloud/sqladmin/gapic_version.py",
+        "google/cloud/sqladmin_v1/gapic_version.py",
+        "google/cloud/sqladmin_v1beta4/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.storage.v2.json",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.sql.v1.json",
+          "type": "json"
+        },
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.sql.v1beta4.json",
           "type": "json"
         }
       ]
@@ -3164,6 +2996,18 @@
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.cloud.translation.v3beta1.json",
+          "type": "json"
+        }
+      ]
+    },
+    "packages/google-cloud-universalledger": {
+      "component": "google-cloud-universalledger",
+      "extra-files": [
+        "google/cloud/universalledger/gapic_version.py",
+        "google/cloud/universalledger_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.universalledger.v1.json",
           "type": "json"
         }
       ]
@@ -3421,6 +3265,18 @@
         }
       ]
     },
+    "packages/google-cloud-workloadidentity": {
+      "component": "google-cloud-workloadidentity",
+      "extra-files": [
+        "google/cloud/workloadidentity/gapic_version.py",
+        "google/cloud/workloadidentity_v1/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.cloud.workloadidentity.v1.json",
+          "type": "json"
+        }
+      ]
+    },
     "packages/google-cloud-workloadmanager": {
       "component": "google-cloud-workloadmanager",
       "extra-files": [
@@ -3468,9 +3324,15 @@
       "extra-files": [
         "google/devicesandservices/health/gapic_version.py",
         "google/devicesandservices/health_v4/gapic_version.py",
+        "google/devicesandservices/health_v4beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.devicesandservices.health.v4.json",
+          "type": "json"
+        },
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.devicesandservices.health.v4beta.json",
           "type": "json"
         }
       ]
@@ -3557,7 +3419,13 @@
       "component": "google-maps-mapmanagement",
       "extra-files": [
         "google/maps/mapmanagement/gapic_version.py",
+        "google/maps/mapmanagement_v2/gapic_version.py",
         "google/maps/mapmanagement_v2beta/gapic_version.py",
+        {
+          "jsonpath": "$.clientLibrary.version",
+          "path": "samples/generated_samples/snippet_metadata_google.maps.mapmanagement.v2.json",
+          "type": "json"
+        },
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.maps.mapmanagement.v2beta.json",
@@ -3652,15 +3520,9 @@
       "extra-files": [
         "google/shopping/merchant_accounts/gapic_version.py",
         "google/shopping/merchant_accounts_v1/gapic_version.py",
-        "google/shopping/merchant_accounts_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.accounts.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.accounts.v1beta.json",
           "type": "json"
         }
       ]
@@ -3670,15 +3532,9 @@
       "extra-files": [
         "google/shopping/merchant_conversions/gapic_version.py",
         "google/shopping/merchant_conversions_v1/gapic_version.py",
-        "google/shopping/merchant_conversions_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.conversions.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.conversions.v1beta.json",
           "type": "json"
         }
       ]
@@ -3688,15 +3544,9 @@
       "extra-files": [
         "google/shopping/merchant_datasources/gapic_version.py",
         "google/shopping/merchant_datasources_v1/gapic_version.py",
-        "google/shopping/merchant_datasources_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.datasources.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.datasources.v1beta.json",
           "type": "json"
         }
       ]
@@ -3706,15 +3556,9 @@
       "extra-files": [
         "google/shopping/merchant_inventories/gapic_version.py",
         "google/shopping/merchant_inventories_v1/gapic_version.py",
-        "google/shopping/merchant_inventories_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.inventories.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.inventories.v1beta.json",
           "type": "json"
         }
       ]
@@ -3724,15 +3568,9 @@
       "extra-files": [
         "google/shopping/merchant_issueresolution/gapic_version.py",
         "google/shopping/merchant_issueresolution_v1/gapic_version.py",
-        "google/shopping/merchant_issueresolution_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.issueresolution.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.issueresolution.v1beta.json",
           "type": "json"
         }
       ]
@@ -3742,15 +3580,21 @@
       "extra-files": [
         "google/shopping/merchant_lfp/gapic_version.py",
         "google/shopping/merchant_lfp_v1/gapic_version.py",
-        "google/shopping/merchant_lfp_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.lfp.v1.json",
           "type": "json"
-        },
+        }
+      ]
+    },
+    "packages/google-shopping-merchant-loyaltycustomers": {
+      "component": "google-shopping-merchant-loyaltycustomers",
+      "extra-files": [
+        "google/shopping/merchant_loyaltycustomers/gapic_version.py",
+        "google/shopping/merchant_loyaltycustomers_v1/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.lfp.v1beta.json",
+          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.loyaltycustomers.v1.json",
           "type": "json"
         }
       ]
@@ -3760,15 +3604,9 @@
       "extra-files": [
         "google/shopping/merchant_notifications/gapic_version.py",
         "google/shopping/merchant_notifications_v1/gapic_version.py",
-        "google/shopping/merchant_notifications_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.notifications.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.notifications.v1beta.json",
           "type": "json"
         }
       ]
@@ -3778,15 +3616,9 @@
       "extra-files": [
         "google/shopping/merchant_ordertracking/gapic_version.py",
         "google/shopping/merchant_ordertracking_v1/gapic_version.py",
-        "google/shopping/merchant_ordertracking_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.ordertracking.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.ordertracking.v1beta.json",
           "type": "json"
         }
       ]
@@ -3796,15 +3628,9 @@
       "extra-files": [
         "google/shopping/merchant_products/gapic_version.py",
         "google/shopping/merchant_products_v1/gapic_version.py",
-        "google/shopping/merchant_products_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.products.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.products.v1beta.json",
           "type": "json"
         }
       ]
@@ -3826,15 +3652,9 @@
       "extra-files": [
         "google/shopping/merchant_promotions/gapic_version.py",
         "google/shopping/merchant_promotions_v1/gapic_version.py",
-        "google/shopping/merchant_promotions_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.promotions.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.promotions.v1beta.json",
           "type": "json"
         }
       ]
@@ -3844,15 +3664,9 @@
       "extra-files": [
         "google/shopping/merchant_quota/gapic_version.py",
         "google/shopping/merchant_quota_v1/gapic_version.py",
-        "google/shopping/merchant_quota_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.quota.v1.json",
-          "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.quota.v1beta.json",
           "type": "json"
         }
       ]
@@ -3863,7 +3677,6 @@
         "google/shopping/merchant_reports/gapic_version.py",
         "google/shopping/merchant_reports_v1/gapic_version.py",
         "google/shopping/merchant_reports_v1alpha/gapic_version.py",
-        "google/shopping/merchant_reports_v1beta/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.reports.v1.json",
@@ -3873,11 +3686,6 @@
           "jsonpath": "$.clientLibrary.version",
           "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.reports.v1alpha.json",
           "type": "json"
-        },
-        {
-          "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.reports.v1beta.json",
-          "type": "json"
         }
       ]
     },
@@ -3885,10 +3693,10 @@
       "component": "google-shopping-merchant-reviews",
       "extra-files": [
         "google/shopping/merchant_reviews/gapic_version.py",
-        "google/shopping/merchant_reviews_v1beta/gapic_version.py",
+        "google/shopping/merchant_reviews_v1/gapic_version.py",
         {
           "jsonpath": "$.clientLibrary.version",
-          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.reviews.v1beta.json",
+          "path": "samples/generated_samples/snippet_metadata_google.shopping.merchant.reviews.v1.json",
           "type": "json"
         }
       ]
@@ -3917,17 +3725,8 @@
     "packages/grpc-google-iam-v1": {
       "component": "grpc-google-iam-v1"
     },
-    "packages/pandas-gbq": {
-      "component": "pandas-gbq"
-    },
     "packages/proto-plus": {
       "component": "proto-plus"
-    },
-    "packages/sqlalchemy-bigquery": {
-      "component": "sqlalchemy-bigquery"
-    },
-    "packages/sqlalchemy-spanner": {
-      "component": "sqlalchemy-spanner"
     }
   },
   "release-type": "python-librarian"

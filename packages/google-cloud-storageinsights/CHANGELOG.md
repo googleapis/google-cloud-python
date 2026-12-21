@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-storageinsights/#history
 
+## [0.5.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storageinsights-v0.5.1...google-cloud-storageinsights-v0.5.2) (2026-12-15)
+
+
+### Features
+
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
+## [0.5.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storageinsights-v0.5.0...google-cloud-storageinsights-v0.5.1) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
 ## [0.5.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-storageinsights-v0.4.0...google-cloud-storageinsights-v0.5.0) (2026-06-02)
 
 

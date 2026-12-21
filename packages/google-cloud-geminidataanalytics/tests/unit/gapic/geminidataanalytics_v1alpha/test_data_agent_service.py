@@ -72,6 +72,9 @@ from google.cloud.geminidataanalytics_v1alpha.services.data_agent_service import
     pagers,
     transports,
 )
+from google.cloud.geminidataanalytics_v1alpha.services.data_agent_service.client import (
+    _observability,
+)
 from google.cloud.geminidataanalytics_v1alpha.types import (
     agent_context,
     context,
@@ -1037,6 +1040,210 @@ def test_data_agent_service_client_client_options_from_dict():
             always_use_jwt_access=True,
             api_audience=None,
         )
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+@pytest.mark.parametrize(
+    "capabilities_enabled, expected_options_injected",
+    [
+        pytest.param(True, True, id="otel_injection_enabled"),
+        pytest.param(False, False, id="otel_injection_disabled"),
+    ],
+)
+def test_data_agent_service_client_otel_channel_injection(
+    capabilities_enabled, expected_options_injected
+):
+    with (
+        mock.patch.object(
+            _observability,
+            "is_otel_capabilities_enabled",
+            return_value=capabilities_enabled,
+            autospec=True,
+        ) as mock_is_otel_enabled,
+        mock.patch.object(
+            transports.DataAgentServiceGrpcTransport, "__init__", return_value=None
+        ) as patched_transport_init,
+    ):
+        client = DataAgentServiceClient(transport="grpc")
+
+        mock_is_otel_enabled.assert_called_once_with(client._client_options)
+        called_kwargs = patched_transport_init.call_args.kwargs
+        if expected_options_injected:
+            assert called_kwargs.get("client_options") == client._client_options
+        else:
+            assert not called_kwargs.get("client_options")
+
+
+def test_data_agent_service_grpc_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            transports.DataAgentServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        transport = transports.DataAgentServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None,
+    reason="Requires google-api-core with OpenTelemetry support (>= 2.36.0)",
+)
+def test_data_agent_service_grpc_transport_otel_channel_interceptor():
+    mock_otel_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+
+    with (
+        mock.patch.object(
+            _observability,
+            "get_otel_interceptor",
+            return_value=mock_otel_interceptor,
+        ) as mock_get_interceptor,
+        mock.patch.object(
+            transports.DataAgentServiceGrpcTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ),
+        mock.patch.object(
+            grpc_helpers,
+            "apply_channel_interceptors",
+            return_value=mock_channel,
+            create=True,
+        ) as mock_apply_interceptors,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DataAgentServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_get_interceptor.assert_called_once_with(
+            transport._client_options, **expected_kwargs
+        )
+        mock_apply_interceptors.assert_called_once_with(
+            mock_channel, [mock_otel_interceptor]
+        )
+        assert transport.grpc_channel == mock_channel
+
+
+def test_data_agent_service_grpc_transport_custom_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_custom_channel = mock.Mock(spec=grpc.Channel)
+
+    with mock.patch.object(
+        grpc_helpers,
+        "apply_channel_interceptors",
+        return_value=mock_custom_channel,
+        create=True,
+    ) as mock_apply_interceptors:
+        transport = transports.DataAgentServiceGrpcTransport(
+            channel=mock_custom_channel,
+            interceptors=[mock_interceptor],
+        )
+
+        mock_apply_interceptors.assert_called_once_with(
+            mock_custom_channel, [mock_interceptor]
+        )
+        assert transport.grpc_channel == mock_custom_channel
+
+
+def test_data_agent_service_grpc_asyncio_transport_channel_interceptors():
+    mock_interceptor = mock.Mock()
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with mock.patch.object(
+        transports.DataAgentServiceGrpcAsyncIOTransport,
+        "create_channel",
+        return_value=mock_channel,
+    ) as mock_create_channel:
+        transport = transports.DataAgentServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            interceptors=[mock_interceptor],
+        )
+
+        assert mock_create_channel.call_count == 1
+        assert mock_interceptor in transport.grpc_channel._unary_unary_interceptors
+        assert transport.grpc_channel == mock_channel
+
+
+@pytest.mark.skipif(
+    _observability is None
+    or not hasattr(_observability, "apply_otel_async_channel_interceptors"),
+    reason="Requires google-api-core with OpenTelemetry async channel interceptors support (>= v2.43.0)",
+)
+def test_data_agent_service_grpc_asyncio_transport_otel_channel_interceptor():
+    mock_channel = mock.Mock()
+    mock_channel._unary_unary_interceptors = []
+
+    with (
+        mock.patch.object(
+            _observability,
+            "apply_otel_async_channel_interceptors",
+            return_value=mock_channel,
+        ) as mock_apply_async_interceptors,
+        mock.patch.object(
+            transports.DataAgentServiceGrpcAsyncIOTransport,
+            "create_channel",
+            return_value=mock_channel,
+        ) as mock_create_channel,
+    ):
+        options = client_options.ClientOptions()
+        transport = transports.DataAgentServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials(),
+            client_options=options,
+        )
+
+        expected_kwargs = (
+            {"default_host": transport._default_host}
+            if transports.grpc_asyncio._SUPPORTS_DEFAULT_HOST
+            else {}
+        )
+        mock_apply_async_interceptors.assert_called_once_with(
+            mock_channel, transport._client_options, **expected_kwargs
+        )
+        assert mock_create_channel.call_count == 1
+        assert transport.grpc_channel == mock_channel
+
+
+def test_data_agent_service_grpc_asyncio_transport_custom_channel():
+    mock_custom_channel = mock.Mock(spec=aio.Channel)
+
+    with mock.patch.object(
+        transports.DataAgentServiceGrpcAsyncIOTransport,
+        "create_channel",
+    ) as mock_create_channel:
+        transport = transports.DataAgentServiceGrpcAsyncIOTransport(
+            channel=mock_custom_channel,
+        )
+
+        assert mock_create_channel.call_count == 0
+        assert transport.grpc_channel == mock_custom_channel
 
 
 @pytest.mark.parametrize(
@@ -2223,6 +2430,8 @@ def test_get_data_agent(request_type, transport: str = "grpc"):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            kms_key="kms_key_value",
+            bigquery_agent_analytics_enabled=True,
         )
         response = client.get_data_agent(request)
 
@@ -2237,6 +2446,8 @@ def test_get_data_agent(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 def test_get_data_agent_non_empty_request_with_auto_populated_field():
@@ -2371,6 +2582,8 @@ async def test_get_data_agent_async(request_type, transport: str = "grpc_asyncio
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                kms_key="kms_key_value",
+                bigquery_agent_analytics_enabled=True,
             )
         )
         response = await client.get_data_agent(request)
@@ -2386,6 +2599,8 @@ async def test_get_data_agent_async(request_type, transport: str = "grpc_asyncio
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 def test_get_data_agent_field_headers():
@@ -2959,6 +3174,8 @@ def test_create_data_agent_sync(request_type, transport: str = "grpc"):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            kms_key="kms_key_value",
+            bigquery_agent_analytics_enabled=True,
         )
         response = client.create_data_agent_sync(request)
 
@@ -2973,6 +3190,8 @@ def test_create_data_agent_sync(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 def test_create_data_agent_sync_non_empty_request_with_auto_populated_field():
@@ -3120,6 +3339,8 @@ async def test_create_data_agent_sync_async(
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                kms_key="kms_key_value",
+                bigquery_agent_analytics_enabled=True,
             )
         )
         response = await client.create_data_agent_sync(request)
@@ -3135,6 +3356,8 @@ async def test_create_data_agent_sync_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 def test_create_data_agent_sync_field_headers():
@@ -3756,6 +3979,8 @@ def test_update_data_agent_sync(request_type, transport: str = "grpc"):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            kms_key="kms_key_value",
+            bigquery_agent_analytics_enabled=True,
         )
         response = client.update_data_agent_sync(request)
 
@@ -3770,6 +3995,8 @@ def test_update_data_agent_sync(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 def test_update_data_agent_sync_non_empty_request_with_auto_populated_field():
@@ -3911,6 +4138,8 @@ async def test_update_data_agent_sync_async(
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                kms_key="kms_key_value",
+                bigquery_agent_analytics_enabled=True,
             )
         )
         response = await client.update_data_agent_sync(request)
@@ -3926,6 +4155,8 @@ async def test_update_data_agent_sync_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 def test_update_data_agent_sync_field_headers():
@@ -5485,6 +5716,758 @@ async def test_set_iam_policy_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        data_agent_service.SetAgentOpsObservabilityRequest(),
+        {},
+    ],
+)
+def test_set_agent_ops_observability(request_type, transport: str = "grpc"):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.set_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = data_agent_service.SetAgentOpsObservabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_set_agent_ops_observability_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = data_agent_service.SetAgentOpsObservabilityRequest(
+        parent="parent_value",
+        data_source_type="data_source_type_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.set_agent_ops_observability(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.SetAgentOpsObservabilityRequest(
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_set_agent_ops_observability_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataAgentServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.set_agent_ops_observability
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.set_agent_ops_observability
+        ] = mock_rpc
+        request = {}
+        client.set_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.set_agent_ops_observability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_set_agent_ops_observability_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataAgentServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.set_agent_ops_observability
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.set_agent_ops_observability
+        ] = mock_rpc
+
+        request = {}
+        await client.set_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.set_agent_ops_observability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        data_agent_service.SetAgentOpsObservabilityRequest(),
+        {},
+    ],
+)
+async def test_set_agent_ops_observability_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.set_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = data_agent_service.SetAgentOpsObservabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_set_agent_ops_observability_field_headers():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = data_agent_service.SetAgentOpsObservabilityRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.set_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_set_agent_ops_observability_field_headers_async():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = data_agent_service.SetAgentOpsObservabilityRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.set_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_set_agent_ops_observability_flattened():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.set_agent_ops_observability(
+            parent="parent_value",
+            telemetry_enabled=True,
+            data_source_type="data_source_type_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].telemetry_enabled
+        mock_val = True
+        assert arg == mock_val
+        arg = args[0].data_source_type
+        mock_val = "data_source_type_value"
+        assert arg == mock_val
+
+
+def test_set_agent_ops_observability_flattened_error():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.set_agent_ops_observability(
+            data_agent_service.SetAgentOpsObservabilityRequest(),
+            parent="parent_value",
+            telemetry_enabled=True,
+            data_source_type="data_source_type_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_set_agent_ops_observability_flattened_async():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.set_agent_ops_observability(
+            parent="parent_value",
+            telemetry_enabled=True,
+            data_source_type="data_source_type_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].telemetry_enabled
+        mock_val = True
+        assert arg == mock_val
+        arg = args[0].data_source_type
+        mock_val = "data_source_type_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_set_agent_ops_observability_flattened_error_async():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.set_agent_ops_observability(
+            data_agent_service.SetAgentOpsObservabilityRequest(),
+            parent="parent_value",
+            telemetry_enabled=True,
+            data_source_type="data_source_type_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        data_agent_service.RetrieveAgentOpsObservabilityRequest(),
+        {},
+    ],
+)
+def test_retrieve_agent_ops_observability(request_type, transport: str = "grpc"):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse(
+            telemetry_enabled=True,
+            bigquery_enabled=True,
+            cloud_trace_enabled=True,
+            cloud_monitoring_enabled=True,
+            cloud_logging_enabled=True,
+            bqaa_enabled=True,
+        )
+        response = client.retrieve_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = data_agent_service.RetrieveAgentOpsObservabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, data_agent_service.RetrieveAgentOpsObservabilityResponse
+    )
+    assert response.telemetry_enabled is True
+    assert response.bigquery_enabled is True
+    assert response.cloud_trace_enabled is True
+    assert response.cloud_monitoring_enabled is True
+    assert response.cloud_logging_enabled is True
+    assert response.bqaa_enabled is True
+
+
+def test_retrieve_agent_ops_observability_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = data_agent_service.RetrieveAgentOpsObservabilityRequest(
+        parent="parent_value",
+        data_source_type="data_source_type_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.retrieve_agent_ops_observability(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.RetrieveAgentOpsObservabilityRequest(
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_retrieve_agent_ops_observability_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataAgentServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.retrieve_agent_ops_observability
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.retrieve_agent_ops_observability
+        ] = mock_rpc
+        request = {}
+        client.retrieve_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.retrieve_agent_ops_observability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_retrieve_agent_ops_observability_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataAgentServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.retrieve_agent_ops_observability
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.retrieve_agent_ops_observability
+        ] = mock_rpc
+
+        request = {}
+        await client.retrieve_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.retrieve_agent_ops_observability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        data_agent_service.RetrieveAgentOpsObservabilityRequest(),
+        {},
+    ],
+)
+async def test_retrieve_agent_ops_observability_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            data_agent_service.RetrieveAgentOpsObservabilityResponse(
+                telemetry_enabled=True,
+                bigquery_enabled=True,
+                cloud_trace_enabled=True,
+                cloud_monitoring_enabled=True,
+                cloud_logging_enabled=True,
+                bqaa_enabled=True,
+            )
+        )
+        response = await client.retrieve_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = data_agent_service.RetrieveAgentOpsObservabilityRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, data_agent_service.RetrieveAgentOpsObservabilityResponse
+    )
+    assert response.telemetry_enabled is True
+    assert response.bigquery_enabled is True
+    assert response.cloud_trace_enabled is True
+    assert response.cloud_monitoring_enabled is True
+    assert response.cloud_logging_enabled is True
+    assert response.bqaa_enabled is True
+
+
+def test_retrieve_agent_ops_observability_field_headers():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = data_agent_service.RetrieveAgentOpsObservabilityRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse()
+        client.retrieve_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_retrieve_agent_ops_observability_field_headers_async():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = data_agent_service.RetrieveAgentOpsObservabilityRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            data_agent_service.RetrieveAgentOpsObservabilityResponse()
+        )
+        await client.retrieve_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_retrieve_agent_ops_observability_flattened():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.retrieve_agent_ops_observability(
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].data_source_type
+        mock_val = "data_source_type_value"
+        assert arg == mock_val
+
+
+def test_retrieve_agent_ops_observability_flattened_error():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.retrieve_agent_ops_observability(
+            data_agent_service.RetrieveAgentOpsObservabilityRequest(),
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_retrieve_agent_ops_observability_flattened_async():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            data_agent_service.RetrieveAgentOpsObservabilityResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.retrieve_agent_ops_observability(
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].data_source_type
+        mock_val = "data_source_type_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_retrieve_agent_ops_observability_flattened_error_async():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.retrieve_agent_ops_observability(
+            data_agent_service.RetrieveAgentOpsObservabilityRequest(),
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+
+
 def test_list_data_agents_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -5555,6 +6538,7 @@ def test_list_data_agents_rest_required_fields(
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
+            "creatorFilter",
             "filter",
             "orderBy",
             "pageSize",
@@ -7628,6 +8612,384 @@ def test_set_iam_policy_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_set_agent_ops_observability_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataAgentServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.set_agent_ops_observability
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.set_agent_ops_observability
+        ] = mock_rpc
+
+        request = {}
+        client.set_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.set_agent_ops_observability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_set_agent_ops_observability_rest_required_fields(
+    request_type=data_agent_service.SetAgentOpsObservabilityRequest,
+):
+    transport_class = transports.DataAgentServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["data_source_type"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseSetAgentOpsObservability,
+        "_BaseSetAgentOpsObservability__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["dataSourceType"] = "data_source_type_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "dataSourceType" in jsonified_request
+    assert jsonified_request["dataSourceType"] == "data_source_type_value"
+
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.set_agent_ops_observability(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_set_agent_ops_observability_rest_flattened():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            telemetry_enabled=True,
+            data_source_type="data_source_type_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.set_agent_ops_observability(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1alpha/{parent=projects/*/locations/*}/observabilitySettings:setAgentOpsObservability"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_set_agent_ops_observability_rest_flattened_error(transport: str = "rest"):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.set_agent_ops_observability(
+            data_agent_service.SetAgentOpsObservabilityRequest(),
+            parent="parent_value",
+            telemetry_enabled=True,
+            data_source_type="data_source_type_value",
+        )
+
+
+def test_retrieve_agent_ops_observability_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataAgentServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.retrieve_agent_ops_observability
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.retrieve_agent_ops_observability
+        ] = mock_rpc
+
+        request = {}
+        client.retrieve_agent_ops_observability(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.retrieve_agent_ops_observability(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_retrieve_agent_ops_observability_rest_required_fields(
+    request_type=data_agent_service.RetrieveAgentOpsObservabilityRequest,
+):
+    transport_class = transports.DataAgentServiceRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["data_source_type"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "dataSourceType" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseRetrieveAgentOpsObservability,
+        "_BaseRetrieveAgentOpsObservability__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "dataSourceType" in jsonified_request
+    assert jsonified_request["dataSourceType"] == request_init["data_source_type"]
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["dataSourceType"] = "data_source_type_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("dataSourceType",))
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "dataSourceType" in jsonified_request
+    assert jsonified_request["dataSourceType"] == "data_source_type_value"
+
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.retrieve_agent_ops_observability(request)
+
+            expected_params = [
+                (
+                    "dataSourceType",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_retrieve_agent_ops_observability_rest_flattened():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.retrieve_agent_ops_observability(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1alpha/{parent=projects/*/locations/*}:retrieveAgentOpsObservability"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_retrieve_agent_ops_observability_rest_flattened_error(transport: str = "rest"):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.retrieve_agent_ops_observability(
+            data_agent_service.RetrieveAgentOpsObservabilityRequest(),
+            parent="parent_value",
+            data_source_type="data_source_type_value",
+        )
+
+
 def test_credentials_transport_error():
     # It is an error to provide credentials and a transport instance.
     transport = transports.DataAgentServiceGrpcTransport(
@@ -7968,6 +9330,50 @@ def test_set_iam_policy_empty_call_grpc():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_set_agent_ops_observability_empty_call_grpc():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.set_agent_ops_observability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.SetAgentOpsObservabilityRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_retrieve_agent_ops_observability_empty_call_grpc():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        call.return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse()
+        client.retrieve_agent_ops_observability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.RetrieveAgentOpsObservabilityRequest()
+        assert args[0] == request_msg
+
+
 def test_transport_kind_grpc_asyncio():
     transport = DataAgentServiceAsyncClient.get_transport_class("grpc_asyncio")(
         credentials=async_anonymous_credentials()
@@ -8055,6 +9461,8 @@ async def test_get_data_agent_empty_call_grpc_asyncio():
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                kms_key="kms_key_value",
+                bigquery_agent_analytics_enabled=True,
             )
         )
         await client.get_data_agent(request=None)
@@ -8111,6 +9519,8 @@ async def test_create_data_agent_sync_empty_call_grpc_asyncio():
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                kms_key="kms_key_value",
+                bigquery_agent_analytics_enabled=True,
             )
         )
         await client.create_data_agent_sync(request=None)
@@ -8167,6 +9577,8 @@ async def test_update_data_agent_sync_empty_call_grpc_asyncio():
                 name="name_value",
                 display_name="display_name_value",
                 description="description_value",
+                kms_key="kms_key_value",
+                bigquery_agent_analytics_enabled=True,
             )
         )
         await client.update_data_agent_sync(request=None)
@@ -8279,6 +9691,65 @@ async def test_set_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_set_agent_ops_observability_empty_call_grpc_asyncio():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.set_agent_ops_observability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.SetAgentOpsObservabilityRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_retrieve_agent_ops_observability_empty_call_grpc_asyncio():
+    client = DataAgentServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            data_agent_service.RetrieveAgentOpsObservabilityResponse(
+                telemetry_enabled=True,
+                bigquery_enabled=True,
+                cloud_trace_enabled=True,
+                cloud_monitoring_enabled=True,
+                cloud_logging_enabled=True,
+                bqaa_enabled=True,
+            )
+        )
+        await client.retrieve_agent_ops_observability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.RetrieveAgentOpsObservabilityRequest()
         assert args[0] == request_msg
 
 
@@ -8618,6 +10089,8 @@ def test_get_data_agent_rest_call_success(request_type):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            kms_key="kms_key_value",
+            bigquery_agent_analytics_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -8637,6 +10110,8 @@ def test_get_data_agent_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -8786,7 +10261,29 @@ def test_create_data_agent_rest_call_success(request_type):
                                     ],
                                 },
                             }
-                        ]
+                        ],
+                        "property_graph_references": [
+                            {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "property_graph_id": "property_graph_id_value",
+                            }
+                        ],
+                        "search_scope": {
+                            "include_project_ids": [
+                                "include_project_ids_value1",
+                                "include_project_ids_value2",
+                            ],
+                            "include_dataset_references": [
+                                {
+                                    "project_id": "project_id_value",
+                                    "dataset_id": "dataset_id_value",
+                                }
+                            ],
+                        },
+                        "agent_context_reference": {
+                            "context_set_id": "context_set_id_value"
+                        },
                     },
                     "studio": {
                         "studio_references": [{"datasource_id": "datasource_id_value"}]
@@ -8822,19 +10319,23 @@ def test_create_data_agent_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": [
+                                {"table_id": "table_id_value", "schema": {}}
+                            ],
                         },
-                        "agent_context_reference": {
-                            "context_set_id": "context_set_id_value"
-                        },
+                        "agent_context_reference": {},
                     },
                     "spanner_reference": {
                         "database_reference": {
                             "engine": 1,
                             "project_id": "project_id_value",
-                            "region": "region_value",
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                            "priority": "priority_value",
+                            "request_tag": "request_tag_value",
+                            "graph_ids": ["graph_ids_value1", "graph_ids_value2"],
                         },
                         "agent_context_reference": {},
                     },
@@ -8846,6 +10347,28 @@ def test_create_data_agent_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "bigtable_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "instance_id": "instance_id_value",
+                            "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "firestore_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "database_id": "database_id_value",
+                            "collection_ids": [
+                                "collection_ids_value1",
+                                "collection_ids_value2",
+                            ],
+                            "database_table_references": {},
                         },
                         "agent_context_reference": {},
                     },
@@ -8854,11 +10377,19 @@ def test_create_data_agent_rest_call_success(request_type):
                     "chart": {"image": {"no_image": {}, "svg": {}}},
                     "analysis": {"python": {"enabled": True}},
                     "datasource": {"big_query_max_billed_bytes": {"value": 541}},
+                    "model": 1,
                 },
                 "example_queries": [
                     {
                         "sql_query": "sql_query_value",
                         "natural_language_question": "natural_language_question_value",
+                        "parameters": [
+                            {
+                                "name": "name_value",
+                                "description": "description_value",
+                                "data_type": "data_type_value",
+                            }
+                        ],
                     }
                 ],
                 "looker_golden_queries": [
@@ -8876,6 +10407,27 @@ def test_create_data_agent_rest_call_success(request_type):
                             ],
                             "sorts": ["sorts_value1", "sorts_value2"],
                             "limit": "limit_value",
+                            "dynamic_fields": [
+                                {
+                                    "category": "category_value",
+                                    "name": "name_value",
+                                    "label": "label_value",
+                                    "based_on": "based_on_value",
+                                    "type_": "type__value",
+                                    "description": "description_value",
+                                    "expression": "expression_value",
+                                    "filter_expression": "filter_expression_value",
+                                    "value_format": "value_format_value",
+                                    "value_format_name": "value_format_name_value",
+                                    "calculation_type": "calculation_type_value",
+                                    "args": ["args_value1", "args_value2"],
+                                    "kind_hint": "kind_hint_value",
+                                    "type_hint": "type_hint_value",
+                                    "is_disabled": True,
+                                }
+                            ],
+                            "query_id": "query_id_value",
+                            "client_id": "client_id_value",
                         },
                     }
                 ],
@@ -8897,6 +10449,18 @@ def test_create_data_agent_rest_call_success(request_type):
                         "confidence_score": 0.1673,
                     }
                 ],
+                "user_functions": {
+                    "bq_routines": [
+                        {
+                            "routine_reference": {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "routine_id": "routine_id_value",
+                            },
+                            "description": "description_value",
+                        }
+                    ]
+                },
             },
             "published_context": {},
             "last_published_context": {},
@@ -8909,6 +10473,9 @@ def test_create_data_agent_rest_call_success(request_type):
         "update_time": {},
         "delete_time": {},
         "purge_time": {},
+        "kms_key": "kms_key_value",
+        "bigquery_agent_analytics_enabled": True,
+        "bigquery_agent_analytics_table": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -9145,7 +10712,29 @@ def test_create_data_agent_sync_rest_call_success(request_type):
                                     ],
                                 },
                             }
-                        ]
+                        ],
+                        "property_graph_references": [
+                            {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "property_graph_id": "property_graph_id_value",
+                            }
+                        ],
+                        "search_scope": {
+                            "include_project_ids": [
+                                "include_project_ids_value1",
+                                "include_project_ids_value2",
+                            ],
+                            "include_dataset_references": [
+                                {
+                                    "project_id": "project_id_value",
+                                    "dataset_id": "dataset_id_value",
+                                }
+                            ],
+                        },
+                        "agent_context_reference": {
+                            "context_set_id": "context_set_id_value"
+                        },
                     },
                     "studio": {
                         "studio_references": [{"datasource_id": "datasource_id_value"}]
@@ -9181,19 +10770,23 @@ def test_create_data_agent_sync_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": [
+                                {"table_id": "table_id_value", "schema": {}}
+                            ],
                         },
-                        "agent_context_reference": {
-                            "context_set_id": "context_set_id_value"
-                        },
+                        "agent_context_reference": {},
                     },
                     "spanner_reference": {
                         "database_reference": {
                             "engine": 1,
                             "project_id": "project_id_value",
-                            "region": "region_value",
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                            "priority": "priority_value",
+                            "request_tag": "request_tag_value",
+                            "graph_ids": ["graph_ids_value1", "graph_ids_value2"],
                         },
                         "agent_context_reference": {},
                     },
@@ -9205,6 +10798,28 @@ def test_create_data_agent_sync_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "bigtable_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "instance_id": "instance_id_value",
+                            "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "firestore_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "database_id": "database_id_value",
+                            "collection_ids": [
+                                "collection_ids_value1",
+                                "collection_ids_value2",
+                            ],
+                            "database_table_references": {},
                         },
                         "agent_context_reference": {},
                     },
@@ -9213,11 +10828,19 @@ def test_create_data_agent_sync_rest_call_success(request_type):
                     "chart": {"image": {"no_image": {}, "svg": {}}},
                     "analysis": {"python": {"enabled": True}},
                     "datasource": {"big_query_max_billed_bytes": {"value": 541}},
+                    "model": 1,
                 },
                 "example_queries": [
                     {
                         "sql_query": "sql_query_value",
                         "natural_language_question": "natural_language_question_value",
+                        "parameters": [
+                            {
+                                "name": "name_value",
+                                "description": "description_value",
+                                "data_type": "data_type_value",
+                            }
+                        ],
                     }
                 ],
                 "looker_golden_queries": [
@@ -9235,6 +10858,27 @@ def test_create_data_agent_sync_rest_call_success(request_type):
                             ],
                             "sorts": ["sorts_value1", "sorts_value2"],
                             "limit": "limit_value",
+                            "dynamic_fields": [
+                                {
+                                    "category": "category_value",
+                                    "name": "name_value",
+                                    "label": "label_value",
+                                    "based_on": "based_on_value",
+                                    "type_": "type__value",
+                                    "description": "description_value",
+                                    "expression": "expression_value",
+                                    "filter_expression": "filter_expression_value",
+                                    "value_format": "value_format_value",
+                                    "value_format_name": "value_format_name_value",
+                                    "calculation_type": "calculation_type_value",
+                                    "args": ["args_value1", "args_value2"],
+                                    "kind_hint": "kind_hint_value",
+                                    "type_hint": "type_hint_value",
+                                    "is_disabled": True,
+                                }
+                            ],
+                            "query_id": "query_id_value",
+                            "client_id": "client_id_value",
                         },
                     }
                 ],
@@ -9256,6 +10900,18 @@ def test_create_data_agent_sync_rest_call_success(request_type):
                         "confidence_score": 0.1673,
                     }
                 ],
+                "user_functions": {
+                    "bq_routines": [
+                        {
+                            "routine_reference": {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "routine_id": "routine_id_value",
+                            },
+                            "description": "description_value",
+                        }
+                    ]
+                },
             },
             "published_context": {},
             "last_published_context": {},
@@ -9268,6 +10924,9 @@ def test_create_data_agent_sync_rest_call_success(request_type):
         "update_time": {},
         "delete_time": {},
         "purge_time": {},
+        "kms_key": "kms_key_value",
+        "bigquery_agent_analytics_enabled": True,
+        "bigquery_agent_analytics_table": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -9345,6 +11004,8 @@ def test_create_data_agent_sync_rest_call_success(request_type):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            kms_key="kms_key_value",
+            bigquery_agent_analytics_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -9364,6 +11025,8 @@ def test_create_data_agent_sync_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -9517,7 +11180,29 @@ def test_update_data_agent_rest_call_success(request_type):
                                     ],
                                 },
                             }
-                        ]
+                        ],
+                        "property_graph_references": [
+                            {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "property_graph_id": "property_graph_id_value",
+                            }
+                        ],
+                        "search_scope": {
+                            "include_project_ids": [
+                                "include_project_ids_value1",
+                                "include_project_ids_value2",
+                            ],
+                            "include_dataset_references": [
+                                {
+                                    "project_id": "project_id_value",
+                                    "dataset_id": "dataset_id_value",
+                                }
+                            ],
+                        },
+                        "agent_context_reference": {
+                            "context_set_id": "context_set_id_value"
+                        },
                     },
                     "studio": {
                         "studio_references": [{"datasource_id": "datasource_id_value"}]
@@ -9553,19 +11238,23 @@ def test_update_data_agent_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": [
+                                {"table_id": "table_id_value", "schema": {}}
+                            ],
                         },
-                        "agent_context_reference": {
-                            "context_set_id": "context_set_id_value"
-                        },
+                        "agent_context_reference": {},
                     },
                     "spanner_reference": {
                         "database_reference": {
                             "engine": 1,
                             "project_id": "project_id_value",
-                            "region": "region_value",
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                            "priority": "priority_value",
+                            "request_tag": "request_tag_value",
+                            "graph_ids": ["graph_ids_value1", "graph_ids_value2"],
                         },
                         "agent_context_reference": {},
                     },
@@ -9577,6 +11266,28 @@ def test_update_data_agent_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "bigtable_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "instance_id": "instance_id_value",
+                            "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "firestore_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "database_id": "database_id_value",
+                            "collection_ids": [
+                                "collection_ids_value1",
+                                "collection_ids_value2",
+                            ],
+                            "database_table_references": {},
                         },
                         "agent_context_reference": {},
                     },
@@ -9585,11 +11296,19 @@ def test_update_data_agent_rest_call_success(request_type):
                     "chart": {"image": {"no_image": {}, "svg": {}}},
                     "analysis": {"python": {"enabled": True}},
                     "datasource": {"big_query_max_billed_bytes": {"value": 541}},
+                    "model": 1,
                 },
                 "example_queries": [
                     {
                         "sql_query": "sql_query_value",
                         "natural_language_question": "natural_language_question_value",
+                        "parameters": [
+                            {
+                                "name": "name_value",
+                                "description": "description_value",
+                                "data_type": "data_type_value",
+                            }
+                        ],
                     }
                 ],
                 "looker_golden_queries": [
@@ -9607,6 +11326,27 @@ def test_update_data_agent_rest_call_success(request_type):
                             ],
                             "sorts": ["sorts_value1", "sorts_value2"],
                             "limit": "limit_value",
+                            "dynamic_fields": [
+                                {
+                                    "category": "category_value",
+                                    "name": "name_value",
+                                    "label": "label_value",
+                                    "based_on": "based_on_value",
+                                    "type_": "type__value",
+                                    "description": "description_value",
+                                    "expression": "expression_value",
+                                    "filter_expression": "filter_expression_value",
+                                    "value_format": "value_format_value",
+                                    "value_format_name": "value_format_name_value",
+                                    "calculation_type": "calculation_type_value",
+                                    "args": ["args_value1", "args_value2"],
+                                    "kind_hint": "kind_hint_value",
+                                    "type_hint": "type_hint_value",
+                                    "is_disabled": True,
+                                }
+                            ],
+                            "query_id": "query_id_value",
+                            "client_id": "client_id_value",
                         },
                     }
                 ],
@@ -9628,6 +11368,18 @@ def test_update_data_agent_rest_call_success(request_type):
                         "confidence_score": 0.1673,
                     }
                 ],
+                "user_functions": {
+                    "bq_routines": [
+                        {
+                            "routine_reference": {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "routine_id": "routine_id_value",
+                            },
+                            "description": "description_value",
+                        }
+                    ]
+                },
             },
             "published_context": {},
             "last_published_context": {},
@@ -9640,6 +11392,9 @@ def test_update_data_agent_rest_call_success(request_type):
         "update_time": {},
         "delete_time": {},
         "purge_time": {},
+        "kms_key": "kms_key_value",
+        "bigquery_agent_analytics_enabled": True,
+        "bigquery_agent_analytics_table": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -9880,7 +11635,29 @@ def test_update_data_agent_sync_rest_call_success(request_type):
                                     ],
                                 },
                             }
-                        ]
+                        ],
+                        "property_graph_references": [
+                            {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "property_graph_id": "property_graph_id_value",
+                            }
+                        ],
+                        "search_scope": {
+                            "include_project_ids": [
+                                "include_project_ids_value1",
+                                "include_project_ids_value2",
+                            ],
+                            "include_dataset_references": [
+                                {
+                                    "project_id": "project_id_value",
+                                    "dataset_id": "dataset_id_value",
+                                }
+                            ],
+                        },
+                        "agent_context_reference": {
+                            "context_set_id": "context_set_id_value"
+                        },
                     },
                     "studio": {
                         "studio_references": [{"datasource_id": "datasource_id_value"}]
@@ -9916,19 +11693,23 @@ def test_update_data_agent_sync_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": [
+                                {"table_id": "table_id_value", "schema": {}}
+                            ],
                         },
-                        "agent_context_reference": {
-                            "context_set_id": "context_set_id_value"
-                        },
+                        "agent_context_reference": {},
                     },
                     "spanner_reference": {
                         "database_reference": {
                             "engine": 1,
                             "project_id": "project_id_value",
-                            "region": "region_value",
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                            "priority": "priority_value",
+                            "request_tag": "request_tag_value",
+                            "graph_ids": ["graph_ids_value1", "graph_ids_value2"],
                         },
                         "agent_context_reference": {},
                     },
@@ -9940,6 +11721,28 @@ def test_update_data_agent_sync_rest_call_success(request_type):
                             "instance_id": "instance_id_value",
                             "database_id": "database_id_value",
                             "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "bigtable_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "instance_id": "instance_id_value",
+                            "table_ids": ["table_ids_value1", "table_ids_value2"],
+                            "database_table_references": {},
+                        },
+                        "agent_context_reference": {},
+                    },
+                    "firestore_reference": {
+                        "database_reference": {
+                            "project_id": "project_id_value",
+                            "database_id": "database_id_value",
+                            "collection_ids": [
+                                "collection_ids_value1",
+                                "collection_ids_value2",
+                            ],
+                            "database_table_references": {},
                         },
                         "agent_context_reference": {},
                     },
@@ -9948,11 +11751,19 @@ def test_update_data_agent_sync_rest_call_success(request_type):
                     "chart": {"image": {"no_image": {}, "svg": {}}},
                     "analysis": {"python": {"enabled": True}},
                     "datasource": {"big_query_max_billed_bytes": {"value": 541}},
+                    "model": 1,
                 },
                 "example_queries": [
                     {
                         "sql_query": "sql_query_value",
                         "natural_language_question": "natural_language_question_value",
+                        "parameters": [
+                            {
+                                "name": "name_value",
+                                "description": "description_value",
+                                "data_type": "data_type_value",
+                            }
+                        ],
                     }
                 ],
                 "looker_golden_queries": [
@@ -9970,6 +11781,27 @@ def test_update_data_agent_sync_rest_call_success(request_type):
                             ],
                             "sorts": ["sorts_value1", "sorts_value2"],
                             "limit": "limit_value",
+                            "dynamic_fields": [
+                                {
+                                    "category": "category_value",
+                                    "name": "name_value",
+                                    "label": "label_value",
+                                    "based_on": "based_on_value",
+                                    "type_": "type__value",
+                                    "description": "description_value",
+                                    "expression": "expression_value",
+                                    "filter_expression": "filter_expression_value",
+                                    "value_format": "value_format_value",
+                                    "value_format_name": "value_format_name_value",
+                                    "calculation_type": "calculation_type_value",
+                                    "args": ["args_value1", "args_value2"],
+                                    "kind_hint": "kind_hint_value",
+                                    "type_hint": "type_hint_value",
+                                    "is_disabled": True,
+                                }
+                            ],
+                            "query_id": "query_id_value",
+                            "client_id": "client_id_value",
                         },
                     }
                 ],
@@ -9991,6 +11823,18 @@ def test_update_data_agent_sync_rest_call_success(request_type):
                         "confidence_score": 0.1673,
                     }
                 ],
+                "user_functions": {
+                    "bq_routines": [
+                        {
+                            "routine_reference": {
+                                "project_id": "project_id_value",
+                                "dataset_id": "dataset_id_value",
+                                "routine_id": "routine_id_value",
+                            },
+                            "description": "description_value",
+                        }
+                    ]
+                },
             },
             "published_context": {},
             "last_published_context": {},
@@ -10003,6 +11847,9 @@ def test_update_data_agent_sync_rest_call_success(request_type):
         "update_time": {},
         "delete_time": {},
         "purge_time": {},
+        "kms_key": "kms_key_value",
+        "bigquery_agent_analytics_enabled": True,
+        "bigquery_agent_analytics_table": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -10080,6 +11927,8 @@ def test_update_data_agent_sync_rest_call_success(request_type):
             name="name_value",
             display_name="display_name_value",
             description="description_value",
+            kms_key="kms_key_value",
+            bigquery_agent_analytics_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -10099,6 +11948,8 @@ def test_update_data_agent_sync_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
+    assert response.kms_key == "kms_key_value"
+    assert response.bigquery_agent_analytics_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -10658,6 +12509,286 @@ def test_set_iam_policy_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_set_agent_ops_observability_rest_bad_request(
+    request_type=data_agent_service.SetAgentOpsObservabilityRequest,
+):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.set_agent_ops_observability(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        data_agent_service.SetAgentOpsObservabilityRequest,
+        dict,
+    ],
+)
+def test_set_agent_ops_observability_rest_call_success(request_type):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.set_agent_ops_observability(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_set_agent_ops_observability_rest_interceptors(null_interceptor):
+    transport = transports.DataAgentServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DataAgentServiceRestInterceptor(),
+    )
+    client = DataAgentServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.DataAgentServiceRestInterceptor,
+            "post_set_agent_ops_observability",
+        ) as post,
+        mock.patch.object(
+            transports.DataAgentServiceRestInterceptor,
+            "post_set_agent_ops_observability_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataAgentServiceRestInterceptor,
+            "pre_set_agent_ops_observability",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = data_agent_service.SetAgentOpsObservabilityRequest.pb(
+            data_agent_service.SetAgentOpsObservabilityRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = data_agent_service.SetAgentOpsObservabilityRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.set_agent_ops_observability(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_retrieve_agent_ops_observability_rest_bad_request(
+    request_type=data_agent_service.RetrieveAgentOpsObservabilityRequest,
+):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.retrieve_agent_ops_observability(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        data_agent_service.RetrieveAgentOpsObservabilityRequest,
+        dict,
+    ],
+)
+def test_retrieve_agent_ops_observability_rest_call_success(request_type):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse(
+            telemetry_enabled=True,
+            bigquery_enabled=True,
+            cloud_trace_enabled=True,
+            cloud_monitoring_enabled=True,
+            cloud_logging_enabled=True,
+            bqaa_enabled=True,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.retrieve_agent_ops_observability(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, data_agent_service.RetrieveAgentOpsObservabilityResponse
+    )
+    assert response.telemetry_enabled is True
+    assert response.bigquery_enabled is True
+    assert response.cloud_trace_enabled is True
+    assert response.cloud_monitoring_enabled is True
+    assert response.cloud_logging_enabled is True
+    assert response.bqaa_enabled is True
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_retrieve_agent_ops_observability_rest_interceptors(null_interceptor):
+    transport = transports.DataAgentServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.DataAgentServiceRestInterceptor(),
+    )
+    client = DataAgentServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DataAgentServiceRestInterceptor,
+            "post_retrieve_agent_ops_observability",
+        ) as post,
+        mock.patch.object(
+            transports.DataAgentServiceRestInterceptor,
+            "post_retrieve_agent_ops_observability_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataAgentServiceRestInterceptor,
+            "pre_retrieve_agent_ops_observability",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = data_agent_service.RetrieveAgentOpsObservabilityRequest.pb(
+            data_agent_service.RetrieveAgentOpsObservabilityRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse.to_json(
+            data_agent_service.RetrieveAgentOpsObservabilityResponse()
+        )
+        req.return_value.content = return_value
+
+        request = data_agent_service.RetrieveAgentOpsObservabilityRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = data_agent_service.RetrieveAgentOpsObservabilityResponse()
+        post_with_metadata.return_value = (
+            data_agent_service.RetrieveAgentOpsObservabilityResponse(),
+            metadata,
+        )
+
+        client.retrieve_agent_ops_observability(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_location_rest_bad_request(request_type=locations_pb2.GetLocationRequest):
     client = DataAgentServiceClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -10719,6 +12850,34 @@ def test_get_location_rest(request_type):
     assert isinstance(response, locations_pb2.Location)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_location_empty_call_rest(request_val):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_location),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_location(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.GetLocationRequest()
+
+
 def test_list_locations_rest_bad_request(
     request_type=locations_pb2.ListLocationsRequest,
 ):
@@ -10778,6 +12937,34 @@ def test_list_locations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_locations_empty_call_rest(request_val):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_locations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_locations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == locations_pb2.ListLocationsRequest()
 
 
 def test_cancel_operation_rest_bad_request(
@@ -10843,6 +13030,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_delete_operation_rest_bad_request(
     request_type=operations_pb2.DeleteOperationRequest,
 ):
@@ -10904,6 +13119,34 @@ def test_delete_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_delete_operation_empty_call_rest(request_val):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.delete_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.DeleteOperationRequest()
 
 
 def test_get_operation_rest_bad_request(
@@ -10969,6 +13212,34 @@ def test_get_operation_rest(request_type):
     assert isinstance(response, operations_pb2.Operation)
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
+
+
 def test_list_operations_rest_bad_request(
     request_type=operations_pb2.ListOperationsRequest,
 ):
@@ -11030,6 +13301,34 @@ def test_list_operations_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.ListOperationsResponse)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_list_operations_empty_call_rest(request_val):
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_operations),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.list_operations(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.ListOperationsRequest()
 
 
 def test_initialize_client_w_rest():
@@ -11262,6 +13561,48 @@ def test_set_iam_policy_empty_call_rest():
         assert args[0] == request_msg
 
 
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_set_agent_ops_observability_empty_call_rest():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.set_agent_ops_observability), "__call__"
+    ) as call:
+        client.set_agent_ops_observability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.SetAgentOpsObservabilityRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_retrieve_agent_ops_observability_empty_call_rest():
+    client = DataAgentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.retrieve_agent_ops_observability), "__call__"
+    ) as call:
+        client.retrieve_agent_ops_observability(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = data_agent_service.RetrieveAgentOpsObservabilityRequest()
+        assert args[0] == request_msg
+
+
 def test_data_agent_service_rest_lro_client():
     client = DataAgentServiceClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -11323,6 +13664,8 @@ def test_data_agent_service_base_transport():
         "delete_data_agent_sync",
         "get_iam_policy",
         "set_iam_policy",
+        "set_agent_ops_observability",
+        "retrieve_agent_ops_observability",
         "get_location",
         "list_locations",
         "get_operation",
@@ -11387,6 +13730,36 @@ def test_data_agent_service_base_transport_with_adc():
         adc.return_value = (ga_credentials.AnonymousCredentials(), None)
         transport = transports.DataAgentServiceTransport()
         adc.assert_called_once()
+
+
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_data_agent_service_base_transport_ignore_credentials(host, expected_host):
+    class IgnoreCredsTransport(transports.DataAgentServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
 
 
 def test_data_agent_service_auth_adc():
@@ -11632,6 +14005,12 @@ def test_data_agent_service_client_transport_session_collision(transport_name):
     session1 = client1.transport.set_iam_policy._session
     session2 = client2.transport.set_iam_policy._session
     assert session1 != session2
+    session1 = client1.transport.set_agent_ops_observability._session
+    session2 = client2.transport.set_agent_ops_observability._session
+    assert session1 != session2
+    session1 = client1.transport.retrieve_agent_ops_observability._session
+    session2 = client2.transport.retrieve_agent_ops_observability._session
+    assert session1 != session2
 
 
 def test_data_agent_service_grpc_transport_channel():
@@ -11645,6 +14024,8 @@ def test_data_agent_service_grpc_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 def test_data_agent_service_grpc_asyncio_transport_channel():
@@ -11658,6 +14039,8 @@ def test_data_agent_service_grpc_asyncio_transport_channel():
     assert transport.grpc_channel == channel
     assert transport._host == "squid.clam.whelk:443"
     assert transport._ssl_channel_credentials == None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
 
 
 # Remove this test when deprecated arguments (api_mtls_endpoint, client_cert_source) are
@@ -11795,10 +14178,41 @@ def test_data_agent_service_grpc_lro_async_client():
     assert transport.operations_client is transport.operations_client
 
 
-def test_data_agent_path():
+def test_crypto_key_path():
     project = "squid"
     location = "clam"
-    data_agent = "whelk"
+    key_ring = "whelk"
+    crypto_key = "octopus"
+    expected = "projects/{project}/locations/{location}/keyRings/{key_ring}/cryptoKeys/{crypto_key}".format(
+        project=project,
+        location=location,
+        key_ring=key_ring,
+        crypto_key=crypto_key,
+    )
+    actual = DataAgentServiceClient.crypto_key_path(
+        project, location, key_ring, crypto_key
+    )
+    assert expected == actual
+
+
+def test_parse_crypto_key_path():
+    expected = {
+        "project": "oyster",
+        "location": "nudibranch",
+        "key_ring": "cuttlefish",
+        "crypto_key": "mussel",
+    }
+    path = DataAgentServiceClient.crypto_key_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = DataAgentServiceClient.parse_crypto_key_path(path)
+    assert expected == actual
+
+
+def test_data_agent_path():
+    project = "winkle"
+    location = "nautilus"
+    data_agent = "scallop"
     expected = "projects/{project}/locations/{location}/dataAgents/{data_agent}".format(
         project=project,
         location=location,
@@ -11810,9 +14224,9 @@ def test_data_agent_path():
 
 def test_parse_data_agent_path():
     expected = {
-        "project": "octopus",
-        "location": "oyster",
-        "data_agent": "nudibranch",
+        "project": "abalone",
+        "location": "squid",
+        "data_agent": "clam",
     }
     path = DataAgentServiceClient.data_agent_path(**expected)
 
@@ -11822,7 +14236,7 @@ def test_parse_data_agent_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "cuttlefish"
+    billing_account = "whelk"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -11832,7 +14246,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "mussel",
+        "billing_account": "octopus",
     }
     path = DataAgentServiceClient.common_billing_account_path(**expected)
 
@@ -11842,7 +14256,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "winkle"
+    folder = "oyster"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -11852,7 +14266,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nautilus",
+        "folder": "nudibranch",
     }
     path = DataAgentServiceClient.common_folder_path(**expected)
 
@@ -11862,7 +14276,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "scallop"
+    organization = "cuttlefish"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -11872,7 +14286,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "abalone",
+        "organization": "mussel",
     }
     path = DataAgentServiceClient.common_organization_path(**expected)
 
@@ -11882,7 +14296,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "squid"
+    project = "winkle"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -11892,7 +14306,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "clam",
+        "project": "nautilus",
     }
     path = DataAgentServiceClient.common_project_path(**expected)
 
@@ -11902,8 +14316,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "whelk"
-    location = "octopus"
+    project = "scallop"
+    location = "abalone"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -11914,8 +14328,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
+        "project": "squid",
+        "location": "clam",
     }
     path = DataAgentServiceClient.common_location_path(**expected)
 
@@ -13086,3 +15500,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_data_agent_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DataAgentServiceGrpcTransport
+        if is_concrete
+        else transports.DataAgentServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_data_agent_service_base_transport_client_options_none():
+    transport = transports.DataAgentServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_data_agent_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.DataAgentServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_data_agent_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.DataAgentServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_data_agent_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.DataAgentServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_data_agent_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.DataAgentServiceGrpcTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DataAgentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.DataAgentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "grpc_asyncio",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_data_agent_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.DataAgentServiceGrpcAsyncIOTransport
+        if is_concrete
+        else transports.DataAgentServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_data_agent_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.DataAgentServiceGrpcAsyncIOTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DataAgentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "grpc_asyncio"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.DataAgentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

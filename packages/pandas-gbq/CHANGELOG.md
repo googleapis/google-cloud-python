@@ -4,6 +4,64 @@
 
 [1]: https://pypi.org/project/pandas-gbq/#history
 
+## [0.35.8](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.7...pandas-gbq-v0.35.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** check jupyter plugin via importlib.metadata ([#19540](https://github.com/googleapis/google-cloud-python/issues/19540)) ([74a4555](https://github.com/googleapis/google-cloud-python/commit/74a45551a9d8092c22261d14d16678ea167fa9e7))
+* **pandas-gbq:** harden parse_table_id validation ([#19560](https://github.com/googleapis/google-cloud-python/issues/19560)) ([861ba28](https://github.com/googleapis/google-cloud-python/commit/861ba28d64dab721f616242e829191c38f179b02))
+* **pandas-gbq:** increase minimum version of pyarrow to 14.0.1 ([#19562](https://github.com/googleapis/google-cloud-python/issues/19562)) ([2f6042d](https://github.com/googleapis/google-cloud-python/commit/2f6042d1c4555a95592546ce0f71c9c6ff8c30c3))
+* **pandas-gbq:** preserve useLegacySql when merging configuration ([#19564](https://github.com/googleapis/google-cloud-python/issues/19564)) ([f5383f6](https://github.com/googleapis/google-cloud-python/commit/f5383f6ce73b72628040bf20f7916fbb074b9b04))
+* **pandas-gbq:** reuse the provided bigquery_client instead of building new clients ([#19153](https://github.com/googleapis/google-cloud-python/issues/19153)) ([cfd5aa1](https://github.com/googleapis/google-cloud-python/commit/cfd5aa10f71019f954efb25f44a7e668e491ac77))
+* **pandas-gbq:** validate target_mb and replace assert in biglake met… ([#19559](https://github.com/googleapis/google-cloud-python/issues/19559)) ([e1c9e50](https://github.com/googleapis/google-cloud-python/commit/e1c9e506b9cd29a822abb7ba47499db71fe1cc8d))
+
+## [0.35.7](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.6...pandas-gbq-v0.35.7) (2026-12-14)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** increase minimum version of pydata-google-auth to 1.10.0  ([#19539](https://github.com/googleapis/google-cloud-python/issues/19539)) ([70494f3](https://github.com/googleapis/google-cloud-python/commit/70494f32affc8cc7ad16279182fd7d3dda30d43a))
+
+## [0.35.6](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.5...pandas-gbq-v0.35.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** keep policy tags from table_schema in to_gbq ([#19319](https://github.com/googleapis/google-cloud-python/issues/19319)) ([9bc2df7](https://github.com/googleapis/google-cloud-python/commit/9bc2df794e4cd2a9704b29e5530c653c8ef5852c))
+
+
+### Documentation
+
+* **pandas-gbq:** add Google-style docstring and TODO for _normalize_client_options ([#19325](https://github.com/googleapis/google-cloud-python/issues/19325)) ([242fd0f](https://github.com/googleapis/google-cloud-python/commit/242fd0f900838a33fd2b451623c7f87f8fddaf66))
+
+## [0.35.5](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.4...pandas-gbq-v0.35.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** reuse bigquery_client in GbqConnector.get_client and support client_options ([#19295](https://github.com/googleapis/google-cloud-python/issues/19295)) ([23c3807](https://github.com/googleapis/google-cloud-python/commit/23c380725df19cbe32dd3a9d72cf773362ce0b1f))
+* update various dependencies and remove dead code ([#19026](https://github.com/googleapis/google-cloud-python/issues/19026)) ([015fbaf](https://github.com/googleapis/google-cloud-python/commit/015fbafa82e0e5cc039f4bb139a81cf6d9c9a86c))
+
+
+### Documentation
+
+* fix the credentials_cache argument name ([#19126](https://github.com/googleapis/google-cloud-python/issues/19126)) ([d1a75f4](https://github.com/googleapis/google-cloud-python/commit/d1a75f4dc5d959eff0f6d2cbe7c41b2ef949e230))
+
+## [0.35.4](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.3...pandas-gbq-v0.35.4) (2026-11-12)
+
+
+### Bug Fixes
+
+* drop support for end-of-life Python 3.10 ([#19015](https://github.com/googleapis/google-cloud-python/issues/19015)) ([13d691b](https://github.com/googleapis/google-cloud-python/commit/13d691b251654de7ca58687b60c3ecefb37e8278))
+
+## [0.35.3](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.2...pandas-gbq-v0.35.3) (2026-10-23)
+
+
+### Features
+
+* support Python 3.15 ([8fceef4](https://github.com/googleapis/google-cloud-python/commit/8fceef49c523bcc8989abf3b6b82bcf143332d50))
+
 ## [0.35.2](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.1...pandas-gbq-v0.35.2) (2026-08-21)
 
 

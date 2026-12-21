@@ -13,17 +13,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async
 from google.api_core import retry_async as retries
@@ -32,6 +41,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.apps.meet_v2._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.apps.meet_v2._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.apps.meet_v2.types import resource, service
 
 from .base import DEFAULT_CLIENT_INFO, SpacesServiceTransport
@@ -189,6 +205,10 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -240,6 +260,12 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -262,6 +288,7 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -294,6 +321,7 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -315,12 +343,29 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -369,7 +414,7 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
         Gets details about a meeting space.
 
         For an example, see `Get a meeting
-        space <https://developers.google.com/meet/api/guides/meeting-spaces#get-meeting-space>`__.
+        space <https://developers.google.com/workspace/meet/api/guides/meeting-spaces#get-meeting-space>`__.
 
         Returns:
             Callable[[~.GetSpaceRequest],
@@ -398,7 +443,7 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
         Updates details about a meeting space.
 
         For an example, see `Update a meeting
-        space <https://developers.google.com/meet/api/guides/meeting-spaces#update-meeting-space>`__.
+        space <https://developers.google.com/workspace/meet/api/guides/meeting-spaces#update-meeting-space>`__.
 
         Returns:
             Callable[[~.UpdateSpaceRequest],
@@ -427,7 +472,7 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
         Ends an active conference (if there's one).
 
         For an example, see `End active
-        conference <https://developers.google.com/meet/api/guides/meeting-spaces#end-active-conference>`__.
+        conference <https://developers.google.com/workspace/meet/api/guides/meeting-spaces#end-active-conference>`__.
 
         Returns:
             Callable[[~.EndActiveConferenceRequest],
@@ -447,15 +492,194 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
             )
         return self._stubs["end_active_conference"]
 
+    @property
+    def create_member(
+        self,
+    ) -> Callable[[service.CreateMemberRequest], Awaitable[resource.Member]]:
+        r"""Return a callable for the create member method over gRPC.
+
+        Creates a member.
+
+        This API supports the ``fields`` parameter in
+        `SystemParameterContext <https://cloud.google.com/apis/docs/system-parameters>`__.
+        When the ``fields`` parameter is omitted, this API response will
+        default to "name,email,role".
+
+        Returns:
+            Callable[[~.CreateMemberRequest],
+                    Awaitable[~.Member]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_member" not in self._stubs:
+            self._stubs["create_member"] = self._logged_channel.unary_unary(
+                "/google.apps.meet.v2.SpacesService/CreateMember",
+                request_serializer=service.CreateMemberRequest.serialize,
+                response_deserializer=resource.Member.deserialize,
+            )
+        return self._stubs["create_member"]
+
+    @property
+    def get_member(
+        self,
+    ) -> Callable[[service.GetMemberRequest], Awaitable[resource.Member]]:
+        r"""Return a callable for the get member method over gRPC.
+
+        Gets a member.
+
+        This API supports the ``fields`` parameter in
+        `SystemParameterContext <https://cloud.google.com/apis/docs/system-parameters>`__.
+        When the ``fields`` parameter is omitted, this API response will
+        default to "name,email,role".
+
+        Returns:
+            Callable[[~.GetMemberRequest],
+                    Awaitable[~.Member]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_member" not in self._stubs:
+            self._stubs["get_member"] = self._logged_channel.unary_unary(
+                "/google.apps.meet.v2.SpacesService/GetMember",
+                request_serializer=service.GetMemberRequest.serialize,
+                response_deserializer=resource.Member.deserialize,
+            )
+        return self._stubs["get_member"]
+
+    @property
+    def list_members(
+        self,
+    ) -> Callable[[service.ListMembersRequest], Awaitable[service.ListMembersResponse]]:
+        r"""Return a callable for the list members method over gRPC.
+
+        Lists members.
+
+        This API supports the ``fields`` parameter in
+        `SystemParameterContext <https://cloud.google.com/apis/docs/system-parameters>`__.
+        When the ``fields`` parameter is omitted this API response will
+        default to "name,email,role".
+
+        Returns:
+            Callable[[~.ListMembersRequest],
+                    Awaitable[~.ListMembersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_members" not in self._stubs:
+            self._stubs["list_members"] = self._logged_channel.unary_unary(
+                "/google.apps.meet.v2.SpacesService/ListMembers",
+                request_serializer=service.ListMembersRequest.serialize,
+                response_deserializer=service.ListMembersResponse.deserialize,
+            )
+        return self._stubs["list_members"]
+
+    @property
+    def delete_member(
+        self,
+    ) -> Callable[[service.DeleteMemberRequest], Awaitable[empty_pb2.Empty]]:
+        r"""Return a callable for the delete member method over gRPC.
+
+        Deletes the member who was previously assigned roles
+        in the space.
+
+        Returns:
+            Callable[[~.DeleteMemberRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_member" not in self._stubs:
+            self._stubs["delete_member"] = self._logged_channel.unary_unary(
+                "/google.apps.meet.v2.SpacesService/DeleteMember",
+                request_serializer=service.DeleteMemberRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_member"]
+
+    @property
+    def update_member(
+        self,
+    ) -> Callable[[service.UpdateMemberRequest], Awaitable[resource.Member]]:
+        r"""Return a callable for the update member method over gRPC.
+
+        Updates a member.
+
+        Returns:
+            Callable[[~.UpdateMemberRequest],
+                    Awaitable[~.Member]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_member" not in self._stubs:
+            self._stubs["update_member"] = self._logged_channel.unary_unary(
+                "/google.apps.meet.v2.SpacesService/UpdateMember",
+                request_serializer=service.UpdateMemberRequest.serialize,
+                response_deserializer=resource.Member.deserialize,
+            )
+        return self._stubs["update_member"]
+
+    @property
+    def batch_update_members(
+        self,
+    ) -> Callable[
+        [service.BatchUpdateMembersRequest],
+        Awaitable[service.BatchUpdateMembersResponse],
+    ]:
+        r"""Return a callable for the batch update members method over gRPC.
+
+        Updates members of one space within a batch.
+
+        Returns:
+            Callable[[~.BatchUpdateMembersRequest],
+                    Awaitable[~.BatchUpdateMembersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "batch_update_members" not in self._stubs:
+            self._stubs["batch_update_members"] = self._logged_channel.unary_unary(
+                "/google.apps.meet.v2.SpacesService/BatchUpdateMembers",
+                request_serializer=service.BatchUpdateMembersRequest.serialize,
+                response_deserializer=service.BatchUpdateMembersResponse.deserialize,
+            )
+        return self._stubs["batch_update_members"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.create_space: self._wrap_method(
+            self.create_space: self._wrap_async_method(
                 self.create_space,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/CreateSpace",
             ),
-            self.get_space: self._wrap_method(
+            self.get_space: self._wrap_async_method(
                 self.get_space,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -468,23 +692,57 @@ class SpacesServiceGrpcAsyncIOTransport(SpacesServiceTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/GetSpace",
             ),
-            self.update_space: self._wrap_method(
+            self.update_space: self._wrap_async_method(
                 self.update_space,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/UpdateSpace",
             ),
-            self.end_active_conference: self._wrap_method(
+            self.end_active_conference: self._wrap_async_method(
                 self.end_active_conference,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/EndActiveConference",
+            ),
+            self.create_member: self._wrap_async_method(
+                self.create_member,
+                default_timeout=80.0,
+                client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/CreateMember",
+            ),
+            self.get_member: self._wrap_async_method(
+                self.get_member,
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/GetMember",
+            ),
+            self.list_members: self._wrap_async_method(
+                self.list_members,
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/ListMembers",
+            ),
+            self.delete_member: self._wrap_async_method(
+                self.delete_member,
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/DeleteMember",
+            ),
+            self.update_member: self._wrap_async_method(
+                self.update_member,
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/UpdateMember",
+            ),
+            self.batch_update_members: self._wrap_async_method(
+                self.batch_update_members,
+                default_timeout=60.0,
+                client_info=client_info,
+                method_name="google.apps.meet.v2.SpacesService/BatchUpdateMembers",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

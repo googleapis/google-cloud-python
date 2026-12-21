@@ -13,17 +13,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async
 from google.api_core import retry_async as retries
@@ -32,6 +41,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.ads.marketingplatform_admin_v1alpha._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.ads.marketingplatform_admin_v1alpha._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.ads.marketingplatform_admin_v1alpha.types import (
     marketingplatform_admin,
     resources,
@@ -195,6 +211,10 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -246,6 +266,12 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -268,6 +294,7 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -300,6 +327,7 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -321,12 +349,29 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -349,7 +394,7 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
     ]:
         r"""Return a callable for the get organization method over gRPC.
 
-        Lookup for a single organization.
+        Looks up a single organization.
 
         Returns:
             Callable[[~.GetOrganizationRequest],
@@ -580,7 +625,7 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
     ]:
         r"""Return a callable for the report property usage method over gRPC.
 
-        Get the usage and billing data for properties within
+        Gets the usage and billing data for properties within
         the organization for the specified month.
 
         Per direct client org, user needs to be
@@ -611,55 +656,561 @@ class MarketingplatformAdminServiceGrpcAsyncIOTransport(
             )
         return self._stubs["report_property_usage"]
 
+    @property
+    def get_user_group(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.GetUserGroupRequest], Awaitable[resources.UserGroup]
+    ]:
+        r"""Return a callable for the get user group method over gRPC.
+
+        Looks up a single user group.
+
+        Returns:
+            Callable[[~.GetUserGroupRequest],
+                    Awaitable[~.UserGroup]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_user_group" not in self._stubs:
+            self._stubs["get_user_group"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/GetUserGroup",
+                request_serializer=marketingplatform_admin.GetUserGroupRequest.serialize,
+                response_deserializer=resources.UserGroup.deserialize,
+            )
+        return self._stubs["get_user_group"]
+
+    @property
+    def list_user_groups(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.ListUserGroupsRequest],
+        Awaitable[marketingplatform_admin.ListUserGroupsResponse],
+    ]:
+        r"""Return a callable for the list user groups method over gRPC.
+
+        Returns a list of user groups in the specified GMP
+        organization.
+
+        Returns:
+            Callable[[~.ListUserGroupsRequest],
+                    Awaitable[~.ListUserGroupsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_user_groups" not in self._stubs:
+            self._stubs["list_user_groups"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListUserGroups",
+                request_serializer=marketingplatform_admin.ListUserGroupsRequest.serialize,
+                response_deserializer=marketingplatform_admin.ListUserGroupsResponse.deserialize,
+            )
+        return self._stubs["list_user_groups"]
+
+    @property
+    def create_user_group(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.CreateUserGroupRequest], Awaitable[resources.UserGroup]
+    ]:
+        r"""Return a callable for the create user group method over gRPC.
+
+        Creates a user group in the specified GMP
+        organization.
+
+        Returns:
+            Callable[[~.CreateUserGroupRequest],
+                    Awaitable[~.UserGroup]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_user_group" not in self._stubs:
+            self._stubs["create_user_group"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/CreateUserGroup",
+                request_serializer=marketingplatform_admin.CreateUserGroupRequest.serialize,
+                response_deserializer=resources.UserGroup.deserialize,
+            )
+        return self._stubs["create_user_group"]
+
+    @property
+    def update_user_group(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.UpdateUserGroupRequest], Awaitable[resources.UserGroup]
+    ]:
+        r"""Return a callable for the update user group method over gRPC.
+
+        Updates a user group in the specified GMP
+        organization.
+
+        Returns:
+            Callable[[~.UpdateUserGroupRequest],
+                    Awaitable[~.UserGroup]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_user_group" not in self._stubs:
+            self._stubs["update_user_group"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/UpdateUserGroup",
+                request_serializer=marketingplatform_admin.UpdateUserGroupRequest.serialize,
+                response_deserializer=resources.UserGroup.deserialize,
+            )
+        return self._stubs["update_user_group"]
+
+    @property
+    def delete_user_group(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.DeleteUserGroupRequest], Awaitable[empty_pb2.Empty]
+    ]:
+        r"""Return a callable for the delete user group method over gRPC.
+
+        Deletes a user group in the specified GMP
+        organization.
+
+        Returns:
+            Callable[[~.DeleteUserGroupRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_user_group" not in self._stubs:
+            self._stubs["delete_user_group"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/DeleteUserGroup",
+                request_serializer=marketingplatform_admin.DeleteUserGroupRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_user_group"]
+
+    @property
+    def get_user_group_member(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.GetUserGroupMemberRequest],
+        Awaitable[resources.UserGroupMember],
+    ]:
+        r"""Return a callable for the get user group member method over gRPC.
+
+        Looks up a single user group member.
+
+        Returns:
+            Callable[[~.GetUserGroupMemberRequest],
+                    Awaitable[~.UserGroupMember]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_user_group_member" not in self._stubs:
+            self._stubs["get_user_group_member"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/GetUserGroupMember",
+                request_serializer=marketingplatform_admin.GetUserGroupMemberRequest.serialize,
+                response_deserializer=resources.UserGroupMember.deserialize,
+            )
+        return self._stubs["get_user_group_member"]
+
+    @property
+    def list_user_group_members(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.ListUserGroupMembersRequest],
+        Awaitable[marketingplatform_admin.ListUserGroupMembersResponse],
+    ]:
+        r"""Return a callable for the list user group members method over gRPC.
+
+        Returns a list of members in the specified user
+        group.
+
+        Returns:
+            Callable[[~.ListUserGroupMembersRequest],
+                    Awaitable[~.ListUserGroupMembersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_user_group_members" not in self._stubs:
+            self._stubs["list_user_group_members"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListUserGroupMembers",
+                request_serializer=marketingplatform_admin.ListUserGroupMembersRequest.serialize,
+                response_deserializer=marketingplatform_admin.ListUserGroupMembersResponse.deserialize,
+            )
+        return self._stubs["list_user_group_members"]
+
+    @property
+    def create_user_group_member(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.CreateUserGroupMemberRequest],
+        Awaitable[resources.UserGroupMember],
+    ]:
+        r"""Return a callable for the create user group member method over gRPC.
+
+        Adds a member to the specified GMP user group.
+
+        Returns:
+            Callable[[~.CreateUserGroupMemberRequest],
+                    Awaitable[~.UserGroupMember]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_user_group_member" not in self._stubs:
+            self._stubs["create_user_group_member"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/CreateUserGroupMember",
+                request_serializer=marketingplatform_admin.CreateUserGroupMemberRequest.serialize,
+                response_deserializer=resources.UserGroupMember.deserialize,
+            )
+        return self._stubs["create_user_group_member"]
+
+    @property
+    def update_user_group_member(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.UpdateUserGroupMemberRequest],
+        Awaitable[resources.UserGroupMember],
+    ]:
+        r"""Return a callable for the update user group member method over gRPC.
+
+        Updates a member in the specified GMP user group.
+
+        Returns:
+            Callable[[~.UpdateUserGroupMemberRequest],
+                    Awaitable[~.UserGroupMember]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_user_group_member" not in self._stubs:
+            self._stubs["update_user_group_member"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/UpdateUserGroupMember",
+                request_serializer=marketingplatform_admin.UpdateUserGroupMemberRequest.serialize,
+                response_deserializer=resources.UserGroupMember.deserialize,
+            )
+        return self._stubs["update_user_group_member"]
+
+    @property
+    def delete_user_group_member(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.DeleteUserGroupMemberRequest],
+        Awaitable[empty_pb2.Empty],
+    ]:
+        r"""Return a callable for the delete user group member method over gRPC.
+
+        Deletes a member in the specified GMP user group.
+
+        Returns:
+            Callable[[~.DeleteUserGroupMemberRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_user_group_member" not in self._stubs:
+            self._stubs["delete_user_group_member"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/DeleteUserGroupMember",
+                request_serializer=marketingplatform_admin.DeleteUserGroupMemberRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_user_group_member"]
+
+    @property
+    def get_admin_access_binding(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.GetAdminAccessBindingRequest],
+        Awaitable[resources.AdminAccessBinding],
+    ]:
+        r"""Return a callable for the get admin access binding method over gRPC.
+
+        Looks up a single admin access binding.
+
+        Returns:
+            Callable[[~.GetAdminAccessBindingRequest],
+                    Awaitable[~.AdminAccessBinding]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_admin_access_binding" not in self._stubs:
+            self._stubs["get_admin_access_binding"] = self._logged_channel.unary_unary(
+                "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/GetAdminAccessBinding",
+                request_serializer=marketingplatform_admin.GetAdminAccessBindingRequest.serialize,
+                response_deserializer=resources.AdminAccessBinding.deserialize,
+            )
+        return self._stubs["get_admin_access_binding"]
+
+    @property
+    def list_admin_access_bindings(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.ListAdminAccessBindingsRequest],
+        Awaitable[marketingplatform_admin.ListAdminAccessBindingsResponse],
+    ]:
+        r"""Return a callable for the list admin access bindings method over gRPC.
+
+        Returns a list of admin access bindings in the
+        specified GMP organization.
+
+        Returns:
+            Callable[[~.ListAdminAccessBindingsRequest],
+                    Awaitable[~.ListAdminAccessBindingsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_admin_access_bindings" not in self._stubs:
+            self._stubs["list_admin_access_bindings"] = (
+                self._logged_channel.unary_unary(
+                    "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListAdminAccessBindings",
+                    request_serializer=marketingplatform_admin.ListAdminAccessBindingsRequest.serialize,
+                    response_deserializer=marketingplatform_admin.ListAdminAccessBindingsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_admin_access_bindings"]
+
+    @property
+    def create_admin_access_binding(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.CreateAdminAccessBindingRequest],
+        Awaitable[resources.AdminAccessBinding],
+    ]:
+        r"""Return a callable for the create admin access binding method over gRPC.
+
+        Creates an admin access binding in the specified GMP
+        organization.
+
+        Returns:
+            Callable[[~.CreateAdminAccessBindingRequest],
+                    Awaitable[~.AdminAccessBinding]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_admin_access_binding" not in self._stubs:
+            self._stubs["create_admin_access_binding"] = (
+                self._logged_channel.unary_unary(
+                    "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/CreateAdminAccessBinding",
+                    request_serializer=marketingplatform_admin.CreateAdminAccessBindingRequest.serialize,
+                    response_deserializer=resources.AdminAccessBinding.deserialize,
+                )
+            )
+        return self._stubs["create_admin_access_binding"]
+
+    @property
+    def update_admin_access_binding(
+        self,
+    ) -> Callable[
+        [marketingplatform_admin.UpdateAdminAccessBindingRequest],
+        Awaitable[resources.AdminAccessBinding],
+    ]:
+        r"""Return a callable for the update admin access binding method over gRPC.
+
+        Updates an admin access binding in the specified GMP
+        organization.
+
+        Returns:
+            Callable[[~.UpdateAdminAccessBindingRequest],
+                    Awaitable[~.AdminAccessBinding]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_admin_access_binding" not in self._stubs:
+            self._stubs["update_admin_access_binding"] = (
+                self._logged_channel.unary_unary(
+                    "/google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/UpdateAdminAccessBinding",
+                    request_serializer=marketingplatform_admin.UpdateAdminAccessBindingRequest.serialize,
+                    response_deserializer=resources.AdminAccessBinding.deserialize,
+                )
+            )
+        return self._stubs["update_admin_access_binding"]
+
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.get_organization: self._wrap_method(
+            self.get_organization: self._wrap_async_method(
                 self.get_organization,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/GetOrganization",
             ),
-            self.list_organizations: self._wrap_method(
+            self.list_organizations: self._wrap_async_method(
                 self.list_organizations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListOrganizations",
             ),
-            self.find_sales_partner_managed_clients: self._wrap_method(
+            self.find_sales_partner_managed_clients: self._wrap_async_method(
                 self.find_sales_partner_managed_clients,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/FindSalesPartnerManagedClients",
             ),
-            self.list_analytics_account_links: self._wrap_method(
+            self.list_analytics_account_links: self._wrap_async_method(
                 self.list_analytics_account_links,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListAnalyticsAccountLinks",
             ),
-            self.create_analytics_account_link: self._wrap_method(
+            self.create_analytics_account_link: self._wrap_async_method(
                 self.create_analytics_account_link,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/CreateAnalyticsAccountLink",
             ),
-            self.delete_analytics_account_link: self._wrap_method(
+            self.delete_analytics_account_link: self._wrap_async_method(
                 self.delete_analytics_account_link,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/DeleteAnalyticsAccountLink",
             ),
-            self.set_property_service_level: self._wrap_method(
+            self.set_property_service_level: self._wrap_async_method(
                 self.set_property_service_level,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/SetPropertyServiceLevel",
             ),
-            self.report_property_usage: self._wrap_method(
+            self.report_property_usage: self._wrap_async_method(
                 self.report_property_usage,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ReportPropertyUsage",
+            ),
+            self.get_user_group: self._wrap_async_method(
+                self.get_user_group,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/GetUserGroup",
+            ),
+            self.list_user_groups: self._wrap_async_method(
+                self.list_user_groups,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListUserGroups",
+            ),
+            self.create_user_group: self._wrap_async_method(
+                self.create_user_group,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/CreateUserGroup",
+            ),
+            self.update_user_group: self._wrap_async_method(
+                self.update_user_group,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/UpdateUserGroup",
+            ),
+            self.delete_user_group: self._wrap_async_method(
+                self.delete_user_group,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/DeleteUserGroup",
+            ),
+            self.get_user_group_member: self._wrap_async_method(
+                self.get_user_group_member,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/GetUserGroupMember",
+            ),
+            self.list_user_group_members: self._wrap_async_method(
+                self.list_user_group_members,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListUserGroupMembers",
+            ),
+            self.create_user_group_member: self._wrap_async_method(
+                self.create_user_group_member,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/CreateUserGroupMember",
+            ),
+            self.update_user_group_member: self._wrap_async_method(
+                self.update_user_group_member,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/UpdateUserGroupMember",
+            ),
+            self.delete_user_group_member: self._wrap_async_method(
+                self.delete_user_group_member,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/DeleteUserGroupMember",
+            ),
+            self.get_admin_access_binding: self._wrap_async_method(
+                self.get_admin_access_binding,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/GetAdminAccessBinding",
+            ),
+            self.list_admin_access_bindings: self._wrap_async_method(
+                self.list_admin_access_bindings,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/ListAdminAccessBindings",
+            ),
+            self.create_admin_access_binding: self._wrap_async_method(
+                self.create_admin_access_binding,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/CreateAdminAccessBinding",
+            ),
+            self.update_admin_access_binding: self._wrap_async_method(
+                self.update_admin_access_binding,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.marketingplatform.admin.v1alpha.MarketingplatformAdminService/UpdateAdminAccessBinding",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

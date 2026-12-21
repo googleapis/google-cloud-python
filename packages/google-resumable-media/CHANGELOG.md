@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-resumable-media/#history
 
+## [2.11.1](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.11.0...google-resumable-media-v2.11.1) (2026-12-15)
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [2.11.0](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.10.2...google-resumable-media-v2.11.0) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
 ## [2.10.2](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.10.1...google-resumable-media-v2.10.2) (2026-08-21)
 
 

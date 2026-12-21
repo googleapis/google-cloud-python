@@ -236,12 +236,11 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         self.instance._client.observability_options = None
         self.assertEqual(db.observability_options["db_name"], db.name)
 
-        # Test _next_nth_request when instance/client are None
+        # Test _next_nth_request and _nth_client_id do not depend on instance/client
         db._instance = None
         self.assertEqual(db._next_nth_request, 1)
-
-        # Test _nth_client_id when instance/client are None
-        self.assertEqual(db._nth_client_id, 0)
+        self.assertEqual(db._next_nth_request, 2)
+        self.assertGreaterEqual(db._nth_client_id, 1)
 
     async def test_batch_snapshot_coverage(self):
         db = Database("db", self.instance)
@@ -337,6 +336,7 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         mock_session = mock.AsyncMock()
         mock_session.session_id = "s1"
         mock_session.name = "projects/p/instances/i/databases/db/sessions/s1"
+        mock_session.is_multiplexed = False
         mock_session.exists.return_value = False
 
         new_session = mock.AsyncMock()
@@ -364,6 +364,7 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         mock_session = mock.AsyncMock()
         mock_session.session_id = "s1"
         mock_session.name = "projects/p/instances/i/databases/db/sessions/s1"
+        mock_session.is_multiplexed = False
         mock_session.exists.return_value = False
 
         new_session = mock.AsyncMock()
@@ -470,7 +471,7 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
         # coverage for line 1603, 1655
         db = Database("db", self.instance)
         await db._pool.bind(db)
-        batch = db.batch()
+        _ = db.batch()
 
         mock_session = mock.MagicMock()
         mock_session.name = "projects/p/instances/i/databases/db/sessions/s"
@@ -511,3 +512,35 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
 
         sc = SnapshotCheckout(db)
         _ = sc._resource_info  # line 1655
+
+    def test_resource_info(self):
+        db = Database("db", self.instance)
+        res_info = db._resource_info
+        self.assertEqual(res_info["database"], "db")
+        self.assertEqual(res_info["project"], self.instance._client.project)
+        self.assertEqual(res_info["instance"], "i")
+        self.assertIsNotNone(getattr(res_info, "_client_attributes", None))
+        self.assertEqual(res_info._client_attributes["database"], "db")
+        self.assertEqual(
+            res_info._client_attributes["project_id"], self.instance._client.project
+        )
+        self.assertEqual(res_info._client_attributes["instance_id"], "i")
+        # Caching check: second access returns identical instance
+        self.assertIs(db._resource_info, res_info)
+
+    def test_resource_info_fallback_on_exception(self):
+        db = Database("db", self.instance)
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+
+        with mock.patch.object(
+            MetricsTracerFactory,
+            "create_resource_info",
+            side_effect=RuntimeError("Boom"),
+        ):
+            res_info = db._resource_info
+            self.assertEqual(res_info["database"], "db")
+            self.assertEqual(res_info["project"], self.instance._client.project)
+            self.assertEqual(res_info["instance"], "i")
+            self.assertIsNone(getattr(res_info, "_client_attributes", None))
