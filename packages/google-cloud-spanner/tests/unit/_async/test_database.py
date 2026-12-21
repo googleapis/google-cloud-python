@@ -3401,8 +3401,22 @@ class TestBatchCheckout(_BaseTest):
             database, timeout_secs=0.1, default_retry_delay=0
         )
 
+        delay_call_count = 0
+
+        async def fake_delay(exc, *args, **kwargs):
+            nonlocal delay_call_count
+            delay_call_count += 1
+            if delay_call_count >= 2:
+                raise exc
+
         # Exception has request_id attribute added
-        with pytest.raises(Aborted) as context:
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers._delay_until_retry",
+                side_effect=fake_delay,
+            ),
+            pytest.raises(Aborted) as context,
+        ):
             async with checkout as batch:
                 self.assertIsNone(pool._session)
                 self.assertIsInstance(batch, Batch)
@@ -3422,7 +3436,8 @@ class TestBatchCheckout(_BaseTest):
             return_commit_stats=True,
             request_options=RequestOptions(),
         )
-        self.assertGreater(api.commit.call_count, 1)
+        self.assertEqual(delay_call_count, 2)
+        self.assertEqual(api.commit.call_count, 2)
         api.commit.assert_any_call(
             request=request,
             metadata=[
