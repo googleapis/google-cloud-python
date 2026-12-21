@@ -58,7 +58,11 @@ CLOUD_SDK_ROOT = os.environ.get("CLOUD_SDK_ROOT")
 if CLOUD_SDK_ROOT is not None:
     CLOUD_SDK_ROOT = pathlib.Path(CLOUD_SDK_ROOT)
     if not CLOUD_SDK_ROOT.exists() or not CLOUD_SDK_ROOT.is_dir():
-        print("{} did not exist! Please set the CLOUD_SDK_ROOT environment variable to a directory that exists".format(CLOUD_SDK_ROOT))
+        print(
+            "{} did not exist! Please set the CLOUD_SDK_ROOT environment variable to a directory that exists".format(
+                CLOUD_SDK_ROOT
+            )
+        )
         exit(1)
 else:
     CLOUD_SDK_ROOT = pathlib.Path(tempfile.mkdtemp())
@@ -164,17 +168,21 @@ def configure_cloud_sdk(session, application_default_credentials, project=False)
 
 TEST_DEPENDENCIES_ASYNC = ["aiohttp", "pytest-asyncio", "nest-asyncio", "mock"]
 TEST_DEPENDENCIES_SYNC = ["pytest", "requests", "mock", "pyjwt"]
-PYTHON_VERSIONS_ASYNC = ["3.10"]
-PYTHON_VERSIONS_SYNC = ["3.10"]
+PYTHON_VERSIONS_ASYNC = ["3.11"]
+PYTHON_VERSIONS_SYNC = ["3.11"]
 
 
 def default(session, *test_paths):
     # replace 'session._runner.friendly_name' with
     # session.name once nox has released a new version
     # https://github.com/theacodes/nox/pull/386
-    sponge_log = f"--junitxml=system_{str(session._runner.friendly_name)}_sponge_log.xml"
+    sponge_log = (
+        f"--junitxml=system_{str(session._runner.friendly_name)}_sponge_log.xml"
+    )
     session.run(
-        "pytest", sponge_log, *test_paths,
+        "pytest",
+        sponge_log,
+        *test_paths,
     )
 
 
@@ -361,6 +369,7 @@ def downscoping(session):
 
 
 # ASYNC SYSTEM TESTS
+
 
 @nox.session(python=PYTHON_VERSIONS_ASYNC)
 def service_account_async(session):

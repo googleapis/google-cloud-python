@@ -226,11 +226,13 @@ class TestInterceptorsHelper(unittest.TestCase):
     def test_sync_and_async_request_id_interceptors_direct(self):
         unary_details = SimpleNamespace(
             method="/google.spanner.v1.Spanner/Commit",
-            metadata=[(X_GOOG_REQUEST_ID, "1.12345.1.2.3.4")],
+            metadata=[(X_GOOG_REQUEST_ID, "1.0123456789abcdef.1.2.3.4")],
         )
         stream_details = SimpleNamespace(
             method=b"/google.spanner.v1.Spanner/ExecuteStreamingSql",
-            metadata=[(X_GOOG_REQUEST_ID.encode("utf-8"), b"1.12345.1.5.6.1")],
+            metadata=[
+                (X_GOOG_REQUEST_ID.encode("utf-8"), b"1.0123456789abcdef.1.5.6.1")
+            ],
         )
         missing_details = SimpleNamespace(
             method="/google.spanner.v1.Spanner/Commit",
@@ -259,14 +261,19 @@ class TestInterceptorsHelper(unittest.TestCase):
         stream_copy = sync_interceptor.stream_request_ids
         self.assertEqual(
             unary_copy,
-            [("/google.spanner.v1.Spanner/Commit", (1, 12345, 1, 2, 3, 4))],
+            [
+                (
+                    "/google.spanner.v1.Spanner/Commit",
+                    (1, "0123456789abcdef", 1, 2, 3, 4),
+                )
+            ],
         )
         self.assertEqual(
             stream_copy,
             [
                 (
                     "/google.spanner.v1.Spanner/ExecuteStreamingSql",
-                    (1, 12345, 1, 5, 6, 1),
+                    (1, "0123456789abcdef", 1, 5, 6, 1),
                 )
             ],
         )
@@ -279,7 +286,7 @@ class TestInterceptorsHelper(unittest.TestCase):
         sync_continuation.reset_mock()
         for bad_details, expected_regex in (
             (missing_details, X_GOOG_REQUEST_ID),
-            (malformed_details, "invalid literal"),
+            (malformed_details, "Invalid request ID format"),
         ):
             with self.assertRaisesRegex(ValueError, expected_regex):
                 sync_interceptor.intercept_unary_unary(
@@ -314,14 +321,19 @@ class TestInterceptorsHelper(unittest.TestCase):
             async_stream_copy = async_interceptor.stream_request_ids
             self.assertEqual(
                 async_unary_copy,
-                [("/google.spanner.v1.Spanner/Commit", (1, 12345, 1, 2, 3, 4))],
+                [
+                    (
+                        "/google.spanner.v1.Spanner/Commit",
+                        (1, "0123456789abcdef", 1, 2, 3, 4),
+                    )
+                ],
             )
             self.assertEqual(
                 async_stream_copy,
                 [
                     (
                         "/google.spanner.v1.Spanner/ExecuteStreamingSql",
-                        (1, 12345, 1, 5, 6, 1),
+                        (1, "0123456789abcdef", 1, 5, 6, 1),
                     )
                 ],
             )
@@ -333,7 +345,7 @@ class TestInterceptorsHelper(unittest.TestCase):
             async_continuation.reset_mock()
             for bad_details, expected_regex in (
                 (missing_details, X_GOOG_REQUEST_ID),
-                (malformed_details, "invalid literal"),
+                (malformed_details, "Invalid request ID format"),
             ):
                 with self.assertRaisesRegex(ValueError, expected_regex):
                     await async_interceptor.intercept_unary_unary(
@@ -489,7 +501,7 @@ class TestInterceptorsHelper(unittest.TestCase):
 
         call_details = SimpleNamespace(
             method="/google.spanner.v1.Spanner/Commit",
-            metadata=[(X_GOOG_REQUEST_ID, "1.12345.1.1.1.1")],
+            metadata=[(X_GOOG_REQUEST_ID, "1.0123456789abcdef.1.1.1.1")],
         )
         abort_interceptor.set_method_to_abort(
             "/google.spanner.v1.Spanner/Commit", max_raise_count=10

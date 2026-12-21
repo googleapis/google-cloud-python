@@ -553,7 +553,7 @@ replacements:
     before: |
       # Error if a python version is missing
       nox.options.error_on_missing_interpreters = True\n\n
-      \@nox.session\(python=ALL_PYTHON\)
+      \@nox.session\(python=DEFAULT_PYTHON_VERSION\)
       def mypy\(session\):
     after: |
       # Error if a python version is missing
@@ -607,7 +607,7 @@ replacements:
           finally:
               # Stop Emulator
               os.killpg(os.getpgid(p.pid), signal.SIGKILL)\n\n
-      @nox.session(python=ALL_PYTHON)
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def mypy(session):
     count: 1
   - paths: [
@@ -617,7 +617,6 @@ replacements:
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List\[str\] = \[\]
     after: |
       UNIT_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
-          "aiounittest",
           "six",
           "freezegun",
       ]
@@ -800,7 +799,7 @@ replacements:
         firestore_v1/types
     count: 1
   - paths: [
-      "packages/google-cloud-firestore/testing/constraints-3.10.txt",
+      "packages/google-cloud-firestore/testing/constraints-3.11.txt",
     ]
     before: |
       google-auth==2.14.1

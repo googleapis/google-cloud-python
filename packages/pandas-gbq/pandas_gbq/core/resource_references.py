@@ -63,15 +63,18 @@ def parse_table_id(table_id: str) -> Union[BigLakeTableId, BigQueryTableId]:
     if _INVALID_TABLE_ID_CHARS_PATTERN.search(table_id):
         raise ValueError(f"Invalid table ID: {table_id}")
 
+    legacy_project_domain = regex_match.group("legacy_project_domain") or ""
+    project = f"{legacy_project_domain}{regex_match.group('project')}"
+
     if len(inner_parts) == 1:
         return BigQueryTableId(
-            project_id=regex_match.group("project"),
+            project_id=project,
             dataset_id=inner_parts[0],
             table_id=regex_match.group("table"),
         )
 
     return BigLakeTableId(
-        project=regex_match.group("project"),
+        project=project,
         catalog=inner_parts[0],
         namespace=tuple(inner_parts[1:]),
         table=regex_match.group("table"),
