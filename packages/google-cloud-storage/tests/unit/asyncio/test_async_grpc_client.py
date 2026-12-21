@@ -2461,3 +2461,53 @@ class TestAsyncGrpcClient:
                 initial_metadata=server_metadata,
             ).read()
         unreached.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "universe_domain,client_kwargs,expected",
+        [
+            ("googleapis.com", {}, True),
+            ("googleapis.com", {"attempt_direct_path": False}, False),
+            # DirectPath over Interconnect turns DirectPath on.
+            (
+                "googleapis.com",
+                {
+                    "attempt_direct_path": False,
+                    "attempt_direct_path_xds_over_interconnect": True,
+                },
+                True,
+            ),
+            # DirectPath is never attempted outside the default universe.
+            ("example.com", {}, False),
+        ],
+    )
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_metrics_interceptors_use_resolved_direct_path(
+        self,
+        mock_async_storage_client,
+        monkeypatch,
+        universe_domain,
+        client_kwargs,
+        expected,
+    ):
+        monkeypatch.setattr(_opentelemetry_metrics, "HAS_OPENTELEMETRY_METRICS", True)
+        monkeypatch.setattr(_opentelemetry_metrics, "_ENABLE_METRICS_DEV_GATE", True)
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        credentials = mock.Mock(
+            spec=auth_credentials.Credentials, universe_domain=universe_domain
+        )
+
+        async_grpc_client.AsyncGrpcClient(
+            credentials=credentials,
+            client_options=client_options.ClientOptions(
+                universe_domain=universe_domain
+            ),
+            enable_metrics=True,
+            **client_kwargs,
+        )
+
+        interceptors = mock_transport_cls.create_channel.call_args.kwargs[
+            "interceptors"
+        ]
+        assert len(interceptors) == 4
+        assert {i._direct_path_attempted for i in interceptors} == {expected}
