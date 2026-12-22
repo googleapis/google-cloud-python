@@ -1409,6 +1409,8 @@ def _query_param_from_api_repr(resource):
         klass = ArrayQueryParameter
     elif "structTypes" in qp_type:
         klass = StructQueryParameter
+    elif "rangeElementType" in qp_type:
+        klass = RangeQueryParameter
     else:
         klass = ScalarQueryParameter
     return klass.from_api_repr(resource)
