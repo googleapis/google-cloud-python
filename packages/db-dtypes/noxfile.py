@@ -90,7 +90,6 @@ nox.options.sessions = [
     "compliance_prerelease",
     "cover",
     "lint_setup_py",
-    "blacken",
     "docs",
     "format",
     "prerelease_deps",
@@ -130,24 +129,6 @@ def lint(session):
         *LINT_PATHS,
     )
     session.run("flake8", "db_dtypes", "tests")
-
-
-@nox.session(python=DEFAULT_PYTHON_VERSION)
-def blacken(session):
-    """(Deprecated) Legacy session. Please use 'nox -s format'."""
-    session.log(
-        "WARNING: The 'blacken' session is deprecated and will be removed in a future release. Please use 'nox -s format' in the future."
-    )
-
-    # Just run the ruff formatter (keeping legacy behavior of only formatting, not sorting imports)
-    session.install(RUFF_VERSION)
-    session.run(
-        "ruff",
-        "format",
-        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
-        "--line-length=88",
-        *LINT_PATHS,
-    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
