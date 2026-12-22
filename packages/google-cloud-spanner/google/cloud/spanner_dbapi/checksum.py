@@ -15,7 +15,6 @@
 """API to calculate checksums of SQL statements results."""
 
 import hashlib
-import logging
 import pickle
 from typing import Any, Callable, Iterator, Optional, Tuple
 
@@ -23,8 +22,7 @@ import grpc
 from google.api_core.exceptions import Aborted, GoogleAPICallError
 
 from google.cloud.spanner_dbapi.exceptions import InterfaceError, RetryAborted
-
-_LOGGER = logging.getLogger(__name__)
+from google.cloud.spanner_dbapi.utils import _close_iterator
 
 RETRY_ABORTED_ERROR = (
     "The transaction was aborted and could not be retried due to a concurrent "
@@ -158,16 +156,6 @@ def _errors_equal_for_retry(
     return type(original) is type(retried) and original.args == retried.args
 
 
-def _close_iterator(iterator: Any) -> None:
-    """Close an iterator or generator if it exposes a callable ``close()``."""
-    close_method = getattr(iterator, "close", None)
-    if callable(close_method):
-        try:
-            close_method()
-        except Exception as exception:
-            _LOGGER.warning("Failed to close iterator: %s", exception)
-
-
 class ChecksumIterator:
     """Iterator wrapper that tracks consumed query results for transaction retries.
 
@@ -183,16 +171,15 @@ class ChecksumIterator:
     def __init__(
         self,
         iterator: Iterator[Any],
-        retry_callback: Optional[Callable[[], None]] = None,
+        retry_callback: Optional[Callable[[Aborted], None]] = None,
     ) -> None:
         if iterator is None:
             raise ValueError("iterator must not be None")
         self._iterator: Iterator[Any] = iterator
-        self._retry_callback: Optional[Callable[[], None]] = retry_callback
-        self._next_count: int = 0
+        self._retry_callback: Optional[Callable[[Aborted], None]] = retry_callback
         self._checksum: ResultsChecksum = ResultsChecksum()
         self._error: Optional[Exception] = None
-        self._error_index: Optional[int] = None
+        self._terminal_error: Optional[Exception] = None
         self._eof_reached: bool = False
         self._closed: bool = False
 
@@ -204,7 +191,7 @@ class ChecksumIterator:
     @property
     def next_count(self) -> int:
         """Return the number of completed ``next()`` calls."""
-        return self._next_count
+        return len(self._checksum) + int(self._eof_reached or self._error is not None)
 
     @property
     def checksum(self) -> ResultsChecksum:
@@ -219,7 +206,7 @@ class ChecksumIterator:
     @property
     def error_index(self) -> Optional[int]:
         """Return the 0-based ``next()`` index where ``error`` occurred."""
-        return self._error_index
+        return len(self._checksum) if self._error is not None else None
 
     @property
     def eof_reached(self) -> bool:
@@ -231,45 +218,71 @@ class ChecksumIterator:
         """Return True if this iterator has been closed."""
         return self._closed
 
+    def detach_retry(self) -> None:
+        """Clear the retry callback so subsequent Aborted errors propagate directly."""
+        self._retry_callback = None
+
+    def mark_aborted(self, error: Exception) -> None:
+        """Mark this iterator as permanently aborted so future reads raise ``error``."""
+        self._terminal_error = error
+        # Release the retry callback reference once permanently aborted.
+        self._retry_callback = None
+        _close_iterator(self._iterator)
+
     def close(self) -> None:
         """Close this wrapper and its underlying iterator, if closeable."""
         if not self._closed:
             self._closed = True
+            # Release the retry callback reference once closed.
+            self._retry_callback = None
             _close_iterator(self._iterator)
 
     def __iter__(self) -> "ChecksumIterator":
         return self
 
     def __next__(self) -> Any:
-        if self._closed:
-            raise InterfaceError("ChecksumIterator is already closed.")
-        if self._eof_reached:
-            raise StopIteration
-        if self._error is not None:
-            raise self._error
-
         while True:
+            if self._closed:
+                raise InterfaceError("ChecksumIterator is already closed.")
+            if self._terminal_error is not None:
+                raise self._terminal_error.with_traceback(None)
+            if self._eof_reached:
+                raise StopIteration
+            if self._error is not None:
+                raise self._error.with_traceback(None)
+
             try:
                 row = next(self._iterator)
-            except Aborted:
+            except Aborted as aborted_exception:
                 if self._retry_callback is None:
+                    self.mark_aborted(aborted_exception)
                     raise
-                self._retry_callback()
-                if self._closed:
-                    raise InterfaceError("ChecksumIterator is already closed.")
+                previous_iterator = self._iterator
+                try:
+                    self._retry_callback(aborted_exception)
+                except Exception as retry_error:
+                    if not self._closed and self._terminal_error is None:
+                        self.mark_aborted(retry_error)
+                    raise
+                if (
+                    not self._closed
+                    and self._terminal_error is None
+                    and self._iterator is previous_iterator
+                ):
+                    self.mark_aborted(aborted_exception)
+                    raise
                 continue
             except StopIteration:
                 self._eof_reached = True
-                self._next_count += 1
+                self._retry_callback = None
                 raise
             except Exception as exception:
                 self._error = exception
-                self._error_index = self._next_count
-                self._next_count += 1
+                self._retry_callback = None
+                _close_iterator(self._iterator)
                 raise
 
             self._checksum.consume_result(row)
-            self._next_count += 1
             return row
 
     def retry(self, new_iterator: Iterator[Any]) -> None:
@@ -279,7 +292,8 @@ class ChecksumIterator:
         reproduces any recorded non-``Aborted`` error at ``error_index``, and
         reaches ``StopIteration`` at the exact EOF position if EOF was reached.
         On success, swaps ``self._iterator`` to ``new_iterator`` (or closes
-        ``new_iterator`` if this wrapper has already been closed).
+        ``new_iterator`` if this wrapper has already been closed, reached EOF,
+        or recorded an error).
 
         Raises:
             Aborted: If ``new_iterator`` aborts during replay.
@@ -295,7 +309,7 @@ class ChecksumIterator:
             _close_iterator(new_iterator)
             raise
 
-        if self._closed:
+        if self._closed or self._eof_reached or self._error is not None:
             _close_iterator(new_iterator)
         else:
             self._swap_iterator(new_iterator)

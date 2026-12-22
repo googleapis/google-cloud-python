@@ -13,9 +13,9 @@
 # limitations under the License.
 
 import datetime
+import unittest
 from typing import List, NoReturn, Optional, Tuple, Type
 
-import aiounittest  # type: ignore
 import mock
 import pytest
 
@@ -1368,7 +1368,7 @@ class TestSyncBulkWriter(_SyncClientMixin, _BaseBulkWriterTests):
 
 
 class TestAsyncBulkWriter(
-    _AsyncClientMixin, _BaseBulkWriterTests, aiounittest.AsyncTestCase
+    _AsyncClientMixin, _BaseBulkWriterTests, unittest.IsolatedAsyncioTestCase
 ):
     """All BulkWriters are opaquely async, but this one simulates a BulkWriter
     dealing with AsyncDocumentReferences."""

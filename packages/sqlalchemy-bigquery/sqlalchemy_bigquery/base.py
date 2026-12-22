@@ -1235,6 +1235,12 @@ class BQString(String):
         return process_string_literal
 
 
+# Enum turns a value into its string and then calls the next class's
+# literal_processor to quote it, so BQString has to come after Enum.
+class BQEnum(sqlalchemy.sql.sqltypes.Enum, BQString):
+    pass
+
+
 # SQLAlchemy's built-in `JSON.JSONIndexType`, `JSON.JSONIntIndexType`, and
 # `JSON.JSONStrIndexType` do not define `__visit_name__`, which causes
 # `BigQueryTypeCompiler.process()` to fail when `visit_bindparam` formats the
@@ -1326,6 +1332,18 @@ class BQArray(sqlalchemy.sql.sqltypes.ARRAY):
         return process_array_literal
 
 
+# Uuid was added in SQLAlchemy 2.0.
+if hasattr(sqlalchemy.sql.sqltypes, "Uuid"):
+
+    class BQUuid(sqlalchemy.sql.sqltypes.Uuid):
+        def literal_processor(self, dialect):
+            def process(value):
+                text = value.hex if self.as_uuid else value.replace("-", "")
+                return process_string_literal(text)
+
+            return process
+
+
 class _CredentialsHidingURL(URL):
     """A URL that also hides ``credentials_base64`` when it hides the password."""
 
@@ -1391,12 +1409,14 @@ class BigQueryDialect(DefaultDialect):
         sqlalchemy.sql.sqltypes.Time: BQClassTaggedStr,
         sqlalchemy.sql.sqltypes.TIMESTAMP: BQTimestamp,
         sqlalchemy.sql.sqltypes.ARRAY: BQArray,
-        sqlalchemy.sql.sqltypes.Enum: sqlalchemy.sql.sqltypes.Enum,
+        sqlalchemy.sql.sqltypes.Enum: BQEnum,
         sqlalchemy.sql.sqltypes.JSON.JSONIndexType: BQJSONIndexType,
         sqlalchemy.sql.sqltypes.JSON.JSONIntIndexType: BQJSONIntIndexType,
         sqlalchemy.sql.sqltypes.JSON.JSONStrIndexType: BQJSONStrIndexType,
         sqlalchemy.sql.sqltypes.JSON.JSONPathType: BQJSONPathType,
     }
+    if hasattr(sqlalchemy.sql.sqltypes, "Uuid"):
+        colspecs[sqlalchemy.sql.sqltypes.Uuid] = BQUuid
 
     def __init__(
         self,
@@ -1424,6 +1444,18 @@ class BigQueryDialect(DefaultDialect):
         self.list_tables_page_size = list_tables_page_size
         self.client_options = client_options
         self._user_supplied_client = False
+
+    def type_descriptor(self, typeobj):
+        typeobj = sqlalchemy.sql.type_api.to_instance(typeobj)
+        # An Enum subclass is left as it is, because converting it to BQEnum
+        # would drop the methods it overrides and options such as values_callable.
+        # As a result, its literals keep SQLAlchemy's default ANSI quoting.
+        if (
+            isinstance(typeobj, sqlalchemy.sql.sqltypes.Enum)
+            and type(typeobj) is not sqlalchemy.sql.sqltypes.Enum
+        ):
+            return typeobj
+        return super().type_descriptor(typeobj)
 
     @classmethod
     def dbapi(cls):
@@ -1671,8 +1703,9 @@ class BigQueryDialect(DefaultDialect):
         """Checks whether a table exists in BigQuery.
 
         Args:
-            connection (google.cloud.bigquery.client.Client): The client
-                object used to interact with BigQuery.
+            connection (sqlalchemy.engine.Connection or sqlalchemy.engine.Engine):
+                The SQLAlchemy connection or engine used to interact with
+                BigQuery.
             table_name (str): The name of the table to check for.
             schema (str, optional): The name of the schema to which the table
                 belongs. Defaults to the default schema.

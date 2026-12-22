@@ -55,9 +55,8 @@ setuptools.setup(
     package_dir={"": "."},
     packages=packages,
     install_requires=dependencies,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     classifiers=[
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
