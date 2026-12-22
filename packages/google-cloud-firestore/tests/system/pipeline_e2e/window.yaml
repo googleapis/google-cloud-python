@@ -1,0 +1,1117 @@
+tests:
+  - description: "testAddWindowFields - partition, sort, documents frame, and multiple accumulators"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              partition:
+                - Field: genre
+              sort:
+                - Ordering:
+                    - Field: published
+                    - ASCENDING
+              frame:
+                DocumentWindowFrame:
+                  preceding: unbounded
+                  following: current
+          fields:
+            - AliasedExpression:
+                - FunctionExpression.sum:
+                    - Field: rating
+                - "running_rating"
+            - AliasedExpression:
+                - Count
+                - "running_count"
+      - Sort:
+          - Ordering:
+              - Field: published
+              - ASCENDING
+      - Select:
+          - title
+          - genre
+          - running_rating
+          - running_count
+    assert_results:
+      - title: "1984"
+        genre: "Dystopian"
+        running_rating: 4.2
+        running_count: 1
+      - title: "Dune"
+        genre: "Science Fiction"
+        running_rating: 4.6
+        running_count: 1
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        genre: "Science Fiction"
+        running_rating: 8.8
+        running_count: 2
+      - title: "The Handmaid's Tale"
+        genre: "Dystopian"
+        running_rating: 8.3
+        running_count: 2
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /books
+          name: collection
+        - args:
+          - functionValue:
+              args:
+              - fieldReferenceValue: genre
+              - functionValue:
+                  args:
+                  - stringValue: Science Fiction
+                  - stringValue: Dystopian
+                  name: array
+              name: equal_any
+          name: where
+        - args:
+          - mapValue:
+              fields:
+                documents:
+                  mapValue:
+                    fields:
+                      following:
+                        stringValue: current
+                      preceding:
+                        stringValue: unbounded
+                partition:
+                  arrayValue:
+                    values:
+                    - fieldReferenceValue: genre
+                sort:
+                  arrayValue:
+                    values:
+                    - mapValue:
+                        fields:
+                          direction:
+                            stringValue: ascending
+                          expression:
+                            fieldReferenceValue: published
+          - mapValue:
+              fields:
+                running_count:
+                  functionValue:
+                    name: count
+                running_rating:
+                  functionValue:
+                    args:
+                    - fieldReferenceValue: rating
+                    name: sum
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                direction:
+                  stringValue: ascending
+                expression:
+                  fieldReferenceValue: published
+          name: sort
+        - args:
+          - mapValue:
+              fields:
+                genre:
+                  fieldReferenceValue: genre
+                running_count:
+                  fieldReferenceValue: running_count
+                running_rating:
+                  fieldReferenceValue: running_rating
+                title:
+                  fieldReferenceValue: title
+          name: select
+  - description: "testAddWindowFields - documents frame with numeric offsets"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.less_than:
+              - Field: published
+              - 1950
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering:
+                    - Field: published
+                    - ASCENDING
+              frame:
+                DocumentWindowFrame:
+                  preceding: 1
+                  following: 1
+          fields:
+            - AliasedExpression:
+                - Count
+                - "window_count"
+            - AliasedExpression:
+                - FunctionExpression.maximum:
+                    - Field: published
+                - "max_published"
+      - Sort:
+          - Ordering:
+              - Field: published
+              - ASCENDING
+      - Select:
+          - title
+          - window_count
+          - max_published
+    assert_results:
+      - title: "Pride and Prejudice"
+        window_count: 2
+        max_published: 1866
+      - title: "Crime and Punishment"
+        window_count: 3
+        max_published: 1925
+      - title: "The Great Gatsby"
+        window_count: 3
+        max_published: 1949
+      - title: "1984"
+        window_count: 2
+        max_published: 1949
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /books
+          name: collection
+        - args:
+          - functionValue:
+              args:
+              - fieldReferenceValue: published
+              - integerValue: '1950'
+              name: less_than
+          name: where
+        - args:
+          - mapValue:
+              fields:
+                documents:
+                  mapValue:
+                    fields:
+                      following:
+                        integerValue: '1'
+                      preceding:
+                        integerValue: '1'
+                sort:
+                  arrayValue:
+                    values:
+                    - mapValue:
+                        fields:
+                          direction:
+                            stringValue: ascending
+                          expression:
+                            fieldReferenceValue: published
+          - mapValue:
+              fields:
+                max_published:
+                  functionValue:
+                    args:
+                    - fieldReferenceValue: published
+                    name: maximum
+                window_count:
+                  functionValue:
+                    name: count
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                direction:
+                  stringValue: ascending
+                expression:
+                  fieldReferenceValue: published
+          name: sort
+        - args:
+          - mapValue:
+              fields:
+                max_published:
+                  fieldReferenceValue: max_published
+                title:
+                  fieldReferenceValue: title
+                window_count:
+                  fieldReferenceValue: window_count
+          name: select
+  - description: "testAddWindowFields - rank with ties"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering:
+                    - Field: rating
+                    - ASCENDING
+          fields:
+            - AliasedExpression:
+                - Rank
+                - "rating_rank"
+      - Sort:
+          - Ordering:
+              - Field: rating
+              - ASCENDING
+          - Ordering:
+              - Field: title
+              - ASCENDING
+      - Select:
+          - title
+          - rating
+          - rating_rank
+    assert_results:
+      - title: "The Handmaid's Tale"
+        rating: 4.1
+        rating_rank: 1
+      - title: "1984"
+        rating: 4.2
+        rating_rank: 2
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        rating: 4.2
+        rating_rank: 2
+      - title: "Dune"
+        rating: 4.6
+        rating_rank: 4
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /books
+          name: collection
+        - args:
+          - functionValue:
+              args:
+              - fieldReferenceValue: genre
+              - functionValue:
+                  args:
+                  - stringValue: Science Fiction
+                  - stringValue: Dystopian
+                  name: array
+              name: equal_any
+          name: where
+        - args:
+          - mapValue:
+              fields:
+                sort:
+                  arrayValue:
+                    values:
+                    - mapValue:
+                        fields:
+                          direction:
+                            stringValue: ascending
+                          expression:
+                            fieldReferenceValue: rating
+          - mapValue:
+              fields:
+                rating_rank:
+                  functionValue:
+                    name: rank
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                direction:
+                  stringValue: ascending
+                expression:
+                  fieldReferenceValue: rating
+          - mapValue:
+              fields:
+                direction:
+                  stringValue: ascending
+                expression:
+                  fieldReferenceValue: title
+          name: sort
+        - args:
+          - mapValue:
+              fields:
+                rating:
+                  fieldReferenceValue: rating
+                rating_rank:
+                  fieldReferenceValue: rating_rank
+                title:
+                  fieldReferenceValue: title
+          name: select
+  - description: "testAddWindowFields - partition with aggregate functions"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              partition:
+                - genre
+          fields:
+            - AliasedExpression:
+                - Count
+                - "genre_count"
+            - AliasedExpression:
+                - FunctionExpression.average:
+                    - Field: rating
+                - "genre_avg_rating"
+      - Sort:
+          - Ordering:
+              - Field: published
+              - ASCENDING
+      - Select:
+          - title
+          - genre
+          - genre_count
+          - genre_avg_rating
+    assert_results:
+      - title: "1984"
+        genre: "Dystopian"
+        genre_count: 2
+        genre_avg_rating: 4.15
+      - title: "Dune"
+        genre: "Science Fiction"
+        genre_count: 2
+        genre_avg_rating: 4.4
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        genre: "Science Fiction"
+        genre_count: 2
+        genre_avg_rating: 4.4
+      - title: "The Handmaid's Tale"
+        genre: "Dystopian"
+        genre_count: 2
+        genre_avg_rating: 4.15
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /books
+          name: collection
+        - args:
+          - functionValue:
+              args:
+              - fieldReferenceValue: genre
+              - functionValue:
+                  args:
+                  - stringValue: Science Fiction
+                  - stringValue: Dystopian
+                  name: array
+              name: equal_any
+          name: where
+        - args:
+          - mapValue:
+              fields:
+                partition:
+                  arrayValue:
+                    values:
+                    - fieldReferenceValue: genre
+          - mapValue:
+              fields:
+                genre_avg_rating:
+                  functionValue:
+                    args:
+                    - fieldReferenceValue: rating
+                    name: average
+                genre_count:
+                  functionValue:
+                    name: count
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                direction:
+                  stringValue: ascending
+                expression:
+                  fieldReferenceValue: published
+          name: sort
+        - args:
+          - mapValue:
+              fields:
+                genre:
+                  fieldReferenceValue: genre
+                genre_avg_rating:
+                  fieldReferenceValue: genre_avg_rating
+                genre_count:
+                  fieldReferenceValue: genre_count
+                title:
+                  fieldReferenceValue: title
+          name: select
+  - description: "testAddWindowFields - partition and sort default running window"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              partition:
+                - genre
+              sort:
+                - Ordering:
+                    - Field: published
+                    - ASCENDING
+          fields:
+            - AliasedExpression:
+                - Count
+                - "running_count"
+      - Sort:
+          - Ordering:
+              - Field: published
+              - ASCENDING
+      - Select:
+          - title
+          - genre
+          - running_count
+    assert_results:
+      - title: "1984"
+        genre: "Dystopian"
+        running_count: 1
+      - title: "Dune"
+        genre: "Science Fiction"
+        running_count: 1
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        genre: "Science Fiction"
+        running_count: 2
+      - title: "The Handmaid's Tale"
+        genre: "Dystopian"
+        running_count: 2
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /books
+          name: collection
+        - args:
+          - functionValue:
+              args:
+              - fieldReferenceValue: genre
+              - functionValue:
+                  args:
+                  - stringValue: Science Fiction
+                  - stringValue: Dystopian
+                  name: array
+              name: equal_any
+          name: where
+        - args:
+          - mapValue:
+              fields:
+                partition:
+                  arrayValue:
+                    values:
+                    - fieldReferenceValue: genre
+                sort:
+                  arrayValue:
+                    values:
+                    - mapValue:
+                        fields:
+                          direction:
+                            stringValue: ascending
+                          expression:
+                            fieldReferenceValue: published
+          - mapValue:
+              fields:
+                running_count:
+                  functionValue:
+                    name: count
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                direction:
+                  stringValue: ascending
+                expression:
+                  fieldReferenceValue: published
+          name: sort
+        - args:
+          - mapValue:
+              fields:
+                genre:
+                  fieldReferenceValue: genre
+                running_count:
+                  fieldReferenceValue: running_count
+                title:
+                  fieldReferenceValue: title
+          name: select
+  - description: "testAddWindowFields - error on rank() without sort"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              partition:
+                - genre
+          fields:
+            - AliasedExpression:
+                - Rank
+                - "genre_rank"
+    assert_error: ".*sort.*"
+  - description: "testAddWindowFields - range frame with time unit"
+    pipeline:
+      - Collection: timestamps
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering:
+                    - Field: time
+                    - ASCENDING
+              frame:
+                RangeWindowFrame:
+                  preceding: 12
+                  following: current
+                  unit: hour
+          fields:
+            - AliasedExpression:
+                - Count
+                - "window_count"
+      - Select:
+          - window_count
+    assert_results:
+      - window_count: 1
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /timestamps
+          name: collection
+        - args:
+          - mapValue:
+              fields:
+                range:
+                  mapValue:
+                    fields:
+                      following:
+                        stringValue: current
+                      preceding:
+                        integerValue: '12'
+                      unit:
+                        stringValue: hour
+                sort:
+                  arrayValue:
+                    values:
+                    - mapValue:
+                        fields:
+                          direction:
+                            stringValue: ascending
+                          expression:
+                            fieldReferenceValue: time
+          - mapValue:
+              fields:
+                window_count:
+                  functionValue:
+                    name: count
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                window_count:
+                  fieldReferenceValue: window_count
+          name: select
+  - description: "testAddWindowFields - error on range frame without sort"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              frame:
+                RangeWindowFrame:
+                  preceding: unbounded
+                  following: current
+          fields:
+            - AliasedExpression:
+                - Count
+                - "window_count"
+    assert_error: ".*range.*"
+  - description: "testAddWindowFields - range frame with filter, sort, float offset, and ties"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: rating}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 0.25
+                  following: {WindowBound: current}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: rating}, ASCENDING]
+          - Ordering: [{Field: title}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "The Handmaid's Tale"
+        window_count: 1
+      - title: "1984"
+        window_count: 3
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 3
+      - title: "Dune"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with partition, filter, and Constant bound"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              partition: [genre]
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {Constant: 20}
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: published}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "1984"
+        window_count: 1
+      - title: "Dune"
+        window_count: 1
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 2
+      - title: "The Handmaid's Tale"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with descending sort"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, DESCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 15
+                  following: 10
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: published}, DESCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "The Handmaid's Tale"
+        window_count: 2
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 2
+      - title: "Dune"
+        window_count: 2
+      - title: "1984"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with negative offset"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 20
+                  following: -10
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: published}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "1984"
+        window_count: 0
+      - title: "Dune"
+        window_count: 1
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 1
+      - title: "The Handmaid's Tale"
+        window_count: 1
+  - description: "testAddWindowFields - range frame with unbounded/current and string sort"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: genre}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {WindowBound: unbounded}
+                  following: {WindowBound: current}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: genre}, ASCENDING]
+          - Ordering: [{Field: title}, ASCENDING]
+      - Select: [title, window_count]
+    assert_results:
+      - title: "1984"
+        window_count: 2
+      - title: "The Handmaid's Tale"
+        window_count: 2
+      - title: "Dune"
+        window_count: 4
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        window_count: 4
+  - description: "testAddWindowFields - range frame with TimeUnit enum"
+    pipeline:
+      - Literals:
+          - {id: 1, sec: 0}
+          - {id: 2, sec: 3600}
+          - {id: 3, sec: 50400}
+      - AddFields:
+          - AliasedExpression:
+              - FunctionExpression.unix_seconds_to_timestamp: [{Field: sec}]
+              - "ts"
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: ts}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 12
+                  following: {WindowBound: current}
+                  unit: {TimeUnit: hour}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: id}, ASCENDING]
+      - Select: [id, window_count]
+    assert_results:
+      - {id: 1, window_count: 1}
+      - {id: 2, window_count: 2}
+      - {id: 3, window_count: 1}
+  - description: "testAddWindowFields - range frame with TimeGranularity enum"
+    pipeline:
+      - Literals:
+          - {id: 1, sec: 1767225600}
+          - {id: 2, sec: 1768435200}
+          - {id: 3, sec: 1772323200}
+      - AddFields:
+          - AliasedExpression:
+              - FunctionExpression.unix_seconds_to_timestamp: [{Field: sec}]
+              - "ts"
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: ts}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {WindowBound: unbounded}
+                  following: 1
+                  unit: {TimeGranularity: month}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+      - Sort:
+          - Ordering: [{Field: id}, ASCENDING]
+      - Select: [id, window_count]
+    assert_results:
+      - {id: 1, window_count: 2}
+      - {id: 2, window_count: 2}
+      - {id: 3, window_count: 3}
+  - description: "testAddWindowFields - error on range frame with invalid TimeGranularity unit"
+    pipeline:
+      - Collection: timestamps
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: time}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 1
+                  following: current
+                  unit: {TimeGranularity: isoweek}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*Unsupported time unit.*"
+  - description: "testAddWindowFields - error on range frame with multiple sorts and offset"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+                - Ordering: [{Field: rating}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 10
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*1 sort ordering.*"
+  - description: "testAddWindowFields - error on numeric range frame with non-numeric sort"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: genre}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 10
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*numbers.*"
+  - description: "testAddWindowFields - error on time range frame with non-timestamp sort"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 1
+                  following: current
+                  unit: {TimeUnit: day}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*dates.*"
+  - description: "testAddWindowFields - error on time range frame with fractional offset"
+    pipeline:
+      - Collection: timestamps
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: time}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: 1.5
+                  following: current
+                  unit: {TimeUnit: hour}
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*integer.*"
+  - description: "testAddWindowFields - error on range frame with inverted bounds"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: -2
+                  following: 1
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*lower bound.*upper bound.*"
+  - description: "testAddWindowFields - error on range frame with dynamic expression bound"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering: [{Field: published}, ASCENDING]
+              frame:
+                RangeWindowFrame:
+                  preceding: {Field: published}
+                  following: current
+          fields:
+            - AliasedExpression: [Count, "window_count"]
+    assert_error: ".*Dynamic boundary expressions.*"
+  - description: "testAddWindowFields - accumulator-level over() frames"
+    pipeline:
+      - Collection: books
+      - Where:
+          - FunctionExpression.equal_any:
+              - Field: genre
+              - [Science Fiction, Dystopian]
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering:
+                    - Field: published
+                    - ASCENDING
+          fields:
+            - AliasedExpression:
+                - AggregateFunction.over:
+                    - Count
+                    - RangeWindowFrame:
+                        preceding: 20
+                        following: current
+                - "books_within_20_years"
+            - AliasedExpression:
+                - AggregateFunction.over:
+                    - FunctionExpression.array_agg:
+                        - Field: title
+                    - DocumentWindowFrame:
+                        preceding: 1
+                        following: 1
+                - "nearby_titles"
+      - Sort:
+          - Ordering:
+              - Field: published
+              - ASCENDING
+      - Select:
+          - title
+          - published
+          - books_within_20_years
+          - nearby_titles
+    assert_results:
+      - title: "1984"
+        published: 1949
+        books_within_20_years: 1
+        nearby_titles:
+          - "1984"
+          - "Dune"
+      - title: "Dune"
+        published: 1965
+        books_within_20_years: 2
+        nearby_titles:
+          - "1984"
+          - "Dune"
+          - "The Hitchhiker's Guide to the Galaxy"
+      - title: "The Hitchhiker's Guide to the Galaxy"
+        published: 1979
+        books_within_20_years: 2
+        nearby_titles:
+          - "Dune"
+          - "The Hitchhiker's Guide to the Galaxy"
+          - "The Handmaid's Tale"
+      - title: "The Handmaid's Tale"
+        published: 1985
+        books_within_20_years: 3
+        nearby_titles:
+          - "The Hitchhiker's Guide to the Galaxy"
+          - "The Handmaid's Tale"
+    assert_proto:
+      pipeline:
+        stages:
+        - args:
+          - referenceValue: /books
+          name: collection
+        - args:
+          - functionValue:
+              args:
+              - fieldReferenceValue: genre
+              - functionValue:
+                  args:
+                  - stringValue: Science Fiction
+                  - stringValue: Dystopian
+                  name: array
+              name: equal_any
+          name: where
+        - args:
+          - mapValue:
+              fields:
+                sort:
+                  arrayValue:
+                    values:
+                    - mapValue:
+                        fields:
+                          direction:
+                            stringValue: ascending
+                          expression:
+                            fieldReferenceValue: published
+          - mapValue:
+              fields:
+                books_within_20_years:
+                  functionValue:
+                    args:
+                    - functionValue:
+                        name: count
+                    - mapValue:
+                        fields:
+                          range:
+                            mapValue:
+                              fields:
+                                following:
+                                  stringValue: current
+                                preceding:
+                                  integerValue: '20'
+                    name: over
+                nearby_titles:
+                  functionValue:
+                    args:
+                    - functionValue:
+                        args:
+                        - fieldReferenceValue: title
+                        name: array_agg
+                    - mapValue:
+                        fields:
+                          documents:
+                            mapValue:
+                              fields:
+                                following:
+                                  integerValue: '1'
+                                preceding:
+                                  integerValue: '1'
+                    name: over
+          name: add_window_fields
+        - args:
+          - mapValue:
+              fields:
+                direction:
+                  stringValue: ascending
+                expression:
+                  fieldReferenceValue: published
+          name: sort
+        - args:
+          - mapValue:
+              fields:
+                books_within_20_years:
+                  fieldReferenceValue: books_within_20_years
+                nearby_titles:
+                  fieldReferenceValue: nearby_titles
+                published:
+                  fieldReferenceValue: published
+                title:
+                  fieldReferenceValue: title
+          name: select
+  - description: "testAddWindowFields - error on combining over() with stage-level frame"
+    pipeline:
+      - Collection: books
+      - AddWindowFields:
+          window:
+            WindowSpec:
+              sort:
+                - Ordering:
+                    - Field: published
+                    - ASCENDING
+              frame:
+                DocumentWindowFrame:
+                  preceding: 1
+                  following: current
+          fields:
+            - AliasedExpression:
+                - AggregateFunction.over:
+                    - Count
+                    - DocumentWindowFrame:
+                        preceding: unbounded
+                        following: current
+                - "total_count"
+    assert_error: ".*stage-level window framing.*"
