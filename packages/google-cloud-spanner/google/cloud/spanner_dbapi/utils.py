@@ -13,6 +13,24 @@
 # limitations under the License.
 
 
+import logging
+from typing import Any
+
+from google.cloud.spanner_dbapi.exceptions import InterfaceError
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _close_iterator(iterator: Any) -> None:
+    """Close an iterator or generator if it exposes a callable ``close()``."""
+    close_method = getattr(iterator, "close", None)
+    if callable(close_method):
+        try:
+            close_method()
+        except Exception as exception:
+            _LOGGER.warning("Failed to close iterator: %s", exception)
+
+
 class BufferedIterator:
     """
     An eager, in-memory iterator that consumes and buffers all rows from a
@@ -59,6 +77,7 @@ class PeekIterator:
 
         self.__iters = []
         self.__index = 0
+        self.__closed = False
 
         try:
             head = next(itr_src)
@@ -68,6 +87,8 @@ class PeekIterator:
             pass
 
     def __next__(self):
+        if self.__closed:
+            raise InterfaceError("Iterator is already closed.")
         if self.__index >= len(self.__iters):
             raise StopIteration
 
@@ -84,6 +105,15 @@ class PeekIterator:
     def __iter__(self):
         return self
 
+    def close(self) -> None:
+        """Close underlying iterators, if closeable, and mark this iterator closed."""
+        self.__closed = True
+        iterators = self.__iters
+        self.__iters = []
+        self.__index = 0
+        for iterator in iterators:
+            _close_iterator(iterator)
+
 
 class StreamedManyResultSets:
     """Iterator to walk through several `StreamedResultsSet` iterators.
@@ -95,6 +125,7 @@ class StreamedManyResultSets:
     def __init__(self):
         self._iterators = []
         self._index = 0
+        self._closed = False
 
     def add_iter(self, iterator):
         """Add new iterator into this one.
@@ -110,6 +141,8 @@ class StreamedManyResultSets:
         :rtype: list
         :returns: The next result row.
         """
+        if self._closed:
+            raise InterfaceError("Iterator is already closed.")
         try:
             res = next(self._iterators[self._index])
         except StopIteration:
@@ -122,3 +155,12 @@ class StreamedManyResultSets:
 
     def __iter__(self):
         return self
+
+    def close(self) -> None:
+        """Close all wrapped iterators and mark this iterator closed."""
+        self._closed = True
+        iterators = self._iterators
+        self._iterators = []
+        self._index = 0
+        for iterator in iterators:
+            _close_iterator(iterator)

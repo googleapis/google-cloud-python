@@ -22,7 +22,7 @@ Generally, these headers are specified as gRPC metadata.
 
 import functools
 from enum import Enum
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 ROUTING_METADATA_KEY = "x-goog-request-params"
 # This is the value for the `maxsize` argument of @functools.lru_cache
@@ -84,4 +84,5 @@ def _urlencode_param(key, value):
         {key: value},
         # Per Google API policy (go/api-url-encoding), / is not encoded.
         safe="/",
+        quote_via=quote,
     )

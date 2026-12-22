@@ -92,12 +92,13 @@ class GbqConnector:
             self.project_id = credentials.project_id
 
         # Load credentials from cache.
-        if not self.credentials:
+        credentials_from_argument = self.credentials is not None
+        if not credentials_from_argument:
             self.credentials = context.credentials
             default_project = context.project
 
         # Credentials were explicitly asked for, so don't use the cache.
-        if private_key or reauth or not self.credentials:
+        if private_key or reauth or self.credentials is None:
             self.credentials, default_project = auth.get_credentials(
                 private_key=private_key,
                 project_id=project_id,
@@ -107,6 +108,17 @@ class GbqConnector:
                 client_id=client_id,
                 client_secret=client_secret,
             )
+            credentials_from_argument = False
+        elif not credentials_from_argument and context._credentials_from_argument:
+            warnings.warn(
+                "This call reuses credentials passed to an earlier call. "
+                "In a future version, pandas-gbq will no longer cache credentials "
+                "passed with credentials=. Pass credentials= on each call or set "
+                "pandas_gbq.context.credentials and pandas_gbq.context.project "
+                "for the session.",
+                FutureWarning,
+                stacklevel=3,
+            )
 
         if self.project_id is None:
             self.project_id = default_project
@@ -114,10 +126,14 @@ class GbqConnector:
         if self.project_id is None:
             raise ValueError("Could not determine project ID and one was not supplied.")
 
-        # Cache the credentials if they haven't been set yet.
-        if context.credentials is None:
-            context.credentials = self.credentials
-        if context.project is None:
+        # Cache the credentials and project if they haven't been set yet. After
+        # reauth, replace both, so that later calls don't go back to the old
+        # account or its project.
+        if reauth or context.credentials is None:
+            context._set_credentials(
+                self.credentials, from_argument=credentials_from_argument
+            )
+        if reauth or context.project is None:
             context.project = self.project_id
 
         self.client = _get_client(

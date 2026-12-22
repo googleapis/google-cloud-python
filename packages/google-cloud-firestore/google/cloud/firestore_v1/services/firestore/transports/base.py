@@ -16,10 +16,25 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.cloud.firestore_v1 import gapic_version as package_version
+from google.cloud.firestore_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.cloud.firestore_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.firestore_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
@@ -28,7 +43,6 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.cloud.firestore_v1 import gapic_version as package_version
 from google.cloud.firestore_v1.types import document, firestore
 from google.cloud.firestore_v1.types import document as gf_document
 
@@ -59,6 +73,7 @@ class FirestoreTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -89,12 +104,17 @@ class FirestoreTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -138,16 +158,105 @@ class FirestoreTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.get_document: gapic_v1.method.wrap_method(
+            self.get_document: self._wrap_method(
                 self.get_document,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -163,8 +272,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/GetDocument",
             ),
-            self.list_documents: gapic_v1.method.wrap_method(
+            self.list_documents: self._wrap_method(
                 self.list_documents,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -180,8 +290,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/ListDocuments",
             ),
-            self.update_document: gapic_v1.method.wrap_method(
+            self.update_document: self._wrap_method(
                 self.update_document,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -195,8 +306,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/UpdateDocument",
             ),
-            self.delete_document: gapic_v1.method.wrap_method(
+            self.delete_document: self._wrap_method(
                 self.delete_document,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -212,8 +324,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/DeleteDocument",
             ),
-            self.batch_get_documents: gapic_v1.method.wrap_method(
+            self.batch_get_documents: self._wrap_method(
                 self.batch_get_documents,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -228,8 +341,10 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/BatchGetDocuments",
+                is_streaming=True,
             ),
-            self.begin_transaction: gapic_v1.method.wrap_method(
+            self.begin_transaction: self._wrap_method(
                 self.begin_transaction,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -245,8 +360,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/BeginTransaction",
             ),
-            self.commit: gapic_v1.method.wrap_method(
+            self.commit: self._wrap_method(
                 self.commit,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -260,8 +376,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/Commit",
             ),
-            self.rollback: gapic_v1.method.wrap_method(
+            self.rollback: self._wrap_method(
                 self.rollback,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -277,8 +394,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/Rollback",
             ),
-            self.run_query: gapic_v1.method.wrap_method(
+            self.run_query: self._wrap_method(
                 self.run_query,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -293,8 +411,10 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/RunQuery",
+                is_streaming=True,
             ),
-            self.execute_pipeline: gapic_v1.method.wrap_method(
+            self.execute_pipeline: self._wrap_method(
                 self.execute_pipeline,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -308,8 +428,10 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/ExecutePipeline",
+                is_streaming=True,
             ),
-            self.run_aggregation_query: gapic_v1.method.wrap_method(
+            self.run_aggregation_query: self._wrap_method(
                 self.run_aggregation_query,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -324,8 +446,10 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/RunAggregationQuery",
+                is_streaming=True,
             ),
-            self.partition_query: gapic_v1.method.wrap_method(
+            self.partition_query: self._wrap_method(
                 self.partition_query,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -340,13 +464,16 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=300.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/PartitionQuery",
             ),
-            self.write: gapic_v1.method.wrap_method(
+            self.write: self._wrap_method(
                 self.write,
                 default_timeout=86400.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/Write",
+                is_streaming=True,
             ),
-            self.listen: gapic_v1.method.wrap_method(
+            self.listen: self._wrap_method(
                 self.listen,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -362,8 +489,10 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=86400.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/Listen",
+                is_streaming=True,
             ),
-            self.list_collection_ids: gapic_v1.method.wrap_method(
+            self.list_collection_ids: self._wrap_method(
                 self.list_collection_ids,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -379,8 +508,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/ListCollectionIds",
             ),
-            self.batch_write: gapic_v1.method.wrap_method(
+            self.batch_write: self._wrap_method(
                 self.batch_write,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -395,8 +525,9 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/BatchWrite",
             ),
-            self.create_document: gapic_v1.method.wrap_method(
+            self.create_document: self._wrap_method(
                 self.create_document,
                 default_retry=retries.Retry(
                     initial=0.1,
@@ -410,26 +541,31 @@ class FirestoreTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.firestore.v1.Firestore/CreateDocument",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: gapic_v1.method.wrap_method(
+            self.delete_operation: self._wrap_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: gapic_v1.method.wrap_method(
+            self.list_operations: self._wrap_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
 

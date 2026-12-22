@@ -33,13 +33,6 @@ Note that the extras pyopenssl and enterprise_cert should not be used together b
 
 .. _`cryptography`: https://cryptography.io/en/latest/
 
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-auth/setup.py>`_) or `PyPI <https://pypi.org/project/google-auth/>`_ for supported Python versions.
-If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
-
 
 
 Documentation

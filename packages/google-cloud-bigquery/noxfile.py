@@ -15,12 +15,12 @@
 from __future__ import absolute_import
 
 import contextlib
-from functools import wraps
 import os
 import pathlib
 import re
 import shutil
 import time
+from functools import wraps
 from typing import Generator
 
 import nox
@@ -37,8 +37,8 @@ BLACK_PATHS = (
     "setup.py",
 )
 
-DEFAULT_PYTHON_VERSION = "3.14"
-ALL_PYTHON = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+DEFAULT_PYTHON_VERSION = "3.15"
+ALL_PYTHON = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 UNIT_TEST_PYTHON_VERSIONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
@@ -547,7 +547,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
