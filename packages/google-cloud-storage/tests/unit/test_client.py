@@ -3420,6 +3420,29 @@ class TestClient(unittest.TestCase):
                     credentials=_create_signing_credentials(),
                 )
 
+    def test_get_signed_policy_v4_validates_bucket_name(self):
+        import datetime
+
+        credentials = _make_credentials(project="PROJECT")
+        client = self._make_one(credentials=credentials)
+
+        signing_credentials = _create_signing_credentials()
+
+        for bucket_name, message in (
+            (None, "Bucket name cannot be None"),
+            ("", "Bucket names must start and end"),
+            ("example/bucket", "Bucket names must start and end"),
+        ):
+            with self.subTest(bucket_name=bucket_name):
+                with self.assertRaisesRegex(ValueError, message):
+                    client.generate_signed_post_policy_v4(
+                        bucket_name,
+                        "object-name",
+                        expiration=datetime.datetime(2020, 3, 12),
+                        credentials=signing_credentials,
+                    )
+        signing_credentials.sign_bytes.assert_not_called()
+
     def test_get_signed_policy_v4_bucket_bound_hostname_with_scheme(self):
         import datetime
 

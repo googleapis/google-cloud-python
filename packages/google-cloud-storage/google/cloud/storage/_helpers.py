@@ -273,21 +273,41 @@ def _get_environ_project():
     )
 
 
-def _validate_name(name):
+_VALID_BUCKET_NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
+
+
+def _validate_name(name, *, allow_none=True):
     """Pre-flight ``Bucket`` name validation.
 
     :type name: str or :data:`NoneType`
     :param name: Proposed bucket name.
 
+    :type allow_none: bool
+    :param allow_none: (Optional) If True, ``None`` is returned unchanged.
+
     :rtype: str or :data:`NoneType`
     :returns: ``name`` if valid.
+
+    :raises TypeError: if ``name`` is neither ``None`` nor a :class:`str`.
+    :raises ValueError: if ``name`` is ``None`` and ``allow_none`` is False,
+        or if ``name`` does not start and end with an ASCII letter or digit,
+        contains characters other than ASCII letters, digits, dashes,
+        underscores, and dots, or contains consecutive dots.
     """
     if name is None:
-        return
+        if allow_none:
+            return None
+        raise ValueError("Bucket name cannot be None.")
 
-    # The first and last characters must be alphanumeric.
-    if not all([name[0].isalnum(), name[-1].isalnum()]):
-        raise ValueError("Bucket names must start and end with a number or letter.")
+    if not isinstance(name, str):
+        raise TypeError(f"Bucket name must be a string, got {type(name).__name__}.")
+
+    if not _VALID_BUCKET_NAME_RE.fullmatch(name) or ".." in name:
+        raise ValueError(
+            "Bucket names must start and end with an ASCII letter or number, "
+            "contain only ASCII letters, numbers, dashes, underscores, and dots, "
+            "and must not contain consecutive dots."
+        )
     return name
 
 

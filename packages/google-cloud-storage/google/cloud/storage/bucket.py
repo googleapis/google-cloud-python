@@ -634,8 +634,10 @@ class Bucket(_PropertyMixin):
                    for the bucket (which requires a project).
 
     :type name: str
-    :param name: The name of the bucket. Bucket names must start and end with a
-                 number or letter.
+    :param name: The name of the bucket. Bucket names must start and end with
+                 an ASCII letter or number, contain only ASCII letters,
+                 numbers, dashes, underscores, and dots, and must not contain
+                 consecutive dots.
 
     :type user_project: str
     :param user_project: (Optional) the project ID to be billed for API
