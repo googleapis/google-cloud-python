@@ -188,6 +188,7 @@ class LogEntry(_LogEntryTuple):
         trace_sampled = resource.get("traceSampled")
         source_location = resource.get("sourceLocation")
         if source_location is not None:
+            source_location = source_location.copy()
             line = source_location.pop("line", None)
             source_location["line"] = _int_or_none(line)
         operation = resource.get("operation")
