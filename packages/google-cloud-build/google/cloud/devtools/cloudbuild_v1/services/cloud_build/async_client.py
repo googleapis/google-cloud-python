@@ -2583,6 +2583,7 @@ class CloudBuildAsyncClient:
                 (
                     ("project_id", request.project_id),
                     ("trigger", request.trigger),
+                    ("name", request.name),
                 )
             ),
         )

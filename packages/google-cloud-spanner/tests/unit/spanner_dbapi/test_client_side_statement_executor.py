@@ -176,3 +176,17 @@ class TestClientSideStatementExecutor(unittest.TestCase):
         rows = list(res)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][0], False)
+
+    def test_execute_start_batch_ddl(self):
+        from unittest import mock
+
+        from google.cloud.spanner_dbapi.client_side_statement_executor import execute
+
+        cursor = mock.MagicMock()
+        cursor.connection.is_closed = False
+
+        parsed_statement = classify_statement("START BATCH DDL")
+        result = execute(cursor, parsed_statement)
+
+        self.assertIsNone(result)
+        cursor.connection.start_batch_ddl.assert_called_once_with()

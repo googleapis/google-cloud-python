@@ -14,53 +14,40 @@
 
 """This script is used to synthesize generated parts of this library."""
 
-import os
+import json
 import requests
 import logging
+from pathlib import Path
 from typing import List, Optional
-from dataclasses import dataclass
 
 # Configure logging to output messages to console
 logging.basicConfig(level=logging.INFO)  # Set the desired logging level
 
 import re
 
-class MissingGithubToken(ValueError):
-    """Raised when the GITHUB_TOKEN environment variable is not set"""
-
-    pass
-
 RAW_CONTENT_BASE_URL = "https://raw.githubusercontent.com"
-MONO_REPO_PATH_FORMAT = "googleapis/google-cloud-python/main/packages/{repo_slug}"
 SPLIT_REPO_PATH_FORMAT = "{repo_slug}/main"
 REPO_METADATA_FILENAME = ".repo-metadata.json"
+
+# SPLIT_REPOS lists client libraries still maintained outside the monorepo.
+SPLIT_REPOS = [
+    "googleapis/python-aiplatform",
+]
 
 
 # MONO_REPO defines the name of the mono repository for Python.
 MONO_REPO = "googleapis/google-cloud-python"
 
-# REPO_EXCLUSION lists the repositories that need to be excluded.
-REPO_EXCLUSION = [
+# EXCLUDED_PACKAGES lists the packages that need to be excluded.
+EXCLUDED_PACKAGES = [
     # core libraries
-    "googleapis/python-api-core",
-    "googleapis/python-cloud-core",
+    "google-api-core",
+    "google-cloud-core",
     # proto only packages
-    "googleapis/python-api-common-protos",
+    "googleapis-common-protos",
     # testing utilities
-    "googleapis/python-test-utils",
+    "google-cloud-testutils",
 ]
-
-# PACKAGE_RESPONSE_KEY defines the package name in the response.
-PACKAGE_RESPONSE_KEY = "name"
-
-# REPO_RESPONSE_KEY defines the repository name in the response.
-REPO_RESPONSE_KEY = "full_name"
-
-# ARCHIVED_RESPONSE_KEY defines the repository archived status in the response.
-ARCHIVED_RESPONSE_KEY = "archived"
-
-# BASE_API defines the base API for Github.
-BASE_API = "https://api.github.com"
 
 # GITHUB_ISSUES defines the issues URL for a repository on GitHub.
 GITHUB_ISSUES = "https://github.com/{repo}/issues"
@@ -88,7 +75,8 @@ class CloudClient:
     def __init__(self, repo: dict):
         self.repo = repo["repo"]
         # For now, strip out "Google Cloud" to standardize the titles
-        self.title = repo["name_pretty"].replace("Google ", "").replace("Cloud ", "")
+        name = repo.get("name_pretty") or repo["distribution_name"]
+        self.title = name.replace("Google ", "").replace("Cloud ", "")
         self.release_level = repo["release_level"]
         self.distribution_name = repo["distribution_name"]
         self.issue_tracker = repo.get("issue_tracker")
@@ -187,22 +175,6 @@ class CloudClient:
         return repr((self.release_level, self.title))
 
 
-@dataclass
-class Extractor:
-    path_format: str
-    response_key: str
-
-    def client_for_repo(self, repo_slug) -> Optional[CloudClient]:
-        path = self.path_format.format(repo_slug=repo_slug)
-        url = f"{RAW_CONTENT_BASE_URL}/{path}/{REPO_METADATA_FILENAME}"
-        _, metadata = _fetch_and_parse_response(url)
-        if not metadata:
-            return None
-        return CloudClient(metadata)
-    
-    def get_clients_from_batch_response(self, response_json) -> List[CloudClient]:
-        return [self.client_for_repo(repo[self.response_key]) for repo in response_json if allowed_repo(repo)]
-
 def _fetch_response(url: str, headers:dict = None, params:Optional[dict] = None) -> Optional[requests.Response]:
     try:
         response = requests.get(url, headers=headers, params=params)
@@ -211,19 +183,6 @@ def _fetch_response(url: str, headers:dict = None, params:Optional[dict] = None)
     except requests.RequestException as e:
         logging.error(f"Request failed for URL {url}: {e}")
         return None
-
-def _parse_response(response: requests.Response) -> Optional[dict]:
-    try:
-        return response.json()
-    except ValueError as e:
-        logging.error(f"JSON decoding failed for URL {response.url}: {e}")
-        return None
-    
-def _fetch_and_parse_response(url: str, headers:dict = None, params:Optional[dict] = None):
-    response = _fetch_response(url, headers, params)
-    if not response:
-        return None, None
-    return response, _parse_response(response)
 
 def replace_content_in_readme(content_rows: List[str]) -> None:
     START_MARKER = ".. API_TABLE_START"
@@ -292,66 +251,39 @@ def generate_table_contents(clients: List[CloudClient]) -> List[str]:
     return content_rows + pypi_links
 
 
-def allowed_repo(repo) -> bool:
-    return REPO_RESPONSE_KEY not in repo or (
-        repo[REPO_RESPONSE_KEY].startswith("googleapis/python-")
-        and repo[REPO_RESPONSE_KEY] not in REPO_EXCLUSION
-        and not repo[ARCHIVED_RESPONSE_KEY]
-    )
-
-
-def mono_repo_clients(token: str) -> List[CloudClient]:
+def mono_repo_clients() -> List[CloudClient]:
     # all mono repo clients
-    url = f"{BASE_API}/repos/{MONO_REPO}/contents/packages"
-    headers = {'Authorization': f'token {token}'}
-    _, packages = _fetch_and_parse_response(url, headers)
+    packages = sorted(Path("packages").glob(f"*/{REPO_METADATA_FILENAME}"))
     if not packages:
-        return []
-    mono_repo_extractor = Extractor(path_format=MONO_REPO_PATH_FORMAT, response_key=PACKAGE_RESPONSE_KEY)
-    return mono_repo_extractor.get_clients_from_batch_response(packages)
+        raise RuntimeError("No package metadata found. Run from a full checkout.")
+    metadata = (json.loads(path.read_text(encoding="utf-8")) for path in packages)
+    return [
+        CloudClient(repo) for repo in metadata
+        if repo["distribution_name"] not in EXCLUDED_PACKAGES
+    ]
 
 
-def split_repo_clients(token: str) -> List[CloudClient]:
+def split_repo_clients() -> List[CloudClient]:
     clients = []
-    url = f"{BASE_API}/search/repositories?page=1"
-    headers = {'Authorization': f'token {token}'}
-    params = {'per_page': 100, "q": "python- in:name org:googleapis"}
-
-    while url:
-        response, metadata = _fetch_and_parse_response(url, headers, params)
-        if not metadata:
-            break
-        repositories = metadata.get("items", [])
-        if len(repositories) == 0:
-            break
-        split_repo_extractor = Extractor(path_format=SPLIT_REPO_PATH_FORMAT, response_key=REPO_RESPONSE_KEY)
-        clients.extend(split_repo_extractor.get_clients_from_batch_response(repositories))
-
-        # Check for the 'next' link in the response headers for pagination
-        url = response.links.get('next', {}).get('url')
+    # Fail before rewriting the table if a standalone library is unavailable.
+    for repo in SPLIT_REPOS:
+        path = SPLIT_REPO_PATH_FORMAT.format(repo_slug=repo)
+        url = f"{RAW_CONTENT_BASE_URL}/{path}/{REPO_METADATA_FILENAME}"
+        response = requests.get(url, timeout=30)
+        response.raise_for_status()
+        clients.append(CloudClient(response.json()))
 
     return clients
 
 
-def get_token():
-    if 'GITHUB_TOKEN' not in os.environ:
-        raise MissingGithubToken("Please include a GITHUB_TOKEN env var.")
-    
-    token = os.environ['GITHUB_TOKEN']
-    return token
-
-
 def all_clients() -> List[CloudClient]:
-    clients = []
-    token = get_token()
-    
-    clients.extend(split_repo_clients(token))
-    clients.extend(mono_repo_clients(token))
-
-    # remove empty clients
-    return [client for client in clients if client]
+    return mono_repo_clients() + split_repo_clients()
 
 
-clients = sorted(all_clients())
-table_contents = generate_table_contents(clients)
-replace_content_in_readme(table_contents)
+def main() -> None:
+    clients = sorted(all_clients())
+    replace_content_in_readme(generate_table_contents(clients))
+
+
+if __name__ == "__main__":
+    main()

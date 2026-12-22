@@ -42,6 +42,7 @@ class ClientSideStatementType(Enum):
     SHOW_DATA_BOOST_ENABLED = 14
     SET_AUTO_PARTITION_MODE = 15
     SHOW_AUTO_PARTITION_MODE = 16
+    START_BATCH_DDL = 17
 
     @property
     def should_record_success_for_retry(self) -> bool:
@@ -50,16 +51,19 @@ class ClientSideStatementType(Enum):
             ClientSideStatementType.BEGIN,
             ClientSideStatementType.COMMIT,
             ClientSideStatementType.ROLLBACK,
+            ClientSideStatementType.START_BATCH_DDL,
         )
 
     @property
     def should_record_failure_for_retry(self) -> bool:
         """Whether a failed statement should be recorded for transaction retry."""
-        # COMMIT and ROLLBACK reset transaction state in finally blocks, so
-        # recording a failure would leak into the next transaction.
+        # COMMIT and ROLLBACK reset transaction state in finally blocks, and
+        # START BATCH DDL runs outside read/write transactions, so recording a
+        # failure would leak into the next transaction retry.
         return self not in (
             ClientSideStatementType.COMMIT,
             ClientSideStatementType.ROLLBACK,
+            ClientSideStatementType.START_BATCH_DDL,
         )
 
 

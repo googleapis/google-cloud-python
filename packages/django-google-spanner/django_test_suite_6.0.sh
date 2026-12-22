@@ -8,6 +8,7 @@ set -x
 
 # Disable buffering, so that the logs stream through.
 export PYTHONUNBUFFERED=1
+export RUNNING_SPANNER_BACKEND_TESTS="${RUNNING_SPANNER_BACKEND_TESTS:-1}"
 
 export DJANGO_TESTS_DIR="${DJANGO_TESTS_DIR:-django_tests_dir_6.0}"
 mkdir -p $DJANGO_TESTS_DIR

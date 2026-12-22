@@ -28,11 +28,3 @@ such as installing ``pip`` and ``virtualenv`` on your system, please refer
 to `Python Development Environment Setup Guide`_ for Google Cloud Platform.
 
 .. _Python Development Environment Setup Guide: https://cloud.google.com/python/setup
-
-
-Supported Python Versions
--------------------------
-See this package's metadata (`setup.py <https://github.com/googleapis/google-cloud-python/blob/main/packages/google-cloud-core/setup.py>`_) or `PyPI <https://pypi.org/project/google-cloud-core/>`_ for supported Python versions.
-If you are using an `end-of-life`_ version of Python, we recommend updating to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches

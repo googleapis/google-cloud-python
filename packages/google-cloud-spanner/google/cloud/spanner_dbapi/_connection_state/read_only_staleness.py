@@ -217,10 +217,9 @@ def _parse_rfc3339_timestamp(
 ) -> DatetimeWithNanoseconds:
     """Parse an RFC 3339 timestamp with nanosecond precision into UTC.
 
-    Python's ``datetime.fromisoformat`` does not preserve nanoseconds (and on
-    Python 3.10 rejects ``Z`` and non-3/6-digit fractions while later versions
-    accept non-RFC-3339 ISO 8601 week dates, ``24:00:00``, and ``+01:60``
-    offsets). This parser validates the RFC 3339 structure and delegates
+    Python's ``datetime.fromisoformat`` does not preserve nanoseconds and
+    accepts non-RFC-3339 ISO 8601 week dates, ``24:00:00``, and ``+01:60``
+    offsets. This parser validates the RFC 3339 structure and delegates
     calendar and offset parsing to ``datetime.fromisoformat``.
     """
     if not _has_rfc3339_datetime_shape(raw_timestamp):
