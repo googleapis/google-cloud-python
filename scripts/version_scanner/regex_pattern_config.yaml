@@ -130,7 +130,7 @@ rules:
       - "Python 3.7"
     rules:
       - |
-        \b{major}\.{minor}(\.\d+)?\b
+        (?<!\.\. versionadded:: )(?<!\.\. versionchanged:: )(?<!\.\. deprecated:: )\b{major}\.{minor}(\.\d+)?\b
 
   - name: dependency_requirement
     description: Finds standard dependency requirements (e.g., protobuf==3.7, pandas>=1.0).
@@ -219,7 +219,7 @@ rules:
       - "dist.metadata['Name'] == 'protobuf'"
     rules:
       - |
-        {name}\.__version__
+        \b{name}\.__version__
       - |
         importlib\.metadata\.version\s*\(\s*['"]{name}['"]\s*\)
       - |

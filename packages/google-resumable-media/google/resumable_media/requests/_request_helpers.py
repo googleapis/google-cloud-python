@@ -45,7 +45,7 @@ _CONNECTION_ERROR_CLASSES = (
     urllib3.exceptions.ProtocolError,
     urllib3.exceptions.SSLError,
     urllib3.exceptions.TimeoutError,
-    ConnectionError,  # Python 3.x only, superclass of ConnectionResetError.
+    ConnectionError,  # Superclass of ConnectionResetError.
 )
 
 

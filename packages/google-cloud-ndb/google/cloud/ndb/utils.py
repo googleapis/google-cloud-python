@@ -94,8 +94,8 @@ def logging_debug(log, message, *args, **kwargs):
 
 
 class keyword_only(object):
-    """A decorator to get some of the functionality of keyword-only arguments
-    from Python 3. It takes allowed keyword args and default values as
+    """A decorator to enforce allowed keyword-only arguments. It takes allowed
+    keyword args and default values as
     parameters. Raises TypeError if a keyword argument not included in those
     parameters is passed in.
     """
@@ -124,7 +124,7 @@ def positional(max_pos_args):
     positional. Note that for methods, n includes 'self'. This decorator
     retains TypeError functionality from previous version, but adds two
     attributes that can be used in combination with other decorators that
-    depend on inspect.signature, only available in Python 3. Note that this
+    depend on inspect.signature. Note that this
     decorator has to be closer to the function definition than other decorators
     that need to access `_positional_names` or `_positional_args`.
     """
