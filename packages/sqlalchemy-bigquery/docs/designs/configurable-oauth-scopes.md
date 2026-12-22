@@ -17,7 +17,7 @@
 This design delivers two independent pull requests ahead of **Rollout Phase 2 (`2.0.0`, internal issue `b/581920240`)**, when the default narrows to `https://www.googleapis.com/auth/cloud-platform` (matching `google.cloud.bigquery.Client.SCOPE`). Rollout Phase 1 assumes the **Lazy `create_engine()` Lifecycle Migration (Stage 1, PRs `1a`–`1f` in `1.x`)**—owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)—lands **before** Rollout Phase 1:
 
 1. **Rollout Phase 0a (prerequisite PR):** Raise `google-api-core` to `>=2.46.0,<3.0.0` (consistent with this package's recent dependency lower bounds) and replace the local `_normalize_client_options()` helper with upstream `google.api_core.client_options.normalize_client_options()`. *(Independent of Lazy Lifecycle Stage 1; if merged after Lazy Lifecycle Stage 1d, also updates `base.py`'s call site.)*
-2. **External Prerequisite — Lazy `create_engine()` Lifecycle Stage 1 (`1a`–`1f`, `1.x`):** Owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md). Converts `parse_url()` from a positional 9-tuple to a frozen `ParsedURL` dataclass (Stage 1a), fixes reflection checkouts and `create_job_config()` cloning (Stage 1b), adds `_helpers._find_caller_stacklevel()` and user-agent telemetry (Stage 1c), raises `google-cloud-bigquery>=3.48.0,<4.0.0` and moves `bigquery.Client` creation from `BigQueryDialect.create_connect_args()` (`([], {})`) into `BigQueryDialect.connect()` passing `close_client=True` while deprecating `?user_supplied_client=...` and establishing `sqlalchemy_bigquery.exceptions` (Stage 1d), and adds unknown-query-key and legacy client-option conflict `FutureWarning`s (Stages 1e–1f).
+2. **External Prerequisite — Lazy `create_engine()` Lifecycle Stage 1 (`1a`–`1f`, `1.x`):** Owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md). Converts `parse_url()` from a positional 9-tuple to a frozen `ParsedURL` dataclass (Stage 1a), fixes reflection checkouts and `create_job_config()` cloning (Stage 1b), adds `sqlalchemy-bigquery/<version>` user-agent telemetry (Stage 1c), raises `google-cloud-bigquery>=3.48.0,<4.0.0`, adds `_helpers._find_caller_stacklevel()`, moves `bigquery.Client` creation from `BigQueryDialect.create_connect_args()` (`([], {})`) into `BigQueryDialect.connect()` rejecting `connect_args["close_client"]` and passing `close_client=True` unconditionally while deprecating `?user_supplied_client=...` and establishing `sqlalchemy_bigquery.exceptions` (Stage 1d), and adds unknown-query-key and legacy client-option conflict `FutureWarning`s (Stages 1e–1f).
 3. **Rollout Phase 1 (feature PR):**
    * Honor `client_options.scopes` passed to `create_engine()` (as a `ClientOptions` instance or a `Mapping` with a `"scopes"` key).
    * Add a comma-separated `?scopes=...` URL query parameter for URL-only configurations.
@@ -475,7 +475,7 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
 
 ## Future Improvements
 
-* **Rollout Phase 2 (`2.0.0`, internal issue `b/581920240`):** Warning-window timing is decided in `b/581920240`. Drop `drive` and `bigquery` from the default (keeping only `cloud-platform`), remove `_helpers.SCOPES` and `DefaultScopesFutureWarning` (removing the empty `sqlalchemy_bigquery/exceptions.py` module alongside Lazy Lifecycle Stage 2's removal of the remaining `1.x` transition warning classes), and evaluate delegating ADC creation directly to `bigquery.Client` (which would also stop `DuplicateCredentialArgs` when `client_options` sets `credentials_file` or `api_key` alongside ADC).
+* **Rollout Phase 2 (`2.0.0`, internal issue `b/581920240`):** Warning-window timing is decided in `b/581920240`. Drop `drive` and `bigquery` from the default (keeping only `cloud-platform`), remove `_helpers.SCOPES`, stop emitting `DefaultScopesFutureWarning` (retaining `DefaultScopesFutureWarning` and the retired Lazy Lifecycle `1.x` transition warning classes in `sqlalchemy_bigquery.exceptions` as documented inert classes through `2.x`, scheduled for removal in `3.0.0`, so cross-version `warnings.filterwarnings` snippets remain importable), and evaluate delegating ADC creation directly to `bigquery.Client` (which would also stop `DuplicateCredentialArgs` when `client_options` sets `credentials_file` or `api_key` alongside ADC).
 * **Scalar `engine_config_types` coverage:** Extend `BigQueryDialect.engine_config_types` with scalar coercers for dialect keyword arguments such as `arraysize` and `list_tables_page_size` (using `util.immutabledict({**DefaultDialect.engine_config_types, ...})` so static typing passes on SQLAlchemy `2.1+`, where `engine_config_types` is typed `Mapping[str, Any]`).
 * **Stricter URL query validation:** Reject repeated URL query keys for parameters other than `scopes` (unrecognized query key warnings in `1.x` and rejection in `2.0.0` are tracked under the Lazy Lifecycle migration in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)).
 * **Drop EOL SQLAlchemy 1.x:** Tracked independently; because SQLAlchemy 1.x is end-of-life, dropping it can merge in any `sqlalchemy-bigquery` `1.x` release without blocking this design.
@@ -571,31 +571,7 @@ Canonical merge sequence: **Rollout Phase 0a** (independent) + **Lazy `create_en
     * Raise `ValueError` if `len(scopes) == 0`.
     * Do not strip whitespace. Raise `ValueError` if any element fails `_SCOPE_TOKEN_RE.match()` (rejecting `""`, whitespace, `,`, `"`, `\`, control characters, `DEL`, and non-ASCII characters).
     * Return `tuple(dict.fromkeys(scopes))`.
-  * Reuse `_find_caller_stacklevel() -> int` (introduced by Lazy Lifecycle Stage 1, or define it here if not yet present; Python 3.11-compatible replacement for `warnings.warn(..., skip_file_prefixes=...)`):
-    ```python
-    _INTERNAL_WARNING_MODULES = ("sqlalchemy_bigquery", "sqlalchemy", "alembic")
-    _INTERNAL_WARNING_PREFIXES = ("sqlalchemy_bigquery.", "sqlalchemy.", "alembic.")
-
-    def _find_caller_stacklevel() -> int:
-        frame = inspect.currentframe()
-        level = 0
-        try:
-            while frame is not None:
-                name = frame.f_globals.get("__name__") or ""
-                is_internal = (
-                    name in _INTERNAL_WARNING_MODULES
-                    or name.startswith(_INTERNAL_WARNING_PREFIXES)
-                ) and name != "sqlalchemy.testing" and not name.startswith(
-                    "sqlalchemy.testing."
-                )
-                if not is_internal:
-                    return level
-                frame = frame.f_back
-                level += 1
-        finally:
-            del frame
-        return 1
-    ```
+  * Reuse `_find_caller_stacklevel() -> int` (introduced by Lazy Lifecycle Stage 1d in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md); Python 3.11-compatible frame walker skipping `sqlalchemy_bigquery`, `sqlalchemy` except `sqlalchemy.testing`, and `alembic`).
   * Update `create_bigquery_client()` (keep its signature unchanged; do not add a `scopes=` parameter):
     1. `normalized = client_options_lib.normalize_client_options(client_options)`
     2. `explicit_scopes = _validate_scopes(normalized.scopes if normalized is not None else None)`
@@ -613,7 +589,7 @@ Canonical merge sequence: **Rollout Phase 0a** (independent) + **Lazy `create_en
 * **Proposed Changes:**
   * Import `from google.api_core import client_options as client_options_lib` (if not already updated by Phase 0a).
   * Add `has_explicit_scopes: bool = False` to frozen `_ConnectConfig` (introduced in Lazy Lifecycle Stage 1d), initialized in `BigQueryDialect.__init__` when constructor `client_options` sets non-`None` `scopes`.
-  * Update `_incompatible_client_options()` (introduced in Lazy Lifecycle Stage 1f) to exclude `"scopes"` when checking non-`None` `ClientOptions` fields, because explicit `scopes` is checked first with `ValueError` inside `BigQueryDialect.connect()`.
+  * Update `_incompatible_client_options()` (introduced in Lazy Lifecycle Stage 1f) to exclude `"scopes"` when checking non-`None` `ClientOptions` / `Mapping` fields, because explicit `scopes` is checked first with `ValueError` inside `BigQueryDialect.connect()`.
   * Update `BigQueryDialect.create_connect_args(url)` (eager, zero I/O; returns `([], {})`, leaving `self` unchanged if validation raises, and never including `url` or raw scope strings in error messages):
     ```text
     1. parsed = parse_url(url)
@@ -661,7 +637,7 @@ Canonical merge sequence: **Rollout Phase 0a** (independent) + **Lazy `create_en
     3. Build dialect-owned client via _helpers.create_bigquery_client(
            ..., client_options=self._connect_config.client_options
        ), attach cloned QueryJobConfig (passing client_project=client.project),
-       and delegate to super().connect(...) with close_client=True when supported,
+       and delegate to super().connect(...) with close_client=True,
        closing client inside contextlib.suppress(Exception) on except BaseException:.
     ```
   * In `create_job_config()`, add a 1-line inline comment above `_, dataset_project = auth.default()` (where `auth` aliases `google.auth`) stating that returned credentials are discarded intentionally (only `dataset_project` is used to qualify `default_dataset`).
