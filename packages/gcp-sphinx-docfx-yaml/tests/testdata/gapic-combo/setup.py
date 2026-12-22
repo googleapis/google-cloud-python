@@ -35,6 +35,7 @@ dependencies = [
     "grpc-google-iam-v1 >=0.14.2, <1.0.0dev",
     "grpcio-status >= 1.59.0, < 2.0.0",
 ]
+# version-scanner: ignore-next-line
 extras = {"libcst": "libcst >= 0.3.10"}
 
 
