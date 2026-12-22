@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/gapic-generator/#history
 
+## [1.46.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.45.1...gapic-generator-v1.46.0) (2026-12-15)
+
+
+### Features
+
+* **gapic-generator:** drop Python 3.10 from generator templates ([#19489](https://github.com/googleapis/google-cloud-python/issues/19489)) ([3293cef](https://github.com/googleapis/google-cloud-python/commit/3293cef305a064eb581ce4ab83e492bd9b57e6af))
+
+## [1.45.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.45.0...gapic-generator-v1.45.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **gapic:** use additional_bindings headers ([#19434](https://github.com/googleapis/google-cloud-python/issues/19434)) ([27b28ab](https://github.com/googleapis/google-cloud-python/commit/27b28abb5f0612109405153422f2e1f00990a92a))
+
 ## [1.45.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.4...gapic-generator-v1.45.0) (2026-12-07)
 
 

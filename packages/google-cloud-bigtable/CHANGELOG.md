@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-bigtable/#history
 
+## [2.52.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-bigtable-v2.51.1...google-cloud-bigtable-v2.52.0) (2026-12-10)
+
+
+### Features
+
+* update API sources and regenerate ([#19416](https://github.com/googleapis/google-cloud-python/issues/19416)) ([1518fd2](https://github.com/googleapis/google-cloud-python/commit/1518fd2ca965a0e64ca66de6d25d4697d192d13e))
+
 ## [2.51.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-bigtable-v2.51.0...google-cloud-bigtable-v2.51.1) (2026-12-04)
 
 

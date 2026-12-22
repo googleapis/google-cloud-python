@@ -68,9 +68,7 @@ class _BigtableExceptionGroup(ExceptionGroup if is_311_plus else Exception):  # 
     """
     Represents one or more exceptions that occur during a bulk Bigtable operation
 
-    In Python 3.11+, this is an unmodified exception group. In < 3.10, it is a
-    custom exception with some exception group functionality backported, but does
-    Not implement the full API
+    In Python 3.11+, this is an unmodified exception group.
     """
 
     def __init__(self, message, excs):

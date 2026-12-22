@@ -748,18 +748,25 @@ def _add_graph_widget(
         "tableId": query_job.configuration.destination.table_id,
     }
 
-    params_dict = {"destination_table": table_dict, "args": args_dict}
-    if estimated_size < MAX_GRAPH_VISUALIZATION_QUERY_RESULT_SIZE:
-        params_dict["query_result"] = json.loads(query_result.to_json())
+    inline_query_result = (
+        json.loads(query_result.to_json())
+        if estimated_size < MAX_GRAPH_VISUALIZATION_QUERY_RESULT_SIZE
+        else None
+    )
+    widget_id = graph_server.register_widget_context(
+        args=args_dict,
+        destination_table=table_dict,
+        schema=schema,
+        query_result=inline_query_result,
+    )
 
-    if schema is not None:
-        params_dict["schema"] = schema
-
-    params_str = json.dumps(params_dict)
+    # Keep query metadata, schema, and inline results on the Python side so
+    # the HTML template only embeds an opaque widget identifier.
+    params_str = json.dumps({"widget_id": widget_id})
     html_content = generate_visualization_html(
         query="placeholder query",
         port=port,
-        params=params_str.replace("\\", "\\\\").replace('"', '\\"'),
+        params=params_str,
     )
     html_content = html_content.replace(
         '"graph_visualization.Query"', '"bigquery.graph_visualization.Query"'

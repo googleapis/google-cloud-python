@@ -21,6 +21,7 @@ import base64
 import datetime
 import logging
 import os
+import re
 import secrets
 import sys
 from collections.abc import Mapping
@@ -35,19 +36,18 @@ from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as api_exceptions
 from google.api_core import universe
 from google.auth import environment_vars
+from google.auth import exceptions as auth_exceptions
 from google.cloud.exceptions import NotFound
 
-from google.cloud.storage._opentelemetry_tracing import (
-    _is_bucket_metadata_disabled,
-)
-from google.cloud.storage._opentelemetry_tracing import (
-    create_trace_span as _base_create_trace_span,
-)
+from google.cloud.storage import _opentelemetry_tracing
 from google.cloud.storage.constants import _DEFAULT_TIMEOUT
 from google.cloud.storage.retry import (
     DEFAULT_RETRY,
     DEFAULT_RETRY_IF_METAGENERATION_SPECIFIED,
 )
+
+# Kept as a patch point for unit tests.
+_base_create_trace_span = None
 
 _logger = logging.getLogger(__name__)
 
@@ -163,6 +163,34 @@ def _resolve_client_universe(
     ).strip()
 
 
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.auth._helpers.validate_universe_domain once minimum allowed google-auth
+# version exceeds 2.63.1.
+_UNIVERSE_DOMAIN_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+
+
+def _validate_universe_domain(universe_domain: Any) -> None:
+    """Validates that ``universe_domain`` is a valid non-empty domain string.
+
+    The value is not normalized. A value with surrounding whitespace is not
+    valid.
+
+    Args:
+        universe_domain (Any): The universe domain to validate.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: (subclass of ``ValueError``) if
+            ``universe_domain`` is not a non-empty ASCII domain string
+            (dot-separated labels of letters, digits, hyphens, or underscores).
+    """
+    if not isinstance(universe_domain, str) or not _UNIVERSE_DOMAIN_RE.fullmatch(
+        universe_domain
+    ):
+        raise auth_exceptions.InvalidValue(
+            "Universe domain must be a valid non-empty domain string."
+        )
+
+
 def _validate_signing_credentials_universe_domain(client, credentials, api_endpoint):
     """Checks per-call signing credentials against the client's universe domain.
 
@@ -245,79 +273,165 @@ def _get_environ_project():
     )
 
 
-def _validate_name(name):
+_VALID_BUCKET_NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
+
+
+def _validate_name(name, *, allow_none=True):
     """Pre-flight ``Bucket`` name validation.
 
     :type name: str or :data:`NoneType`
     :param name: Proposed bucket name.
 
+    :type allow_none: bool
+    :param allow_none: (Optional) If True, ``None`` is returned unchanged.
+
     :rtype: str or :data:`NoneType`
     :returns: ``name`` if valid.
+
+    :raises TypeError: if ``name`` is neither ``None`` nor a :class:`str`.
+    :raises ValueError: if ``name`` is ``None`` and ``allow_none`` is False,
+        or if ``name`` does not start and end with an ASCII letter or digit,
+        contains characters other than ASCII letters, digits, dashes,
+        underscores, and dots, or contains consecutive dots.
     """
     if name is None:
-        return
+        if allow_none:
+            return None
+        raise ValueError("Bucket name cannot be None.")
 
-    # The first and last characters must be alphanumeric.
-    if not all([name[0].isalnum(), name[-1].isalnum()]):
-        raise ValueError("Bucket names must start and end with a number or letter.")
+    if not isinstance(name, str):
+        raise TypeError(f"Bucket name must be a string, got {type(name).__name__}.")
+
+    if not _VALID_BUCKET_NAME_RE.fullmatch(name) or ".." in name:
+        raise ValueError(
+            "Bucket names must start and end with an ASCII letter or number, "
+            "contain only ASCII letters, numbers, dashes, underscores, and dots, "
+            "and must not contain consecutive dots."
+        )
     return name
 
 
-@contextmanager
-def create_trace_span_helper(client, bucket_name, name, attributes=None, **kwargs):
-    span_attrs = dict(attributes) if attributes else {}
+_BUCKET_METADATA_FETCH_SPAN_NAMES = frozenset(
+    (
+        "Storage.Client.getBucket",
+        "Storage.Client.lookupBucket",
+        "Storage.Bucket.reload",
+        "Storage.Bucket.exists",
+    )
+)
 
-    if (
-        bucket_name
-        and isinstance(bucket_name, str)
-        and client
-        and hasattr(client, "_bucket_metadata_cache")
-        and client._bucket_metadata_cache
-        and not _is_bucket_metadata_disabled()
-    ):
-        try:
-            if name in (
-                "Storage.Client.getBucket",
-                "Storage.Client.lookupBucket",
-                "Storage.Bucket.reload",
-                "Storage.Bucket.exists",
-            ):
-                cached = client._bucket_metadata_cache.get(bucket_name)
-            else:
-                cached = client._bucket_metadata_cache.get_or_queue_fetch(bucket_name)
 
-            if cached and isinstance(cached, tuple) and len(cached) == 2:
-                dest_id, loc = cached
-                span_attrs.update(
-                    {
-                        "gcp.resource.destination.id": dest_id,
-                        "gcp.resource.destination.location": loc,
-                    }
-                )
-        except Exception as e:
-            _logger.debug(f"Failed cache lookup in create_trace_span_helper: {e}")
+class _TraceSpanHelperContext:
+    """Context manager supporting both sync and async tracing span creation with bucket metadata."""
 
-    if "client" not in kwargs and client:
-        kwargs["client"] = client
+    __slots__ = (
+        "client",
+        "bucket_name",
+        "name",
+        "attributes",
+        "kwargs",
+        "_base_cm",
+    )
 
-    with _base_create_trace_span(name, attributes=span_attrs, **kwargs) as span:
-        try:
-            yield span
-        except (NotFound, api_exceptions.NotFound):
-            if (
-                bucket_name
-                and isinstance(bucket_name, str)
-                and client
-                and hasattr(client, "_bucket_metadata_cache")
-                and client._bucket_metadata_cache
-            ):
+    def __init__(self, client, bucket_name, name, attributes=None, **kwargs):
+        self.client = client
+        self.bucket_name = bucket_name
+        self.name = name
+        self.attributes = attributes
+        self.kwargs = kwargs
+        self._base_cm = None
+
+    def _prepare_base_cm(self):
+        span_attrs = dict(self.attributes) if self.attributes else {}
+        client = self.client
+        bucket_name = self.bucket_name
+        name = self.name
+
+        if (
+            _opentelemetry_tracing._is_otel_traces_enabled()
+            and not _opentelemetry_tracing._is_bucket_metadata_disabled()
+            and bucket_name
+            and isinstance(bucket_name, str)
+            and client is not None
+        ):
+            cache = getattr(client, "_bucket_metadata_cache", None)
+            if cache is not None:
                 try:
-                    client._bucket_metadata_cache.check_and_evict(bucket_name)
+                    if name in _BUCKET_METADATA_FETCH_SPAN_NAMES:
+                        cached = cache.get(bucket_name)
+                    else:
+                        cached = cache.get_or_queue_fetch(bucket_name)
+
+                    if cached and isinstance(cached, tuple) and len(cached) == 2:
+                        dest_id, loc = cached
+                        span_attrs["gcp.resource.destination.id"] = dest_id
+                        span_attrs["gcp.resource.destination.location"] = loc
+                except Exception as e:
+                    _logger.debug(
+                        f"Failed cache lookup in create_trace_span_helper: {e}"
+                    )
+
+        kwargs = self.kwargs
+        if "client" not in kwargs and client is not None:
+            kwargs = dict(kwargs)
+            kwargs["client"] = client
+
+        create_span_fn = (
+            _base_create_trace_span
+            if _base_create_trace_span is not None
+            else _opentelemetry_tracing.create_trace_span
+        )
+        self._base_cm = create_span_fn(name, attributes=span_attrs, **kwargs)
+        return self._base_cm
+
+    def _handle_not_found(self):
+        if (
+            _opentelemetry_tracing._is_otel_traces_enabled()
+            and self.bucket_name
+            and isinstance(self.bucket_name, str)
+            and self.client is not None
+        ):
+            cache = getattr(self.client, "_bucket_metadata_cache", None)
+            if cache is not None:
+                try:
+                    cache.check_and_evict(self.bucket_name)
                 except Exception as e:
                     _logger.debug(
                         f"Failed cache eviction on 404 in create_trace_span_helper: {e}"
                     )
-            raise
+
+    def __enter__(self):
+        self._prepare_base_cm()
+        return self._base_cm.__enter__()
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        suppressed = False
+        if self._base_cm is not None:
+            suppressed = bool(self._base_cm.__exit__(exc_type, exc_val, exc_tb))
+        if (
+            not suppressed
+            and exc_val is not None
+            and isinstance(exc_val, (NotFound, api_exceptions.NotFound))
+        ):
+            self._handle_not_found()
+        return suppressed
+
+    async def __aenter__(self):
+        return self.__enter__()
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        return self.__exit__(exc_type, exc_val, exc_tb)
+
+
+def create_trace_span_helper(client, bucket_name, name, attributes=None, **kwargs):
+    if (
+        _base_create_trace_span is None
+        and not _opentelemetry_tracing._is_otel_traces_enabled()
+    ):
+        return _opentelemetry_tracing._NOOP_TRACE_SPAN_CONTEXT
+    return _TraceSpanHelperContext(
+        client, bucket_name, name, attributes=attributes, **kwargs
+    )
 
 
 class _PropertyMixin(object):

@@ -18,6 +18,8 @@ import grpc
 from google.api_core.exceptions import (
     Aborted,
     InternalServerError,
+    InvalidArgument,
+    PermissionDenied,
     Unknown,
     from_grpc_error,
 )
@@ -26,7 +28,6 @@ from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
 from google.cloud.spanner_dbapi.checksum import (
     RETRY_ABORTED_ERROR,
     ChecksumIterator,
-    ResultsChecksum,
 )
 from google.cloud.spanner_dbapi.exceptions import (
     OperationalError,
@@ -38,7 +39,6 @@ from google.cloud.spanner_dbapi.transaction_helper import (
     ChecksumStatement,
     CursorStatementType,
     ExecuteStatement,
-    FetchStatement,
     ResultType,
     TransactionRetryHelper,
 )
@@ -51,25 +51,64 @@ from google.cloud.spanner_v1 import (
     Type,
     TypeCode,
 )
-from google.cloud.spanner_v1._helpers import _make_value_pb
+from google.cloud.spanner_v1._helpers import _MAX_RETRY_DELAY_SECS, _make_value_pb
 from google.cloud.spanner_v1.exceptions import wrap_with_request_id
 from google.cloud.spanner_v1.streamed import StreamedResultSet
-
-
-def _get_checksum(row):
-    checksum = ResultsChecksum()
-    checksum.consume_result(row)
-    return checksum
-
+from tests._builders import build_connection
 
 SQL = "SELECT 1"
 ARGS = []
+
+
+class _CloseableRowIterator:
+    def __init__(self, rows, error=None):
+        self._iterator = iter(rows)
+        self._error = error
+        self.close_count = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        try:
+            return next(self._iterator)
+        except StopIteration:
+            if self._error is not None:
+                raise self._error
+            raise
+
+    def close(self):
+        self.close_count += 1
+
+
+def _make_streamed_peek_iterator(chunks, trailing_error=None):
+    metadata = ResultSetMetadata(
+        row_type=StructType(
+            fields=[StructType.Field(name="id", type_=Type(code=TypeCode.INT64))]
+        )
+    )
+
+    def response_stream():
+        for index, values in enumerate(chunks):
+            partial_result_set = PartialResultSet(
+                metadata=metadata if index == 0 else None,
+                last=trailing_error is None and index == len(chunks) - 1,
+            )
+            for value in values:
+                partial_result_set.values.append(_make_value_pb(value))
+            yield partial_result_set
+        if trailing_error is not None:
+            raise trailing_error
+
+    result_set = StreamedResultSet(response_stream())
+    return result_set, PeekIterator(result_set)
 
 
 class TestTransactionHelper(unittest.TestCase):
     @mock.patch("google.cloud.spanner_dbapi.cursor.Cursor")
     @mock.patch("google.cloud.spanner_dbapi.connection.Connection")
     def setUp(self, mock_connection, mock_cursor):
+        mock_connection._reset_for_retry.return_value = None
         self._under_test = TransactionRetryHelper(mock_connection)
         self._mock_cursor = mock_cursor
 
@@ -199,90 +238,6 @@ class TestTransactionHelper(unittest.TestCase):
 
         run_mock().executemany.assert_called_with(SQL, ARGS)
 
-    def test_retry_transaction_fetchall(self):
-        """
-        Test retrying a transaction on a fetchall statement works.
-        """
-        result_row = ("field1", "field2")
-        fetch_statement = FetchStatement(
-            cursor=self._mock_cursor,
-            statement_type=CursorStatementType.FETCH_ALL,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(result_row),
-        )
-        self._under_test._statement_result_details_list.append(fetch_statement)
-        run_mock = self._under_test._connection.cursor().fetchall = mock.Mock()
-        run_mock.return_value = [result_row]
-
-        self._under_test.retry_transaction()
-
-        run_mock.assert_called_with()
-
-    def test_retry_transaction_fetchall_exception(self):
-        """
-        Test retrying a transaction on a fetchall statement throws exception
-        when results is different from original in retry.
-        """
-        result_row = ("field1", "field2")
-        fetch_statement = FetchStatement(
-            cursor=self._mock_cursor,
-            statement_type=CursorStatementType.FETCH_ALL,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(result_row),
-        )
-        self._under_test._statement_result_details_list.append(fetch_statement)
-        run_mock = self._under_test._connection.cursor().fetchall = mock.Mock()
-        retried_result_row = "field3"
-        run_mock.return_value = [retried_result_row]
-
-        with self.assertRaises(RetryAborted):
-            self._under_test.retry_transaction()
-
-        run_mock.assert_called_with()
-
-    def test_retry_transaction_fetchmany(self):
-        """
-        Test retrying a transaction on a fetchmany statement works.
-        """
-        result_row = ("field1", "field2")
-        fetch_statement = FetchStatement(
-            cursor=self._mock_cursor,
-            statement_type=CursorStatementType.FETCH_MANY,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(result_row),
-            size=1,
-        )
-        self._under_test._statement_result_details_list.append(fetch_statement)
-        run_mock = self._under_test._connection.cursor().fetchmany = mock.Mock()
-        run_mock.return_value = [result_row]
-
-        self._under_test.retry_transaction()
-
-        run_mock.assert_called_with(1)
-
-    def test_retry_transaction_fetchmany_exception(self):
-        """
-        Test retrying a transaction on a fetchmany statement throws exception
-        when results is different from original in retry.
-        """
-        result_row = ("field1", "field2")
-        fetch_statement = FetchStatement(
-            cursor=self._mock_cursor,
-            statement_type=CursorStatementType.FETCH_MANY,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(result_row),
-            size=1,
-        )
-        self._under_test._statement_result_details_list.append(fetch_statement)
-        run_mock = self._under_test._connection.cursor().fetchmany = mock.Mock()
-        retried_result_row = "field3"
-        run_mock.return_value = [retried_result_row]
-
-        with self.assertRaises(RetryAborted):
-            self._under_test.retry_transaction()
-
-        run_mock.assert_called_with(1)
-
     def test_retry_transaction_same_exception(self):
         """
         Test retrying a transaction with statement throwing same exception in
@@ -383,10 +338,6 @@ class TestTransactionHelper(unittest.TestCase):
             result_details=rows_inserted,
         )
         self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_statement_result_details},
-        )
-        self.assertEqual(
             self._under_test._statement_result_details_list,
             [expected_statement_result_details],
         )
@@ -413,10 +364,6 @@ class TestTransactionHelper(unittest.TestCase):
             args=[],
             result_type=ResultType.EXCEPTION,
             result_details=exception,
-        )
-        self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_statement_result_details},
         )
         self.assertEqual(
             self._under_test._statement_result_details_list,
@@ -447,10 +394,6 @@ class TestTransactionHelper(unittest.TestCase):
             result_details=None,
         )
         self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_statement_result_details},
-        )
-        self.assertEqual(
             self._under_test._statement_result_details_list,
             [expected_statement_result_details],
         )
@@ -479,191 +422,45 @@ class TestTransactionHelper(unittest.TestCase):
             result_details=rows_inserted,
         )
         self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_statement_result_details},
-        )
-        self.assertEqual(
             self._under_test._statement_result_details_list,
             [expected_statement_result_details],
         )
 
-    def test_add_fetch_statement_for_retry(self):
-        """
-        Test add_fetch_statement_for_retry method when last_statement_result_details is a
-        Fetch statement
-        """
-        result_row = ("field1", "field2")
-        result_checksum = _get_checksum(result_row)
-        original_checksum_digest = result_checksum.checksum.digest()
-        last_statement_result_details = FetchStatement(
-            statement_type=CursorStatementType.FETCH_MANY,
-            cursor=self._mock_cursor,
-            result_type=ResultType.CHECKSUM,
-            result_details=result_checksum,
-            size=1,
-        )
-        self._under_test._last_statement_details_per_cursor = {
-            self._mock_cursor: last_statement_result_details
-        }
-        new_rows = [("field3", "field4"), ("field5", "field6")]
+    def test_set_connection_for_retry_preserves_transaction_begin_marked(self) -> None:
+        """Verify _set_connection_for_retry preserves begin and isolation level state."""
+        connection = build_connection()
+        connection.autocommit = True
+        connection.isolation_level = TransactionOptions.IsolationLevel.SERIALIZABLE
+        mock_session = mock.MagicMock()
+        mock_session.transaction.side_effect = mock.MagicMock
+        connection._session_checkout = mock.MagicMock(return_value=mock_session)
 
-        self._under_test.add_fetch_statement_for_retry(
-            self._mock_cursor, new_rows, None, False
+        connection.begin(
+            isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ
         )
-
-        updated_last_statement_result_details = (
-            self._under_test._last_statement_details_per_cursor.get(self._mock_cursor)
-        )
+        first_transaction = connection.transaction_checkout()
         self.assertEqual(
-            updated_last_statement_result_details.size,
-            3,
-        )
-        self.assertNotEqual(
-            updated_last_statement_result_details.result_details.checksum.digest(),
-            original_checksum_digest,
-        )
-
-    def test_add_fetch_statement_for_retry_with_exception(self):
-        """
-        Test add_fetch_statement_for_retry method with exception
-        """
-        result_row = ("field1", "field2")
-        fetch_statement = FetchStatement(
-            statement_type=CursorStatementType.FETCH_MANY,
-            cursor=self._mock_cursor,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(result_row),
-            size=1,
-        )
-        self._under_test._last_statement_details_per_cursor = {
-            self._mock_cursor: fetch_statement
-        }
-        exception = Exception("Test")
-
-        self._under_test.add_fetch_statement_for_retry(
-            self._mock_cursor, [], exception, False
-        )
-
-        self.assertEqual(
-            self._under_test._last_statement_details_per_cursor.get(self._mock_cursor),
-            FetchStatement(
-                statement_type=CursorStatementType.FETCH_MANY,
-                cursor=self._mock_cursor,
-                result_type=ResultType.EXCEPTION,
-                result_details=exception,
-                size=1,
-            ),
-        )
-
-    def test_add_fetch_statement_for_retry_last_statement_not_exists(self):
-        """
-        Test add_fetch_statement_for_retry method when last_statement_result_details
-        doesn't exists
-        """
-        row = ("field3", "field4")
-
-        self._under_test.add_fetch_statement_for_retry(
-            self._mock_cursor, [row], None, False
-        )
-
-        expected_statement = FetchStatement(
-            statement_type=CursorStatementType.FETCH_MANY,
-            cursor=self._mock_cursor,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(row),
-            size=1,
-        )
-        self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_statement},
-        )
-        self.assertEqual(
-            self._under_test._statement_result_details_list,
-            [expected_statement],
-        )
-
-    def test_add_fetch_statement_for_retry_fetch_all_statement(self):
-        """
-        Test add_fetch_statement_for_retry method for fetchall statement
-        """
-        row = ("field3", "field4")
-
-        self._under_test.add_fetch_statement_for_retry(
-            self._mock_cursor, [row], None, True
-        )
-
-        expected_statement = FetchStatement(
-            statement_type=CursorStatementType.FETCH_ALL,
-            cursor=self._mock_cursor,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(row),
-        )
-        self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_statement},
-        )
-        self.assertEqual(
-            self._under_test._statement_result_details_list,
-            [expected_statement],
-        )
-
-    def test_add_fetch_statement_for_retry_when_last_statement_is_not_fetch(self):
-        """
-        Test add_fetch_statement_for_retry method when last statement is not
-        a fetch type of statement
-        """
-        execute_statement = ExecuteStatement(
-            statement_type=CursorStatementType.EXECUTE,
-            cursor=self._mock_cursor,
-            sql=SQL,
-            args=ARGS,
-            result_type=ResultType.ROW_COUNT,
-            result_details=2,
-        )
-        self._under_test._last_statement_details_per_cursor = {
-            self._mock_cursor: execute_statement
-        }
-        self._under_test._statement_result_details_list.append(execute_statement)
-        row = ("field3", "field4")
-
-        self._under_test.add_fetch_statement_for_retry(
-            self._mock_cursor, [row], None, False
-        )
-
-        expected_fetch_statement = FetchStatement(
-            statement_type=CursorStatementType.FETCH_MANY,
-            cursor=self._mock_cursor,
-            result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(row),
-            size=1,
-        )
-        self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_fetch_statement},
-        )
-        self.assertEqual(
-            self._under_test._statement_result_details_list,
-            [execute_statement, expected_fetch_statement],
-        )
-
-    def test_set_connection_for_retry_preserves_transaction_begin_marked(self):
-        """Verify _set_connection_for_retry preserves client-side begin state."""
-        self._under_test._connection._spanner_transaction_started = True
-        self._under_test._connection._transaction_begin_marked = True
-        self._under_test._connection._transaction_isolation_level = (
-            TransactionOptions.IsolationLevel.REPEATABLE_READ
-        )
-        self._under_test._connection._batch_mode = BatchMode.DML
-
-        self._under_test._set_connection_for_retry()
-
-        self.assertFalse(self._under_test._connection._spanner_transaction_started)
-        self.assertTrue(self._under_test._connection._transaction_begin_marked)
-        self.assertEqual(
-            self._under_test._connection._transaction_isolation_level,
+            first_transaction.isolation_level,
             TransactionOptions.IsolationLevel.REPEATABLE_READ,
         )
-        self.assertEqual(self._under_test._connection._batch_mode, BatchMode.NONE)
+        connection.start_batch_dml(connection.cursor())
+
+        connection._transaction_helper._set_connection_for_retry()
+
+        self.assertFalse(connection._spanner_transaction_started)
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(connection._batch_mode, BatchMode.NONE)
+
+        retried_transaction = connection.transaction_checkout()
+        self.assertIsNot(retried_transaction, first_transaction)
+        self.assertEqual(
+            retried_transaction.isolation_level,
+            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+        )
+        self.assertEqual(
+            connection.isolation_level,
+            TransactionOptions.IsolationLevel.SERIALIZABLE,
+        )
 
     def test_add_checksum_iterator_for_retry_when_not_in_transaction(self):
         self._under_test._connection._client_transaction_started = False
@@ -674,7 +471,6 @@ class TestTransactionHelper(unittest.TestCase):
         )
 
         self.assertEqual(self._under_test._statement_result_details_list, [])
-        self.assertEqual(self._under_test._last_statement_details_per_cursor, {})
 
     def test_add_checksum_iterator_for_retry_registers_statement(self):
         self._under_test._connection._client_transaction_started = True
@@ -691,13 +487,38 @@ class TestTransactionHelper(unittest.TestCase):
             result_details=checksum_iterator,
         )
         self.assertEqual(
-            self._under_test._last_statement_details_per_cursor,
-            {self._mock_cursor: expected_statement},
-        )
-        self.assertEqual(
             self._under_test._statement_result_details_list,
             [expected_statement],
         )
+
+    def test_reset_detaches_registered_checksum_iterators(self):
+        self._under_test._connection._client_transaction_started = True
+        retry_callback = mock.Mock()
+        aborted_error = Aborted("post-reset abort")
+
+        def aborting_stream():
+            yield (1,)
+            raise aborted_error
+
+        checksum_iterator = ChecksumIterator(
+            aborting_stream(), retry_callback=retry_callback
+        )
+        self.assertEqual(next(checksum_iterator), (1,))
+
+        self._under_test.add_execute_statement_for_retry(
+            self._mock_cursor, SQL, ARGS, None, False
+        )
+        self._under_test.add_checksum_iterator_for_retry(
+            self._mock_cursor, checksum_iterator
+        )
+
+        self._under_test.reset()
+        self.assertEqual(self._under_test._statement_result_details_list, [])
+
+        with self.assertRaises(Aborted) as raised:
+            next(checksum_iterator)
+        self.assertIs(raised.exception, aborted_error)
+        retry_callback.assert_not_called()
 
     def test_retry_transaction_checksum_iterator_success_and_result_set_swap(self):
         checksum_iterator = ChecksumIterator(iter([(1,), (2,), (3,)]))
@@ -737,39 +558,108 @@ class TestTransactionHelper(unittest.TestCase):
         self.assertIs(self._mock_cursor._result_set, retried_result_set)
         self.assertEqual(list(checksum_iterator), [(2,), (3,)])
 
-    def test_retry_transaction_stale_checksum_iterator_does_not_clobber_result_set(
+    def test_retry_transaction_stale_partial_checksum_iterator_preserves_result_set(
         self,
     ):
-        checksum_iterator = ChecksumIterator(iter([(1,)]))
-        self.assertEqual(list(checksum_iterator), [(1,)])
+        partial_iterator = ChecksumIterator(iter([(1,), (2,)]))
+        self.assertEqual(next(partial_iterator), (1,))
 
         current_result_set = mock.Mock()
         self._mock_cursor._itr = mock.Mock()  # Moved on to a newer statement.
         self._mock_cursor._result_set = current_result_set
 
         retried_cursor = mock.Mock()
-        retried_cursor._itr = iter([(1,)])
+        retried_cursor._itr = iter([(1,), (2,)])
         retried_cursor._result_set = mock.Mock()
         self._under_test._connection.cursor.return_value = retried_cursor
 
-        checksum_statement = ChecksumStatement(
-            statement_type=CursorStatementType.CHECKSUM_ITERATOR,
-            cursor=self._mock_cursor,
-            result_type=ResultType.CHECKSUM,
-            result_details=checksum_iterator,
+        self._under_test._statement_result_details_list.append(
+            ChecksumStatement(
+                statement_type=CursorStatementType.CHECKSUM_ITERATOR,
+                cursor=self._mock_cursor,
+                result_type=ResultType.CHECKSUM,
+                result_details=partial_iterator,
+            )
         )
-        self._under_test._statement_result_details_list.append(checksum_statement)
 
         self._under_test.retry_transaction()
 
         self.assertIs(self._mock_cursor._result_set, current_result_set)
+        self.assertEqual(list(partial_iterator), [(2,)])
+
+    def test_retry_transaction_stale_eof_checksum_iterator_closes_retried_iterator(
+        self,
+    ):
+        eof_iterator = ChecksumIterator(iter([(1,)]))
+        self.assertEqual(list(eof_iterator), [(1,)])
+
+        current_result_set = mock.Mock()
+        self._mock_cursor._itr = mock.Mock()
+        self._mock_cursor._result_set = current_result_set
+
+        retried_iterator = _CloseableRowIterator([(1,)])
+        retried_eof_cursor = mock.Mock()
+        retried_eof_cursor._itr = retried_iterator
+        retried_eof_cursor._result_set = mock.Mock()
+        self._under_test._connection.cursor.return_value = retried_eof_cursor
+
+        self._under_test._statement_result_details_list.append(
+            ChecksumStatement(
+                statement_type=CursorStatementType.CHECKSUM_ITERATOR,
+                cursor=self._mock_cursor,
+                result_type=ResultType.CHECKSUM,
+                result_details=eof_iterator,
+            )
+        )
+
+        self._under_test.retry_transaction()
+
+        self.assertEqual(retried_iterator.close_count, 1)
+        self.assertIs(self._mock_cursor._result_set, current_result_set)
+
+    def test_mark_aborted_marks_registered_iterators_and_closes_streams(self):
+        self._under_test._connection._client_transaction_started = True
+        active_cursor = mock.Mock()
+        moved_on_cursor = mock.Mock()
+
+        active_result_set, active_peek = _make_streamed_peek_iterator([[1], [2]])
+        stale_result_set, stale_peek = _make_streamed_peek_iterator([[10], [20]])
+        active_iterator = ChecksumIterator(active_peek)
+        active_cursor._itr = active_iterator
+        stale_iterator = ChecksumIterator(stale_peek)
+        moved_on_cursor._itr = mock.Mock()
+
+        self._under_test.add_execute_statement_for_retry(
+            active_cursor, SQL, ARGS, None, False
+        )
+        self._under_test.add_checksum_iterator_for_retry(active_cursor, active_iterator)
+        self._under_test.add_checksum_iterator_for_retry(
+            moved_on_cursor, stale_iterator
+        )
+
+        self.assertFalse(active_result_set._closed)
+        self.assertFalse(stale_result_set._closed)
+
+        terminal_error = OperationalError("Transaction already aborted")
+        self._under_test.mark_aborted(terminal_error)
+
+        self.assertTrue(active_result_set._closed)
+        self.assertTrue(stale_result_set._closed)
+        with self.assertRaises(OperationalError) as raised_active:
+            next(active_iterator)
+        self.assertIs(raised_active.exception, terminal_error)
+        with self.assertRaises(OperationalError) as raised_stale:
+            next(stale_iterator)
+        self.assertIs(raised_stale.exception, terminal_error)
 
     def test_retry_transaction_checksum_iterator_mismatch_raises_retry_aborted(self):
         checksum_iterator = ChecksumIterator(iter([(1,)]))
         self.assertEqual(list(checksum_iterator), [(1,)])
 
+        # Concurrent insert past EOF at row 2.
+        retried_iterator = _CloseableRowIterator([(1,), (2,), (3,)])
         retried_cursor = mock.Mock()
-        retried_cursor._itr = iter([(1,), (2,)])  # Concurrent insert past EOF.
+        retried_cursor._itr = retried_iterator
         self._under_test._connection.cursor.return_value = retried_cursor
 
         checksum_statement = ChecksumStatement(
@@ -782,6 +672,8 @@ class TestTransactionHelper(unittest.TestCase):
 
         with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
             self._under_test.retry_transaction()
+
+        self.assertEqual(retried_iterator.close_count, 1)
 
     def test_retry_transaction_checksum_iterator_aborted_retries_again(self):
         checksum_iterator = ChecksumIterator(iter([(1,), (2,)]))
@@ -844,22 +736,32 @@ class TestTransactionHelper(unittest.TestCase):
 
         self.assertIs(context.exception.__cause__, unexpected_error)
 
-    def test_retry_transaction_unexpected_exception_on_fetch_checksum_statement(self):
-        fetch_statement = FetchStatement(
-            statement_type=CursorStatementType.FETCH_ALL,
+    def test_retry_transaction_unexpected_exception_on_checksum_iterator_statement(
+        self,
+    ):
+        checksum_iterator = ChecksumIterator(iter([("a",)]))
+        self.assertEqual(list(checksum_iterator), [("a",)])
+
+        unexpected_error = InternalServerError("unexpected mid-stream failure")
+        failing_iterator = _CloseableRowIterator([], error=unexpected_error)
+
+        retried_cursor = mock.Mock()
+        retried_cursor._itr = failing_iterator
+        self._under_test._connection.cursor.return_value = retried_cursor
+
+        checksum_statement = ChecksumStatement(
+            statement_type=CursorStatementType.CHECKSUM_ITERATOR,
             cursor=self._mock_cursor,
             result_type=ResultType.CHECKSUM,
-            result_details=_get_checksum(("a",)),
+            result_details=checksum_iterator,
         )
-        self._under_test._statement_result_details_list.append(fetch_statement)
-        run_mock = self._under_test._connection.cursor().fetchall = mock.Mock()
-        unexpected_error = InternalServerError("unexpected mid-stream failure")
-        run_mock.side_effect = unexpected_error
+        self._under_test._statement_result_details_list.append(checksum_statement)
 
         with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR) as context:
             self._under_test.retry_transaction()
 
         self.assertIs(context.exception.__cause__, unexpected_error)
+        self.assertEqual(failing_iterator.close_count, 1)
 
     def test_retry_transaction_same_grpc_error_different_wrapper_details(self):
         original_cause = InternalServerError("same error")
@@ -957,13 +859,28 @@ class TestTransactionHelper(unittest.TestCase):
             result_details=InternalServerError("initial failure"),
         )
         self._under_test._statement_result_details_list.append(execute_statement)
-        run_mock = self._under_test._connection.cursor().execute = mock.Mock()
+        retried_cursor = self._under_test._connection.cursor()
+        run_mock = retried_cursor.execute = mock.Mock()
         run_mock.return_value = None
+        retried_itr_closed = False
+
+        def unexpected_success_stream():
+            nonlocal retried_itr_closed
+            try:
+                yield (1,)
+                yield (2,)
+            finally:
+                retried_itr_closed = True
+
+        retried_itr = unexpected_success_stream()
+        next(retried_itr)
+        retried_cursor._itr = retried_itr
 
         with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
             self._under_test.retry_transaction()
 
         run_mock.assert_called_once_with(SQL, ARGS)
+        self.assertTrue(retried_itr_closed)
 
     def test_retry_transaction_sleeps_with_retry_delay_on_aborted(self):
         execute_statement = ExecuteStatement(
@@ -989,28 +906,9 @@ class TestTransactionHelper(unittest.TestCase):
     def test_retry_transaction_multi_cursor_streamed_result_set_and_peek_iterator(
         self,
     ):
-        metadata = ResultSetMetadata(
-            row_type=StructType(
-                fields=[StructType.Field(name="id", type_=Type(code=TypeCode.INT64))]
-            )
-        )
-
-        def make_streamed_peek_iterator(chunks, trailing_error=None):
-            def response_stream():
-                for values in chunks:
-                    partial_result_set = PartialResultSet(metadata=metadata)
-                    for value in values:
-                        partial_result_set.values.append(_make_value_pb(value))
-                    yield partial_result_set
-                if trailing_error is not None:
-                    raise trailing_error
-
-            result_set = StreamedResultSet(response_stream())
-            return result_set, PeekIterator(result_set)
-
         # Cursor 1: DML statement + query consumed to EOF.
         cursor1 = mock.Mock()
-        result_set_1, peek_iterator_1 = make_streamed_peek_iterator([[1], [2]])
+        result_set_1, peek_iterator_1 = _make_streamed_peek_iterator([[1], [2]])
         cursor1._result_set = result_set_1
         first_checksum_iterator = ChecksumIterator(peek_iterator_1)
         cursor1._itr = first_checksum_iterator
@@ -1018,7 +916,7 @@ class TestTransactionHelper(unittest.TestCase):
 
         # Cursor 2: partially consumed query (1 of 3 rows consumed).
         cursor2 = mock.Mock()
-        result_set_2, peek_iterator_2 = make_streamed_peek_iterator([[10], [20, 30]])
+        result_set_2, peek_iterator_2 = _make_streamed_peek_iterator([[10], [20, 30]])
         cursor2._result_set = result_set_2
         second_checksum_iterator = ChecksumIterator(peek_iterator_2)
         cursor2._itr = second_checksum_iterator
@@ -1026,7 +924,7 @@ class TestTransactionHelper(unittest.TestCase):
 
         # Cursor 3: query hitting mid-stream error on row 2.
         cursor3 = mock.Mock()
-        result_set_3, peek_iterator_3 = make_streamed_peek_iterator(
+        result_set_3, peek_iterator_3 = _make_streamed_peek_iterator(
             [[100]], trailing_error=InternalServerError("mid-stream boom")
         )
         cursor3._result_set = result_set_3
@@ -1046,13 +944,13 @@ class TestTransactionHelper(unittest.TestCase):
             retried_cursor3,
         ]
 
-        retried_result_set_1, first_retried_peek = make_streamed_peek_iterator(
+        retried_result_set_1, first_retried_peek = _make_streamed_peek_iterator(
             [[1], [2]]
         )
-        retried_result_set_2, second_retried_peek = make_streamed_peek_iterator(
+        retried_result_set_2, second_retried_peek = _make_streamed_peek_iterator(
             [[10], [20, 30]]
         )
-        retried_result_set_3, third_retried_peek = make_streamed_peek_iterator(
+        retried_result_set_3, third_retried_peek = _make_streamed_peek_iterator(
             [[100]], trailing_error=InternalServerError("mid-stream boom")
         )
 
@@ -1133,11 +1031,19 @@ class TestTransactionHelper(unittest.TestCase):
 
         self._under_test.retry_transaction()
 
-        self.assertIs(cursor1._result_set, retried_result_set_1)
+        # Cursor 1 (EOF) and Cursor 3 (mid-stream error) close their retried
+        # result sets and retain their original result set metadata; Cursor 2
+        # closes its superseded stream and continues reading from the retried one.
+        self.assertIs(cursor1._result_set, result_set_1)
+        self.assertTrue(retried_result_set_1._closed)
         self.assertIs(cursor2._result_set, retried_result_set_2)
-        self.assertIs(cursor3._result_set, retried_result_set_3)
+        self.assertTrue(result_set_2._closed)
+        self.assertFalse(retried_result_set_2._closed)
+        self.assertIs(cursor3._result_set, result_set_3)
+        self.assertTrue(retried_result_set_3._closed)
         # Cursor 2 seamlessly yields remaining rows from the retried StreamedResultSet.
         self.assertEqual(list(second_checksum_iterator), [(20,), (30,)])
+        self.assertTrue(retried_result_set_2._closed)
 
     def test_retry_transaction_closed_checksum_iterator_does_not_overwrite_result_set(
         self,
@@ -1150,8 +1056,9 @@ class TestTransactionHelper(unittest.TestCase):
         self._mock_cursor._itr = checksum_iterator
         self._mock_cursor._result_set = original_result_set
 
+        retried_iterator = _CloseableRowIterator([(1,), (2,)])
         retried_cursor = mock.Mock()
-        retried_cursor._itr = iter([(1,), (2,)])
+        retried_cursor._itr = retried_iterator
         retried_cursor._result_set = mock.Mock()
         self._under_test._connection.cursor.return_value = retried_cursor
 
@@ -1166,6 +1073,7 @@ class TestTransactionHelper(unittest.TestCase):
         self._under_test.retry_transaction()
 
         self.assertIs(self._mock_cursor._result_set, original_result_set)
+        self.assertEqual(retried_iterator.close_count, 1)
 
     def test_checksum_iterator_retry_callback_invokes_retry_transaction_and_resumes(
         self,
@@ -1178,8 +1086,9 @@ class TestTransactionHelper(unittest.TestCase):
 
         checksum_iterator = ChecksumIterator(
             failing_stream(),
-            retry_callback=lambda: self._under_test.retry_transaction(
-                default_retry_delay=0
+            retry_callback=lambda aborted_exception: self._under_test.retry_transaction(
+                default_retry_delay=0,
+                aborted_exception=aborted_exception,
             ),
         )
         self._mock_cursor._itr = checksum_iterator
@@ -1265,8 +1174,9 @@ class TestTransactionHelper(unittest.TestCase):
 
         checksum_iterator = ChecksumIterator(
             stream_aborting_on_row_2(),
-            retry_callback=lambda: self._under_test.retry_transaction(
-                default_retry_delay=0
+            retry_callback=lambda aborted_exception: self._under_test.retry_transaction(
+                default_retry_delay=0,
+                aborted_exception=aborted_exception,
             ),
         )
         self._mock_cursor._itr = checksum_iterator
@@ -1314,24 +1224,10 @@ class TestTransactionHelper(unittest.TestCase):
     def test_retry_transaction_closes_attempt_1_swapped_iterator_on_second_attempt(
         self,
     ):
-        class CloseableRowIterator:
-            def __init__(self, rows):
-                self._iterator = iter(rows)
-                self.close_count = 0
-
-            def __iter__(self):
-                return self
-
-            def __next__(self):
-                return next(self._iterator)
-
-            def close(self):
-                self.close_count += 1
-
         self._under_test._connection._client_transaction_started = True
-        original_iterator = CloseableRowIterator([(1,), (2,)])
-        attempt_1_iterator = CloseableRowIterator([(1,), (2,)])
-        attempt_2_iterator = CloseableRowIterator([(1,), (2,)])
+        original_iterator = _CloseableRowIterator([(1,), (2,)])
+        attempt_1_iterator = _CloseableRowIterator([(1,), (2,)])
+        attempt_2_iterator = _CloseableRowIterator([(1,), (2,)])
 
         checksum_iterator = ChecksumIterator(original_iterator)
         self._mock_cursor._itr = checksum_iterator
@@ -1375,3 +1271,298 @@ class TestTransactionHelper(unittest.TestCase):
         self.assertEqual(attempt_2_iterator.close_count, 0)
         self.assertIs(checksum_iterator.iterator, attempt_2_iterator)
         self.assertEqual(list(checksum_iterator), [(2,)])
+
+    def test_retry_transaction_skips_sleep_when_default_retry_delay_is_zero(self):
+        with mock.patch(
+            "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+        ) as sleep_mock:
+            self._under_test.retry_transaction(
+                default_retry_delay=0.0,
+                aborted_exception=Aborted("plain abort"),
+            )
+        sleep_mock.assert_not_called()
+
+    def test_retry_transaction_caps_oversized_default_retry_delay(self):
+        with mock.patch(
+            "google.cloud.spanner_dbapi.transaction_helper.time.sleep"
+        ) as sleep_mock:
+            self._under_test.retry_transaction(
+                default_retry_delay=999.0,
+                aborted_exception=Aborted("plain abort"),
+            )
+        sleep_mock.assert_called_once_with(_MAX_RETRY_DELAY_SECS)
+
+    def test_retry_transaction_validates_default_retry_delay_upfront(self):
+        for aborted_exception in (None, Aborted("initial abort")):
+            with self.subTest(has_aborted=aborted_exception is not None):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "default_retry_delay must be a non-negative finite number",
+                ):
+                    self._under_test.retry_transaction(
+                        default_retry_delay=-1.0,
+                        aborted_exception=aborted_exception,
+                    )
+                self._under_test._connection._reset_for_retry.assert_not_called()
+                self._under_test._connection._mark_transaction_aborted.assert_not_called()
+                self._under_test._connection._rollback_uncommitted_transaction.assert_not_called()
+
+    def test_retry_transaction_raises_when_transaction_already_aborted(self):
+        connection = build_connection()
+        connection.autocommit = False
+        connection._mark_transaction_aborted(RetryAborted(RETRY_ABORTED_ERROR))
+
+        with mock.patch.object(connection, "_reset_for_retry") as reset_mock:
+            with self.assertRaisesRegex(
+                OperationalError,
+                "This transaction has already been aborted. "
+                "Rollback this transaction to start a new one.",
+            ):
+                connection._transaction_helper.retry_transaction(
+                    aborted_exception=Aborted("late abort")
+                )
+
+        reset_mock.assert_not_called()
+
+    def test_run_with_retry_returns_operation_result_on_success(self):
+        result = self._under_test.run_with_retry(lambda: "ok")
+        self.assertEqual(result, "ok")
+
+    def test_run_with_retry_retries_on_aborted(self):
+        aborted_error = Aborted("aborted")
+        operation = mock.Mock(side_effect=[aborted_error, "ok"])
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            result = self._under_test.run_with_retry(operation)
+
+        self.assertEqual(result, "ok")
+        retry_mock.assert_called_once_with(aborted_exception=aborted_error)
+        self.assertEqual(operation.call_count, 2)
+
+    def test_run_with_retry_reraises_aborted_in_retry_mode(self):
+        aborted_error = Aborted("aborted during replay")
+        operation = mock.Mock(side_effect=aborted_error)
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaises(Aborted) as raised:
+                self._under_test.run_with_retry(operation, in_retry_mode=True)
+
+        self.assertIs(raised.exception, aborted_error)
+        retry_mock.assert_not_called()
+
+    def test_run_with_retry_inline_begin_fallback_succeeds_on_retry(self):
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+
+        def reset_and_begin():
+            transaction._transaction_id = b"tx-1"
+
+        transaction._reset_and_begin.side_effect = reset_and_begin
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(
+            side_effect=[InvalidArgument("inline begin failed"), "ok"]
+        )
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            result = self._under_test.run_with_retry(operation)
+
+        self.assertEqual(result, "ok")
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        self.assertEqual(operation.call_count, 2)
+
+    def test_run_with_retry_inline_begin_fallback_propagates_retry_non_aborted_error(
+        self,
+    ):
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+
+        def reset_and_begin():
+            transaction._transaction_id = b"tx-1"
+
+        transaction._reset_and_begin.side_effect = reset_and_begin
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        second_error = InvalidArgument("still invalid")
+        operation = mock.Mock(
+            side_effect=[InvalidArgument("inline begin failed"), second_error]
+        )
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaisesRegex(InvalidArgument, "still invalid") as raised:
+                self._under_test.run_with_retry(operation)
+
+        self.assertIs(raised.exception, second_error)
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        self.assertEqual(operation.call_count, 2)
+
+    def test_run_with_retry_inline_begin_fallback_aborted_retries_and_resets_guard(
+        self,
+    ):
+        aborted_error = Aborted("begin aborted")
+        first_transaction = mock.Mock()
+        first_transaction._transaction_id = None
+        first_transaction._reset_and_begin.side_effect = aborted_error
+
+        second_transaction = mock.Mock()
+        second_transaction._transaction_id = None
+
+        def begin_second():
+            second_transaction._transaction_id = b"tx-2"
+
+        second_transaction._reset_and_begin.side_effect = begin_second
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = first_transaction
+
+        def retry_side_effect(*, aborted_exception=None):
+            self.assertIs(aborted_exception, aborted_error)
+            self._under_test._connection._transaction = second_transaction
+
+        def operation():
+            if self._under_test._connection._transaction._transaction_id is None:
+                raise InvalidArgument("inline begin failed")
+            return "ok"
+
+        with mock.patch.object(
+            self._under_test, "retry_transaction", side_effect=retry_side_effect
+        ) as retry_mock:
+            result = self._under_test.run_with_retry(operation)
+
+        self.assertEqual(result, "ok")
+        first_transaction._reset_and_begin.assert_called_once_with()
+        second_transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_called_once_with(aborted_exception=aborted_error)
+
+    def test_run_with_retry_inline_begin_fallback_aborted_reraises_in_retry_mode(self):
+        aborted_error = Aborted("begin aborted during replay")
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+        transaction._reset_and_begin.side_effect = aborted_error
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("inline begin failed"))
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaises(Aborted) as raised:
+                self._under_test.run_with_retry(operation, in_retry_mode=True)
+
+        self.assertIs(raised.exception, aborted_error)
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_inline_begin_fallback_non_aborted_error_propagates_once(
+        self,
+    ):
+        permission_error = PermissionDenied("begin denied")
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+        transaction._reset_and_begin.side_effect = permission_error
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("inline begin failed"))
+
+        with mock.patch.object(self._under_test, "retry_transaction") as retry_mock:
+            with self.assertRaises(PermissionDenied) as raised:
+                self._under_test.run_with_retry(operation)
+
+        self.assertIs(raised.exception, permission_error)
+        transaction._reset_and_begin.assert_called_once_with()
+        retry_mock.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_inline_begin_fallback_reraises_when_transaction_id_missing(
+        self,
+    ):
+        transaction = mock.Mock()
+        transaction._transaction_id = None
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("invalid SQL"))
+
+        with self.assertRaisesRegex(InvalidArgument, "invalid SQL"):
+            self._under_test.run_with_retry(operation)
+
+        transaction._reset_and_begin.assert_called_once_with()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_skips_inline_begin_fallback_when_transaction_id_present(
+        self,
+    ):
+        transaction = mock.Mock()
+        transaction._transaction_id = b"tx-1"
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("invalid SQL"))
+
+        with self.assertRaisesRegex(InvalidArgument, "invalid SQL"):
+            self._under_test.run_with_retry(operation)
+
+        transaction._reset_and_begin.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_skips_inline_begin_fallback_when_transaction_not_started(
+        self,
+    ):
+        stale_transaction = mock.Mock()
+        stale_transaction._transaction_id = None
+        self._under_test._connection._spanner_transaction_started = False
+        self._under_test._connection._transaction = stale_transaction
+
+        operation = mock.Mock(side_effect=InvalidArgument("operation failed"))
+
+        with self.assertRaisesRegex(InvalidArgument, "operation failed"):
+            self._under_test.run_with_retry(operation)
+
+        stale_transaction._reset_and_begin.assert_not_called()
+        operation.assert_called_once_with()
+
+    def test_run_with_retry_skips_inline_begin_fallback_when_transaction_missing(self):
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction = None
+
+        operation = mock.Mock(side_effect=InvalidArgument("operation failed"))
+
+        with self.assertRaisesRegex(InvalidArgument, "operation failed"):
+            self._under_test.run_with_retry(operation)
+
+        operation.assert_called_once_with()
+
+    def test_retry_transaction_exhausted_reuses_active_aborted_exception(self):
+        self._under_test._retry_attempts = 1
+        active_aborted = Aborted("active abort from exc_info")
+
+        with mock.patch(
+            "google.cloud.spanner_dbapi.transaction_helper.MAX_INTERNAL_RETRIES", 1
+        ):
+            try:
+                raise active_aborted
+            except Aborted:
+                with self.assertRaises(Aborted) as raised:
+                    self._under_test.retry_transaction()
+
+        self.assertIs(raised.exception, active_aborted)
+
+    def test_handle_statement_rejects_unknown_statement_type(self):
+        from google.cloud.spanner_dbapi.transaction_helper import (
+            StatementDetails,
+            _handle_statement,
+        )
+
+        invalid_statement = StatementDetails(
+            statement_type="UNEXPECTED",
+            cursor=self._mock_cursor,
+            result_type=ResultType.NONE,
+            result_details=None,
+        )
+
+        with self.assertRaisesRegex(ValueError, "Unsupported cursor statement type"):
+            _handle_statement(invalid_statement, self._mock_cursor)

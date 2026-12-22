@@ -14,6 +14,16 @@ pandas-gbq `authenticates with the Google BigQuery service
 the ``credentials`` argument to explicitly pass in Google
 :class:`~google.auth.credentials.Credentials`.
 
+If ``pandas_gbq.context.credentials`` is empty, pandas-gbq saves the credentials
+you pass with ``credentials=`` in memory. A later call that reuses them without
+``credentials=`` emits a ``FutureWarning``. A future version of pandas-gbq will
+no longer cache credentials passed this way.
+
+Pass ``credentials=`` on each call, especially when a process serves multiple
+users. To share credentials and a project within a single-user session, set
+``pandas_gbq.context.credentials`` and ``pandas_gbq.context.project`` as shown
+below.
+
 .. _authentication:
 
 Default Authentication Methods
@@ -45,11 +55,6 @@ authentication methods:
    <https://colab.research.google.com/notebooks/bigquery.ipynb>`_ for an
    example of using this authentication method with other libraries that use
    Google BigQuery.
-
-   .. note::
-
-      To use Colab authentication, install version 1.8.0 or later of the
-      ``pydata-google-auth`` package.
 
 3. Application Default Credentials via the :func:`google.auth.default`
    function.

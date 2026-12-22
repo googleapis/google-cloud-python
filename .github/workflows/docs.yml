@@ -52,6 +52,13 @@ jobs:
         fetch-depth: 0
         filter: blob:none
         persist-credentials: false
+    - name: Check for gcp-sphinx-docfx-yaml changes
+      id: filter
+      uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      with:
+        filters: |
+          docfx_yaml:
+            - 'packages/gcp-sphinx-docfx-yaml/**'
     - name: Check for unit_test:all_packages label
       id: check-label
       run: |
@@ -61,7 +68,7 @@ jobs:
           echo "is_full_run=false" >> $GITHUB_OUTPUT
         fi
     - name: Setup Python
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: |
           3.10
@@ -72,6 +79,7 @@ jobs:
         BUILD_TYPE: presubmit
         TARGET_BRANCH: ${{ github.base_ref || github.event.merge_group.base_ref || github.ref_name }}
         TEST_ALL_PACKAGES: ${{ steps.check-label.outputs.is_full_run }}
+        TEST_HANDWRITTEN_PACKAGES: ${{ steps.filter.outputs.docfx_yaml }}
         MAX_SHARDS: ${{ env.MAX_SHARDS }}
         MIN_SHARD_WEIGHT: ${{ env.MIN_SHARD_WEIGHT }}
         PACKAGE_WEIGHTS: ${{ env.PACKAGE_WEIGHTS }}
@@ -100,7 +108,7 @@ jobs:
         fetch-depth: 2
         persist-credentials: false
     - name: Setup Python
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: |
           3.10
@@ -157,7 +165,7 @@ jobs:
         fetch-depth: 2
         persist-credentials: false
     - name: Setup Python
-      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: |
           3.10

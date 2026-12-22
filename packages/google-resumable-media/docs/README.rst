@@ -12,16 +12,7 @@ See the `docs`_ for examples and usage.
 Experimental `asyncio` Support
 ------------------------------
 While still in development and subject to change, this library has `asyncio`
-support at `google._async_resumable_media`. 
-
-Supported Python Versions
--------------------------
-Python >= 3.10
-
-Unsupported Python Versions
----------------------------
-
-Python <= 3.9
+support at `google._async_resumable_media`.
 
 
 License

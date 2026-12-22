@@ -199,6 +199,75 @@ class Test__resolve_client_universe:
                 self._call_fut(client_options)
 
 
+class Test__validate_universe_domain:
+    @staticmethod
+    def _call_fut(universe_domain):
+        from google.cloud.storage._helpers import _validate_universe_domain
+
+        return _validate_universe_domain(universe_domain)
+
+    @pytest.mark.parametrize(
+        "universe_domain",
+        [
+            "googleapis.com",
+            "example.com",
+            "Example.COM",
+            "my-universe.example",
+            "my_universe.example",
+            "a.b.c.d.example",
+            "universe1.example2",
+            "localhost",
+        ],
+    )
+    def test_w_valid_universe_domain(self, universe_domain):
+        assert self._call_fut(universe_domain) is None
+
+    @pytest.mark.parametrize(
+        "universe_domain",
+        [
+            pytest.param(None, id="none"),
+            pytest.param("", id="empty"),
+            pytest.param(" ", id="space"),
+            pytest.param("\t", id="tab"),
+            pytest.param(123, id="not_a_string"),
+            pytest.param(b"example.com", id="bytes"),
+            pytest.param(["example.com"], id="list"),
+            pytest.param("  example.com  ", id="padded"),
+            pytest.param(" example.com", id="leading_space"),
+            pytest.param("example.com ", id="trailing_space"),
+            pytest.param("example.com\n", id="trailing_newline"),
+            pytest.param("\nexample.com", id="leading_newline"),
+            pytest.param("exa mple.com", id="inner_space"),
+            pytest.param("example.com/path", id="slash"),
+            pytest.param("example.com\\path", id="backslash"),
+            pytest.param("user@example.com", id="at_sign"),
+            pytest.param("example.com?query=1", id="question_mark"),
+            pytest.param("example.com#fragment", id="hash"),
+            pytest.param("example.com:443", id="port"),
+            pytest.param("https://example.com", id="scheme"),
+            pytest.param("example.com%2Fpath", id="percent"),
+            pytest.param("example..com", id="empty_label"),
+            pytest.param(".example.com", id="leading_dot"),
+            pytest.param("example.com.", id="trailing_dot"),
+            pytest.param(".", id="dot_only"),
+            pytest.param("ex\u00e4mple.com", id="non_ascii_letter"),
+            pytest.param("example\uff0ecom", id="fullwidth_dot"),
+            pytest.param("\u0661.example.com", id="non_ascii_digit"),
+        ],
+    )
+    def test_w_invalid_universe_domain(self, universe_domain):
+        from google.auth import exceptions
+
+        with pytest.raises(exceptions.InvalidValue) as exc_info:
+            self._call_fut(universe_domain)
+
+        assert isinstance(exc_info.value, ValueError)
+        assert (
+            str(exc_info.value)
+            == "Universe domain must be a valid non-empty domain string."
+        )
+
+
 class Test__validate_signing_credentials_universe_domain:
     @staticmethod
     def _call_fut(client, credentials, api_endpoint=None):
@@ -970,6 +1039,57 @@ class Test__bucket_bound_hostname_url(unittest.TestCase):
         EXPECTED_URL = SCHEME + "://" + HOST
 
         self.assertEqual(self._call_fut(host=HOST, scheme=SCHEME), EXPECTED_URL)
+
+
+class Test__validate_name:
+    @staticmethod
+    def _call_fut(*args, **kwargs):
+        from google.cloud.storage._helpers import _validate_name
+
+        return _validate_name(*args, **kwargs)
+
+    @pytest.mark.parametrize(
+        "name",
+        (
+            None,
+            "b",
+            "name",
+            "BUCKET_NAME",
+            "bucket-name",
+            "buckets.example.com",
+            "a1_b2-c3.d4",
+        ),
+    )
+    def test_returns_valid_name(self, name):
+        assert self._call_fut(name) == name
+
+    @pytest.mark.parametrize(
+        "name",
+        (
+            "",
+            "example/bucket",
+            "example..bucket",
+            "example?param=1",
+            "example#part",
+            "example@host",
+            "example bucket",
+            "example\nbucket",
+            "example\n",
+            "\u03b1b",
+        ),
+    )
+    def test_rejects_invalid_name(self, name):
+        with pytest.raises(ValueError, match="Bucket names must start and end"):
+            self._call_fut(name)
+
+    @pytest.mark.parametrize("name", (123, b"bucket"))
+    def test_rejects_invalid_type(self, name):
+        with pytest.raises(TypeError, match="Bucket name must be a string"):
+            self._call_fut(name)
+
+    def test_rejects_none_when_not_allowed(self):
+        with pytest.raises(ValueError, match="Bucket name cannot be None"):
+            self._call_fut(None, allow_none=False)
 
 
 class Test__parse_bool_env:

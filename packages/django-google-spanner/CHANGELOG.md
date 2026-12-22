@@ -4,6 +4,14 @@
 
 [1]: https://pypi.org/project/django-google-spanner/#history
 
+## [5.2.3](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.2.2...django-google-spanner-v5.2.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **django-google-spanner:** honor per-alias client options ([#19365](https://github.com/googleapis/google-cloud-python/issues/19365)) ([417b97c](https://github.com/googleapis/google-cloud-python/commit/417b97cf9d46a003bf5efad5fa7719eab7bdf904))
+* **django-google-spanner:** preserve connection options on connect ([#19398](https://github.com/googleapis/google-cloud-python/issues/19398)) ([904930c](https://github.com/googleapis/google-cloud-python/commit/904930c7b8dc3cced50ca2bfc423591d4de488aa))
+
 ## [5.2.2](https://github.com/googleapis/google-cloud-python/compare/django-google-spanner-v5.2.1...django-google-spanner-v5.2.2) (2026-12-04)
 
 

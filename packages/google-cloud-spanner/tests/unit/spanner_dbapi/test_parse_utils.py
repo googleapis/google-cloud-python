@@ -717,15 +717,42 @@ class TestParseUtils(unittest.TestCase):
         self.assertEqual(ensure_where_clause(with_where), with_where)
         self.assertNotIn("WHERE 1=1 WHERE 1=1", ensure_where_clause(with_where))
 
+    def test_start_batch_ddl_classify_stmt(self):
+        positive_cases = (
+            "START BATCH DDL",
+            "start batch ddl",
+            "  START   BATCH   DDL  ",
+        )
+        for query in positive_cases:
+            with self.subTest(query=query):
+                parsed = classify_statement(query)
+                self.assertEqual(parsed.statement_type, StatementType.CLIENT_SIDE)
+                self.assertEqual(
+                    parsed.client_side_statement_type,
+                    ClientSideStatementType.START_BATCH_DDL,
+                )
+
+        negative_cases = (
+            "START BATCH DDL foo",
+            "START BATCH",
+            "START BATCH DDL" + " " * 2000 + "x",
+        )
+        for query in negative_cases:
+            with self.subTest(query=query[:40]):
+                parsed = classify_statement(query)
+                self.assertEqual(parsed.statement_type, StatementType.UNKNOWN)
+
     def test_client_side_statement_type_should_record_for_retry(self):
         non_recorded_on_success = {
             ClientSideStatementType.BEGIN,
             ClientSideStatementType.COMMIT,
             ClientSideStatementType.ROLLBACK,
+            ClientSideStatementType.START_BATCH_DDL,
         }
         non_recorded_on_failure = {
             ClientSideStatementType.COMMIT,
             ClientSideStatementType.ROLLBACK,
+            ClientSideStatementType.START_BATCH_DDL,
         }
         for statement_type in ClientSideStatementType:
             self.assertEqual(

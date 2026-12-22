@@ -489,6 +489,13 @@ class Blob(_PropertyMixin):
             you can use a standard service account from a JSON file rather
             than a GCE service account.
 
+        .. warning::
+
+            The legacy V2 signing process isn't considered secure and lacks the
+            security protections of V4 signing. For stronger security, use the
+            [V4 signing process](https://cloud.google.com/storage/docs/access-control/signed-urls)
+            instead and migrate any existing V2 signed URL workflows to V4.
+
         If you have a blob that you want to allow access to for a set
         amount of time, you can use this method to generate a URL that
         is only valid within a certain time period.
@@ -571,7 +578,9 @@ class Blob(_PropertyMixin):
         :type version: str
         :param version:
             (Optional) The version of signed credential to create.  Must be one
-            of 'v2' | 'v4'.
+            of ``'v2'`` | ``'v4'``. Defaults to ``'v2'`` (the legacy V2 signing
+            process, which isn't considered secure; see the warning above and
+            use ``'v4'`` instead).
 
         :type service_account_email: str
         :param service_account_email:
@@ -5241,6 +5250,34 @@ def _maybe_rewind(stream, rewind=False):
         stream.seek(0, os.SEEK_SET)
 
 
+def _format_request_url(url):
+    """Format a request URL with only its scheme, host/port, and path.
+
+    :type url: str, bytes, object, or None
+    :param url: The request URL to format. ``bytes`` are decoded as UTF-8
+                (undecodable bytes are replaced), and other non-``str``
+                values (such as ``urllib3.util.Url``) are converted with
+                ``str()``.
+
+    :rtype: str or None
+    :returns: The URL without userinfo, query, or fragment components,
+              ``"<invalid URL>"`` if the URL cannot be parsed, or ``None``
+              if ``url`` is ``None``.
+    """
+    if url is None:
+        return None
+    if isinstance(url, bytes):
+        url = url.decode("utf-8", errors="replace")
+    elif not isinstance(url, str):
+        url = str(url)
+    try:
+        scheme, netloc, path, _, _ = urlsplit(url)
+    except ValueError:
+        return "<invalid URL>"
+    netloc = netloc.rpartition("@")[2]
+    return urlunsplit((scheme, netloc, path, "", ""))
+
+
 def _raise_from_invalid_response(error):
     """Re-wrap and raise an ``InvalidResponse`` exception.
 
@@ -5260,7 +5297,9 @@ def _raise_from_invalid_response(error):
     else:
         error_message = str(error)
 
-    message = f"{response.request.method} {response.request.url}: {error_message}"
+    request = response.request
+    url = _format_request_url(request.url)
+    message = f"{request.method} {url}: {error_message}"
 
     raise exceptions.from_http_status(response.status_code, message, response=response)
 

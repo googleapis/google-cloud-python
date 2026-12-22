@@ -15,22 +15,33 @@
 """DB-API Connection for the Google Cloud Spanner."""
 
 import copy
+import functools
+import logging
 import warnings
-from typing import Optional
+import weakref
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import Aborted
 from google.api_core.gapic_v1.client_info import ClientInfo
-from google.auth.credentials import AnonymousCredentials
+from google.auth.credentials import AnonymousCredentials, Credentials
 
 from google.cloud import spanner_v1 as spanner
 from google.cloud.spanner_dbapi import partition_helper
+from google.cloud.spanner_dbapi._batch_ddl_executor import _BatchDdlExecutor
+from google.cloud.spanner_dbapi._client_cache import (
+    _DEFAULT_CLIENT_CACHE,
+    _build_client_key,
+    _close_client_resources,
+)
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchDmlExecutor, BatchMode
+from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.cursor import Cursor
 from google.cloud.spanner_dbapi.exceptions import (
     InterfaceError,
     OperationalError,
     ProgrammingError,
+    RetryAborted,
 )
 from google.cloud.spanner_dbapi.parsed_statement import (
     AutocommitDmlMode,
@@ -44,9 +55,31 @@ from google.cloud.spanner_v1 import RequestOptions, TransactionOptions
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.snapshot import Snapshot
 
+_LOGGER = logging.getLogger(__name__)
+
 CLIENT_TRANSACTION_NOT_STARTED_WARNING = (
     "This method is non-operational as a transaction has not been started."
 )
+_ABORTED_TRANSACTION_ERROR = (
+    "This transaction has already been aborted. "
+    "Rollback this transaction to start a new one."
+)
+
+
+def _check_not_in_ddl_batch(
+    operation: str,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """``Connection`` method decorator that rejects calls during a DDL batch."""
+
+    def decorator(function: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(function)
+        def wrapper(connection, *args, **kwargs):
+            connection._ensure_not_in_ddl_batch(operation)
+            return function(connection, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def check_not_closed(function):
@@ -135,6 +168,8 @@ class Connection:
         # this connection should be cleared on the
         # connection close
         self._own_pool = True
+        self._own_client = False
+        self._cache_finalizer: Optional[weakref.finalize] = None
         self._read_only = read_only
         self._data_boost_enabled = bool(data_boost_enabled)
         self._auto_partition_mode = bool(auto_partition_mode)
@@ -146,8 +181,10 @@ class Connection:
         # whether transaction started at Spanner. This means that we had
         # made at least one call to Spanner.
         self._spanner_transaction_started = False
+        self._aborted_transaction_error: Optional[Exception] = None
         self._batch_mode = BatchMode.NONE
-        self._batch_dml_executor: BatchDmlExecutor = None
+        self._batch_dml_executor: Optional[BatchDmlExecutor] = None
+        self._batch_ddl_executor: Optional[_BatchDdlExecutor] = None
         self._transaction_helper = TransactionRetryHelper(self)
         self._autocommit_dml_mode: AutocommitDmlMode = AutocommitDmlMode.TRANSACTIONAL
         self._connection_variables = kwargs
@@ -212,6 +249,29 @@ class Connection:
             raise ValueError("database property not set on the connection")
         return self.database.default_schema_name
 
+    def _ensure_not_in_ddl_batch(self, operation: str) -> None:
+        """Raise ``ProgrammingError`` if an explicit DDL batch is active."""
+        if self._batch_mode is BatchMode.DDL:
+            raise ProgrammingError(
+                f"{operation} is not allowed while a DDL batch is active."
+            )
+
+    def _clear_batch_state(self) -> None:
+        """Reset active batch mode and release any batch executor."""
+        self._batch_mode = BatchMode.NONE
+        self._batch_dml_executor = None
+        self._batch_ddl_executor = None
+
+    @property
+    def is_ddl_batch_active(self) -> bool:
+        """Whether an explicit DDL batch is currently active on this connection."""
+        return self._batch_mode is BatchMode.DDL
+
+    @property
+    def is_dml_batch_active(self) -> bool:
+        """Whether an explicit DML batch is currently active on this connection."""
+        return self._batch_mode is BatchMode.DML
+
     @property
     def autocommit(self):
         """Autocommit mode flag for this connection.
@@ -222,6 +282,7 @@ class Connection:
         return self._autocommit
 
     @autocommit.setter
+    @_check_not_in_ddl_batch("Setting autocommit")
     def autocommit(self, value):
         """Change this connection autocommit mode. Setting this value to True
         while a transaction is active will commit the current transaction.
@@ -232,7 +293,11 @@ class Connection:
         if (
             value
             and not self._autocommit
-            and (self._spanner_transaction_started or self._ddl_statements)
+            and (
+                self._spanner_transaction_started
+                or self._ddl_statements
+                or self._aborted_transaction_error is not None
+            )
         ):
             self.commit()
 
@@ -283,7 +348,9 @@ class Connection:
         Returns:
             bool: True if transaction started, False otherwise.
         """
-        return (not self._autocommit) or self._transaction_begin_marked
+        return (
+            (not self._autocommit) or self._transaction_begin_marked
+        ) and self._batch_mode is not BatchMode.DDL
 
     @property
     def _ignore_transaction_warnings(self):
@@ -309,6 +376,7 @@ class Connection:
         return self._read_only
 
     @read_only.setter
+    @_check_not_in_ddl_batch("Setting read_only")
     def read_only(self, value):
         """`read_only` flag setter.
 
@@ -460,6 +528,7 @@ class Connection:
         self.database._sessions_manager.put_session(self._session)
         self._session = None
 
+    @_check_not_in_ddl_batch("Transaction checkout")
     def transaction_checkout(self):
         """Get a Cloud Spanner transaction.
 
@@ -479,9 +548,27 @@ class Connection:
         :rtype: :class:`google.cloud.spanner_v1.transaction.Transaction`
         :returns: A Cloud Spanner transaction object, ready to use.
         """
+        return self._transaction_checkout()
+
+    def _transaction_checkout(
+        self, previous_transaction_id: Optional[bytes] = None
+    ) -> Optional[spanner.transaction.Transaction]:
+        """Get or start the active Cloud Spanner read-write transaction.
+
+        When ``previous_transaction_id`` is supplied by retry logic on a
+        multiplexed session, attaches it to the newly created transaction so
+        Spanner preserves lock priority.
+        """
         if not self.read_only and self._client_transaction_started:
+            self._raise_if_transaction_aborted()
             if not self._spanner_transaction_started:
-                self._transaction = self._session_checkout().transaction()
+                session = self._session_checkout()
+                if previous_transaction_id:
+                    self._transaction = session.transaction(
+                        _previous_transaction_id=previous_transaction_id
+                    )
+                else:
+                    self._transaction = session.transaction()
                 self._transaction.transaction_tag = self.transaction_tag
                 if self._transaction_isolation_level:
                     self._transaction.isolation_level = (
@@ -495,6 +582,7 @@ class Connection:
 
             return self._transaction
 
+    @_check_not_in_ddl_batch("Snapshot checkout")
     def snapshot_checkout(self):
         """Get a Cloud Spanner snapshot.
 
@@ -515,23 +603,41 @@ class Connection:
 
             return self._snapshot
 
+    def _release_cache_lease(self) -> None:
+        finalizer = self._cache_finalizer
+        if finalizer is not None:
+            self._cache_finalizer = None
+            finalizer()
+
     def close(self):
         """Closes this connection.
 
         The connection will be unusable from this point forward. If the
         connection has an active transaction, it will be rolled back.
         """
-        if self._spanner_transaction_started and not self._read_only:
-            self._transaction.rollback()
-
-        self._ddl_statements = []
-
-        if self._own_pool and self.database:
-            self.database._sessions_manager._pool.clear()
-
-        self.is_closed = True
+        if self.is_closed:
+            return
+        try:
+            if self._spanner_transaction_started and not self._read_only:
+                self._transaction.rollback()
+        finally:
+            self.is_closed = True
+            self._transaction_helper.reset()
+            self._ddl_statements = []
+            self._clear_batch_state()
+            self._aborted_transaction_error = None
+            self._spanner_transaction_started = False
+            self._transaction = None
+            try:
+                if self._own_pool and self.database:
+                    self.database._sessions_manager._pool.clear()
+            finally:
+                self._release_cache_lease()
+                if self._own_client:
+                    _close_client_resources(self.spanner_client, self.database)
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Beginning a new transaction")
     def begin(self, isolation_level=None):
         """
         Marks the transaction as started.
@@ -550,7 +656,8 @@ class Connection:
         self._transaction_begin_marked = True
         self._transaction_isolation_level = isolation_level
 
-    def commit(self):
+    @_check_not_in_ddl_batch("Commit")
+    def commit(self) -> None:
         """Commits any pending transaction to the database.
         This is a no-op if there is no active client transaction.
         """
@@ -562,17 +669,88 @@ class Connection:
                     CLIENT_TRANSACTION_NOT_STARTED_WARNING, UserWarning, stacklevel=2
                 )
             return
+        self._raise_if_transaction_aborted()
 
         try:
-            self.run_prior_DDL_statements()
-            if self._spanner_transaction_started and not self._read_only:
-                self._transaction.commit()
-        except Aborted:
-            self._transaction_helper.retry_transaction()
-            self.commit()
+            # Flush buffered DDL statements once outside the transaction retry
+            # loop. Spanner DDL executes outside read-write transactions and
+            # does not return retryable transaction Aborted errors, so any
+            # failure (including an unexpected Aborted) must propagate directly
+            # rather than entering transaction retry after DDL is cleared.
+            try:
+                self.run_prior_DDL_statements()
+            except Exception:
+                self._rollback_uncommitted_transaction()
+                raise
+            if (
+                self._spanner_transaction_started
+                and not self._read_only
+                and self._transaction is not None
+            ):
+                self._commit_with_retry()
         finally:
             self._reset_post_commit_or_rollback()
 
+    def _commit_with_retry(self) -> None:
+        """Commit the active read-write transaction, replaying it on abort.
+
+        If ``Commit`` returns ``Aborted``, ``retry_transaction()`` sleeps for
+        the backoff delay, starts a fresh Spanner transaction, and replays all
+        statements recorded earlier in the transaction before this loop calls
+        ``commit()`` again on the new transaction.
+        """
+        while True:
+            try:
+                self._transaction.commit()
+                return
+            except Aborted as exception:
+                self._transaction_helper.retry_transaction(aborted_exception=exception)
+                # After an abort, statement replay must have started a new
+                # Spanner transaction before we try to commit it.
+                if self._transaction is None or not self._transaction._transaction_id:
+                    self._transaction = None
+                    raise RetryAborted(RETRY_ABORTED_ERROR)
+
+    def _raise_if_transaction_aborted(self) -> None:
+        """Raise OperationalError if the current client transaction aborted."""
+        if self._aborted_transaction_error is not None:
+            raise OperationalError(
+                _ABORTED_TRANSACTION_ERROR
+            ) from self._aborted_transaction_error
+
+    def _mark_transaction_aborted(
+        self, exception: Exception, *, rollback: bool = False
+    ) -> None:
+        """Record an unrecoverable abort until rollback() ends the transaction."""
+        if rollback:
+            self._rollback_uncommitted_transaction()
+        else:
+            self._spanner_transaction_started = False
+            self._transaction = None
+        self._clear_batch_state()
+        if self._client_transaction_started and not self._read_only:
+            self._aborted_transaction_error = exception
+            aborted_error = OperationalError(_ABORTED_TRANSACTION_ERROR)
+            aborted_error.__cause__ = exception
+            self._transaction_helper.mark_aborted(aborted_error)
+
+    def _rollback_uncommitted_transaction(self) -> None:
+        """Best-effort rollback of an active uncommitted backend transaction."""
+        if (
+            not self._spanner_transaction_started
+            or self._read_only
+            or self._transaction is None
+        ):
+            return
+        try:
+            self._transaction.rollback()
+        except Exception:
+            pass
+        finally:
+            self._spanner_transaction_started = False
+            self._transaction = None
+
+    @_check_not_in_ddl_batch("Rollback")
     def rollback(self):
         """Rolls back any pending transaction.
         This is a no-op if there is no active client transaction.
@@ -589,12 +767,44 @@ class Connection:
         finally:
             self._reset_post_commit_or_rollback()
 
-    def _reset_post_commit_or_rollback(self):
+    def _reset_for_retry(self) -> Optional[bytes]:
+        """Reset Spanner-side transaction and batch state before a retry attempt.
+
+        Client-side transaction state (such as whether ``begin()`` was called)
+        remains active across retry attempts. Returns the aborted transaction's
+        ID (or carried-over retry transaction ID) so the retry checkout can
+        forward it on multiplexed sessions to retain lock priority.
+        """
+        previous_transaction_id: Optional[bytes] = None
+        if (
+            self._spanner_transaction_started
+            and not self._read_only
+            and self._transaction is not None
+        ):
+            # TODO(#19451): Replace private-attribute inspection once DB-API
+            # manages retryable transactions through a dedicated transaction
+            # lifecycle object (or an internal reset helper on Transaction).
+            #
+            # Use the aborted transaction's own ID if Spanner assigned one;
+            # otherwise keep the ID carried into this retry in case the retry
+            # aborted before BeginTransaction returned a new ID.
+            previous_transaction_id = (
+                self._transaction._transaction_id
+                or self._transaction._multiplexed_session_previous_transaction_id
+                or None
+            )
+        self._spanner_transaction_started = False
+        self._clear_batch_state()
+        self._transaction = None
+        return previous_transaction_id
+
+    def _reset_post_commit_or_rollback(self) -> None:
         self._release_session()
         self._transaction_helper.reset()
         self._transaction_begin_marked = False
         self._transaction_isolation_level = None
         self._spanner_transaction_started = False
+        self._aborted_transaction_error = None
         self._ddl_statements = []
 
     @check_not_closed
@@ -711,26 +921,97 @@ class Connection:
         self._batch_dml_executor.execute_statement(parsed_statement)
 
     @check_not_closed
+    def start_batch_ddl(self) -> None:
+        """Start an explicit DDL batch on this connection.
+
+        Subsequent DDL statements executed on cursors of this connection are
+        buffered locally until :meth:`run_batch` submits them together in a
+        single ``UpdateDatabaseDdl`` request or :meth:`abort_batch` discards
+        them. Any previously buffered non-autocommit DDL statements are flushed
+        immediately via :meth:`run_prior_DDL_statements` before the new DDL
+        batch starts, so they are executed in order and are not discarded if
+        this batch is later aborted.
+
+        While the DDL batch is active (until :meth:`run_batch`,
+        :meth:`abort_batch`, or :meth:`close` is called), statements other than
+        DDL and simple ``SET``/``SHOW`` statements are rejected with
+        :class:`ProgrammingError`, as are query parameters, transaction
+        operations, partitioned queries, nested batches, and changes to
+        ``autocommit`` or ``read_only``. Rejected operations do not discard the
+        active batch.
+
+        :raises: :class:`InterfaceError` if the connection is closed.
+        :raises: :class:`ValueError` if no database is configured on the
+            connection.
+        :raises: :class:`ProgrammingError` if a batch is already active, the
+            connection is read-only, or a transaction is active or begun.
+        """
+        if self.database is None:
+            raise ValueError("Database needs to be passed for this operation")
+        if self._batch_mode is not BatchMode.NONE:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when a batch is already active"
+            )
+        if self.read_only:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when the connection is in read-only mode"
+            )
+        if self._transaction_begin_marked:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when a transaction has begun"
+            )
+        if (
+            self._spanner_transaction_started
+            or self._aborted_transaction_error is not None
+        ):
+            raise ProgrammingError(
+                "Cannot start a DDL batch while a transaction is active"
+            )
+        # Flush any previously queued non-autocommit DDL statements in order
+        # before opening a separate explicit DDL batch.
+        self.run_prior_DDL_statements()
+        self._batch_mode = BatchMode.DDL
+        self._batch_ddl_executor = _BatchDdlExecutor(self)
+
+    @check_not_closed
+    def _execute_batch_ddl_statement(self, sql: str) -> None:
+        """Validate and buffer one or more DDL statements into the active DDL batch.
+
+        :type sql: str
+        :param sql: One or more semicolon-separated DDL statements.
+
+        :raises: :class:`InterfaceError` if the connection is closed.
+        :raises: :class:`ProgrammingError` if no DDL batch is active or any
+            statement in ``sql`` is not a DDL statement.
+        """
+        if self._batch_mode is not BatchMode.DDL:
+            raise ProgrammingError(
+                "Cannot execute statement when the BatchMode is not DDL"
+            )
+        self._batch_ddl_executor.execute_statement(sql)
+
+    @check_not_closed
     def run_batch(self):
         if self._batch_mode is BatchMode.NONE:
             raise ProgrammingError("Cannot run a batch when the BatchMode is not set")
+        result = None
         try:
             if self._batch_mode is BatchMode.DML:
-                many_result_set = self._batch_dml_executor.run_batch_dml()
+                result = self._batch_dml_executor.run_batch_dml()
+            else:
+                self._batch_ddl_executor.run_batch_ddl()
         finally:
-            self._batch_mode = BatchMode.NONE
-            self._batch_dml_executor = None
-        return many_result_set
+            self._clear_batch_state()
+        return result
 
     @check_not_closed
     def abort_batch(self):
         if self._batch_mode is BatchMode.NONE:
             raise ProgrammingError("Cannot abort a batch when the BatchMode is not set")
-        if self._batch_mode is BatchMode.DML:
-            self._batch_dml_executor = None
-        self._batch_mode = BatchMode.NONE
+        self._clear_batch_state()
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Partitioned query")
     def partition_query(
         self,
         parsed_statement: ParsedStatement,
@@ -796,6 +1077,7 @@ class Connection:
         return partition_ids
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Running a partition")
     def run_partition(self, encoded_partition_id):
         """Execute a single partition produced by :meth:`partition_query`.
 
@@ -828,6 +1110,7 @@ class Connection:
         return batch_snapshot.process(partition_id.partition_result)
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Partitioned query")
     def run_partitioned_query(
         self,
         parsed_statement: ParsedStatement,
@@ -884,8 +1167,22 @@ class Connection:
         return self
 
     def __exit__(self, etype, value, traceback):
-        self.commit()
-        self.close()
+        try:
+            if etype is not None:
+                if self.is_ddl_batch_active:
+                    self.abort_batch()
+                else:
+                    try:
+                        self.rollback()
+                    except Exception as exception:
+                        _LOGGER.warning(
+                            "Failed to roll back transaction on context exit: %s",
+                            exception,
+                        )
+            else:
+                self.commit()
+        finally:
+            self.close()
 
 
 def _resolve_omni_client_options(client_options, experimental_host):
@@ -930,6 +1227,134 @@ def _resolve_omni_client_options(client_options, experimental_host):
         resolved_options.api_endpoint = host_endpoint
 
     return host_endpoint, resolved_options
+
+
+def _resolve_omni_credentials(
+    *,
+    username: Optional[str],
+    password: Optional[str],
+    target: str,
+    use_plain_text: bool,
+    ca_certificate: Optional[str],
+    client_certificate: Optional[str],
+    client_key: Optional[str],
+) -> Credentials:
+    """Build Omni credentials from username/password, or AnonymousCredentials."""
+    has_username = username is not None
+    has_password = password is not None
+    if has_username != has_password:
+        raise ValueError(
+            "Both username and password must be specified for Omni authentication"
+        )
+    if has_username and has_password:
+        from google.cloud.spanner_v1.omni.credentials import SpannerOmniCredentials
+
+        return SpannerOmniCredentials(
+            username=username,
+            password=password,
+            target=target,
+            use_plain_text=use_plain_text,
+            ca_certificate=ca_certificate,
+            client_certificate=client_certificate,
+            client_key=client_key,
+        )
+    return AnonymousCredentials()
+
+
+def _build_client_kwargs(
+    *,
+    project: Optional[str],
+    credentials: Optional[Union[Credentials, str]],
+    user_agent: Optional[str],
+    route_to_leader_enabled: bool,
+    client_options: Optional[Union[ClientOptions, Dict[str, Any]]],
+    experimental_host: Optional[str],
+    instance_type: Optional[str],
+    use_plain_text: bool,
+    ca_certificate: Optional[str],
+    client_certificate: Optional[str],
+    client_key: Optional[str],
+    username: Optional[str],
+    password: Optional[str],
+) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Build ``(client_kwargs, service_account_json_path)`` for Client creation.
+
+    All keyword arguments forwarded to ``spanner.Client(...)`` or
+    ``spanner.Client.from_service_account_json(...)`` live in the returned
+    ``client_kwargs`` dict so the cache key builder stays in sync.
+    """
+    client_info = ClientInfo(
+        user_agent=user_agent or DEFAULT_USER_AGENT,
+        python_version=PY_VERSION,
+        client_library_version=spanner.__version__,
+    )
+    if isinstance(credentials, str):
+        client_kwargs: Dict[str, Any] = {
+            "project": project,
+            "client_info": client_info,
+            "route_to_leader_enabled": route_to_leader_enabled,
+            "client_options": client_options,
+        }
+        return client_kwargs, credentials
+
+    resolved_client_options = client_options
+    resolved_project = project
+    resolved_instance_type = instance_type
+    resolved_credentials: Optional[Credentials] = credentials
+
+    if experimental_host is not None:
+        warnings.warn(
+            "experimental_host is deprecated. Please use client_options with api_endpoint instead, along with instance_type='omni'.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        resolved_instance_type = "omni"
+
+    if resolved_instance_type is not None:
+        resolved_instance_type = resolved_instance_type.lower()
+        if resolved_instance_type not in ("cloud", "omni"):
+            raise ValueError("instance_type must be one of 'cloud' or 'omni'")
+
+    if resolved_instance_type == "omni":
+        omni_host_endpoint, resolved_client_options = _resolve_omni_client_options(
+            client_options, experimental_host
+        )
+        resolved_project = "default"
+        resolved_credentials = _resolve_omni_credentials(
+            username=username,
+            password=password,
+            target=omni_host_endpoint,
+            use_plain_text=use_plain_text,
+            ca_certificate=ca_certificate,
+            client_certificate=client_certificate,
+            client_key=client_key,
+        )
+
+    client_kwargs = {
+        "project": resolved_project,
+        "credentials": resolved_credentials,
+        "client_info": client_info,
+        "route_to_leader_enabled": route_to_leader_enabled,
+        "client_options": resolved_client_options,
+        "use_plain_text": use_plain_text,
+        "ca_certificate": ca_certificate,
+        "client_certificate": client_certificate,
+        "client_key": client_key,
+        "instance_type": resolved_instance_type,
+    }
+    return client_kwargs, None
+
+
+def _create_client(
+    client_kwargs: Dict[str, Any],
+    service_account_json_path: Optional[str],
+) -> spanner.Client:
+    """Instantiate a Spanner Client from ``client_kwargs``."""
+    if service_account_json_path is not None:
+        return spanner.Client.from_service_account_json(
+            service_account_json_path, **client_kwargs
+        )
+    return spanner.Client(**client_kwargs)
 
 
 def connect(
@@ -1083,6 +1508,53 @@ def connect(
           ``client_options`` raises :class:`ValueError` (other client-creation
           options are ignored when a custom ``client`` is provided).
 
+    .. note::
+
+        **Client and Database caching:**
+
+        Connections using multiplexed sessions share cached
+        :class:`~google.cloud.spanner_v1.client.Client` and
+        :class:`~google.cloud.spanner_v1.database.Database` handles when:
+
+        - ``client``, ``pool``, and ``logger`` are not specified.
+        - ``credentials`` is ``None`` (ADC), a service-account JSON file path,
+          or ``AnonymousCredentials``.
+        - No Omni TLS certificates or ``username``/``password`` are set.
+        - ``client_options`` is ``None`` or sets only ``api_endpoint``,
+          ``universe_domain``, or ``quota_project_id``.
+
+        Other options bypass the cache; future versions may cache additional
+        options. Cached clients and databases stay warm while in use and are
+        reused when you reconnect with the same configuration. Idle handles
+        (those with no open connections) are closed after 5 minutes of
+        inactivity during subsequent cached ``connect()`` calls, unless you
+        reconnect to that same handle first. If the cache is full (up to 16
+        clients or 64 databases by default), new connections are created
+        without caching and close their client and database when closed. Any
+        remaining cached handles are closed when the process exits.
+
+        **When using cached connections:**
+
+        - Do not mutate or close ``connection.spanner_client``,
+          ``connection.instance``, or ``connection.database`` on cached
+          connections. Do not continue using those handles after closing a
+          connection: cached handles may be evicted and closed when idle, and
+          uncached connections created without a custom ``client`` or ``pool``
+          close them on ``close()``. Pass a custom ``client`` if you need a
+          private handle.
+        - Call :func:`~google.cloud.spanner_dbapi.close_client_cache` (after
+          closing open connections) if you overwrite a credentials file
+          in-place, drop and recreate a database with the same name, restart
+          the Spanner emulator, or want to release cached resources early.
+        - Changing process environment variables or the working directory
+          starts a new cache entry rather than reusing a client built under
+          the previous environment or directory.
+        - Cached handles are dropped automatically in forked child processes
+          so subsequent ``connect()`` calls create fresh clients.
+        - Avoid passing a unique ``user_agent`` per request, since each
+          distinct value creates a separate cached client and can fill the
+          cache.
+
     :rtype: :class:`google.cloud.spanner_dbapi.connection.Connection`
     :returns: Connection object associated with the given Google Cloud Spanner
               resource.
@@ -1092,74 +1564,73 @@ def connect(
     ):
         raise TypeError("client_options must be a ClientOptions instance or dict")
 
+    # All kwargs forwarded to instance.database(...) must live in this dict so
+    # the cache key builder stays in sync with database creation.
+    database_kwargs = {
+        "pool": pool,
+        "database_role": database_role,
+        "logger": kwargs.get("logger"),
+    }
+    own_pool = pool is None
+    # Keep handles open when a caller-provided pool is bound so callers can
+    # still call pool.clear() after closing the connection.
+    own_client = client is None and pool is None
+    cache_lease = None
+    instance = None
+    database = None
+
     if client is None:
-        client_info = ClientInfo(
-            user_agent=user_agent or DEFAULT_USER_AGENT,
-            python_version=PY_VERSION,
-            client_library_version=spanner.__version__,
+        client_kwargs, service_account_json_path = _build_client_kwargs(
+            project=project,
+            credentials=credentials,
+            user_agent=user_agent,
+            route_to_leader_enabled=route_to_leader_enabled,
+            client_options=client_options,
+            experimental_host=experimental_host,
+            instance_type=instance_type,
+            use_plain_text=use_plain_text,
+            ca_certificate=ca_certificate,
+            client_certificate=client_certificate,
+            client_key=client_key,
+            username=username,
+            password=password,
         )
-        if isinstance(credentials, str):
-            client = spanner.Client.from_service_account_json(
-                credentials,
-                project=project,
-                client_info=client_info,
-                route_to_leader_enabled=route_to_leader_enabled,
-                client_options=client_options,
+        client_cache_key = _build_client_key(
+            client_class=spanner.Client,
+            instance_id=instance_id,
+            database_id=database_id,
+            client_kwargs=client_kwargs,
+            database_kwargs=database_kwargs,
+            service_account_json_path=service_account_json_path,
+        )
+        if client_cache_key is not None:
+
+            def _create_cached_client() -> spanner.Client:
+                kwargs_for_client = client_kwargs
+                if client_kwargs["client_options"] is not None:
+                    kwargs_for_client = {
+                        **client_kwargs,
+                        "client_options": (
+                            client_cache_key.client_options.to_client_options()
+                        ),
+                    }
+                return _create_client(kwargs_for_client, service_account_json_path)
+
+            cache_lease = _DEFAULT_CLIENT_CACHE.acquire(
+                client_key=client_cache_key,
+                client_creator=_create_cached_client,
+                instance_id=instance_id,
+                database_id=database_id,
+                database_kwargs=database_kwargs,
             )
+
+        if cache_lease is not None:
+            instance = cache_lease.instance
+            database = cache_lease.database
+            own_pool = False
+            own_client = False
         else:
-            if experimental_host is not None:
-                warnings.warn(
-                    "experimental_host is deprecated. Please use client_options with api_endpoint instead, along with instance_type='omni'.",
-                    DeprecationWarning,
-                    stacklevel=2,
-                )
-                instance_type = "omni"
-
-            if instance_type is not None:
-                instance_type = instance_type.lower()
-                if instance_type not in ("cloud", "omni"):
-                    raise ValueError("instance_type must be one of 'cloud' or 'omni'")
-
-            if instance_type == "omni":
-                host_endpoint, client_options = _resolve_omni_client_options(
-                    client_options, experimental_host
-                )
-
-                project = "default"
-                has_username = username is not None
-                has_password = password is not None
-                if has_username != has_password:
-                    raise ValueError(
-                        "Both username and password must be specified for Omni authentication"
-                    )
-                from google.cloud.spanner_v1.omni.credentials import (
-                    SpannerOmniCredentials,
-                )
-
-                if has_username and has_password:
-                    credentials = SpannerOmniCredentials(
-                        username=username,
-                        password=password,
-                        target=host_endpoint,
-                        use_plain_text=use_plain_text,
-                        ca_certificate=ca_certificate,
-                        client_certificate=client_certificate,
-                        client_key=client_key,
-                    )
-                else:
-                    credentials = AnonymousCredentials()
-            client = spanner.Client(
-                project=project,
-                credentials=credentials,
-                client_info=client_info,
-                route_to_leader_enabled=route_to_leader_enabled,
-                client_options=client_options,
-                use_plain_text=use_plain_text,
-                ca_certificate=ca_certificate,
-                client_certificate=client_certificate,
-                client_key=client_key,
-                instance_type=instance_type,
-            )
+            client = _create_client(client_kwargs, service_account_json_path)
     else:
         if project is not None and client.project != project:
             raise ValueError("project in url does not match client object project")
@@ -1170,22 +1641,33 @@ def connect(
                 "client_options cannot be specified when a custom client is provided"
             )
 
-    instance = client.instance(instance_id)
-    database = None
-    if database_id:
-        logger = kwargs.get("logger")
-        database = instance.database(
-            database_id, pool=pool, database_role=database_role, logger=logger
+    try:
+        if instance is None:
+            instance = client.instance(instance_id)
+            if database_id:
+                database = instance.database(database_id, **database_kwargs)
+
+        conn = Connection(
+            instance,
+            database,
+            data_boost_enabled=data_boost_enabled,
+            auto_partition_mode=auto_partition_mode,
+            timeout=timeout,
+            **kwargs,
         )
-    conn = Connection(
-        instance,
-        database,
-        data_boost_enabled=data_boost_enabled,
-        auto_partition_mode=auto_partition_mode,
-        timeout=timeout,
-        **kwargs,
-    )
-    if pool is not None:
-        conn._own_pool = False
+        if not own_pool:
+            conn._own_pool = False
+        if cache_lease is not None:
+            finalizer = weakref.finalize(conn, cache_lease.release)
+            finalizer.atexit = False
+            conn._cache_finalizer = finalizer
+        elif own_client:
+            conn._own_client = True
+    except BaseException:
+        if cache_lease is not None:
+            cache_lease.release()
+        elif own_client:
+            _close_client_resources(client, database)
+        raise
 
     return conn

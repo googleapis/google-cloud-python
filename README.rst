@@ -1477,12 +1477,6 @@ Libraries
      - `API Issues <https://issuetracker.google.com/issues?q=componentid:1492565>`_
      - `File an API Issue <https://issuetracker.google.com/issues/new?component=1492565>`_
      - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `Parallelstore API <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-parallelstore>`_
-     - preview
-     - |PyPI-google-cloud-parallelstore|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
    * - `Parameter Manager API <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-parametermanager>`_
      - preview
      - |PyPI-google-cloud-parametermanager|
@@ -2164,8 +2158,6 @@ Libraries
      :target: https://pypi.org/project/google-cloud-network-services
 .. |PyPI-google-cloud-oracledatabase| image:: https://img.shields.io/pypi/v/google-cloud-oracledatabase.svg
      :target: https://pypi.org/project/google-cloud-oracledatabase
-.. |PyPI-google-cloud-parallelstore| image:: https://img.shields.io/pypi/v/google-cloud-parallelstore.svg
-     :target: https://pypi.org/project/google-cloud-parallelstore
 .. |PyPI-google-cloud-parametermanager| image:: https://img.shields.io/pypi/v/google-cloud-parametermanager.svg
      :target: https://pypi.org/project/google-cloud-parametermanager
 .. |PyPI-google-cloud-phishing-protection| image:: https://img.shields.io/pypi/v/google-cloud-phishing-protection.svg

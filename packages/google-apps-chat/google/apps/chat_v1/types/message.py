@@ -33,6 +33,7 @@ from google.apps.chat_v1.types import (
 from google.apps.chat_v1.types import attachment as gc_attachment
 from google.apps.chat_v1.types import deletion_metadata as gc_deletion_metadata
 from google.apps.chat_v1.types import elements as gc_elements
+from google.apps.chat_v1.types import icon as gc_icon
 from google.apps.chat_v1.types import markup_syntax as gc_markup_syntax
 from google.apps.chat_v1.types import matched_url as gc_matched_url
 from google.apps.chat_v1.types import slash_command as gc_slash_command
@@ -47,6 +48,7 @@ __protobuf__ = proto.module(
         "QuotedMessageSnapshot",
         "ForwardedMetadata",
         "Thread",
+        "ThreadMetadata",
         "ActionResponse",
         "AccessoryWidget",
         "GetMessageRequest",
@@ -660,6 +662,11 @@ class Thread(proto.Message):
             key, the messages are posted in different threads. To reply
             in a thread created by a person or another Chat app, specify
             the thread ``name`` field instead.
+        thread_metadata (google.apps.chat_v1.types.ThreadMetadata):
+            Optional. Thread metadata for rendering and managing this
+            thread as a session. For details, see `Organize
+            conversations into
+            sessions <https://developers.google.com/workspace/chat/sessions>`__.
     """
 
     name: str = proto.Field(
@@ -669,6 +676,44 @@ class Thread(proto.Message):
     thread_key: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+    thread_metadata: "ThreadMetadata" = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message="ThreadMetadata",
+    )
+
+
+class ThreadMetadata(proto.Message):
+    r"""Thread metadata used to render and manage a session in Google
+    Chat. Only applicable to agentic features enabled apps.
+
+    Attributes:
+        title (str):
+            Optional. Title of the thread. A title
+            describing the session's topic.
+            The maximum length is 1024 characters.
+
+            If not specified, it defaults to the first
+            message in the session.
+        icon (google.apps.chat_v1.types.Icon):
+            Optional. Icon of the thread. An icon displayed next to the
+            session title.
+
+            Only material icons are supported. If not specified, it
+            defaults to the
+            `Notes <https://fonts.google.com/icons?selected=Material+Symbols+Outlined:notes>`__
+            Material Icon.
+    """
+
+    title: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    icon: gc_icon.Icon = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=gc_icon.Icon,
     )
 
 

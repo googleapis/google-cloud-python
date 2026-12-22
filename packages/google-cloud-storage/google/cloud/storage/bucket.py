@@ -503,22 +503,18 @@ class IAMConfiguration(dict):
             warnings.warn(_BPO_LOCK_TIME_MESSAGE, DeprecationWarning, stacklevel=2)
             uniform_bucket_level_access_locked_time = bucket_policy_only_locked_time
 
-        if uniform_bucket_level_access_enabled is _default:
-            uniform_bucket_level_access_enabled = False
-
-        if public_access_prevention is _default:
-            public_access_prevention = PUBLIC_ACCESS_PREVENTION_INHERITED
-
-        data = {
-            "uniformBucketLevelAccess": {
+        data = {}
+        if uniform_bucket_level_access_enabled is not _default:
+            data["uniformBucketLevelAccess"] = {
                 "enabled": uniform_bucket_level_access_enabled
-            },
-            "publicAccessPrevention": public_access_prevention,
-        }
+            }
         if uniform_bucket_level_access_locked_time is not _default:
-            data["uniformBucketLevelAccess"]["lockedTime"] = _datetime_to_rfc3339(
+            ubla = data.setdefault("uniformBucketLevelAccess", {})
+            ubla["lockedTime"] = _datetime_to_rfc3339(
                 uniform_bucket_level_access_locked_time
             )
+        if public_access_prevention is not _default:
+            data["publicAccessPrevention"] = public_access_prevention
         super(IAMConfiguration, self).__init__(data)
         self._bucket = bucket
 
@@ -557,7 +553,7 @@ class IAMConfiguration(dict):
         :rtype: string
         :returns: the public access prevention status, either 'enforced' or 'inherited'.
         """
-        return self["publicAccessPrevention"]
+        return self.get("publicAccessPrevention", PUBLIC_ACCESS_PREVENTION_INHERITED)
 
     @public_access_prevention.setter
     def public_access_prevention(self, value):
@@ -634,8 +630,10 @@ class Bucket(_PropertyMixin):
                    for the bucket (which requires a project).
 
     :type name: str
-    :param name: The name of the bucket. Bucket names must start and end with a
-                 number or letter.
+    :param name: The name of the bucket. Bucket names must start and end with
+                 an ASCII letter or number, contain only ASCII letters,
+                 numbers, dashes, underscores, and dots, and must not contain
+                 consecutive dots.
 
     :type user_project: str
     :param user_project: (Optional) the project ID to be billed for API
@@ -3866,6 +3864,13 @@ class Bucket(_PropertyMixin):
             a signed URL from GCE, you can use a standard service account from a
             JSON file rather than a GCE service account.
 
+        .. warning::
+
+            The legacy V2 signing process isn't considered secure and lacks the
+            security protections of V4 signing. For stronger security, use the
+            [V4 signing process](https://cloud.google.com/storage/docs/access-control/signed-urls)
+            instead and migrate any existing V2 signed URL workflows to V4.
+
         If you have a bucket that you want to allow access to for a set
         amount of time, you can use this method to generate a URL that
         is only valid within a certain time period.
@@ -3914,7 +3919,10 @@ class Bucket(_PropertyMixin):
 
         :type version: str
         :param version: (Optional) The version of signed credential to create.
-                        Must be one of 'v2' | 'v4'.
+                        Must be one of ``'v2'`` | ``'v4'``.
+                        Defaults to ``'v2'`` (the legacy V2 signing process,
+                        which isn't considered secure; see the warning above
+                        and use ``'v4'`` instead).
 
         :type virtual_hosted_style: bool
         :param virtual_hosted_style:
