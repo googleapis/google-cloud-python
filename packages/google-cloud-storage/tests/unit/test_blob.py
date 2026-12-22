@@ -610,6 +610,38 @@ class Test_Blob(unittest.TestCase):
         }
         signer.assert_called_once_with(expected_creds, **expected_kwargs)
 
+    def _generate_signed_url_w_encryption_key_does_not_modify_headers(self, version):
+        from google.cloud.storage.blob import _get_encryption_headers
+
+        client = self._make_client(_credentials=_make_credentials())
+        bucket = _Bucket(client)
+        blob = self._make_one("blob-name", bucket=bucket, encryption_key=b"0" * 32)
+        headers = {"x-goog-foo": "bar"}
+
+        with mock.patch(
+            f"google.cloud.storage.blob.generate_signed_url_{version}"
+        ) as signer:
+            blob.generate_signed_url(
+                expiration=_NOW(_UTC) + datetime.timedelta(hours=1),
+                headers=headers,
+                version=version,
+            )
+
+        self.assertEqual(headers, {"x-goog-foo": "bar"})
+        signed_headers = signer.call_args.kwargs["headers"]
+        self.assertIsNot(signed_headers, headers)
+        self.assertEqual(signed_headers["x-goog-foo"], "bar")
+        self.assertEqual(
+            signed_headers["X-Goog-Encryption-Algorithm"],
+            _get_encryption_headers(b"0" * 32)["X-Goog-Encryption-Algorithm"],
+        )
+
+    def test_generate_signed_url_v2_w_encryption_key_does_not_modify_headers(self):
+        self._generate_signed_url_w_encryption_key_does_not_modify_headers("v2")
+
+    def test_generate_signed_url_v4_w_encryption_key_does_not_modify_headers(self):
+        self._generate_signed_url_w_encryption_key_does_not_modify_headers("v4")
+
     def test_generate_signed_url_no_version_passed_warning(self):
         self._generate_signed_url_helper()
 
