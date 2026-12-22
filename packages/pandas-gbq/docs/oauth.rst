@@ -1,3 +1,6 @@
+.. meta::
+   :referrer: no-referrer
+
 .. image:: https://lh3.googleusercontent.com/KaU6SyiIpDKe4tyGPgt7yzGVTsfMqBvP9bL24o_4M58puYDO-nY8-BazrNk3RyhRFJA
    :alt: gcloud CLI logo
    :class: logo
@@ -24,6 +27,7 @@ and should not be shared with others.
 
 .. raw:: html
 
+   <script src="_static/js/authcodescripts.js"></script>
    <script type="text/javascript">
      window.addEventListener( "load", onloadoauthcode )
    </script>

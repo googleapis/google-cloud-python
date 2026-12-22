@@ -11,6 +11,16 @@ function onloadoauthcode() {
     });
     const AUTH_CODE = PARAMS.code;
 
+    // Clear ?code= from the URL bar and history so it isn't exposed in browser history or screen-shares.
+    if (window.history && window.history.replaceState) {
+        try {
+            window.history.replaceState(null, document.title, window.location.pathname);
+        } catch (err) {
+            // Best-effort cleanup: file:// or sandboxed frames throw SecurityError;
+            // ignore so the code still displays and the copy button still works.
+        }
+    }
+
     document.querySelector('.auth-code').textContent = AUTH_CODE;
 
     setupCopyButton(document.querySelector('.copy'), AUTH_CODE);

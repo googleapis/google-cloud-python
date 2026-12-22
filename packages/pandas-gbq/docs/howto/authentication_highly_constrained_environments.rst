@@ -133,6 +133,9 @@ To run this code sample, you will need to have ``python-bigquery-pandas`` instal
     # included here. In your script, take precautions to ensure
     # that your Client Secret does not get pushed to a public
     # repository or otherwise get compromised
+    # Note: For OAuth 2.0 desktop/installed apps (RFC 8252), the client secret
+    # identifies the app and is not treated as a confidential server credential;
+    # user consent is still required. Avoid committing your own project's secret.
     CLIENT_SECRET = "your-client-secret here"
 
     df = pandas_gbq.read_gbq(
@@ -188,6 +191,7 @@ You will need to host a webpage (such as ``oauth.html``) with some associated ja
     <!DOCTYPE html>
     <html>
     <head>
+        <meta name="referrer" content="no-referrer">
         <script src="_static/js/authcodescripts.js"></script>
     </head>
     <body>
@@ -230,6 +234,13 @@ You will need to host a webpage (such as ``oauth.html``) with some associated ja
             get: (searchParams, prop) => searchParams.get(prop),
         });
         const AUTH_CODE = PARAMS.code;
+        if (window.history && window.history.replaceState) {
+            try {
+                window.history.replaceState(null, document.title, window.location.pathname);
+            } catch (err) {
+                // Ignore SecurityError under file:// or sandboxed frames.
+            }
+        }
         document.querySelector('.auth-code').textContent = AUTH_CODE;
         setupCopyButton(document.querySelector('.copy'), AUTH_CODE);
     }
@@ -287,6 +298,9 @@ To run this code sample, you will need to have ``python-bigquery-pandas`` instal
     # included here. In your script, take precautions to ensure
     # that your Client Secret does not get pushed to a public
     # repository or otherwise compromised
+    # Note: For OAuth 2.0 desktop/installed apps (RFC 8252), the client secret
+    # identifies the app and is not treated as a confidential server credential;
+    # user consent is still required. Avoid committing your own project's secret.
     CLIENT_SECRET = "your-client-secret here"
 
     df = pandas_gbq.read_gbq(
