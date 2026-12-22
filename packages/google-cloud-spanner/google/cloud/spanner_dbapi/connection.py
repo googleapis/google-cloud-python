@@ -718,7 +718,8 @@ class Connection:
             # failure (including an unexpected Aborted) must propagate directly
             # rather than entering transaction retry after DDL is cleared.
             try:
-                self.run_prior_DDL_statements()
+                with self._connection_state.statement_scope(inherit=False):
+                    self.run_prior_DDL_statements()
             except Exception:
                 self._rollback_uncommitted_transaction()
                 raise
@@ -863,7 +864,8 @@ class Connection:
             ddl_statements = self._ddl_statements
             self._ddl_statements = []
 
-            return self.database.update_ddl(ddl_statements).result()
+            with self._connection_state.statement_scope():
+                return self.database.update_ddl(ddl_statements).result()
 
     def run_statement(
         self,
@@ -1008,13 +1010,15 @@ class Connection:
         if (
             self._spanner_transaction_started
             or self._aborted_transaction_error is not None
+            or self._connection_state.has_transactional_changes()
         ):
             raise ProgrammingError(
                 "Cannot start a DDL batch while a transaction is active"
             )
         # Flush any previously queued non-autocommit DDL statements in order
         # before opening a separate explicit DDL batch.
-        self.run_prior_DDL_statements()
+        with self._connection_state.statement_scope(inherit=False):
+            self.run_prior_DDL_statements()
         self._batch_mode = BatchMode.DDL
         self._batch_ddl_executor = _BatchDdlExecutor(self)
 

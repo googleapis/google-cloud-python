@@ -540,6 +540,112 @@ class TestDbapiConnectionStateLifecycle(MockServerTestBase):
 
             self.assertEqual(connection._get_property(STATEMENT_TAG), "preserved-tag")
 
+    def test_run_prior_ddl_statements_adopts_and_clears_statement_scope(self):
+        with self._open_connection(autocommit=False) as connection:
+            observed_tags = []
+            with connection.cursor() as cursor:
+                cursor.execute(_DDL_SQL)
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "prior-ddl-tag"
+            )
+            with self._observe_requests(
+                self.database_admin_service,
+                UpdateDatabaseDdlRequest,
+                lambda _request: observed_tags.append(
+                    connection._get_property(STATEMENT_TAG)
+                ),
+            ):
+                connection.run_prior_DDL_statements()
+
+            self.assertEqual(observed_tags, ["prior-ddl-tag"])
+            self.assertIsNone(connection._get_property(STATEMENT_TAG))
+
+    def test_run_prior_ddl_statements_empty_preserves_statement_scope(self):
+        with self._open_connection(autocommit=False) as connection:
+            requests_before = len(self.database_admin_service._requests)
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "preserved-tag"
+            )
+            connection.run_prior_DDL_statements()
+
+            self.assertEqual(
+                self.database_admin_service._requests[requests_before:], []
+            )
+            self.assertEqual(connection._get_property(STATEMENT_TAG), "preserved-tag")
+
+    def test_run_prior_ddl_statements_inside_query_keeps_outer_statement_scope(self):
+        with self._open_connection(autocommit=False) as connection:
+            observed_ddl_tags = []
+            observed_sql_tags = []
+            with connection.cursor() as cursor:
+                cursor.execute(_DDL_SQL)
+                connection._connection_state.set_statement_scoped_value(
+                    STATEMENT_TAG, "outer-tag"
+                )
+                with (
+                    self._observe_requests(
+                        self.database_admin_service,
+                        UpdateDatabaseDdlRequest,
+                        lambda _request: observed_ddl_tags.append(
+                            connection._get_property(STATEMENT_TAG)
+                        ),
+                    ),
+                    self._observe_requests(
+                        self.spanner_service,
+                        ExecuteSqlRequest,
+                        lambda _request: observed_sql_tags.append(
+                            connection._get_property(STATEMENT_TAG)
+                        ),
+                    ),
+                ):
+                    cursor.execute(_SELECT_SQL)
+                    self.assertEqual(cursor.fetchall(), [("Alice",), ("Bob",)])
+
+            self.assertEqual(observed_ddl_tags, ["outer-tag"])
+            self.assertEqual(observed_sql_tags, ["outer-tag"])
+            self.assertIsNone(connection._get_property(STATEMENT_TAG))
+
+    def test_commit_isolates_prior_ddl_flush_from_statement_scope(self):
+        with self._open_connection(autocommit=False) as connection:
+            observed_tags = []
+            with connection.cursor() as cursor:
+                cursor.execute(_DDL_SQL)
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "user-tag"
+            )
+            with self._observe_requests(
+                self.database_admin_service,
+                UpdateDatabaseDdlRequest,
+                lambda _request: observed_tags.append(
+                    connection._get_property(STATEMENT_TAG)
+                ),
+            ):
+                connection.commit()
+
+            self.assertEqual(observed_tags, [None])
+            self.assertEqual(connection._get_property(STATEMENT_TAG), "user-tag")
+
+    def test_start_batch_ddl_isolates_prior_ddl_flush_from_statement_scope(self):
+        with self._open_connection(autocommit=False) as connection:
+            observed_tags = []
+            with connection.cursor() as cursor:
+                cursor.execute(_DDL_SQL)
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "user-tag"
+            )
+            with self._observe_requests(
+                self.database_admin_service,
+                UpdateDatabaseDdlRequest,
+                lambda _request: observed_tags.append(
+                    connection._get_property(STATEMENT_TAG)
+                ),
+            ):
+                connection.start_batch_ddl()
+
+            self.assertTrue(connection.is_ddl_batch_active)
+            self.assertEqual(observed_tags, [None])
+            self.assertEqual(connection._get_property(STATEMENT_TAG), "user-tag")
+
     def test_execute_read_only_ddl_routes_to_dql_and_clears_statement_scope(self):
         with self._open_connection(read_only=True, autocommit=False) as connection:
             observed_tags = []
@@ -764,6 +870,130 @@ class TestDbapiConnectionStateLifecycle(MockServerTestBase):
                 connection.run_batch()
 
             self.assertIsNone(connection._get_property(STATEMENT_TAG))
+
+    def test_start_batch_ddl_rejects_pending_transactional_and_local_changes(self):
+        cases = (
+            (
+                "transactional",
+                True,
+                DATA_BOOST_ENABLED,
+                lambda connection: connection._set_property(DATA_BOOST_ENABLED, True),
+            ),
+            (
+                "local",
+                False,
+                AUTO_PARTITION_MODE,
+                lambda connection: connection._connection_state.set_local_value(
+                    AUTO_PARTITION_MODE, True, in_transaction=True
+                ),
+            ),
+        )
+        for case_name, transactional, connection_property, stage_change in cases:
+            with self.subTest(case=case_name):
+                with self._open_connection(
+                    transactional=transactional, autocommit=False
+                ) as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(_DDL_SQL)
+                    stage_change(connection)
+                    requests_before = len(self.database_admin_service._requests)
+
+                    with self.assertRaisesRegex(
+                        ProgrammingError,
+                        "Cannot start a DDL batch while a transaction is active",
+                    ):
+                        connection.start_batch_ddl()
+
+                    self.assertFalse(connection.is_ddl_batch_active)
+                    self.assertEqual(
+                        self.database_admin_service._requests[requests_before:], []
+                    )
+                    self.assertEqual(connection._ddl_statements, [_DDL_SQL])
+                    self.assertTrue(connection._get_property(connection_property))
+
+                    connection.rollback()
+                    self.assertFalse(connection._get_property(connection_property))
+                    connection.start_batch_ddl()
+                    self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_start_batch_ddl_allows_non_transactional_change_and_statement_override(
+        self,
+    ):
+        with self._open_connection(transactional=False, autocommit=False) as connection:
+            connection._set_property(DATA_BOOST_ENABLED, True)
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "preserved-tag"
+            )
+            connection.start_batch_ddl()
+
+            self.assertTrue(connection.is_ddl_batch_active)
+            self.assertTrue(connection._get_property(DATA_BOOST_ENABLED))
+            self.assertEqual(connection._get_property(STATEMENT_TAG), "preserved-tag")
+
+    def test_run_batch_ddl_adopts_and_clears_statement_scope(self):
+        with self._open_connection(autocommit=True) as connection:
+            observed_tags = []
+            connection.start_batch_ddl()
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "ddl-batch-tag"
+            )
+            with connection.cursor() as cursor:
+                cursor.execute(_DDL_SQL)
+            self.assertEqual(connection._get_property(STATEMENT_TAG), "ddl-batch-tag")
+
+            with self._observe_requests(
+                self.database_admin_service,
+                UpdateDatabaseDdlRequest,
+                lambda _request: observed_tags.append(
+                    connection._get_property(STATEMENT_TAG)
+                ),
+            ):
+                connection.run_batch()
+
+            self.assertEqual(observed_tags, ["ddl-batch-tag"])
+            self.assertIsNone(connection._get_property(STATEMENT_TAG))
+
+    def test_run_batch_ddl_clears_statement_scope_on_server_error(self):
+        with self._open_connection(autocommit=True) as connection:
+            connection.start_batch_ddl()
+            with connection.cursor() as cursor:
+                cursor.execute(_DDL_SQL)
+            self.database_admin_service.add_error(invalid_argument_status())
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "failing-ddl-batch-tag"
+            )
+            with self.assertRaisesRegex(
+                ProgrammingError, "Invalid argument."
+            ) as raised:
+                connection.run_batch()
+
+            self.assertIsInstance(raised.exception.__cause__, InvalidArgument)
+            self.assertIsNone(connection._get_property(STATEMENT_TAG))
+
+    def test_ddl_batch_rejected_executemany_and_snapshot_preserve_statement_scope(self):
+        with self._open_connection(autocommit=True) as connection:
+            connection.start_batch_ddl()
+            connection._connection_state.set_statement_scoped_value(
+                STATEMENT_TAG, "preserved-tag"
+            )
+            with connection.cursor() as cursor:
+                with self.assertRaisesRegex(
+                    ProgrammingError,
+                    r"Only DDL statements are allowed in batch DDL mode\.",
+                ):
+                    cursor.executemany("SELECT %s", [(1,)])
+                self.assertEqual(
+                    connection._get_property(STATEMENT_TAG), "preserved-tag"
+                )
+
+                with self.assertRaisesRegex(
+                    ProgrammingError,
+                    r"Executing queries is not allowed while a DDL batch is active\.",
+                ):
+                    cursor.run_sql_in_snapshot("SELECT 1")
+                self.assertEqual(
+                    connection._get_property(STATEMENT_TAG), "preserved-tag"
+                )
 
     def test_partition_query_adopts_and_clears_statement_scope(self):
         self._register_partition_fixture()

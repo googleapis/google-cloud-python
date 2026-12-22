@@ -376,8 +376,7 @@ class Cursor(object):
             ):
                 self._batch_DDLs(sql)
                 if not self.connection._client_transaction_started:
-                    with self.connection._connection_state.statement_scope():
-                        self.connection.run_prior_DDL_statements()
+                    self.connection.run_prior_DDL_statements()
             else:
                 with self.connection._connection_state.statement_scope():
                     self._execute_statement(sql, args)
