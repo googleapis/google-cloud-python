@@ -254,7 +254,12 @@ class Variable(object):
             data["text"] = self._properties["text"]
         elif "value" in self._properties:
             value = self._properties["value"]
-            data["value"] = base64.b64encode(value).decode("utf-8")
+            if isinstance(value, str):
+                # Already base64-encoded, as set from an API response by
+                # ``create()``, ``update()`` or ``reload()``.
+                data["value"] = value
+            else:
+                data["value"] = base64.b64encode(value).decode("utf-8")
         else:
             raise Error("No text or value set.")
         return data
