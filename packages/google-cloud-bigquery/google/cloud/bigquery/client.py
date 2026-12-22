@@ -4547,7 +4547,7 @@ class Client(ClientWithProject):
         if isinstance(file_or_path, io.IOBase):
             return self._schema_from_json_file_object(file_or_path)
 
-        with open(file_or_path, encoding="utf-8") as file_obj:
+        with open(file_or_path, encoding="utf-8-sig") as file_obj:
             return self._schema_from_json_file_object(file_obj)
 
     def schema_to_json(
