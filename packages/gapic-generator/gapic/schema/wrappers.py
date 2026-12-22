@@ -1212,9 +1212,6 @@ class RoutingParameter:
     path_template: str
 
     def _split_into_segments(self, path_template):
-        # AIP-4222: a single trailing "/" may be present and must be ignored.
-        if path_template.endswith("/"):
-            path_template = path_template[:-1]
         segments = path_template.split("/")
         named_segment_ids = [i for i, x in enumerate(segments) if "{" in x or "}" in x]
         # bar/{foo}/baz, bar/{foo=one/two/three}/baz.
@@ -1289,6 +1286,12 @@ class RoutingParameter:
         Returns:
             Pattern: A Pattern object that matches strings conforming to the path_template.
         """
+        # AIP-4222: a single trailing "/" may be present and must be ignored.
+        # It is dropped here rather than in _split_into_segments, which also runs
+        # on the pattern inside the braces: for {id=a/} the slash belongs to the
+        # value, and dropping it there would make the regex and the generated
+        # sample disagree.
+        path_template = path_template.removesuffix("/")
         return re.compile(f"^{self._convert_to_regex(path_template)}$")
 
     @utils.cached_property
