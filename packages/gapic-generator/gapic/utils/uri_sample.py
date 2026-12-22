@@ -87,8 +87,7 @@ def sample_from_path_template(field: str, path_template: str) -> Dict[Any, Any]:
     """
     # AIP-4222: a single trailing "/" may be present and must be ignored, so the
     # sample is a request value the generated client accepts.
-    if path_template.endswith("/"):
-        path_template = path_template[:-1]
+    path_template = path_template.removesuffix("/")
     if "{" in path_template:
         i = path_template.index("{")
         j = path_template.index("}")
