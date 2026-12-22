@@ -751,6 +751,52 @@ def test_client_get_multi_hit_w_transaction_begin_later(database_id):
 
 
 @pytest.mark.parametrize("database_id", [None, "somedb"])
+def test_client_get_multi_w_transaction_begin_later_and_deferred(database_id):
+    """
+    Follow-up lookups for deferred keys must reuse the transaction started
+    by the first lookup instead of requesting a new one.
+    """
+    from google.cloud.datastore.entity import Entity
+    from google.cloud.datastore.key import Key
+    from google.cloud.datastore_v1.types import datastore as datastore_pb2
+    from google.cloud.datastore_v1.types import entity as entity_pb2
+
+    key1 = Key("Kind", 1, project=PROJECT, database=database_id)
+    key2 = Key("Kind", 2, project=PROJECT, database=database_id)
+    key2_pb = key2.to_protobuf()
+    entity1_pb = entity_pb2.Entity()
+    entity1_pb._pb.key.CopyFrom(key1.to_protobuf()._pb)
+    entity2_pb = entity_pb2.Entity()
+    entity2_pb._pb.key.CopyFrom(key2_pb._pb)
+    expected_server_id = b"123"
+
+    client = _make_client(credentials=_make_credentials(), database=database_id)
+    response1 = _make_lookup_response(
+        results=[entity1_pb], deferred=[key2_pb], transaction=expected_server_id
+    )
+    response2 = _make_lookup_response(results=[entity2_pb])
+    ds_api = _make_datastore_api()
+    ds_api.lookup = mock.Mock(side_effect=[response1, response2], spec=[])
+    client._datastore_api_internal = ds_api
+
+    txn = client.transaction(begin_later=True)
+    entities = client.get_multi([key1, key2], transaction=txn)
+
+    assert [type(entity) for entity in entities] == [Entity, Entity]
+    assert txn._id == expected_server_id
+    assert txn._status == txn._IN_PROGRESS
+
+    assert ds_api.lookup.call_count == 2
+    first, second = ds_api.lookup.call_args_list
+    assert first.kwargs["request"]["read_options"] == datastore_pb2.ReadOptions(
+        new_transaction=txn._options
+    )
+    assert second.kwargs["request"]["read_options"] == datastore_pb2.ReadOptions(
+        transaction=expected_server_id
+    )
+
+
+@pytest.mark.parametrize("database_id", [None, "somedb"])
 def test_client_get_multi_hit_w_read_time(database_id):
     from datetime import datetime
 
