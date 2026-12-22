@@ -1569,6 +1569,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1638,6 +1640,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -1732,6 +1736,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -1743,6 +1749,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1853,6 +1861,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -1864,6 +1874,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -1948,6 +1960,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2042,6 +2056,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2197,6 +2213,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2208,6 +2226,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2219,6 +2239,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.6.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2230,6 +2252,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.8.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )
@@ -2518,6 +2542,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         database.logger.info.assert_called_once_with(
             "CommitStats: mutation_count: 4\n", extra={"commit_stats": commit_stats}
@@ -2585,6 +2611,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
         database.logger.info.assert_not_called()
 
@@ -2657,6 +2685,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2725,6 +2755,8 @@ class TestSession(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -2842,6 +2874,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
                 mock.call(
                     request=request,
@@ -2853,6 +2887,8 @@ class TestSession(OpenTelemetryBase):
                             f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.4.1",
                         ),
                     ],
+                    retry=None,
+                    timeout=None,
                 ),
             ],
         )

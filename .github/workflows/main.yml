@@ -52,8 +52,6 @@ jobs:
         working-directory: ./scripts
       - name: Run python script to update the api list in README.rst
         run: python3 scripts/updateapilist.py
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: googleapis/code-suggester@f9fef85aa02459e30e62526abe950341cbbd768b # v5
         env:
           ACCESS_TOKEN: ${{ secrets.YOSHI_CODE_BOT_TOKEN }}

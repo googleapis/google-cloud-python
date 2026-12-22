@@ -18,7 +18,10 @@ import json
 import socketserver
 import threading
 import urllib.parse
-from typing import Any, Dict, List
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
 
 from google.cloud import bigquery
 
@@ -28,6 +31,49 @@ from bigquery_magics import core
 # Requests carrying any other Host are cross-site (e.g. a DNS-rebinding page in
 # the notebook user's browser) and are refused.
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_MAX_WIDGET_CONTEXTS = 64
+
+
+@dataclass(frozen=True)
+class _WidgetContext:
+    args: Dict[str, Any]
+    destination_table: Dict[str, Any]
+    schema: Optional[str] = None
+    query_result: Optional[Dict[str, Any]] = None
+
+
+_widget_contexts_lock = threading.Lock()
+_widget_contexts: "OrderedDict[str, _WidgetContext]" = OrderedDict()
+
+
+def register_widget_context(
+    *,
+    args: Dict[str, Any],
+    destination_table: Dict[str, Any],
+    schema: Optional[str] = None,
+    query_result: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Stores graph widget metadata in memory and returns its widget ID."""
+    widget_id = uuid.uuid4().hex
+    widget_context = _WidgetContext(
+        args=dict(args),
+        destination_table=dict(destination_table),
+        schema=schema,
+        query_result=query_result,
+    )
+    with _widget_contexts_lock:
+        _widget_contexts[widget_id] = widget_context
+        while len(_widget_contexts) > _MAX_WIDGET_CONTEXTS:
+            _widget_contexts.popitem(last=False)
+    return widget_id
+
+
+def get_widget_context(widget_id: Any) -> Optional[_WidgetContext]:
+    """Returns stored metadata for ``widget_id``, or ``None`` if absent."""
+    if not isinstance(widget_id, str) or not widget_id:
+        return None
+    with _widget_contexts_lock:
+        return _widget_contexts.get(widget_id)
 
 
 def execute_node_expansion(params, request):
@@ -261,22 +307,29 @@ def _convert_graph_data(query_results: Dict[str, Dict[str, str]], schema: Dict =
 
 
 def convert_graph_params(params: Dict[str, Any]):
-    query_results = None
-    if "query_result" in params:
-        query_results = params["query_result"]
+    widget_id = params.get("widget_id") if isinstance(params, dict) else None
+    widget_context = get_widget_context(widget_id)
+    if widget_context is None:
+        return {"error": "Invalid or missing widget_id."}
+
+    if widget_context.query_result is not None:
+        query_results = widget_context.query_result
     else:
         bq_client = core.create_bq_client(
-            project=params["args"]["project"],
-            bigquery_api_endpoint=params["args"]["bigquery_api_endpoint"],
-            location=params["args"]["location"],
+            project=widget_context.args["project"],
+            bigquery_api_endpoint=widget_context.args["bigquery_api_endpoint"],
+            location=widget_context.args["location"],
         )
 
-        table_ref = bigquery.TableReference.from_api_repr(params["destination_table"])
+        table_ref = bigquery.TableReference.from_api_repr(
+            widget_context.destination_table
+        )
         query_results = json.loads(
             bq_client.list_rows(table_ref).to_dataframe().to_json()
         )
-    schema_json = params.get("schema")
-    schema = json.loads(schema_json) if schema_json is not None else None
+    schema = (
+        json.loads(widget_context.schema) if widget_context.schema is not None else None
+    )
     return _convert_graph_data(query_results=query_results, schema=schema)
 
 
