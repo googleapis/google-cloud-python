@@ -276,9 +276,10 @@ class TestQueryJob(_Base):
             "DATE", start="2026-12-01", end="2027-01-01", name="period"
         )
         config = QueryJobConfig(query_parameters=[range_param])
-        copied = QueryJobConfig(query_parameters=config.query_parameters)
-        self.assertIsInstance(config.query_parameters[0], RangeQueryParameter)
-        self.assertEqual(copied.to_api_repr(), config.to_api_repr())
+        api_repr = config.to_api_repr()
+        copied = QueryJobConfig.from_api_repr(api_repr)
+        self.assertIsInstance(copied.query_parameters[0], RangeQueryParameter)
+        self.assertEqual(copied.to_api_repr(), api_repr)
 
     def test_from_api_repr_bare(self):
         self._setUpConstants()
