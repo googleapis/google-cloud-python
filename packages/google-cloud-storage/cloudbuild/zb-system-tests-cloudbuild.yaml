@@ -8,17 +8,17 @@ substitutions:
   _ZONAL_BUCKET: ""
   _ZONAL_VM_SERVICE_ACCOUNT: ""
   # The single zone in which CI runs the Rapid Cache management tests
-  # (tests/system/test_rapid_cache.py), for example "us-central1-b". Set it
-  # per trigger. An empty value skips those tests.
-  _RCU_CACHE_ZONE: ""
+  # (tests/system/test_rapid_cache.py), for example "us-central1-b". Override
+  # it per trigger to test another zone. An empty value skips those tests.
+  _RCU_CACHE_ZONE: "us-central1-b"
   # Pre-provisioned buckets for the Rapid Cache management tests. The tests
   # never delete them and never disable the cache of _RCU_CACHE_BUCKET.
   # _RCU_CACHE_BUCKET has a running Rapid Cache Ultra cache in
   # _RCU_CACHE_ZONE. An empty value skips those tests.
   # _RCU_NO_CACHE_BUCKET is in the same region and has no Rapid Cache. With
   # an empty value, the tests create a temporary bucket and delete it.
-  _RCU_CACHE_BUCKET: ""
-  _RCU_NO_CACHE_BUCKET: ""
+  _RCU_CACHE_BUCKET: "rcu-for-pysdk-system-tests-usc1"
+  _RCU_NO_CACHE_BUCKET: "rcu-nocache-for-pysdk-system-tests-usc1"
 
 
 
