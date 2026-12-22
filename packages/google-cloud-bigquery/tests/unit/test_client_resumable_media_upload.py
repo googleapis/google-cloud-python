@@ -421,7 +421,7 @@ def test_schema_from_json_with_file_path():
 
     with open_patch as _mock_file:
         actual = client.schema_from_json(mock_file_path)
-        _mock_file.assert_called_once_with(mock_file_path, encoding="utf-8")
+        _mock_file.assert_called_once_with(mock_file_path, encoding="utf-8-sig")
         _mock_file.return_value.read.assert_called_once()
 
     assert expected == actual
