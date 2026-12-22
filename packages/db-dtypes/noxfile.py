@@ -249,11 +249,12 @@ def prerelease(session, tests_path):
     )
 
     # PyArrow prerelease packages are published to an alternative PyPI host.
-    # https://arrow.apache.org/docs/python/install.html#installing-nightly-packages
+    # https://arrow.apache.org/docs/developers/python/building.html#installing-nightly-packages
     session.install(
         "--extra-index-url",
-        "https://pypi.fury.io/arrow-nightlies/",
-        "--prefer-binary",
+        "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple",
+        "--only-binary=pyarrow",
+        "--no-deps",
         "--pre",
         "--upgrade",
         "pyarrow",

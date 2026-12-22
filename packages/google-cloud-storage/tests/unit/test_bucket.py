@@ -424,6 +424,7 @@ class Test_IAMConfiguration(unittest.TestCase):
 
         config = self._make_one(bucket)
 
+        self.assertEqual(dict(config), {})
         self.assertIs(config.bucket, bucket)
         self.assertFalse(config.uniform_bucket_level_access_enabled)
         self.assertIsNone(config.uniform_bucket_level_access_locked_time)
@@ -463,6 +464,10 @@ class Test_IAMConfiguration(unittest.TestCase):
         self.assertFalse(config.uniform_bucket_level_access_enabled)
         self.assertEqual(
             config.public_access_prevention, PUBLIC_ACCESS_PREVENTION_ENFORCED
+        )
+        self.assertEqual(
+            dict(config),
+            {"publicAccessPrevention": PUBLIC_ACCESS_PREVENTION_ENFORCED},
         )
 
         config.public_access_prevention = PUBLIC_ACCESS_PREVENTION_INHERITED
@@ -2695,6 +2700,38 @@ class Test_Bucket(unittest.TestCase):
         self.assertIs(config.bucket, bucket)
         self.assertTrue(config.uniform_bucket_level_access_enabled)
         self.assertEqual(config.uniform_bucket_level_access_locked_time, now)
+
+    def test_iam_configuration_public_access_prevention_setter(self):
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+
+        bucket.iam_configuration.public_access_prevention = (
+            PUBLIC_ACCESS_PREVENTION_ENFORCED
+        )
+
+        self.assertIn("iamConfiguration", bucket._changes)
+        self.assertEqual(
+            bucket._properties["iamConfiguration"],
+            {"publicAccessPrevention": PUBLIC_ACCESS_PREVENTION_ENFORCED},
+        )
+        self.assertNotIn(
+            "uniformBucketLevelAccess", bucket._properties["iamConfiguration"]
+        )
+
+    def test_iam_configuration_uniform_bucket_level_access_setter(self):
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+
+        bucket.iam_configuration.uniform_bucket_level_access_enabled = True
+
+        self.assertIn("iamConfiguration", bucket._changes)
+        self.assertEqual(
+            bucket._properties["iamConfiguration"],
+            {"uniformBucketLevelAccess": {"enabled": True}},
+        )
+        self.assertNotIn(
+            "publicAccessPrevention", bucket._properties["iamConfiguration"]
+        )
 
     @mock.patch("warnings.warn")
     def test_lifecycle_rules_getter_unknown_action_type(self, mock_warn):

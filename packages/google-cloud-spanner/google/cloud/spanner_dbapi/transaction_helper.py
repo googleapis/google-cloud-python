@@ -24,11 +24,10 @@ from google.api_core.exceptions import Aborted
 from google.cloud.spanner_dbapi.checksum import (
     RETRY_ABORTED_ERROR,
     ChecksumIterator,
-    ResultsChecksum,
-    _compare_checksums,
     _errors_equal_for_retry,
 )
 from google.cloud.spanner_dbapi.exceptions import RetryAborted
+from google.cloud.spanner_dbapi.utils import _close_iterator
 from google.cloud.spanner_v1._helpers import (
     _MAX_RETRY_DELAY_SECS,
     _get_retry_delay,
@@ -58,80 +57,30 @@ class TransactionRetryHelper:
         # list of all statements in the same order as executed in original
         # transaction along with their results
         self._statement_result_details_list: List[StatementDetails] = []
-        # Map of last StatementDetails that was added to a particular cursor
-        self._last_statement_details_per_cursor: Dict[Cursor, StatementDetails] = {}
-        # 1-1 map from original cursor object on which transaction ran to the
-        # new cursor object used in the retry
-        self._cursor_map: Dict[Cursor, Cursor] = {}
         self._retry_attempts: int = 0
 
     def _set_connection_for_retry(self) -> Optional[bytes]:
         return self._connection._reset_for_retry()
 
-    def reset(self):
+    def mark_aborted(self, error: Exception) -> None:
+        """Mark all registered ChecksumIterators as permanently aborted."""
+        for statement_result_details in self._statement_result_details_list:
+            if isinstance(statement_result_details, ChecksumStatement):
+                statement_result_details.result_details.mark_aborted(error)
+
+    def reset(self) -> None:
         """
         Resets the state of the class when the ongoing transaction is committed
         or aborted
         """
+        for statement_result_details in self._statement_result_details_list:
+            if isinstance(statement_result_details, ChecksumStatement):
+                statement_result_details.result_details.detach_retry()
         self._statement_result_details_list = []
-        self._last_statement_details_per_cursor = {}
-        self._cursor_map = {}
         self._retry_attempts = 0
 
-    def add_fetch_statement_for_retry(
-        self, cursor, result_rows, exception, is_fetch_all
-    ):
-        """
-        StatementDetails to be added to _statement_result_details_list whenever fetchone, fetchmany or
-        fetchall method is called on the cursor.
-        If fetchone is consecutively called n times then it is stored as fetchmany with size as n.
-        Same for fetchmany, so consecutive fetchone and fetchmany statements are stored as one
-        fetchmany statement in _statement_result_details_list with size param appropriately set
-
-        :param cursor: original Cursor object on which statement executed in the transaction
-        :param result_rows: All the rows from the resultSet from fetch statement execution
-        :param exception: Not none in case non-aborted exception is thrown on the original
-        statement execution
-        :param is_fetch_all: True in case of fetchall statement execution
-        """
-        if not self._connection._client_transaction_started:
-            return
-
-        last_statement_result_details = self._last_statement_details_per_cursor.get(
-            cursor
-        )
-        if (
-            last_statement_result_details is not None
-            and last_statement_result_details.statement_type
-            == CursorStatementType.FETCH_MANY
-        ):
-            if exception is not None:
-                last_statement_result_details.result_type = ResultType.EXCEPTION
-                last_statement_result_details.result_details = exception
-            else:
-                for row in result_rows:
-                    last_statement_result_details.result_details.consume_result(row)
-                last_statement_result_details.size += len(result_rows)
-        else:
-            result_details = _get_statement_result_checksum(result_rows)
-            if is_fetch_all:
-                statement_type = CursorStatementType.FETCH_ALL
-                size = None
-            else:
-                statement_type = CursorStatementType.FETCH_MANY
-                size = len(result_rows)
-
-            last_statement_result_details = FetchStatement(
-                cursor=cursor,
-                statement_type=statement_type,
-                result_type=ResultType.CHECKSUM,
-                result_details=result_details,
-                size=size,
-            )
-            self._last_statement_details_per_cursor[cursor] = (
-                last_statement_result_details
-            )
-            self._statement_result_details_list.append(last_statement_result_details)
+    def _retry_on_abort(self, aborted_exception: Aborted) -> None:
+        self.retry_transaction(aborted_exception=aborted_exception)
 
     def add_execute_statement_for_retry(
         self, cursor, sql, args, exception, is_execute_many
@@ -173,7 +122,6 @@ class TransactionRetryHelper:
             result_type=result_type,
             result_details=result_details,
         )
-        self._last_statement_details_per_cursor[cursor] = last_statement_result_details
         self._statement_result_details_list.append(last_statement_result_details)
 
     def add_checksum_iterator_for_retry(
@@ -194,12 +142,7 @@ class TransactionRetryHelper:
             result_type=ResultType.CHECKSUM,
             result_details=checksum_iterator,
         )
-        self._last_statement_details_per_cursor[cursor] = statement_details
         self._statement_result_details_list.append(statement_details)
-
-    def has_recorded_cursor(self, cursor: Cursor) -> bool:
-        """Return whether ``cursor`` has statements recorded in this transaction."""
-        return cursor in self._last_statement_details_per_cursor
 
     def _unbegun_active_transaction(self) -> Optional[Any]:
         if not getattr(self._connection, "_spanner_transaction_started", False):
@@ -270,6 +213,8 @@ class TransactionRetryHelper:
             retry, if any. When supplied, its ``RetryInfo`` (or fallback backoff)
             is honored before replaying statements.
 
+        :raises: :class:`google.cloud.spanner_dbapi.exceptions.OperationalError`
+            If the current transaction has already been aborted.
         :raises: :class:`google.cloud.spanner_dbapi.exceptions.RetryAborted`
             If results checksum of the retried statement is
             not equal to the checksum of the original one.
@@ -277,6 +222,7 @@ class TransactionRetryHelper:
             If internal retry attempts are exhausted.
         """
         _validate_default_retry_delay(default_retry_delay)
+        self._connection._raise_if_transaction_aborted()
         current_aborted = aborted_exception
         while True:
             if self._retry_attempts >= MAX_INTERNAL_RETRIES:
@@ -330,19 +276,24 @@ class TransactionRetryHelper:
             time.sleep(delay)
 
     def _replay_statements(self) -> None:
+        cursor_map: Dict[Cursor, Cursor] = {}
         for statement_result_details in self._statement_result_details_list:
-            cursor = self._get_or_create_retry_cursor(statement_result_details.cursor)
+            cursor = self._get_or_create_retry_cursor(
+                statement_result_details.cursor, cursor_map
+            )
             with self._connection._connection_state.statement_scope(inherit=False):
                 _replay_statement(statement_result_details, cursor)
 
-    def _get_or_create_retry_cursor(self, original_cursor: Cursor) -> Cursor:
-        cursor = self._cursor_map.get(original_cursor)
+    def _get_or_create_retry_cursor(
+        self, original_cursor: Cursor, cursor_map: Dict[Cursor, Cursor]
+    ) -> Cursor:
+        cursor = cursor_map.get(original_cursor)
         if cursor is not None:
             return cursor
         cursor = self._connection.cursor()
         cursor._in_retry_mode = True
-        cursor._timeout = getattr(original_cursor, "_timeout", None)
-        self._cursor_map[original_cursor] = cursor
+        cursor._timeout = original_cursor._timeout
+        cursor_map[original_cursor] = cursor
         return cursor
 
 
@@ -363,78 +314,65 @@ def _replay_statement(
             raise RetryAborted(RETRY_ABORTED_ERROR, exception) from exception
 
 
+def _replay_checksum_iterator(
+    checksum_iterator: ChecksumIterator,
+    original_cursor: Cursor,
+    retried_cursor: Cursor,
+) -> None:
+    retried_iterator = retried_cursor._itr
+    retried_cursor._itr = None
+    checksum_iterator.retry(retried_iterator)
+
+    if (
+        not checksum_iterator.is_closed
+        and not checksum_iterator.eof_reached
+        and checksum_iterator.error is None
+        and original_cursor._itr is checksum_iterator
+    ):
+        original_cursor._result_set = retried_cursor._result_set
+
+
 def _handle_statement(
     statement_result_details: StatementDetails, cursor: Cursor
 ) -> None:
     statement_type = statement_result_details.statement_type
-    if _is_execute_type_statement(statement_type):
-        if statement_type == CursorStatementType.EXECUTE:
-            cursor.execute(statement_result_details.sql, statement_result_details.args)
-            if (
-                statement_result_details.result_type == ResultType.ROW_COUNT
-                and statement_result_details.result_details != cursor.rowcount
-            ):
-                raise RetryAborted(RETRY_ABORTED_ERROR)
-        else:
-            cursor.executemany(
-                statement_result_details.sql, statement_result_details.args
-            )
+    if statement_type == CursorStatementType.CHECKSUM_ITERATOR:
+        _replay_checksum_iterator(
+            statement_result_details.result_details,
+            statement_result_details.cursor,
+            cursor,
+        )
+        return
+
+    if statement_type == CursorStatementType.EXECUTE:
+        cursor.execute(statement_result_details.sql, statement_result_details.args)
         if (
-            statement_result_details.result_type == ResultType.BATCH_DML_ROWS_COUNT
-            and statement_result_details.result_details != cursor._batch_dml_rows_count
+            statement_result_details.result_type == ResultType.ROW_COUNT
+            and statement_result_details.result_details != cursor.rowcount
         ):
             raise RetryAborted(RETRY_ABORTED_ERROR)
-    elif statement_type == CursorStatementType.CHECKSUM_ITERATOR:
-        checksum_iterator = statement_result_details.result_details
-        checksum_iterator.retry(cursor._itr)
-        original_cursor = statement_result_details.cursor
-        if (
-            original_cursor is not None
-            and not checksum_iterator.is_closed
-            and getattr(original_cursor, "_itr", None) is checksum_iterator
-            and hasattr(cursor, "_result_set")
-        ):
-            original_cursor._result_set = cursor._result_set
-        return
+    elif statement_type == CursorStatementType.EXECUTE_MANY:
+        cursor.executemany(statement_result_details.sql, statement_result_details.args)
     else:
-        # Legacy FetchStatement path (FETCH_ALL / FETCH_MANY), kept until
-        # Cursor switches all fetch operations over to ChecksumIterator in
-        # a follow-up pull request.
-        if statement_type == CursorStatementType.FETCH_ALL:
-            res = cursor.fetchall()
-        else:
-            res = cursor.fetchmany(statement_result_details.size)
-        checksum = _get_statement_result_checksum(res)
-        _compare_checksums(checksum, statement_result_details.result_details)
-    if statement_result_details.result_type == ResultType.EXCEPTION:
+        raise ValueError(f"Unsupported cursor statement type: {statement_type}")
+    if (
+        statement_result_details.result_type == ResultType.BATCH_DML_ROWS_COUNT
+        and statement_result_details.result_details != cursor._batch_dml_rows_count
+    ):
         raise RetryAborted(RETRY_ABORTED_ERROR)
-
-
-def _is_execute_type_statement(statement_type):
-    return statement_type in (
-        CursorStatementType.EXECUTE,
-        CursorStatementType.EXECUTE_MANY,
-    )
-
-
-def _get_statement_result_checksum(res_iter):
-    retried_checksum = ResultsChecksum()
-    for res in res_iter:
-        retried_checksum.consume_result(res)
-    return retried_checksum
+    if statement_result_details.result_type == ResultType.EXCEPTION:
+        _close_iterator(cursor._itr)
+        raise RetryAborted(RETRY_ABORTED_ERROR)
 
 
 class CursorStatementType(Enum):
     EXECUTE = 1
     EXECUTE_MANY = 2
-    FETCH_ONE = 3
-    FETCH_ALL = 4
-    FETCH_MANY = 5
-    CHECKSUM_ITERATOR = 6
+    CHECKSUM_ITERATOR = 3
 
 
 class ResultType(Enum):
-    # checksum of ResultSet in case of fetch call on query statement
+    # ChecksumIterator tracking results for a query in a read-write transaction
     CHECKSUM = 1
     # None in case of execute call on query statement
     NONE = 2
@@ -459,11 +397,6 @@ class StatementDetails:
 class ExecuteStatement(StatementDetails):
     sql: str
     args: Any = None
-
-
-@dataclass
-class FetchStatement(StatementDetails):
-    size: int = None
 
 
 @dataclass
