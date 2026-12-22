@@ -92,12 +92,13 @@ class GbqConnector:
             self.project_id = credentials.project_id
 
         # Load credentials from cache.
-        if not self.credentials:
+        credentials_from_argument = self.credentials is not None
+        if not credentials_from_argument:
             self.credentials = context.credentials
             default_project = context.project
 
         # Credentials were explicitly asked for, so don't use the cache.
-        if private_key or reauth or not self.credentials:
+        if private_key or reauth or self.credentials is None:
             self.credentials, default_project = auth.get_credentials(
                 private_key=private_key,
                 project_id=project_id,
@@ -106,6 +107,17 @@ class GbqConnector:
                 auth_redirect_uri=auth_redirect_uri,
                 client_id=client_id,
                 client_secret=client_secret,
+            )
+            credentials_from_argument = False
+        elif not credentials_from_argument and context._credentials_from_argument:
+            warnings.warn(
+                "This call reuses credentials passed to an earlier call. "
+                "In a future version, pandas-gbq will no longer cache credentials "
+                "passed with credentials=. Pass credentials= on each call or set "
+                "pandas_gbq.context.credentials and pandas_gbq.context.project "
+                "for the session.",
+                FutureWarning,
+                stacklevel=3,
             )
 
         if self.project_id is None:
@@ -118,7 +130,9 @@ class GbqConnector:
         # reauth, replace both, so that later calls don't go back to the old
         # account or its project.
         if reauth or context.credentials is None:
-            context.credentials = self.credentials
+            context._set_credentials(
+                self.credentials, from_argument=credentials_from_argument
+            )
         if reauth or context.project is None:
             context.project = self.project_id
 

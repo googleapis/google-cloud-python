@@ -9,10 +9,15 @@ from unittest import mock
 import google.auth.credentials
 import google.cloud.bigquery
 import google.cloud.bigquery.table
+import pandas
 import pytest
 
 import pandas_gbq
 from pandas_gbq import auth
+
+pytestmark = pytest.mark.filterwarnings(
+    "error:This call reuses credentials:FutureWarning"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -52,6 +57,62 @@ def test_read_gbq_should_save_credentials(mock_get_credentials):
 
     pandas_gbq.read_gbq("SELECT 1", dialect="standard")
     mock_get_credentials.assert_not_called()
+
+
+def test_warns_only_when_reusing_credentials_from_an_earlier_call(
+    mock_bigquery_client, mock_get_credentials, mock_service_account_credentials
+):
+    credentials = mock_service_account_credentials
+    pandas_gbq.read_gbq("SELECT 1", project_id="my-project", credentials=credentials)
+    pandas_gbq.read_gbq("SELECT 1", project_id="other-project", credentials=credentials)
+    pandas_gbq.read_gbq("SELECT 1", bigquery_client=mock_bigquery_client)
+
+    with pytest.warns(FutureWarning, match="reuses credentials") as record:
+        pandas_gbq.to_gbq(pandas.DataFrame(), "dataset.table")
+
+    assert record[0].filename == __file__
+    mock_get_credentials.assert_not_called()
+    assert mock_bigquery_client.call_args.kwargs["credentials"] is credentials
+    assert mock_bigquery_client.call_args.kwargs["project"] == "my-project"
+
+
+def test_falsy_credentials_override_cached_credentials(
+    mock_bigquery_client, mock_get_credentials
+):
+    class FalsyCredentials(google.auth.credentials.AnonymousCredentials):
+        def __bool__(self):
+            return False
+
+    pandas_gbq.context.credentials = google.auth.credentials.AnonymousCredentials()
+    credentials = FalsyCredentials()
+
+    pandas_gbq.read_gbq("SELECT 1", project_id="my-project", credentials=credentials)
+
+    mock_get_credentials.assert_not_called()
+    assert mock_bigquery_client.call_args.kwargs["credentials"] is credentials
+
+
+def test_setting_context_credentials_explicitly_stops_reuse_warning(
+    mock_service_account_credentials,
+):
+    credentials = mock_service_account_credentials
+    pandas_gbq.read_gbq("SELECT 1", project_id="my-project", credentials=credentials)
+
+    pandas_gbq.context.credentials = credentials
+    pandas_gbq.read_gbq("SELECT 1")
+
+
+@pytest.mark.parametrize("pass_credentials", [False, True])
+def test_reauth_replaces_explicit_credentials_without_warning(
+    mock_service_account_credentials, pass_credentials
+):
+    credentials = mock_service_account_credentials
+    pandas_gbq.read_gbq("SELECT 1", project_id="my-project", credentials=credentials)
+
+    pandas_gbq.read_gbq(
+        "SELECT 1", reauth=True, credentials=credentials if pass_credentials else None
+    )
+    pandas_gbq.read_gbq("SELECT 1")
 
 
 def test_read_gbq_with_reauth_should_replace_saved_credentials(
