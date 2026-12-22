@@ -26,14 +26,18 @@ Fresh-bucket mode runs all nine tests. It creates two buckets in the region
 of ``RCU_CACHE_ZONE``. One bucket gets a Rapid Cache Ultra cache that most
 tests share. The other bucket never gets a cache and is used by the negative
 tests. A bucket cannot be deleted while a Rapid Cache is attached, even a
-disabled one, so this mode can leave the first bucket behind.
+disabled one, and the service removes a disabled cache only hours later. So
+this mode leaves the first bucket behind. Teardown logs it as LEFT BEHIND,
+and the bucket carries the labels in ``_BUCKET_LABELS``.
 
 Static-bucket mode is on when ``RCU_CACHE_BUCKET`` is not empty. That bucket
 must already have a running Rapid Cache Ultra cache in ``RCU_CACHE_ZONE``.
-The tests never create, disable or delete that cache, and never delete or
-relabel the bucket. ``test_create_rapid_cache`` and
+The tests never disable or delete that cache, and never delete or relabel
+the bucket. The only create request sent to that bucket is the duplicate
+that the service must reject. ``test_create_rapid_cache`` and
 ``test_disable_rapid_cache`` are skipped, because they need a bucket created
-by the run. The update test still changes the TTL of the cache.
+by the run. The update test still changes the TTL of the cache, so runs that
+overlap on one bucket can see each other's TTL.
 
 ``RCU_NO_CACHE_BUCKET`` is optional and is read in static-bucket mode only.
 It names an existing bucket in the same region that has no Rapid Cache, for
@@ -59,6 +63,7 @@ import warnings
 
 import pytest
 from google.api_core import exceptions
+from google.api_core import retry as retries
 
 from google.cloud.storage._helpers import _parse_bool_env
 
@@ -116,6 +121,8 @@ _BUCKET_LABELS = {
 _INITIAL_TTL = datetime.timedelta(hours=2)
 _UPDATED_TTL = datetime.timedelta(hours=3)
 _OUT_OF_RANGE_TTL = datetime.timedelta(days=8)
+_MIN_TTL_SECONDS = 60 * 60
+_MAX_TTL_SECONDS = 7 * 24 * 60 * 60
 
 # The Rapid Cache methods have no default timeout, so every call sets one.
 _RPC_TIMEOUT_SECONDS = 60
@@ -147,6 +154,24 @@ _TRANSIENT_POLL_ERRORS = (
     exceptions.Aborted,
     exceptions.Unknown,
     exceptions.RetryError,
+)
+
+# The Rapid Cache methods have no default retry. Read calls get a short one,
+# so that one transient error at setup does not fail every test that shares
+# the fixture.
+_READ_RETRY = retries.Retry(
+    predicate=retries.if_exception_type(
+        exceptions.InternalServerError,
+        exceptions.BadGateway,
+        exceptions.ServiceUnavailable,
+        exceptions.GatewayTimeout,
+        exceptions.TooManyRequests,
+        exceptions.Aborted,
+        exceptions.Unknown,
+    ),
+    initial=1.0,
+    maximum=5.0,
+    timeout=30.0,
 )
 
 _CACHE_NAME_SUFFIX = re.compile(
@@ -272,7 +297,18 @@ def _get_cache(control_client, storage_control_v2, name):
     # Every call gets a new request object. The client writes a request ID into
     # the object it is given, so a reused object would look like a retry.
     request = storage_control_v2.GetRapidCacheRequest(name=name)
-    return control_client.get_rapid_cache(request=request, timeout=_RPC_TIMEOUT_SECONDS)
+    return control_client.get_rapid_cache(
+        request=request, retry=_READ_RETRY, timeout=_RPC_TIMEOUT_SECONDS
+    )
+
+
+def _list_caches(control_client, storage_control_v2, parent):
+    """Returns every Rapid Cache of a bucket, from all pages."""
+    request = storage_control_v2.ListRapidCachesRequest(parent=parent)
+    pager = control_client.list_rapid_caches(
+        request=request, retry=_READ_RETRY, timeout=_RPC_TIMEOUT_SECONDS
+    )
+    return list(pager)
 
 
 def _send_disable_request(control_client, storage_control_v2, name):
@@ -741,12 +777,7 @@ def test_create_rapid_cache_invalid_ttl(
 
     # A valid call on this bucket must succeed first. Otherwise an error caused
     # by the bucket or the credentials could pass as the TTL validation error.
-    list_request = storage_control_v2.ListRapidCachesRequest(parent=parent)
-    pager = control_client.list_rapid_caches(
-        request=list_request, timeout=_RPC_TIMEOUT_SECONDS
-    )
-    # Iterating also requests the remaining pages, if there are any.
-    list(pager)
+    _list_caches(control_client, storage_control_v2, parent)
 
     request = storage_control_v2.CreateRapidCacheRequest(
         parent=parent,
@@ -754,13 +785,15 @@ def test_create_rapid_cache_invalid_ttl(
             storage_control_v2, rcu_location.zone, _OUT_OF_RANGE_TTL
         ),
     )
+    # Tracked before the call: the service may accept the request even if the
+    # call fails, for example on a client timeout. Teardown then sends a
+    # disable request, which finds no cache in the normal case.
+    cache_tracker.track(_cache_name(no_cache_bucket.name, rcu_location.zone))
     # The error may come from the call or from the operation.
     with pytest.raises(exceptions.InvalidArgument):
         operation = control_client.create_rapid_cache(
             request=request, timeout=_RPC_TIMEOUT_SECONDS
         )
-        # Reached only if the service accepted the request.
-        cache_tracker.track(_cache_name(no_cache_bucket.name, rcu_location.zone))
         operation.result(timeout=_UNEXPECTED_OPERATION_TIMEOUT_SECONDS)
 
 
@@ -793,7 +826,13 @@ def test_get_rapid_cache(storage_control_v2, control_client, rapid_cache):
     assert _cache_key(cache.name) == _cache_key(rapid_cache.name)
     assert cache.zone.strip().lower() == rapid_cache.zone.lower()
     assert cache.cache_type == _CACHE_TYPE_RCU
-    assert _ttl_seconds(cache.ttl) == _ttl_seconds(rapid_cache.expected_ttl)
+    ttl_seconds = _ttl_seconds(cache.ttl)
+    if rapid_cache.is_static:
+        # Another run on the same pre-provisioned cache may have changed the
+        # TTL since setup, so only the valid range is checked.
+        assert _MIN_TTL_SECONDS <= ttl_seconds <= _MAX_TTL_SECONDS
+    else:
+        assert ttl_seconds == _ttl_seconds(rapid_cache.expected_ttl)
     assert _normalized_state(cache) == _STATE_RUNNING
 
 
@@ -809,11 +848,8 @@ def test_get_rapid_cache_not_found(
 def test_list_rapid_caches(storage_control_v2, control_client, rapid_cache):
     _require_running(control_client, storage_control_v2, rapid_cache)
 
-    request = storage_control_v2.ListRapidCachesRequest(parent=rapid_cache.parent)
-    pager = control_client.list_rapid_caches(
-        request=request, timeout=_RPC_TIMEOUT_SECONDS
-    )
-    listed_keys = {_cache_key(cache.name) for cache in pager}
+    caches = _list_caches(control_client, storage_control_v2, rapid_cache.parent)
+    listed_keys = {_cache_key(cache.name) for cache in caches}
 
     assert _cache_key(rapid_cache.name) in listed_keys
 
@@ -823,7 +859,7 @@ def test_update_rapid_cache(storage_control_v2, control_client, rapid_cache):
 
     _require_running(control_client, storage_control_v2, rapid_cache)
     # The service rejects an update while another update is pending.
-    _wait_for_cache(
+    current = _wait_for_cache(
         control_client,
         storage_control_v2,
         rapid_cache.name,
@@ -832,10 +868,12 @@ def test_update_rapid_cache(storage_control_v2, control_client, rapid_cache):
         _UPDATE_VISIBLE_TIMEOUT_SECONDS,
     )
 
-    # Two overlapping runs on one pre-provisioned bucket can interfere here:
-    # each run picks the new TTL from the TTL that it read before.
+    # The new TTL is picked from the TTL read just now, not from the one read
+    # at setup, because another run may have changed it in between. Two runs
+    # that update one pre-provisioned cache within the same few seconds can
+    # still interfere.
     new_ttl = _UPDATED_TTL
-    if _ttl_seconds(rapid_cache.expected_ttl) == _ttl_seconds(_UPDATED_TTL):
+    if _ttl_seconds(current.ttl) == _ttl_seconds(_UPDATED_TTL):
         new_ttl = _INITIAL_TTL
     new_ttl_seconds = _ttl_seconds(new_ttl)
 

@@ -58,7 +58,11 @@ else
   echo '--- Running Rapid Cache management tests on VM in zone, with pre-provisioned bucket ---' "${RCU_CACHE_ZONE_FOR_TESTS}" "${RCU_CACHE_BUCKET_FOR_TESTS}"
   # --log-cli-level prints the warnings about buckets left behind, which are
   # logged at session teardown, even when every test passes.
+  # The time limit keeps a stuck long-running operation from using up the
+  # build timeout, which would end the build before the VM is deleted. SIGINT
+  # lets pytest run its teardown.
   env -u RUN_GRPC_SYSTEM_TESTS -u RCU_NO_CACHE_BUCKET "${RAPID_CACHE_TESTS_ENV[@]}" \
+    timeout --signal=INT --kill-after=60s 25m \
     pytest -vv -s --log-format='%(asctime)s %(levelname)s %(message)s' --log-date-format='%H:%M:%S' --log-cli-level=WARNING tests/system/test_rapid_cache.py || RAPID_CACHE_TESTS_EXIT_CODE=$?
 fi
 
