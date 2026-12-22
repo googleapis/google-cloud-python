@@ -56,7 +56,7 @@ dependencies = [
     "opentelemetry-api >= 1.27.0",
     "opentelemetry-sdk >= 1.27.0",
 ]
-extras = {"libcst": "libcst >= 0.3.10"}  # version-scanner: ignore-rule=explicit_version_string:3.10
+extras = {"libcst": "libcst >= 0.3.10"}
 url = "https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-pubsub"
 
 package_root = os.path.abspath(os.path.dirname(__file__))
