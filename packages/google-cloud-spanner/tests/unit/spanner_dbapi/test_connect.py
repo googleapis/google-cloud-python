@@ -14,6 +14,7 @@
 
 """connect() module function unit tests."""
 
+import logging
 import unittest
 from unittest import mock
 
@@ -579,3 +580,20 @@ class Test_connect(unittest.TestCase):
         mock_client.assert_not_called()
         mock_client.from_service_account_json.assert_not_called()
         custom_client.instance.assert_not_called()
+
+    def test_w_logger_forwards_to_database_without_leaking_to_connection_variables(
+        self, mock_client
+    ):
+        from google.cloud.spanner_dbapi import Connection, connect
+
+        client = mock_client.return_value
+        instance = client.instance.return_value
+        custom_logger = logging.getLogger("test.spanner_dbapi.connect")
+
+        connection = connect(INSTANCE, DATABASE, logger=custom_logger)
+
+        self.assertIsInstance(connection, Connection)
+        instance.database.assert_called_once_with(
+            DATABASE, pool=None, database_role=None, logger=custom_logger
+        )
+        self.assertNotIn("logger", connection._connection_variables)

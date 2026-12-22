@@ -30,6 +30,16 @@ from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.spanner_admin_database_v1 import DatabaseDialect
 from google.cloud.spanner_dbapi import Connection
+from google.cloud.spanner_dbapi._connection_state import (
+    ConnectionState,
+    ConnectionStateType,
+)
+from google.cloud.spanner_dbapi._connection_state.connection_properties import (
+    AUTO_PARTITION_MODE,
+    DATA_BOOST_ENABLED,
+    STATEMENT_TAG,
+    create_initial_connection_state,
+)
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.connection import CLIENT_TRANSACTION_NOT_STARTED_WARNING
@@ -2178,6 +2188,158 @@ class TestConnection(unittest.TestCase):
             None,
             data_boost_enabled=True,
         )
+
+
+class TestConnectionStateLifecycle(unittest.TestCase):
+    """Focused unit tests for internal ConnectionState wiring on Connection."""
+
+    @staticmethod
+    def _make_stub_connection(*, with_database: bool = True) -> Connection:
+        instance = _Client().instance(INSTANCE)
+        database = instance.database(DATABASE) if with_database else None
+        return Connection(instance, database)
+
+    @staticmethod
+    def _make_transactional_connection() -> Connection:
+        connection = TestConnectionStateLifecycle._make_stub_connection()
+        connection._connection_state = create_initial_connection_state(
+            default_type=ConnectionStateType.TRANSACTIONAL
+        )
+        return connection
+
+    def test_initializes_internal_non_transactional_connection_state(self):
+        for with_database in (True, False):
+            with self.subTest(with_database=with_database):
+                connection = self._make_stub_connection(with_database=with_database)
+                self.assertIsInstance(connection._connection_state, ConnectionState)
+                self.assertIs(
+                    connection._connection_state.state_type,
+                    ConnectionStateType.NON_TRANSACTIONAL,
+                )
+
+    def test_is_in_transaction_tracks_autocommit_begin_and_batch_mode(self):
+        cases = (
+            ("implicit_transaction", False, False, BatchMode.NONE, True),
+            ("autocommit_idle", True, False, BatchMode.NONE, False),
+            ("autocommit_explicit_begin", True, True, BatchMode.NONE, True),
+            ("implicit_tx_dml_batch", False, False, BatchMode.DML, True),
+            ("autocommit_dml_batch", True, False, BatchMode.DML, False),
+            ("implicit_tx_ddl_batch", False, False, BatchMode.DDL, False),
+            ("explicit_begin_ddl_batch", True, True, BatchMode.DDL, False),
+        )
+        for label, autocommit, explicit_begin, batch_mode, expected in cases:
+            with self.subTest(case=label):
+                connection = self._make_stub_connection()
+                connection.autocommit = autocommit
+                if explicit_begin:
+                    connection.begin()
+                connection._batch_mode = batch_mode
+                self.assertIs(connection._is_in_transaction, expected)
+
+    def test_set_property_stages_transactional_changes_when_in_transaction(self):
+        connection = self._make_transactional_connection()
+
+        connection._set_property(DATA_BOOST_ENABLED, True)
+
+        self.assertTrue(connection._get_property(DATA_BOOST_ENABLED))
+        self.assertTrue(connection._connection_state.has_transactional_changes())
+        committed_values = connection._connection_state.get_all_values(
+            include_uncommitted=False
+        )
+        self.assertFalse(committed_values[DATA_BOOST_ENABLED.key].value)
+
+    def test_set_property_writes_committed_state_when_autocommit_enabled(self):
+        connection = self._make_transactional_connection()
+        connection.autocommit = True
+
+        connection._set_property(AUTO_PARTITION_MODE, True)
+
+        self.assertTrue(connection._get_property(AUTO_PARTITION_MODE))
+        self.assertFalse(connection._connection_state.has_transactional_changes())
+        committed_values = connection._connection_state.get_all_values(
+            include_uncommitted=False
+        )
+        self.assertTrue(committed_values[AUTO_PARTITION_MODE.key].value)
+
+    def test_set_property_writes_committed_state_when_in_ddl_batch(self):
+        connection = self._make_transactional_connection()
+        connection._batch_mode = BatchMode.DDL
+
+        connection._set_property(DATA_BOOST_ENABLED, True)
+
+        self.assertTrue(connection._get_property(DATA_BOOST_ENABLED))
+        self.assertFalse(connection._connection_state.has_transactional_changes())
+        committed_values = connection._connection_state.get_all_values(
+            include_uncommitted=False
+        )
+        self.assertTrue(committed_values[DATA_BOOST_ENABLED.key].value)
+
+    def test_autocommit_true_commits_staged_and_local_properties(self):
+        connection = self._make_transactional_connection()
+        connection._set_property(DATA_BOOST_ENABLED, True)
+        connection._connection_state.set_local_value(
+            AUTO_PARTITION_MODE, True, in_transaction=True
+        )
+
+        connection.autocommit = True
+
+        self.assertTrue(connection.autocommit)
+        self.assertFalse(connection._connection_state.has_transactional_changes())
+        self.assertTrue(connection._get_property(DATA_BOOST_ENABLED))
+        self.assertFalse(connection._get_property(AUTO_PARTITION_MODE))
+
+    def test_autocommit_true_skips_commit_when_explicit_begin_is_active(self):
+        connection = self._make_transactional_connection()
+        connection.begin()
+        connection._set_property(DATA_BOOST_ENABLED, True)
+
+        connection.autocommit = True
+
+        self.assertTrue(connection.autocommit)
+        self.assertTrue(connection._is_in_transaction)
+        self.assertTrue(connection._connection_state.has_transactional_changes())
+
+    def test_run_statement_preserves_enclosing_statement_scope(self):
+        connection = self._make_stub_connection()
+        observed_tags = []
+        transaction = mock.Mock()
+        transaction.execute_sql.side_effect = lambda *args, **kwargs: (
+            observed_tags.append(connection._get_property(STATEMENT_TAG))
+        )
+        connection._transaction = transaction
+        connection._spanner_transaction_started = True
+
+        with connection._connection_state.statement_scope({STATEMENT_TAG: "outer-tag"}):
+            connection.run_statement(Statement("SELECT 1"))
+            self.assertEqual(connection._get_property(STATEMENT_TAG), "outer-tag")
+
+        self.assertEqual(observed_tags, ["outer-tag"])
+        self.assertIsNone(connection._get_property(STATEMENT_TAG))
+
+    def test_run_partition_adopts_and_clears_statement_scope(self):
+        from google.cloud.spanner_dbapi import partition_helper
+        from google.cloud.spanner_v1 import BatchTransactionId
+
+        connection = self._make_stub_connection()
+        observed_tags = []
+        batch_snapshot = mock.MagicMock()
+        batch_snapshot.process.side_effect = lambda _partition: (
+            observed_tags.append(connection._get_property(STATEMENT_TAG)) or "rows"
+        )
+        connection._database.batch_snapshot = mock.Mock(return_value=batch_snapshot)
+        encoded_partition = partition_helper.encode_to_string(
+            BatchTransactionId(
+                transaction_id=b"tx", session_id="session", read_timestamp=None
+            ),
+            {"partition": b"token"},
+        )
+        connection._connection_state.set_statement_scoped_value(
+            STATEMENT_TAG, "run-partition-tag"
+        )
+
+        self.assertEqual(connection.run_partition(encoded_partition), "rows")
+        self.assertEqual(observed_tags, ["run-partition-tag"])
+        self.assertIsNone(connection._get_property(STATEMENT_TAG))
 
 
 def exit_ctx_func(self, exc_type, exc_value, traceback):

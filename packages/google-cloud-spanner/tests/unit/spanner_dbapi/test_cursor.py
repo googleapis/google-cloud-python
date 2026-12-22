@@ -28,6 +28,9 @@ from google.auth.credentials import AnonymousCredentials
 from google.rpc.code_pb2 import ABORTED
 
 from google.cloud import spanner
+from google.cloud.spanner_dbapi._connection_state.connection_properties import (
+    STATEMENT_TAG,
+)
 from google.cloud.spanner_dbapi.connection import connect
 from google.cloud.spanner_dbapi.parsed_statement import (
     AutocommitDmlMode,
@@ -3055,3 +3058,23 @@ class TestCursor(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
                 cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+    def test_execute_autocommit_ddl_adopts_and_clears_statement_scope(self):
+        database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, database)
+        connection.autocommit = True
+        cursor = self._make_one(connection)
+
+        observed_tags = []
+        database.update_ddl.side_effect = lambda _statements: (
+            observed_tags.append(connection._connection_state.get_value(STATEMENT_TAG))
+            or mock.MagicMock()
+        )
+        connection._connection_state.set_statement_scoped_value(
+            STATEMENT_TAG, "ddl-tag"
+        )
+
+        cursor.execute("CREATE TABLE Singers (SingerId INT64) PRIMARY KEY (SingerId)")
+
+        self.assertEqual(observed_tags, ["ddl-tag"])
+        self.assertIsNone(connection._connection_state.get_value(STATEMENT_TAG))

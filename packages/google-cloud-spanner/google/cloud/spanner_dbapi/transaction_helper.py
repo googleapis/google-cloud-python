@@ -281,7 +281,8 @@ class TransactionRetryHelper:
             cursor = self._get_or_create_retry_cursor(
                 statement_result_details.cursor, cursor_map
             )
-            _replay_statement(statement_result_details, cursor)
+            with self._connection._connection_state.statement_scope(inherit=False):
+                _replay_statement(statement_result_details, cursor)
 
     def _get_or_create_retry_cursor(
         self, original_cursor: Cursor, cursor_map: Dict[Cursor, Cursor]
