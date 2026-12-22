@@ -174,13 +174,20 @@ class GbqConnector:
                 table_id, default_project=self.project_id
             )
             table = self.client.get_table(table_ref)
-            if table.table_type == "VIEW":
-                # tabledata.list doesn't support views, so query the view.
+            if table.table_type in ("VIEW", "MATERIALIZED_VIEW", "EXTERNAL"):
+                # tabledata.list doesn't support these, so query the table. A
+                # legacy SQL view can only be queried with legacy SQL.
+                legacy = bool(table.view_use_legacy_sql)
+                if legacy:
+                    query = f"SELECT * FROM [{table.project}:{table.dataset_id}.{table.table_id}]"
+                else:
+                    query = f"SELECT * FROM `{table.project}.{table.dataset_id}.{table.table_id}`"
                 return self.run_query(
-                    f"SELECT * FROM `{table.project}.{table.dataset_id}.{table.table_id}`",
+                    query,
                     max_results=max_results,
                     progress_bar_type=progress_bar_type,
                     dtypes=dtypes,
+                    configuration={"query": {"useLegacySql": legacy}},
                 )
             rows_iter = self.client.list_rows(table, max_results=max_results)
         except self.http_error as ex:
