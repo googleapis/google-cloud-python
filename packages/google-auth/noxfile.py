@@ -314,7 +314,6 @@ def prerelease_deps(session, protobuf_implementation):
     # the `core_dependencies_from_source` list in the `core_deps_from_source`
     # nox session should also be updated.
     prerel_deps = [
-        # Installed explicitly because `--no-deps` below skips aiohttp's transitive requirement.
         "aiohappyeyeballs",
         "aiohttp",
         "cryptography",
