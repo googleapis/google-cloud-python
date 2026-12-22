@@ -553,7 +553,23 @@ class TestCursor(unittest.TestCase):
         args, kwargs = client.query.call_args
         self.assertEqual(args[0], "SELECT 1;")
         self.assertEqual(kwargs["job_id"], "foo")
-        self.assertEqual(kwargs["job_config"], config)
+        self.assertTrue(kwargs["job_config"].use_legacy_sql)
+
+    def test_execute_does_not_modify_callers_job_config(self):
+        from google.cloud.bigquery import job
+        from google.cloud.bigquery.dbapi import connect
+
+        config = job.QueryJobConfig(use_legacy_sql=True)
+        client = self._mock_client(rows=[], num_dml_affected_rows=0)
+        connection = connect(client)
+        cursor = connection.cursor()
+
+        cursor.execute("SELECT %s;", (1,), job_id="foo", job_config=config)
+
+        _, kwargs = client.query.call_args
+        self.assertEqual(len(kwargs["job_config"].query_parameters), 1)
+        self.assertIsNone(config.query_parameters or None)
+        self.assertEqual(config._properties, {"query": {"useLegacySql": True}})
 
     def test_execute_custom_job_config_w_default_config(self):
         from google.cloud.bigquery import job
