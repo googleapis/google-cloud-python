@@ -30,8 +30,15 @@ import google.cloud.spanner_v1.types.commit_response as commit
 import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.spanner as spanner
 import google.cloud.spanner_v1.types.transaction as transaction
+import google.cloud.spanner_v1.types.type as spanner_type
 import tests.mockserver_tests.spanner_database_admin_pb2_grpc as database_admin_grpc
 import tests.mockserver_tests.spanner_pb2_grpc as spanner_grpc
+from google.cloud.spanner_admin_database_v1.types import DatabaseDialect
+from google.cloud.spanner_v1._database_dialect import (
+    _DATABASE_DIALECT_QUERY,
+    _RESOLVED_DATABASE_DIALECTS,
+    _SUPPORTED_DATABASE_DIALECTS,
+)
 from google.cloud.spanner_v1.request_id_header import parse_request_id
 from google.cloud.spanner_v1.types.result_set import ResultSetMetadata
 from google.cloud.spanner_v1.types.transaction import TransactionOptions
@@ -176,6 +183,7 @@ class MockSpanner:
         self.partition_results = {}
         self.errors = {}
         self.headers = {}
+        self.set_database_dialect(DatabaseDialect.GOOGLE_STANDARD_SQL)
 
     def clear_results(self):
         self.results = {}
@@ -188,6 +196,48 @@ class MockSpanner:
         if hasattr(self, "_errors_list"):
             self._errors_list = {}
         self.headers = {}
+        self.set_database_dialect(DatabaseDialect.GOOGLE_STANDARD_SQL)
+
+    @staticmethod
+    def build_result_set(
+        columns: Sequence[tuple[str, spanner_type.TypeCode]],
+        rows: Sequence[tuple],
+    ) -> result_set.ResultSet:
+        """Construct a ResultSet from ``(column_name, type_code)`` pairs and rows."""
+        fields = [
+            spanner_type.StructType.Field(
+                dict(name=column_name, type=spanner_type.Type(dict(code=type_code)))
+            )
+            for column_name, type_code in columns
+        ]
+        built_result = result_set.ResultSet(
+            dict(
+                metadata=result_set.ResultSetMetadata(
+                    dict(row_type=spanner_type.StructType(dict(fields=fields)))
+                )
+            )
+        )
+        built_result.rows.extend(rows)
+        return built_result
+
+    def set_database_dialect(self, dialect: DatabaseDialect) -> None:
+        """Register the mock ResultSet for database dialect detection."""
+        if not isinstance(dialect, DatabaseDialect) or (
+            dialect not in _RESOLVED_DATABASE_DIALECTS
+        ):
+            supported = ", ".join(
+                f"DatabaseDialect.{name}"
+                for name in sorted(_SUPPORTED_DATABASE_DIALECTS)
+            )
+            raise ValueError(
+                f"Unsupported mock database dialect: {dialect!r}. "
+                f"Expected one of: {supported}."
+            )
+        dialect_result = self.build_result_set(
+            [("option_value", spanner_type.TypeCode.STRING)],
+            [(dialect.name,)],
+        )
+        self.add_result(_DATABASE_DIALECT_QUERY, dialect_result)
 
     def add_header(self, method: str, header: str, value: str):
         if method not in self.headers:
@@ -358,6 +408,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
         self.transactions = {}
         self._mock_spanner = MockSpanner()
         self._batch_dml_response_configs = []
+        self._commit_responses = []
 
     @property
     def mock_spanner(self):
@@ -379,12 +430,21 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             )
         )
 
+    def add_commit_response(self, response: commit.CommitResponse | _Status) -> None:
+        self._commit_responses.append(response)
+
     def clear_results(self):
         self.mock_spanner.clear_results()
         self._batch_dml_response_configs = []
+        self._commit_responses = []
+
+    def set_database_dialect(self, dialect: DatabaseDialect) -> None:
+        """Configure the dialect returned for database dialect queries."""
+        self.mock_spanner.set_database_dialect(dialect)
 
     def CreateSession(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.__create_session(request.database, request.session)
 
     def BatchCreateSessions(self, request, context):
@@ -409,6 +469,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def GetSession(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return spanner.Session()
 
     def ListSessions(self, request, context):
@@ -576,6 +637,7 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
 
     def BeginTransaction(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.__create_transaction(request.session, request.options)
 
     def __maybe_create_transaction(self, request):
@@ -615,24 +677,36 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             tx_id = tx.id
         else:
             raise ValueError("Unsupported transaction type")
+        if self._commit_responses:
+            response = self._commit_responses.pop(0)
+            if isinstance(response, _Status):
+                context.abort_with_status(response)
+                return
+            if not type(response).pb(response).HasField("precommit_token"):
+                del self.transactions[tx_id]
+            return response
         del self.transactions[tx_id]
         return commit.CommitResponse()
 
     def Rollback(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return empty_pb2.Empty()
 
     def PartitionQuery(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         return self.mock_spanner.get_partition_result(request.sql)
 
     def PartitionRead(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         # For reads, look up by target table name
         return self.mock_spanner.get_partition_result(request.table)
 
     def BatchWrite(self, request, context):
         self._requests.append(request)
+        self.mock_spanner.pop_error(context)
         for result in [spanner.BatchWriteResponse(), spanner.BatchWriteResponse()]:
             yield result
 

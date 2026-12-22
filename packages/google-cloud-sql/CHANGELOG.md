@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-sql-v0.1.5...google-cloud-sql-v0.1.6) (2026-12-10)
+
+
+### Features
+
+* update API sources and regenerate ([#19416](https://github.com/googleapis/google-cloud-python/issues/19416)) ([1518fd2](https://github.com/googleapis/google-cloud-python/commit/1518fd2ca965a0e64ca66de6d25d4697d192d13e))
+
 ## [0.1.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-sql-v0.1.4...google-cloud-sql-v0.1.5) (2026-11-12)
 
 

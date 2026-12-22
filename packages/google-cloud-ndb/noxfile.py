@@ -28,8 +28,8 @@ import nox
 
 LOCAL_DEPS = ("google-api-core", "google-cloud-core")
 NOX_DIR = os.path.abspath(os.path.dirname(__file__))
-DEFAULT_INTERPRETER = "3.14"
-ALL_INTERPRETERS = ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
+DEFAULT_PYTHON_VERSION = "3.15"
+ALL_INTERPRETERS = ("3.11", "3.12", "3.13", "3.14", "3.15")
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
@@ -60,7 +60,6 @@ nox.options.error_on_missing_interpreters = True
 
 nox.options.sessions = [
     "prerelease_deps",
-    "unit-3.10",
     "unit-3.11",
     "unit-3.12",
     "unit-3.13",
@@ -108,7 +107,7 @@ def default(session):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -151,6 +150,7 @@ def prerelease_deps(session, protobuf_implementation):
         "grpcio-status",
         "google-api-core",
         "google-auth",
+        "google-cloud-core",
         "proto-plus",
         "google-cloud-testutils",
         # dependencies of google-cloud-testutils"
@@ -188,7 +188,7 @@ def unit(session):
     default(session)
 
 
-@nox.session(py=DEFAULT_INTERPRETER)
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def cover(session):
     """Run the final coverage report.
 
@@ -254,7 +254,7 @@ def _run_emulator(session, emulator_args):
     emulator.wait(timeout=2)
 
 
-@nox.session(py=DEFAULT_INTERPRETER)
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def lint(session):
     """Run linters.
 
@@ -287,7 +287,7 @@ def lint(session):
     session.run("flake8", "google", "tests")
 
 
-@nox.session(py=DEFAULT_INTERPRETER)
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def blacken(session):
     """(Deprecated) Legacy session. Please use 'nox -s format'."""
     session.log(
@@ -305,7 +305,7 @@ def blacken(session):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def format(session):
     """
     Run ruff to sort imports and format code.
@@ -337,7 +337,7 @@ def format(session):
     )
 
 
-@nox.session(py="3.10")
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -352,7 +352,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -372,7 +372,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
@@ -418,7 +418,7 @@ def docfx(session):
     )
 
 
-@nox.session(py="3.10")
+@nox.session(py=DEFAULT_PYTHON_VERSION)
 def doctest(session):
     # Install all dependencies.
     session.install(
@@ -502,7 +502,7 @@ def system_default(session):
         session.run("py.test", "--quiet", system_test_folder_path, *session.posargs)
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -518,6 +518,7 @@ def core_deps_from_source(session, protobuf_implementation):
         "googleapis-common-protos",
         "google-api-core",
         "google-auth",
+        "google-cloud-core",
         "grpc-google-iam-v1",
         "proto-plus",
     ]
@@ -556,7 +557,7 @@ def core_deps_from_source(session, protobuf_implementation):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Run the type checker."""
     session.install(
@@ -577,7 +578,7 @@ def mypy(session):
     )
 
 
-@nox.session(python=DEFAULT_INTERPRETER)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint_setup_py(session):
     """Verify that setup.py is valid (including RST check)."""
     session.install("setuptools", "docutils", "pygments")

@@ -208,7 +208,7 @@ replacements:
       ]
     count: 1
   - paths: [
-      packages/google-cloud-bigtable/testing/constraints-3.10.txt,
+      packages/google-cloud-bigtable/testing/constraints-3.11.txt,
     ]
     before: |
         google-api-core==2.28.0
@@ -356,7 +356,7 @@ replacements:
 
       Quick Start
     count: 1
-    # Note: noxfile.py is heavily customized so we clobber the whole file. 
+    # Note: noxfile.py is heavily customized so we clobber the whole file.
   - paths: [
       packages/google-cloud-bigtable/noxfile.py
     ]
@@ -379,13 +379,13 @@ replacements:
       DEFAULT_PYTHON_VERSION = "3.14"
 
       ALL_PYTHON = [
-          "3.10",
           "3.11",
           "3.12",
           "3.13",
           "3.14",
           "3.15",
       ]
+      LOWEST_PYTHON = ALL_PYTHON[0]
 
       UNIT_TEST_STANDARD_DEPENDENCIES = [
           "mock",
@@ -401,10 +401,11 @@ replacements:
       UNIT_TEST_EXTRAS: List[str] = []
       UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-      SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.10", "3.14"]
+      SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.11", "3.15"]
       SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
           "mock",
           "pytest",
+          "pytest-xdist",
           "google-cloud-testutils",
       ]
       SYSTEM_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
@@ -432,7 +433,6 @@ replacements:
 
       # 'docfx' is excluded since it only needs to run in 'docs-presubmit'
       nox.options.sessions = [
-          "unit-3.10",
           "unit-3.11",
           "unit-3.12",
           "unit-3.13",
@@ -696,6 +696,19 @@ replacements:
           test_map[test_type](session)
 
 
+      def _has_xdist_arg(posargs):
+          return any(
+              arg == "-n"
+              or (
+                  arg.startswith("-n")
+                  and (arg[2:].isdigit() or arg[2:] in ("auto", "logical"))
+              )
+              or arg == "--numprocesses"
+              or arg.startswith("--numprocesses=")
+              for arg in posargs
+          )
+
+
       def system_default(session):
           """Run the system test suite."""
           constraints_path = str(
@@ -729,9 +742,18 @@ replacements:
                   *session.posargs,
               )
           if system_test_folder_exists:
+              in_emulator = bool(
+                  session.env.get("BIGTABLE_EMULATOR_HOST")
+                  or os.environ.get("BIGTABLE_EMULATOR_HOST")
+              )
+              has_xdist_arg = _has_xdist_arg(session.posargs)
+              xdist_args = (
+                  [] if (in_emulator or has_xdist_arg) else ["-n", "8", "--dist=loadfile"]
+              )
               session.run(
                   "py.test",
                   "--quiet",
+                  *xdist_args,
                   f"--junitxml=system_{session.python}_sponge_log.xml",
                   system_test_folder_path,
                   *session.posargs,
@@ -752,6 +774,7 @@ replacements:
               "mock",
               "pytest",
               "pytest-asyncio",
+              "pytest-xdist",
               *req_args,
           )
           # Install the library from this checkout last so the samples exercise the
@@ -761,9 +784,12 @@ replacements:
 
           has_target = any(not arg.startswith("-") for arg in session.posargs)
           target_paths = [] if has_target else [os.path.join("samples")]
+          has_xdist_arg = _has_xdist_arg(session.posargs)
+          xdist_args = [] if has_xdist_arg else ["-n", "8", "--dist=loadfile"]
           session.run(
               "py.test",
               "--quiet",
+              *xdist_args,
               f"--junitxml=samples_{session.python}_sponge_log.xml",
               "--ignore=samples/legacy_client/beam",
               *target_paths,
@@ -784,22 +810,20 @@ replacements:
           session.run("coverage", "erase")
 
 
-      @nox.session(python="3.10")
+      @nox.session(python="3.15")
       def docs(session):
           """Build the docs for this library."""
 
           session.install("-e", ".")
           session.install(
-              # We need to pin to specific versions of the `sphinxcontrib-*` packages
-              # which still support sphinx 4.x.
-              # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-              # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+              # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+              # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
               "sphinxcontrib-applehelp==1.0.4",
               "sphinxcontrib-devhelp==1.0.2",
               "sphinxcontrib-htmlhelp==2.0.1",
               "sphinxcontrib-qthelp==1.0.3",
               "sphinxcontrib-serializinghtml==1.1.5",
-              "sphinx==4.5.0",
+              "sphinx==7.2.2",
               "alabaster",
               "recommonmark",
           )
@@ -819,16 +843,14 @@ replacements:
           )
 
 
-      @nox.session(python="3.10")
+      @nox.session(python="3.15")
       def docfx(session):
           """Build the docfx yaml files for this library."""
 
           session.install("-e", ".")
           session.install(
-              # We need to pin to specific versions of the `sphinxcontrib-*` packages
-              # which still support sphinx 4.x.
-              # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-              # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+              # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+              # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
               "sphinxcontrib-applehelp==1.0.4",
               "sphinxcontrib-devhelp==1.0.2",
               "sphinxcontrib-htmlhelp==2.0.1",
@@ -911,6 +933,7 @@ replacements:
               "grpcio-status",
               "google-api-core",
               "google-auth",
+              "google-cloud-core",
               "proto-plus",
               "google-cloud-testutils",
               # dependencies of google-cloud-testutils"
@@ -959,4 +982,23 @@ replacements:
       )
       def core_deps_from_source(session, protobuf_implementation):
           """Run all tests with core dependencies installed from source,
+    count: 1
+  - paths: [
+      packages/google-cloud-bigtable/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "grpc-google-iam-v1",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+              "grpc-google-iam-v1",
+    count: 1
+  - paths: [packages/google-cloud-bigtable/docs/conf.py]
+    before: 'language = None'
+    after: 'language = "en"'
     count: 1

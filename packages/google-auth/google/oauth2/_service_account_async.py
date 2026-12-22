@@ -23,7 +23,7 @@ credentials file google.oauth2.service_account
 """
 
 from google.auth import _credentials_async as credentials_async
-from google.auth import _helpers, _regional_access_boundary_utils
+from google.auth import _helpers, _regional_access_boundary_utils, iam, jwt
 from google.oauth2 import _client_async, service_account
 
 
@@ -74,6 +74,20 @@ class Credentials(
         self._rab_manager.refresh_manager = (
             _regional_access_boundary_utils._AsyncRegionalAccessBoundaryRefreshManager()
         )
+
+    @_helpers.copy_docstring(credentials_async.Credentials)
+    async def before_request(self, request, method, url, headers):
+        # Override the synchronous service_account.Credentials.before_request
+        # so callers can still await before_request().
+        audience = self._derive_self_signed_jwt_audience(url)
+        if audience is None:
+            await credentials_async.Credentials.before_request(
+                self, request, method, url, headers
+            )
+            return
+
+        token = self._get_self_signed_jwt_for_audience(request, audience)
+        self.apply(headers, token=token)
 
     @_helpers.copy_docstring(credentials_async.Credentials)
     async def refresh(self, request):
@@ -137,11 +151,45 @@ class IDTokenCredentials(
 
     """
 
+    async def _refresh_with_iam_endpoint(self, request):
+        """Use IAM generateIdToken endpoint to obtain an ID token.
+
+        1. Create a self-signed JWT with ``https://www.googleapis.com/auth/iam``
+           as the scope (signed locally; performs no network I/O).
+        2. Use that JWT as the bearer access token to POST to the IAM
+           ``generateIdToken`` endpoint for ``self.universe_domain`` and
+           extract the ID token and expiry from the response.
+        """
+        jwt_credentials = jwt.Credentials.from_signing_credentials(
+            self,
+            None,
+            additional_claims={"scope": "https://www.googleapis.com/auth/iam"},
+        )
+        jwt_credentials.refresh(request)
+
+        endpoint = iam._build_iam_endpoint(
+            "{}", self.universe_domain, None, "generateIdToken"
+        )
+        (
+            self.token,
+            self.expiry,
+        ) = await _client_async.call_iam_generate_id_token_endpoint(
+            request,
+            endpoint,
+            self.signer_email,
+            self._target_audience,
+            jwt_credentials.token.decode(),
+            self.universe_domain,
+        )
+
     @_helpers.copy_docstring(credentials_async.Credentials)
     async def refresh(self, request):
-        assertion = self._make_authorization_grant_assertion()
-        access_token, expiry, _ = await _client_async.id_token_jwt_grant(
-            request, self._token_uri, assertion
-        )
-        self.token = access_token
-        self.expiry = expiry
+        if self._use_iam_endpoint:
+            await self._refresh_with_iam_endpoint(request)
+        else:
+            assertion = self._make_authorization_grant_assertion()
+            access_token, expiry, _ = await _client_async.id_token_jwt_grant(
+                request, self._token_uri, assertion
+            )
+            self.token = access_token
+            self.expiry = expiry

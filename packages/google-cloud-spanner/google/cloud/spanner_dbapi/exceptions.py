@@ -14,7 +14,14 @@
 
 """Spanner DB API exceptions."""
 
-from google.api_core.exceptions import GoogleAPICallError
+from google.api_core.exceptions import (
+    AlreadyExists,
+    FailedPrecondition,
+    GoogleAPICallError,
+    InternalServerError,
+    InvalidArgument,
+    OutOfRange,
+)
 
 
 class Warning(Exception):
@@ -170,3 +177,30 @@ class RetryAborted(OperationalError):
     """
 
     pass
+
+
+_TRANSLATABLE_API_ERRORS = (
+    AlreadyExists,
+    FailedPrecondition,
+    OutOfRange,
+    InvalidArgument,
+    InternalServerError,
+)
+
+
+def _translate_api_error(error: GoogleAPICallError) -> Error:
+    """Translate a Spanner API exception to the corresponding DB-API error.
+
+    Preserves the full formatted error message (including any structured
+    details) in the DB-API exception text and attaches the original API error
+    as ``__cause__`` so callers can inspect ``details``, ``reason``,
+    ``domain``, and ``metadata``.
+    """
+    if isinstance(error, (AlreadyExists, FailedPrecondition, OutOfRange)):
+        translated: Error = IntegrityError(str(error))
+    elif isinstance(error, InvalidArgument):
+        translated = ProgrammingError(str(error))
+    else:
+        translated = OperationalError(str(error))
+    translated.__cause__ = error
+    return translated

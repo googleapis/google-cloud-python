@@ -8,9 +8,315 @@
     ],
     "language": "PYTHON",
     "name": "google-apps-chat",
-    "version": "0.10.9"
+    "version": "0.10.12"
   },
   "snippets": [
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.append_stream_message_content",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.AppendStreamMessageContent",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "AppendStreamMessageContent"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.AppendStreamMessageContentRequest"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.StreamMessage",
+        "shortName": "append_stream_message_content"
+      },
+      "description": "Sample for AppendStreamMessageContent",
+      "file": "chat_v1_generated_chat_service_append_stream_message_content_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_AppendStreamMessageContent_async",
+      "segments": [
+        {
+          "end": 56,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 56,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 50,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 53,
+          "start": 51,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 57,
+          "start": 54,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_append_stream_message_content_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.append_stream_message_content",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.AppendStreamMessageContent",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "AppendStreamMessageContent"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.AppendStreamMessageContentRequest"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.StreamMessage",
+        "shortName": "append_stream_message_content"
+      },
+      "description": "Sample for AppendStreamMessageContent",
+      "file": "chat_v1_generated_chat_service_append_stream_message_content_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_AppendStreamMessageContent_sync",
+      "segments": [
+        {
+          "end": 56,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 56,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 50,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 53,
+          "start": 51,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 57,
+          "start": 54,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_append_stream_message_content_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.commit_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.CommitStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "CommitStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.CommitStreamMessageRequest"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.CommitStreamMessageResponse",
+        "shortName": "commit_stream_message"
+      },
+      "description": "Sample for CommitStreamMessage",
+      "file": "chat_v1_generated_chat_service_commit_stream_message_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_CommitStreamMessage_async",
+      "segments": [
+        {
+          "end": 52,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 52,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 46,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 47,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 53,
+          "start": 50,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_commit_stream_message_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.commit_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.CommitStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "CommitStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.CommitStreamMessageRequest"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.CommitStreamMessageResponse",
+        "shortName": "commit_stream_message"
+      },
+      "description": "Sample for CommitStreamMessage",
+      "file": "chat_v1_generated_chat_service_commit_stream_message_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_CommitStreamMessage_sync",
+      "segments": [
+        {
+          "end": 52,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 52,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 46,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 47,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 53,
+          "start": 50,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_commit_stream_message_sync.py"
+    },
     {
       "canonical": true,
       "clientMethod": {
@@ -1347,6 +1653,175 @@
           "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
           "shortName": "ChatServiceAsyncClient"
         },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.create_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.CreateStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "CreateStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.CreateStreamMessageRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "stream_message",
+            "type": "google.apps.chat_v1.types.StreamMessage"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.StreamMessage",
+        "shortName": "create_stream_message"
+      },
+      "description": "Sample for CreateStreamMessage",
+      "file": "chat_v1_generated_chat_service_create_stream_message_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_CreateStreamMessage_async",
+      "segments": [
+        {
+          "end": 56,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 56,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 50,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 53,
+          "start": 51,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 57,
+          "start": 54,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_create_stream_message_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.create_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.CreateStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "CreateStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.CreateStreamMessageRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "stream_message",
+            "type": "google.apps.chat_v1.types.StreamMessage"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.StreamMessage",
+        "shortName": "create_stream_message"
+      },
+      "description": "Sample for CreateStreamMessage",
+      "file": "chat_v1_generated_chat_service_create_stream_message_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_CreateStreamMessage_sync",
+      "segments": [
+        {
+          "end": 56,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 56,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 50,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 53,
+          "start": 51,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 57,
+          "start": 54,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_create_stream_message_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
         "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.delete_custom_emoji",
         "method": {
           "fullName": "google.chat.v1.ChatService.DeleteCustomEmoji",
@@ -2429,6 +2904,161 @@
         }
       ],
       "title": "chat_v1_generated_chat_service_delete_space_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.delete_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.DeleteStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "DeleteStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.DeleteStreamMessageRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "shortName": "delete_stream_message"
+      },
+      "description": "Sample for DeleteStreamMessage",
+      "file": "chat_v1_generated_chat_service_delete_stream_message_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_DeleteStreamMessage_async",
+      "segments": [
+        {
+          "end": 49,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 49,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 50,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_delete_stream_message_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.delete_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.DeleteStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "DeleteStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.DeleteStreamMessageRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "shortName": "delete_stream_message"
+      },
+      "description": "Sample for DeleteStreamMessage",
+      "file": "chat_v1_generated_chat_service_delete_stream_message_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_DeleteStreamMessage_sync",
+      "segments": [
+        {
+          "end": 49,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 49,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 50,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_delete_stream_message_sync.py"
     },
     {
       "canonical": true,
@@ -4354,6 +4984,167 @@
           "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
           "shortName": "ChatServiceAsyncClient"
         },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.get_thread",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.GetThread",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "GetThread"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.GetThreadRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.Thread",
+        "shortName": "get_thread"
+      },
+      "description": "Sample for GetThread",
+      "file": "chat_v1_generated_chat_service_get_thread_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_GetThread_async",
+      "segments": [
+        {
+          "end": 51,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 51,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 52,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_get_thread_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.get_thread",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.GetThread",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "GetThread"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.GetThreadRequest"
+          },
+          {
+            "name": "name",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.Thread",
+        "shortName": "get_thread"
+      },
+      "description": "Sample for GetThread",
+      "file": "chat_v1_generated_chat_service_get_thread_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_GetThread_sync",
+      "segments": [
+        {
+          "end": 51,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 51,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 52,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_get_thread_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
         "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.list_custom_emojis",
         "method": {
           "fullName": "google.chat.v1.ChatService.ListCustomEmojis",
@@ -5786,6 +6577,167 @@
         }
       ],
       "title": "chat_v1_generated_chat_service_list_spaces_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.list_threads",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.ListThreads",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "ListThreads"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.ListThreadsRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.services.chat_service.pagers.ListThreadsAsyncPager",
+        "shortName": "list_threads"
+      },
+      "description": "Sample for ListThreads",
+      "file": "chat_v1_generated_chat_service_list_threads_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_ListThreads_async",
+      "segments": [
+        {
+          "end": 52,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 52,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 53,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_list_threads_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.list_threads",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.ListThreads",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "ListThreads"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.ListThreadsRequest"
+          },
+          {
+            "name": "parent",
+            "type": "str"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.services.chat_service.pagers.ListThreadsPager",
+        "shortName": "list_threads"
+      },
+      "description": "Sample for ListThreads",
+      "file": "chat_v1_generated_chat_service_list_threads_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_ListThreads_sync",
+      "segments": [
+        {
+          "end": 52,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 52,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 45,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 48,
+          "start": 46,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 53,
+          "start": 49,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_list_threads_sync.py"
     },
     {
       "canonical": true,
@@ -8387,6 +9339,175 @@
           "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
           "shortName": "ChatServiceAsyncClient"
         },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.update_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.UpdateStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "UpdateStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.UpdateStreamMessageRequest"
+          },
+          {
+            "name": "stream_message",
+            "type": "google.apps.chat_v1.types.StreamMessage"
+          },
+          {
+            "name": "update_mask",
+            "type": "google.protobuf.field_mask_pb2.FieldMask"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.StreamMessage",
+        "shortName": "update_stream_message"
+      },
+      "description": "Sample for UpdateStreamMessage",
+      "file": "chat_v1_generated_chat_service_update_stream_message_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_UpdateStreamMessage_async",
+      "segments": [
+        {
+          "end": 55,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 55,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 52,
+          "start": 50,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 56,
+          "start": 53,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_update_stream_message_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.update_stream_message",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.UpdateStreamMessage",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "UpdateStreamMessage"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.UpdateStreamMessageRequest"
+          },
+          {
+            "name": "stream_message",
+            "type": "google.apps.chat_v1.types.StreamMessage"
+          },
+          {
+            "name": "update_mask",
+            "type": "google.protobuf.field_mask_pb2.FieldMask"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.StreamMessage",
+        "shortName": "update_stream_message"
+      },
+      "description": "Sample for UpdateStreamMessage",
+      "file": "chat_v1_generated_chat_service_update_stream_message_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_UpdateStreamMessage_sync",
+      "segments": [
+        {
+          "end": 55,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 55,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 49,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 52,
+          "start": 50,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 56,
+          "start": 53,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_update_stream_message_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
         "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.update_thread_read_state",
         "method": {
           "fullName": "google.chat.v1.ChatService.UpdateThreadReadState",
@@ -8547,6 +9668,175 @@
         }
       ],
       "title": "chat_v1_generated_chat_service_update_thread_read_state_sync.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "async": true,
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceAsyncClient",
+          "shortName": "ChatServiceAsyncClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceAsyncClient.update_thread",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.UpdateThread",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "UpdateThread"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.UpdateThreadRequest"
+          },
+          {
+            "name": "thread",
+            "type": "google.apps.chat_v1.types.Thread"
+          },
+          {
+            "name": "update_mask",
+            "type": "google.protobuf.field_mask_pb2.FieldMask"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.Thread",
+        "shortName": "update_thread"
+      },
+      "description": "Sample for UpdateThread",
+      "file": "chat_v1_generated_chat_service_update_thread_async.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_UpdateThread_async",
+      "segments": [
+        {
+          "end": 50,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 50,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 44,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 47,
+          "start": 45,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 51,
+          "start": 48,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_update_thread_async.py"
+    },
+    {
+      "canonical": true,
+      "clientMethod": {
+        "client": {
+          "fullName": "google.apps.chat_v1.ChatServiceClient",
+          "shortName": "ChatServiceClient"
+        },
+        "fullName": "google.apps.chat_v1.ChatServiceClient.update_thread",
+        "method": {
+          "fullName": "google.chat.v1.ChatService.UpdateThread",
+          "service": {
+            "fullName": "google.chat.v1.ChatService",
+            "shortName": "ChatService"
+          },
+          "shortName": "UpdateThread"
+        },
+        "parameters": [
+          {
+            "name": "request",
+            "type": "google.apps.chat_v1.types.UpdateThreadRequest"
+          },
+          {
+            "name": "thread",
+            "type": "google.apps.chat_v1.types.Thread"
+          },
+          {
+            "name": "update_mask",
+            "type": "google.protobuf.field_mask_pb2.FieldMask"
+          },
+          {
+            "name": "retry",
+            "type": "google.api_core.retry.Retry"
+          },
+          {
+            "name": "timeout",
+            "type": "float"
+          },
+          {
+            "name": "metadata",
+            "type": "Sequence[Tuple[str, Union[str, bytes]]]"
+          }
+        ],
+        "resultType": "google.apps.chat_v1.types.Thread",
+        "shortName": "update_thread"
+      },
+      "description": "Sample for UpdateThread",
+      "file": "chat_v1_generated_chat_service_update_thread_sync.py",
+      "language": "PYTHON",
+      "origin": "API_DEFINITION",
+      "regionTag": "chat_v1_generated_ChatService_UpdateThread_sync",
+      "segments": [
+        {
+          "end": 50,
+          "start": 27,
+          "type": "FULL"
+        },
+        {
+          "end": 50,
+          "start": 27,
+          "type": "SHORT"
+        },
+        {
+          "end": 40,
+          "start": 38,
+          "type": "CLIENT_INITIALIZATION"
+        },
+        {
+          "end": 44,
+          "start": 41,
+          "type": "REQUEST_INITIALIZATION"
+        },
+        {
+          "end": 47,
+          "start": 45,
+          "type": "REQUEST_EXECUTION"
+        },
+        {
+          "end": 51,
+          "start": 48,
+          "type": "RESPONSE_HANDLING"
+        }
+      ],
+      "title": "chat_v1_generated_chat_service_update_thread_sync.py"
     },
     {
       "canonical": true,

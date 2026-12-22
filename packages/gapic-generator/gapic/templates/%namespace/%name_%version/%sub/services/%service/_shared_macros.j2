@@ -35,20 +35,8 @@
 {% endmacro %}
 
 {% macro add_google_api_core_version_header_import(service_version) %}
-{#
-The `version_header` module was added to `google-api-core`
-in version 2.19.0.
-https://github.com/googleapis/python-api-core/releases/tag/v2.19.0
-The `try/except` below can be removed once the minimum version of
-`google-api-core` is 2.19.0 or newer.
-#}
 {% if service_version %}
-try:
-    from google.api_core import version_header
-    HAS_GOOGLE_API_CORE_VERSION_HEADER = True  # pragma: NO COVER
-{# NOTE: `pragma: NO COVER` is needed since the coverage for presubmits isn't combined. #}
-except ImportError:  # pragma: NO COVER
-    HAS_GOOGLE_API_CORE_VERSION_HEADER = False
+from google.api_core import version_header
 {% endif %}{# service_version #}
 {% endmacro %}
 
@@ -98,10 +86,9 @@ except ImportError:  # pragma: NO COVER
     `add_google_api_core_version_header_import` to add the necessary import statements.
 #}
     {% if service_version %}
-        if HAS_GOOGLE_API_CORE_VERSION_HEADER:  # pragma: NO COVER
-            metadata = tuple(metadata) + (
-                version_header.to_api_version_header("{{ service_version }}"),
-            )
+        metadata = tuple(metadata) + (
+            version_header.to_api_version_header("{{ service_version }}"),
+        )
     {% endif %}{# service_version #}
 {% endmacro %}
 
@@ -226,7 +213,7 @@ def _get_http_options():
         rest_numeric_enums={{ rest_numeric_enums }},
     )
 
-    if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(logging.DEBUG):  # pragma: NO COVER
+    if {{ debug_logging_enabled("logging") }}:  # pragma: NO COVER
         request_url = "{host}{uri}".format(host=self._host, uri=transcoded_request['uri'])
         method = transcoded_request['method']
         try:
@@ -350,8 +337,13 @@ return {{ client_output_ident }}(
 {%- endmacro %}
 
 
+{% macro debug_logging_enabled(logging_expr="std_logging") -%}
+CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor({{ logging_expr }}.DEBUG) and _LOGGER.hasHandlers()
+{%- endmacro %}
+
+
 {% macro unary_request_interceptor_common(service) %}
-        logging_enabled = CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG)
+        logging_enabled = {{ debug_logging_enabled() }}
         if logging_enabled:  # pragma: NO COVER
             request_metadata = client_call_details.metadata
             if isinstance(request, proto.Message):
@@ -634,7 +626,7 @@ class {{ name|make_private }}(_Base{{ service.name }}RestTransport._Base{{name}}
         resp = {{ sig.response_type }}()
         resp = json_format.Parse(content, resp)
         resp = {{ await_prefix }}self._interceptor.post_{{ name|snake_case }}(resp)
-        if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(logging.DEBUG):  # pragma: NO COVER
+        if {{ debug_logging_enabled("logging") }}:  # pragma: NO COVER
             try:
                 response_payload = json_format.MessageToJson(resp)
             except:

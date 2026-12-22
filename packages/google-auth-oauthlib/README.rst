@@ -27,15 +27,6 @@ The latest documentation is available at `google-auth-oauthlib.googleapis.dev`_.
 
 .. _google-auth-oauthlib.googleapis.dev: https://googleapis.dev/python/google-auth-oauthlib/latest/index.html
 
-Supported Python Versions
--------------------------
-Python >= 3.10
-
-
-Unsupported Python Versions
----------------------------
-
-Python == 2.7, Python <= 3.9.
 
 
 License

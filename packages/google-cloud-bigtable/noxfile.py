@@ -28,13 +28,13 @@ LINT_PATHS = ["google", "samples", "tests", "noxfile.py", "setup.py"]
 DEFAULT_PYTHON_VERSION = "3.14"
 
 ALL_PYTHON = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
 ]
+LOWEST_PYTHON = ALL_PYTHON[0]
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
@@ -50,10 +50,11 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.10", "3.14"]
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.11", "3.15"]
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     "pytest",
+    "pytest-xdist",
     "google-cloud-testutils",
 ]
 SYSTEM_TEST_EXTERNAL_DEPENDENCIES: List[str] = [
@@ -81,7 +82,6 @@ MYPY_CONFIG_FILE = next(
 
 # 'docfx' is excluded since it only needs to run in 'docs-presubmit'
 nox.options.sessions = [
-    "unit-3.10",
     "unit-3.11",
     "unit-3.12",
     "unit-3.13",
@@ -345,6 +345,19 @@ def system(session, test_type):
     test_map[test_type](session)
 
 
+def _has_xdist_arg(posargs):
+    return any(
+        arg == "-n"
+        or (
+            arg.startswith("-n")
+            and (arg[2:].isdigit() or arg[2:] in ("auto", "logical"))
+        )
+        or arg == "--numprocesses"
+        or arg.startswith("--numprocesses=")
+        for arg in posargs
+    )
+
+
 def system_default(session):
     """Run the system test suite."""
     constraints_path = str(
@@ -378,9 +391,18 @@ def system_default(session):
             *session.posargs,
         )
     if system_test_folder_exists:
+        in_emulator = bool(
+            session.env.get("BIGTABLE_EMULATOR_HOST")
+            or os.environ.get("BIGTABLE_EMULATOR_HOST")
+        )
+        has_xdist_arg = _has_xdist_arg(session.posargs)
+        xdist_args = (
+            [] if (in_emulator or has_xdist_arg) else ["-n", "8", "--dist=loadfile"]
+        )
         session.run(
             "py.test",
             "--quiet",
+            *xdist_args,
             f"--junitxml=system_{session.python}_sponge_log.xml",
             system_test_folder_path,
             *session.posargs,
@@ -401,6 +423,7 @@ def samples(session):
         "mock",
         "pytest",
         "pytest-asyncio",
+        "pytest-xdist",
         *req_args,
     )
     # Install the library from this checkout last so the samples exercise the
@@ -410,9 +433,12 @@ def samples(session):
 
     has_target = any(not arg.startswith("-") for arg in session.posargs)
     target_paths = [] if has_target else [os.path.join("samples")]
+    has_xdist_arg = _has_xdist_arg(session.posargs)
+    xdist_args = [] if has_xdist_arg else ["-n", "8", "--dist=loadfile"]
     session.run(
         "py.test",
         "--quiet",
+        *xdist_args,
         f"--junitxml=samples_{session.python}_sponge_log.xml",
         "--ignore=samples/legacy_client/beam",
         *target_paths,
@@ -433,22 +459,20 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docs(session):
     """Build the docs for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -468,16 +492,14 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.15")
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
     session.install("-e", ".")
     session.install(
-        # We need to pin to specific versions of the `sphinxcontrib-*` packages
-        # which still support sphinx 4.x.
-        # See https://github.com/googleapis/sphinx-docfx-yaml/issues/344
-        # and https://github.com/googleapis/sphinx-docfx-yaml/issues/345.
+        # Pin sphinxcontrib-* versions compatible with Sphinx 7.2.2
+        # (aligned with packages/gcp-sphinx-docfx-yaml/setup.py).
         "sphinxcontrib-applehelp==1.0.4",
         "sphinxcontrib-devhelp==1.0.2",
         "sphinxcontrib-htmlhelp==2.0.1",
@@ -560,6 +582,7 @@ def prerelease_deps(session, protobuf_implementation):
         "grpcio-status",
         "google-api-core",
         "google-auth",
+        "google-cloud-core",
         "proto-plus",
         "google-cloud-testutils",
         # dependencies of google-cloud-testutils"
@@ -626,7 +649,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -653,6 +676,7 @@ def core_deps_from_source(session, protobuf_implementation):
         "googleapis-common-protos",
         "google-api-core",
         "google-auth",
+        "google-cloud-core",
         "grpc-google-iam-v1",
         "proto-plus",
     ]

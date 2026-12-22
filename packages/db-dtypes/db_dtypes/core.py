@@ -82,8 +82,11 @@ class BaseDatetimeArray(pandas_backports.OpsMixin, _mixins.NDArrayBackedExtensio
 
     @classmethod
     def _from_sequence(cls, scalars, *, dtype=None, copy=False):
-        if dtype is not None:
-            assert dtype.__class__ is cls.dtype.__class__
+        if dtype is not None and dtype.__class__ is not cls.dtype.__class__:
+            raise TypeError(
+                f"Cannot construct '{cls.__name__}' with dtype "
+                f"'{type(dtype).__name__}', expected '{cls.dtype.__class__.__name__}'."
+            )
         return cls(cls.__ndarray(scalars))
 
     _from_sequence_of_strings = _from_sequence

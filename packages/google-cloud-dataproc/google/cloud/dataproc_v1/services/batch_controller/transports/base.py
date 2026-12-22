@@ -16,10 +16,25 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.cloud.dataproc_v1 import gapic_version as package_version
+from google.cloud.dataproc_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.cloud.dataproc_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.dataproc_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1
 from google.api_core import retry as retries
@@ -31,7 +46,6 @@ from google.iam.v1 import (
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.cloud.dataproc_v1 import gapic_version as package_version
 from google.cloud.dataproc_v1.types import batches
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
@@ -62,6 +76,7 @@ class BatchControllerTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -92,12 +107,17 @@ class BatchControllerTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -141,69 +161,301 @@ class BatchControllerTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.create_batch: gapic_v1.method.wrap_method(
+            self.create_batch: self._wrap_method(
                 self.create_batch,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/CreateBatch",
             ),
-            self.get_batch: gapic_v1.method.wrap_method(
+            self.get_batch: self._wrap_method(
                 self.get_batch,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/GetBatch",
             ),
-            self.list_batches: gapic_v1.method.wrap_method(
+            self.list_batches: self._wrap_method(
                 self.list_batches,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/ListBatches",
             ),
-            self.delete_batch: gapic_v1.method.wrap_method(
+            self.delete_batch: self._wrap_method(
                 self.delete_batch,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/DeleteBatch",
             ),
-            self.get_iam_policy: gapic_v1.method.wrap_method(
+            self.search_spark_applications: self._wrap_method(
+                self.search_spark_applications,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplications",
+            ),
+            self.access_spark_application: self._wrap_method(
+                self.access_spark_application,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplication",
+            ),
+            self.search_spark_application_jobs: self._wrap_method(
+                self.search_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationJobs",
+            ),
+            self.access_spark_application_job: self._wrap_method(
+                self.access_spark_application_job,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationJob",
+            ),
+            self.search_spark_application_stages: self._wrap_method(
+                self.search_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStages",
+            ),
+            self.search_spark_application_stage_attempts: self._wrap_method(
+                self.search_spark_application_stage_attempts,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStageAttempts",
+            ),
+            self.access_spark_application_stage_attempt: self._wrap_method(
+                self.access_spark_application_stage_attempt,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationStageAttempt",
+            ),
+            self.search_spark_application_stage_attempt_tasks: self._wrap_method(
+                self.search_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationStageAttemptTasks",
+            ),
+            self.search_spark_application_executors: self._wrap_method(
+                self.search_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationExecutors",
+            ),
+            self.search_spark_application_executor_stage_summary: self._wrap_method(
+                self.search_spark_application_executor_stage_summary,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationExecutorStageSummary",
+            ),
+            self.search_spark_application_sql_queries: self._wrap_method(
+                self.search_spark_application_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationSqlQueries",
+            ),
+            self.access_spark_application_sql_query: self._wrap_method(
+                self.access_spark_application_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationSqlQuery",
+            ),
+            self.access_spark_application_sql_spark_plan_graph: self._wrap_method(
+                self.access_spark_application_sql_spark_plan_graph,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationSqlSparkPlanGraph",
+            ),
+            self.access_spark_application_stage_rdd_operation_graph: self._wrap_method(
+                self.access_spark_application_stage_rdd_operation_graph,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationStageRddOperationGraph",
+            ),
+            self.access_spark_application_environment_info: self._wrap_method(
+                self.access_spark_application_environment_info,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationEnvironmentInfo",
+            ),
+            self.summarize_spark_application_jobs: self._wrap_method(
+                self.summarize_spark_application_jobs,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationJobs",
+            ),
+            self.summarize_spark_application_stages: self._wrap_method(
+                self.summarize_spark_application_stages,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationStages",
+            ),
+            self.summarize_spark_application_stage_attempt_tasks: self._wrap_method(
+                self.summarize_spark_application_stage_attempt_tasks,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationStageAttemptTasks",
+            ),
+            self.summarize_spark_application_executors: self._wrap_method(
+                self.summarize_spark_application_executors,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SummarizeSparkApplicationExecutors",
+            ),
+            self.search_spark_application_native_sql_queries: self._wrap_method(
+                self.search_spark_application_native_sql_queries,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/SearchSparkApplicationNativeSqlQueries",
+            ),
+            self.access_spark_application_native_sql_query: self._wrap_method(
+                self.access_spark_application_native_sql_query,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationNativeSqlQuery",
+            ),
+            self.access_spark_application_native_build_info: self._wrap_method(
+                self.access_spark_application_native_build_info,
+                default_timeout=None,
+                client_info=client_info,
+                method_name="google.cloud.dataproc.v1.BatchController/AccessSparkApplicationNativeBuildInfo",
+            ),
+            self.get_iam_policy: self._wrap_method(
                 self.get_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/GetIamPolicy",
             ),
-            self.set_iam_policy: gapic_v1.method.wrap_method(
+            self.set_iam_policy: self._wrap_method(
                 self.set_iam_policy,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/SetIamPolicy",
             ),
-            self.test_iam_permissions: gapic_v1.method.wrap_method(
+            self.test_iam_permissions: self._wrap_method(
                 self.test_iam_permissions,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.iam.v1.IAMPolicy/TestIamPermissions",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: gapic_v1.method.wrap_method(
+            self.delete_operation: self._wrap_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: gapic_v1.method.wrap_method(
+            self.list_operations: self._wrap_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
 
@@ -252,6 +504,270 @@ class BatchControllerTransport(abc.ABC):
         self,
     ) -> Callable[
         [batches.DeleteBatchRequest], Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]]
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_applications(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationsRequest],
+        Union[
+            batches.SearchSparkApplicationsResponse,
+            Awaitable[batches.SearchSparkApplicationsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationRequest],
+        Union[
+            batches.AccessSparkApplicationResponse,
+            Awaitable[batches.AccessSparkApplicationResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationJobsRequest],
+        Union[
+            batches.SearchSparkApplicationJobsResponse,
+            Awaitable[batches.SearchSparkApplicationJobsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_job(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationJobRequest],
+        Union[
+            batches.AccessSparkApplicationJobResponse,
+            Awaitable[batches.AccessSparkApplicationJobResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_stages(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStagesRequest],
+        Union[
+            batches.SearchSparkApplicationStagesResponse,
+            Awaitable[batches.SearchSparkApplicationStagesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_stage_attempts(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStageAttemptsRequest],
+        Union[
+            batches.SearchSparkApplicationStageAttemptsResponse,
+            Awaitable[batches.SearchSparkApplicationStageAttemptsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_stage_attempt(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationStageAttemptRequest],
+        Union[
+            batches.AccessSparkApplicationStageAttemptResponse,
+            Awaitable[batches.AccessSparkApplicationStageAttemptResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationStageAttemptTasksRequest],
+        Union[
+            batches.SearchSparkApplicationStageAttemptTasksResponse,
+            Awaitable[batches.SearchSparkApplicationStageAttemptTasksResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_executors(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationExecutorsRequest],
+        Union[
+            batches.SearchSparkApplicationExecutorsResponse,
+            Awaitable[batches.SearchSparkApplicationExecutorsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_executor_stage_summary(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationExecutorStageSummaryRequest],
+        Union[
+            batches.SearchSparkApplicationExecutorStageSummaryResponse,
+            Awaitable[batches.SearchSparkApplicationExecutorStageSummaryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_sql_queries(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationSqlQueriesRequest],
+        Union[
+            batches.SearchSparkApplicationSqlQueriesResponse,
+            Awaitable[batches.SearchSparkApplicationSqlQueriesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_sql_query(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationSqlQueryRequest],
+        Union[
+            batches.AccessSparkApplicationSqlQueryResponse,
+            Awaitable[batches.AccessSparkApplicationSqlQueryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_sql_spark_plan_graph(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationSqlSparkPlanGraphRequest],
+        Union[
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse,
+            Awaitable[batches.AccessSparkApplicationSqlSparkPlanGraphResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_stage_rdd_operation_graph(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationStageRddOperationGraphRequest],
+        Union[
+            batches.AccessSparkApplicationStageRddOperationGraphResponse,
+            Awaitable[batches.AccessSparkApplicationStageRddOperationGraphResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_environment_info(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationEnvironmentInfoRequest],
+        Union[
+            batches.AccessSparkApplicationEnvironmentInfoResponse,
+            Awaitable[batches.AccessSparkApplicationEnvironmentInfoResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationJobsRequest],
+        Union[
+            batches.SummarizeSparkApplicationJobsResponse,
+            Awaitable[batches.SummarizeSparkApplicationJobsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_stages(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationStagesRequest],
+        Union[
+            batches.SummarizeSparkApplicationStagesResponse,
+            Awaitable[batches.SummarizeSparkApplicationStagesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationStageAttemptTasksRequest],
+        Union[
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse,
+            Awaitable[batches.SummarizeSparkApplicationStageAttemptTasksResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def summarize_spark_application_executors(
+        self,
+    ) -> Callable[
+        [batches.SummarizeSparkApplicationExecutorsRequest],
+        Union[
+            batches.SummarizeSparkApplicationExecutorsResponse,
+            Awaitable[batches.SummarizeSparkApplicationExecutorsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def search_spark_application_native_sql_queries(
+        self,
+    ) -> Callable[
+        [batches.SearchSparkApplicationNativeSqlQueriesRequest],
+        Union[
+            batches.SearchSparkApplicationNativeSqlQueriesResponse,
+            Awaitable[batches.SearchSparkApplicationNativeSqlQueriesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_native_sql_query(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationNativeSqlQueryRequest],
+        Union[
+            batches.AccessSparkApplicationNativeSqlQueryResponse,
+            Awaitable[batches.AccessSparkApplicationNativeSqlQueryResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def access_spark_application_native_build_info(
+        self,
+    ) -> Callable[
+        [batches.AccessSparkApplicationNativeBuildInfoRequest],
+        Union[
+            batches.AccessSparkApplicationNativeBuildInfoResponse,
+            Awaitable[batches.AccessSparkApplicationNativeBuildInfoResponse],
+        ],
     ]:
         raise NotImplementedError()
 

@@ -28,12 +28,3 @@ such as installing ``pip`` and ``virtualenv`` on your system, please refer
 to `Python Development Environment Setup Guide`_ for Google Cloud Platform.
 
 .. _Python Development Environment Setup Guide: https://cloud.google.com/python/setup
-
-
-Supported Python Versions
--------------------------
-Python >= 3.10
-
-Unsupported Python Versions
----------------------------
-Python <= 3.9

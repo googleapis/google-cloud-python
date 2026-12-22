@@ -16,6 +16,7 @@ import datetime
 
 import numpy
 import pandas
+import pandas.testing
 import pytest
 
 # To register the types.
@@ -144,3 +145,47 @@ def test_time_parsing_errors(value, error):
 def test_date_median(values, expected):
     series = pandas.Series(values, dtype="dbtime")
     assert series.median() == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_time_str"),
+    [
+        pytest.param(
+            pandas.Timestamp("2025-05-01 12:34:56.789012345"),
+            "12:34:56.789012345",
+            id="pandas-timestamp-post-epoch-ns",
+        ),
+        pytest.param(
+            pandas.Timestamp("2025-05-01 12:34:56", tz="US/Pacific"),
+            "12:34:56",
+            id="pandas-timestamp-tz-aware",
+        ),
+        pytest.param(
+            numpy.datetime64("2025-05-01 12:34:56.789012345"),
+            "12:34:56.789012345",
+            id="numpy-datetime64-post-epoch-ns",
+        ),
+    ],
+)
+def test_time_normalizes_non_epoch_inputs(value, expected_time_str):
+    expected = db_dtypes.TimeArray([expected_time_str])
+
+    result = db_dtypes.TimeArray([value])
+
+    pandas.testing.assert_extension_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(numpy.datetime64("NaT", "D"), id="numpy-nat-day"),
+        pytest.param(pandas.Timestamp("NaT"), id="pandas-timestamp-nat"),
+    ],
+)
+def test_time_nat_inputs_normalize_to_nanosecond_nat(value):
+    expected_dtype = numpy.dtype("datetime64[ns]")
+
+    normalized = db_dtypes.TimeArray._datetime(value)
+
+    assert pandas.isna(normalized)
+    assert normalized.dtype == expected_dtype

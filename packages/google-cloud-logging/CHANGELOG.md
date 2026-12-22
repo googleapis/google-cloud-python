@@ -4,6 +4,14 @@
 
 [1]: https://pypi.org/project/google-cloud-logging/#history
 
+## [3.17.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.17.2...google-cloud-logging-v3.17.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **logging:** add backoff on failed batch commits in BackgroundThreadTransport ([#19075](https://github.com/googleapis/google-cloud-python/issues/19075)) ([9d18d32](https://github.com/googleapis/google-cloud-python/commit/9d18d326892f9af81439092eb8d1c00bab190396))
+* **logging:** only skip the default 24 hour filter for timestamp restrictions ([#18714](https://github.com/googleapis/google-cloud-python/issues/18714)) ([00e4ef5](https://github.com/googleapis/google-cloud-python/commit/00e4ef5136a1cf2c7b913a6f41abf31dfeace66e))
+
 ## [3.17.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.17.1...google-cloud-logging-v3.17.2) (2026-12-02)
 
 

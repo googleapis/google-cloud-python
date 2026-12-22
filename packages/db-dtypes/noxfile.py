@@ -29,18 +29,13 @@ import nox
 
 FLAKE8_VERSION = "flake8==6.1.0"
 RUFF_VERSION = "ruff==0.14.14"
-# Temporarily pin pytest<9.2 because pytest 9.2.0 applies filterwarnings=error
-# before pytest_configure hooks run, turning pytest-asyncio's unset
-# asyncio_default_fixture_loop_scope warning into an error. Remove once
-# pytest 9.2+ warning and fixture scope deprecations are resolved.
-PYTEST_VERSION = "pytest<9.2"
+PYTEST_VERSION = "pytest"
 LINT_PATHS = ["docs", "db_dtypes", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
-LINT_PYTHON_VERSION = "3.10"
+DEFAULT_PYTHON_VERSION = "3.15"
+LINT_PYTHON_VERSION = DEFAULT_PYTHON_VERSION
 
 UNIT_TEST_PYTHON_VERSIONS: List[str] = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -254,11 +249,12 @@ def prerelease(session, tests_path):
     )
 
     # PyArrow prerelease packages are published to an alternative PyPI host.
-    # https://arrow.apache.org/docs/python/install.html#installing-nightly-packages
+    # https://arrow.apache.org/docs/developers/python/building.html#installing-nightly-packages
     session.install(
         "--extra-index-url",
-        "https://pypi.fury.io/arrow-nightlies/",
-        "--prefer-binary",
+        "https://pypi.anaconda.org/scientific-python-nightly-wheels/simple",
+        "--only-binary=pyarrow",
+        "--no-deps",
         "--pre",
         "--upgrade",
         "pyarrow",
@@ -440,7 +436,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build the docs for this library."""
 
@@ -455,7 +451,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -476,7 +472,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build the docfx yaml files for this library."""
 

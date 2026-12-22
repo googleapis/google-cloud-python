@@ -20,6 +20,7 @@ from typing import MutableMapping, MutableSequence
 import proto  # type: ignore
 
 from google.apps.chat_v1.types import citation, cited_source
+from google.apps.chat_v1.types import steps as gc_steps
 
 __protobuf__ = proto.module(
     package="google.chat.v1",
@@ -48,6 +49,9 @@ class Elements(proto.Message):
             Optional. A list of inline citations referenced within the
             message text (via ``<chat-citation>`` tags) that render as
             interactive hover cards.
+        steps (google.apps.chat_v1.types.Steps):
+            Optional. A component that displays the steps
+            taken by a Chat app to generate the message.
     """
 
     cited_sources: MutableSequence[cited_source.CitedSource] = proto.RepeatedField(
@@ -59,6 +63,11 @@ class Elements(proto.Message):
         proto.MESSAGE,
         number=2,
         message=citation.Citation,
+    )
+    steps: gc_steps.Steps = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=gc_steps.Steps,
     )
 
 

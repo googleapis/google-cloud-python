@@ -4,6 +4,25 @@
 
 [1]: https://pypi.org/project/bigquery-magics/#history
 
+## [0.15.4](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.3...bigquery-magics-v0.15.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **bigquery-magics:** store graph widget context server-side ([#19614](https://github.com/googleapis/google-cloud-python/issues/19614)) ([1a0dfa0](https://github.com/googleapis/google-cloud-python/commit/1a0dfa0e7e3c6a052a3a688bb6d931c55239dbb5))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
+## [0.15.3](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.2...bigquery-magics-v0.15.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **bigquery-magics:** fix escaped character regex in lexer ([#19309](https://github.com/googleapis/google-cloud-python/issues/19309)) ([f67ea90](https://github.com/googleapis/google-cloud-python/commit/f67ea90207ca45f282d22d1c5a707e1ecddedf88))
+
 ## [0.15.2](https://github.com/googleapis/google-cloud-python/compare/bigquery-magics-v0.15.1...bigquery-magics-v0.15.2) (2026-10-23)
 
 

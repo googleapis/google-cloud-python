@@ -267,6 +267,139 @@ class TestClient(unittest.TestCase):
         self.assertEqual(client.api_endpoint, expected_api_endpoint)
         self.assertEqual(client.universe_domain, universe_domain)
 
+    def test_ctor_w_enable_metrics(self):
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+        client = self._make_one(
+            project=PROJECT, credentials=credentials, enable_metrics=True
+        )
+        self.assertTrue(client._enable_metrics)
+
+    def test_ctor_w_enable_debug_metrics(self):
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+        client = self._make_one(
+            project=PROJECT, credentials=credentials, enable_debug_metrics=True
+        )
+        self.assertTrue(client._enable_debug_metrics)
+
+    def test_ctor_w_invalid_enable_metrics_raises_type_error(self):
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+        with self.assertRaises(TypeError):
+            self._make_one(
+                project=PROJECT, credentials=credentials, enable_metrics="true"
+            )
+        with self.assertRaises(TypeError):
+            self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_debug_metrics="true",
+            )
+
+    def test_client_metrics_enabled_property(self):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            client = self._make_one(
+                project=PROJECT, credentials=credentials, enable_metrics=True
+            )
+            self.assertTrue(client.metrics_enabled)
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=False,
+        ):
+            client = self._make_one(
+                project=PROJECT, credentials=credentials, enable_metrics=True
+            )
+            self.assertFalse(client.metrics_enabled)
+
+    def test_client_debug_metrics_enabled_property(self):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            client = self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_metrics=True,
+                enable_debug_metrics=True,
+            )
+            self.assertTrue(client.debug_metrics_enabled)
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=False,
+        ):
+            client = self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_metrics=True,
+                enable_debug_metrics=True,
+            )
+            self.assertFalse(client.debug_metrics_enabled)
+
+        # Verify that debug metrics are independent when base metrics are disabled
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            client_disabled_base = self._make_one(
+                project=PROJECT,
+                credentials=credentials,
+                enable_metrics=False,
+                enable_debug_metrics=True,
+            )
+            self.assertFalse(client_disabled_base.metrics_enabled)
+            self.assertTrue(client_disabled_base.debug_metrics_enabled)
+
+    def test_ctor_metrics_defaults_and_env_fallback(self):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        PROJECT = "PROJECT"
+        credentials = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            with mock.patch.dict("os.environ", {}, clear=True):
+                client = self._make_one(project=PROJECT, credentials=credentials)
+                self.assertIsNone(client._enable_metrics)
+                self.assertIsNone(client._enable_debug_metrics)
+                self.assertFalse(client.metrics_enabled)
+                self.assertFalse(client.debug_metrics_enabled)
+
+            with mock.patch.dict(
+                "os.environ",
+                {
+                    "GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS": "true",
+                    "GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS": "true",
+                },
+                clear=True,
+            ):
+                client = self._make_one(project=PROJECT, credentials=credentials)
+                self.assertTrue(client.metrics_enabled)
+                self.assertTrue(client.debug_metrics_enabled)
+
     def test_ctor_w_universe_domain_and_mismatched_credentials(self):
         PROJECT = "PROJECT"
         universe_domain = "example.com"
@@ -3459,6 +3592,58 @@ class TestClient(unittest.TestCase):
             "example-token",
             "test@example.com",
             universe_domain=UNIVERSE_DOMAIN,
+        )
+        self.assertEqual(
+            policy["url"], f"https://storage.{UNIVERSE_DOMAIN}/{BUCKET_NAME}/"
+        )
+
+    def test_get_signed_policy_v4_with_access_token_and_padded_universe_domain(self):
+        import datetime
+
+        from google.auth import transport
+
+        BUCKET_NAME = "bucket-name"
+        BLOB_NAME = "object-name"
+        UNIVERSE_DOMAIN = "example.com"
+
+        project = "PROJECT"
+        credentials = _make_credentials(
+            project=project, universe_domain=UNIVERSE_DOMAIN
+        )
+        with mock.patch.dict(
+            "os.environ", {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}, clear=True
+        ):
+            client = self._make_one(
+                credentials=credentials,
+                client_options={"universe_domain": f"  {UNIVERSE_DOMAIN}  "},
+            )
+
+        response = mock.create_autospec(transport.Response, instance=True)
+        response.status = http.client.OK
+        response.data = json.dumps({"signedBlob": "DEADBEEF"}).encode("utf-8")
+        request = mock.create_autospec(transport.Request)
+        request.return_value = response
+
+        # The client strips the universe domain once, so the signBlob request
+        # and the policy URL use the same value.
+        dtstamps_patch, now_patch, expire_secs_patch = _time_functions_patches()
+        with dtstamps_patch, now_patch, expire_secs_patch:
+            with mock.patch(
+                "google.auth.transport.requests.Request", return_value=request
+            ):
+                policy = client.generate_signed_post_policy_v4(
+                    BUCKET_NAME,
+                    BLOB_NAME,
+                    expiration=datetime.datetime(2020, 3, 12),
+                    service_account_email="test@example.com",
+                    access_token="example-token",
+                )
+
+        request.assert_called_once()
+        self.assertEqual(
+            request.call_args.kwargs["url"],
+            f"https://iamcredentials.{UNIVERSE_DOMAIN}/v1/projects/-/"
+            "serviceAccounts/test@example.com:signBlob?alt=json",
         )
         self.assertEqual(
             policy["url"], f"https://storage.{UNIVERSE_DOMAIN}/{BUCKET_NAME}/"
