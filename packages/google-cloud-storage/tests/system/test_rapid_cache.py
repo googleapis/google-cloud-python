@@ -393,9 +393,12 @@ def _require_running(control_client, storage_control_v2, shared_cache):
         return _require_static(control_client, storage_control_v2, shared_cache)
 
     if shared_cache.create_error is not None:
+        # No traceback: test_create_rapid_cache reports the full error once.
         pytest.fail(
             f"The shared Rapid Cache {shared_cache.name} was not created: "
-            f"{shared_cache.create_error!r}"
+            f"{shared_cache.create_error!r}. See test_create_rapid_cache "
+            "for the full error.",
+            pytrace=False,
         )
 
     cache = _get_cache(control_client, storage_control_v2, shared_cache.name)
