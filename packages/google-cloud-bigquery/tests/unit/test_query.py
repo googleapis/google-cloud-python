@@ -1321,14 +1321,13 @@ class Test_ArrayQueryParameter(unittest.TestCase):
         klass = self._get_target_class()
         expected = klass("rows", item_type, []).to_api_repr()
 
-        for values in ({"arrayValues": []}, {}, None):
-            with self.subTest(parameter_value=values):
-                resource = expected.copy()
-                if values is None:
-                    del resource["parameterValue"]
-                else:
-                    resource["parameterValue"] = values
-
+        for resource in (
+            expected,
+            dict(expected, parameterValue={}),
+            dict(expected, parameterValue=None),
+            {"name": "rows", "parameterType": expected["parameterType"]},
+        ):
+            with self.subTest(resource=resource):
                 param = klass.from_api_repr(resource)
 
                 self.assertEqual(param.values, [])

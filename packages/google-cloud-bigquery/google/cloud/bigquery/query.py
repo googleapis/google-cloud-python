@@ -683,7 +683,7 @@ class ArrayQueryParameter(_AbstractQueryParameter):
     def _from_api_repr_struct(cls, resource):
         name = resource.get("name")
         array_type = resource["parameterType"]["arrayType"]
-        array_values = resource.get("parameterValue", {}).get("arrayValues", ())
+        array_values = (resource.get("parameterValue") or {}).get("arrayValues")
         if not array_values:
             # With no elements to infer the schema from, keep the declared type.
             return cls(name, StructQueryParameterType.from_api_repr(array_type), [])
