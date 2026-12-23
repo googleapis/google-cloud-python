@@ -762,30 +762,18 @@ async def test_wrap_method_async_logging_terminal_error(
     assert "exception.stacktrace" in extra
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "cancel_exc_cls,cancel_msg,expected_error_type",
     [
-        pytest.param(
-            asyncio.CancelledError,
-            "Task cancelled",
-            "CancelledError",
-            id="asyncio_cancelled_error",
-        ),
-        pytest.param(
-            exceptions.Cancelled,
-            "Call cancelled",
-            "CANCELLED",
-            id="google_api_core_cancelled",
-        ),
-        pytest.param(
-            _CustomAsyncCancelledError,
-            "Subclass cancelled",
-            "_CustomAsyncCancelledError",
-            id="asyncio_cancelled_subclass",
-        ),
+        pytest.param(asyncio.CancelledError, "Task cancelled", "CancelledError", id="asyncio_cancelled_error"),
+        pytest.param(exceptions.Cancelled, "Call cancelled", "CANCELLED", id="google_api_core_cancelled"),
+        pytest.param(_CustomAsyncCancelledError, "Subclass cancelled", "_CustomAsyncCancelledError", id="asyncio_cancelled_subclass"),
     ],
 )
+# fmt: on
 async def test_wrap_method_async_logging_cancellation(
     mock_otel,
     mock_service_logger,

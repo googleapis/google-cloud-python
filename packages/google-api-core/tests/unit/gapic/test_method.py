@@ -1066,51 +1066,19 @@ def _make_rest_only_cancelled(message: str) -> exceptions.Cancelled:
     return err
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "cancel_exc_factory,expected_cls,expected_msg,expected_error_type,expected_exc_type",
     [
-        pytest.param(
-            lambda: exceptions.Cancelled("Call cancelled"),
-            exceptions.Cancelled,
-            r"Call cancelled",
-            "CANCELLED",
-            "Cancelled",
-            id="google_api_core_cancelled",
-        ),
-        pytest.param(
-            lambda: _make_rest_only_cancelled("REST 499 cancelled"),
-            exceptions.Cancelled,
-            r"REST 499 cancelled",
-            "CANCELLED",
-            "Cancelled",
-            id="rest_cancelled_without_grpc_status",
-        ),
-        pytest.param(
-            lambda: concurrent.futures.CancelledError("Future cancelled"),
-            concurrent.futures.CancelledError,
-            r"Future cancelled",
-            "CancelledError",
-            "CancelledError",
-            id="concurrent_futures_cancelled_error",
-        ),
-        pytest.param(
-            lambda: _CustomFuturesCancelledError("Subclass future cancelled"),
-            _CustomFuturesCancelledError,
-            r"Subclass future cancelled",
-            "_CustomFuturesCancelledError",
-            "_CustomFuturesCancelledError",
-            id="concurrent_futures_cancelled_subclass",
-        ),
-        pytest.param(
-            lambda: _RawCancelledTransportError("Transport cancelled"),
-            _RawCancelledTransportError,
-            r"Transport cancelled",
-            "CANCELLED",
-            "_RawCancelledTransportError",
-            id="raw_transport_cancelled_status",
-        ),
+        pytest.param(lambda: exceptions.Cancelled("Call cancelled"), exceptions.Cancelled, r"Call cancelled", "CANCELLED", "Cancelled", id="google_api_core_cancelled"),
+        pytest.param(lambda: _make_rest_only_cancelled("REST 499 cancelled"), exceptions.Cancelled, r"REST 499 cancelled", "CANCELLED", "Cancelled", id="rest_cancelled_without_grpc_status"),
+        pytest.param(lambda: concurrent.futures.CancelledError("Future cancelled"), concurrent.futures.CancelledError, r"Future cancelled", "CancelledError", "CancelledError", id="concurrent_futures_cancelled_error"),
+        pytest.param(lambda: _CustomFuturesCancelledError("Subclass future cancelled"), _CustomFuturesCancelledError, r"Subclass future cancelled", "_CustomFuturesCancelledError", "_CustomFuturesCancelledError", id="concurrent_futures_cancelled_subclass"),
+        pytest.param(lambda: _RawCancelledTransportError("Transport cancelled"), _RawCancelledTransportError, r"Transport cancelled", "CANCELLED", "_RawCancelledTransportError", id="raw_transport_cancelled_status"),
     ],
 )
+# fmt: on
 def test_gapic_callable_logging_cancellation(
     mock_otel,
     mock_service_logger,
@@ -1150,21 +1118,16 @@ def test_gapic_callable_logging_cancellation(
     assert "exception.stacktrace" not in extra["json_fields"]
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "span_side_effect,logger_side_effect",
     [
-        pytest.param(
-            RuntimeError("span broken"),
-            None,
-            id="span_set_attribute_raises_still_emits_log",
-        ),
-        pytest.param(
-            None,
-            RuntimeError("logger broken"),
-            id="service_logger_raises_still_reraises_rpc_error",
-        ),
+        pytest.param(RuntimeError("span broken"), None, id="span_set_attribute_raises_still_emits_log"),
+        pytest.param(None, RuntimeError("logger broken"), id="service_logger_raises_still_reraises_rpc_error"),
     ],
 )
+# fmt: on
 def test_gapic_callable_logging_fail_open_resilience(
     mock_otel,
     mock_service_logger,
@@ -1223,45 +1186,18 @@ def test_gapic_callable_logging_fail_open_on_feature_gate_and_attr_errors(
     mock_service_logger.log.assert_not_called()
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "wrap_kwargs,expected_rpc_system,expected_rpc_name,expected_target_arg",
     [
-        pytest.param(
-            {
-                "method_name": "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
-                "kind": "grpc",
-            },
-            "grpc",
-            "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
-            "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
-            id="tracing_disabled_grpc_named",
-        ),
-        pytest.param(
-            {"method_name": None, "kind": "rest"},
-            "http",
-            None,
-            "unknown_rpc",
-            id="method_name_none_omits_rpc_name",
-        ),
-        pytest.param(
-            {"method_name": "", "kind": "grpc"},
-            "grpc",
-            "",
-            "unknown_rpc",
-            id="method_name_empty_uses_unknown_rpc",
-        ),
-        pytest.param(
-            {
-                "method_name": "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets",
-                "is_streaming": True,
-            },
-            "grpc",
-            "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets",
-            "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets",
-            id="streaming_rpc_without_span",
-        ),
+        pytest.param({"method_name": "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret", "kind": "grpc"}, "grpc", "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret", "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret", id="tracing_disabled_grpc_named"),
+        pytest.param({"method_name": None, "kind": "rest"}, "http", None, "unknown_rpc", id="method_name_none_omits_rpc_name"),
+        pytest.param({"method_name": "", "kind": "grpc"}, "grpc", "", "unknown_rpc", id="method_name_empty_uses_unknown_rpc"),
+        pytest.param({"method_name": "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", "is_streaming": True}, "grpc", "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", id="streaming_rpc_without_span"),
     ],
 )
+# fmt: on
 def test_gapic_callable_logging_without_tracing_span(
     monkeypatch,
     mock_service_logger,
