@@ -190,7 +190,7 @@ def unit(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build documentation (POSTPONED)."""
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16177):
@@ -201,7 +201,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build documentation (POSTPONED)."""
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16178):
