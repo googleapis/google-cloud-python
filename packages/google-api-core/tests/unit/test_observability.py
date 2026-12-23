@@ -3927,54 +3927,33 @@ def test_trace_context_http_logging_fails_open_on_internal_errors(monkeypatch):
     assert mock_log.call_args.kwargs["client_options"] is options
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "body,expected_error_type,expected_domain,expected_metadata,expected_message",
     [
         pytest.param(
-            b'{"error": {"code": 400, "message": "Invalid argument.", "details": ['
-            b'{"@type": "type.googleapis.com/google.rpc.RetryInfo"}, '
-            b'{"@type": "type.googleapis.com/google.rpc.ErrorInfo", '
-            b'"reason": "INVALID_ARGUMENT_REASON", '
-            b'"domain": "showcase.googleapis.com", '
-            b'"metadata": {"zone": "us-east1-a"}}]}}',
-            "INVALID_ARGUMENT_REASON",
-            "showcase.googleapis.com",
-            {"gcp.errors.metadata.zone": "us-east1-a"},
-            "Invalid argument.",
-            id="dict_payload_with_error_info_after_other_detail",
+            (b'{"error": {"code": 400, "message": "Invalid argument.", "details": ['
+             b'{"@type": "type.googleapis.com/google.rpc.RetryInfo"}, '
+             b'{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "INVALID_ARGUMENT_REASON", "domain": "showcase.googleapis.com", "metadata": {"zone": "us-east1-a"}}]}}'),
+            "INVALID_ARGUMENT_REASON", "showcase.googleapis.com", {"gcp.errors.metadata.zone": "us-east1-a"}, "Invalid argument.", id="dict_payload_with_error_info_after_other_detail",
         ),
         pytest.param(
-            b'[{"error": {"code": 400, "message": "Stream failed.", "details": ['
-            b'"malformed_item", '
-            b'{"@type": "type.googleapis.com/google.rpc.ErrorInfo", '
-            b'"reason": "STREAM_BROKEN", "domain": "pubsub.googleapis.com"}]}}]',
-            "STREAM_BROKEN",
-            "pubsub.googleapis.com",
-            {},
-            "Stream failed.",
-            id="list_payload_with_error_info_without_metadata",
+            (b'[{"error": {"code": 400, "message": "Stream failed.", "details": ['
+             b'"malformed_item", {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "STREAM_BROKEN", "domain": "pubsub.googleapis.com"}]}}]'),
+            "STREAM_BROKEN", "pubsub.googleapis.com", {}, "Stream failed.", id="list_payload_with_error_info_without_metadata",
         ),
         pytest.param(
-            b'{"error": {"code": 400, "message": "Partial info.", "details": ['
-            b'{"@type": "type.googleapis.com/google.rpc.ErrorInfo", '
-            b'"metadata": "invalid-metadata"}]}}',
-            "400",
-            None,
-            {},
-            "Partial info.",
-            id="partial_error_info_without_reason_or_valid_metadata",
+            b'{"error": {"code": 400, "message": "Partial info.", "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "metadata": "invalid-metadata"}]}}',
+            "400", None, {}, "Partial info.", id="partial_error_info_without_reason_or_valid_metadata",
         ),
         pytest.param(
-            b'{"error": {"code": 400, "message": "No error info.", "details": ['
-            b'{"@type": "type.googleapis.com/google.rpc.BadRequest"}]}}',
-            "400",
-            None,
-            {},
-            "No error info.",
-            id="details_list_without_error_info_entry",
+            b'{"error": {"code": 400, "message": "No error info.", "details": [{"@type": "type.googleapis.com/google.rpc.BadRequest"}]}}',
+            "400", None, {}, "No error info.", id="details_list_without_error_info_entry",
         ),
     ],
 )
+# fmt: on
 def test_trace_context_record_response_extracts_http_error_info(
     monkeypatch,
     mock_otel,
