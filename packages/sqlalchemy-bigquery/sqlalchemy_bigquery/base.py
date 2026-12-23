@@ -1804,20 +1804,29 @@ class unnest(sqlalchemy.sql.functions.GenericFunction):
         expr = kwargs.pop("expr", None)
         if expr is not None:
             args = (expr,) + args
-        if len(args) != 1:
-            raise TypeError("The unnest function requires a single argument.")
-        arg = args[0]
-        if isinstance(arg, sqlalchemy.sql.expression.ColumnElement):
-            if not (
-                isinstance(arg.type, sqlalchemy.sql.sqltypes.ARRAY)
-                or (
-                    hasattr(arg.type, "impl")
-                    and isinstance(arg.type.impl, sqlalchemy.sql.sqltypes.ARRAY)
-                )
+        # GenericFunction registers func.unnest for every dialect. Infer the
+        # element type here, but enforce BigQuery's rules only at compilation.
+        self._invalid_array = False
+        if len(args) == 1 and isinstance(
+            args[0], sqlalchemy.sql.expression.ColumnElement
+        ):
+            arg_type = args[0].type
+            if isinstance(arg_type, sqlalchemy.sql.sqltypes.ARRAY) or isinstance(
+                getattr(arg_type, "impl", None), sqlalchemy.sql.sqltypes.ARRAY
             ):
-                raise TypeError("The argument to unnest must have an ARRAY type.")
-            self.type = arg.type.item_type
+                self.type = arg_type.item_type
+            else:
+                self._invalid_array = True
         super().__init__(*args, **kwargs)
+
+
+@compiles(unnest, "bigquery")
+def _compile_unnest(element, compiler, **kw):
+    if len(element.clauses) != 1:
+        raise TypeError("The unnest function requires a single argument.")
+    if element._invalid_array:
+        raise TypeError("The argument to unnest must have an ARRAY type.")
+    return compiler.visit_function(element, **kw)
 
 
 dialect = BigQueryDialect
