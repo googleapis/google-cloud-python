@@ -2815,3 +2815,85 @@ def test_supplier_context():
 
     assert context.subject_token_type == "TestTokenType"
     assert context.audience == "TestAudience"
+
+
+def test_impersonated_credentials_property_with_impersonation():
+    from google.auth import identity_pool
+
+    impersonation_url = (
+        "https://iamcredentials.googleapis.com/v1/projects/-/"
+        "serviceAccounts/test@project.iam.gserviceaccount.com:generateAccessToken"
+    )
+    creds = identity_pool.Credentials(
+        audience="//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+        subject_token_type="urn:ietf:params:oauth:token-type:jwt",
+        token_url="https://sts.googleapis.com/v1/token",
+        credential_source={"file": "token.txt"},
+        service_account_impersonation_url=impersonation_url,
+        scopes=["https://www.googleapis.com/auth/cloud-platform"],
+    )
+
+    assert creds._impersonated_credentials is None
+    imp_creds = creds.impersonated_credentials
+    assert imp_creds is not None
+    assert imp_creds is creds._impersonated_credentials
+    assert imp_creds.service_account_email == "test@project.iam.gserviceaccount.com"
+    assert creds.impersonated_credentials is imp_creds
+
+
+def test_impersonated_credentials_property_without_impersonation():
+    from google.auth import identity_pool
+
+    creds = identity_pool.Credentials(
+        audience="//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+        subject_token_type="urn:ietf:params:oauth:token-type:jwt",
+        token_url="https://sts.googleapis.com/v1/token",
+        credential_source={"file": "token.txt"},
+    )
+
+    assert creds.impersonated_credentials is None
+
+
+def test_impersonated_credentials_fast_path_and_delayed_rab_propagation(monkeypatch):
+    from google.auth import identity_pool
+
+    monkeypatch.setenv(
+        environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+        "true",
+    )
+    impersonation_url = (
+        "https://iamcredentials.googleapis.com/v1/projects/-/"
+        "serviceAccounts/test@project.iam.gserviceaccount.com:generateAccessToken"
+    )
+    creds = identity_pool.Credentials(
+        audience="//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/provider",
+        subject_token_type="urn:ietf:params:oauth:token-type:jwt",
+        token_url="https://sts.googleapis.com/v1/token",
+        credential_source={"file": "token.txt"},
+        service_account_impersonation_url=impersonation_url,
+    )
+
+    imp_creds = creds.impersonated_credentials
+    assert imp_creds is not None
+
+    class _FailIfLocked:
+        def __enter__(self):
+            raise AssertionError("Lock should not be acquired once initialized")
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    creds._impersonation_lock = _FailIfLocked()
+    assert creds.impersonated_credentials is imp_creds
+
+    creds.token = "CACHED_TOKEN"
+    creds.expiry = _helpers.utcnow() + datetime.timedelta(seconds=3600)
+    with mock.patch.object(
+        imp_creds, "_maybe_start_regional_access_boundary_refresh"
+    ) as mock_rab_refresh:
+        creds.before_request(mock.Mock(), "GET", "https://example.com", {})
+        mock_rab_refresh.assert_called_once()
+
+    assert imp_creds.token == "CACHED_TOKEN"
+    assert imp_creds.expiry == creds.expiry
+    assert creds._rab_manager is imp_creds._rab_manager
