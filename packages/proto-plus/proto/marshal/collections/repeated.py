@@ -136,8 +136,12 @@ class RepeatedComposite(Repeated):
         # If ``key`` is an integer, as in list[index] = value:
         if isinstance(key, int):
             if -len(self) <= key < len(self):
-                self.pop(key)  # Delete the old item.
-                self.insert(key, value)  # Insert the new item in its place.
+                # A negative index would refer to a different position as soon
+                # as the length of the list changes.
+                index = key % len(self)
+                # Delete the old item last, to keep it if ``value`` is invalid.
+                self.insert(index, value)
+                del self[index + 1]
             else:
                 raise IndexError("list assignment index out of range")
 
@@ -147,6 +151,9 @@ class RepeatedComposite(Repeated):
 
             if not isinstance(value, collections.abc.Iterable):
                 raise TypeError("can only assign an iterable")
+
+            # ``value`` may be an iterator, or this very list.
+            value = list(value)
 
             if step == 1:  # Is not an extended slice.
                 # Assign all the new values to the sliced part, replacing the
