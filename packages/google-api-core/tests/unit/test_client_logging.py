@@ -66,39 +66,18 @@ def test_setup_logging_w_base_scope(isolated_base_logger):
     assert base_logger.level == logging.DEBUG
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     ("scopes", "initial_level", "initial_propagate", "has_custom_handler"),
     [
-        pytest.param(
-            TEST_BASE_LOGGER_NAME,
-            logging.NOTSET,
-            False,
-            False,
-            id="propagate_false_with_base_scope",
-        ),
-        pytest.param(
-            "",
-            logging.DEBUG,
-            True,
-            False,
-            id="custom_debug_level_with_no_scopes",
-        ),
-        pytest.param(
-            TEST_MODULE_LOGGER_NAME,
-            logging.INFO,
-            True,
-            False,
-            id="custom_info_level_with_module_scope",
-        ),
-        pytest.param(
-            "",
-            logging.NOTSET,
-            True,
-            True,
-            id="custom_handler_with_no_scopes",
-        ),
+        pytest.param(TEST_BASE_LOGGER_NAME, logging.NOTSET, False, False, id="propagate_false_with_base_scope"),
+        pytest.param("", logging.DEBUG, True, False, id="custom_debug_level_with_no_scopes"),
+        pytest.param(TEST_MODULE_LOGGER_NAME, logging.INFO, True, False, id="custom_info_level_with_module_scope"),
+        pytest.param("", logging.NOTSET, True, True, id="custom_handler_with_no_scopes"),
     ],
 )
+# fmt: on
 def test_setup_logging_w_configured_scope(
     isolated_base_logger, scopes, initial_level, initial_propagate, has_custom_handler
 ):
