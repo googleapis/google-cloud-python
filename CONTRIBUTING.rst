@@ -27,6 +27,15 @@ In order to add a feature:
 
 - The feature must not add unnecessary dependencies (where "unnecessary" is subjective, but new dependencies should be discussed).
 
+***************************
+Changing the Python Runtime
+***************************
+
+Before you raise, add, or drop a supported Python version, follow
+`go/sdk-platform:language-runtime <http://go/sdk-platform:language-runtime>`_
+(Google internal). It lists every place to update, in order, so presubmits and
+releases keep working. The language team decides when to change the runtime.
+
 ****************************
 Using a Development Checkout
 ****************************
