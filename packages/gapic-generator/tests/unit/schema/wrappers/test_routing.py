@@ -179,6 +179,7 @@ def test_routing_parameter_multi_segment_raises():
         ("{id=projects}/**", "projects/", {"id": "projects"}),
         ("{id=projects}/**", "projects/a/b", {"id": "projects"}),
         ("{id=projects}/**", "projects:cancel", {"id": "projects"}),
+        ("{id=projects/*}/**", "projects/123:cancel", {"id": "projects/123:cancel"}),
         (
             "projects/*/{id=instances}/**",
             "projects/100/instances:cancel",
@@ -190,9 +191,9 @@ def test_routing_parameter_multi_segment_raises():
             {"id": "projects"},
         ),
         (
-            "{table_name=projects/*/instances/*/**}",
-            "projects/100/instances/200:check",
-            {"table_name": "projects/100/instances/200:check"},
+            "{table_name=projects/*/instances/**}",
+            "projects/100/instances:check",
+            {"table_name": "projects/100/instances:check"},
         ),
     ],
 )
