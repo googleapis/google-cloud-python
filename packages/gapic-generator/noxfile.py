@@ -57,19 +57,19 @@ LINT_PATHS = ["docs", "gapic", "tests", "test_utils", "noxfile.py", "setup.py"]
 # .*pb2.py -> *pb2.py
 RUFF_EXCLUDES = "*golden*,*pb2.py,*pb2.pyi"
 
-DEFAULT_PYTHON_VERSION = "3.15"
-ALL_PYTHON = (
+ALL_PYTHON_VERSIONS = [
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
-)
+]
+LOWEST_PYTHON_VERSION = ALL_PYTHON_VERSIONS[0]
+DEFAULT_PYTHON_VERSION = "3.15"
+PREVIEW_PYTHON_VERSION = "3.15"
 
-NEWEST_PYTHON = ALL_PYTHON[-2]
 
-
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def unit(session):
     """Run the unit test suite."""
     session.install(
@@ -183,7 +183,7 @@ class FragTester:
             return "".join(outputs)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def fragment(session, use_ads_templates=False):
     session.install(
         "coverage",
@@ -212,7 +212,7 @@ def fragment(session, use_ads_templates=False):
             session.log(tester(frag))
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def fragment_alternative_templates(session):
     fragment(session, use_ads_templates=True)
 
@@ -420,7 +420,7 @@ def showcase_library(
         yield tmp_dir
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @nox.parametrize("install_async_rest_extra", [False, True])
 def showcase(
     session,
@@ -476,7 +476,7 @@ def showcase(
         )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_w_rest_async(
     session,
     templates="DEFAULT",
@@ -527,7 +527,7 @@ def showcase_w_rest_async(
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mtls(
     session,
     templates="DEFAULT",
@@ -558,7 +558,7 @@ def showcase_mtls(
 
 # TODO(https://github.com/googleapis/google-cloud-python/issues/17752):
 # Remove showcase_pqc once grpcio >= 1.83.0 is enforced by default.
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_pqc(
     session,
     templates="DEFAULT",
@@ -671,7 +671,7 @@ def run_showcase_unit_tests(
     )
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @nox.parametrize(
     "install_async_rest_extra,transport",
     [
@@ -705,7 +705,7 @@ def showcase_unit(
 # TODO: `showcase_unit_w_rest_async` nox session runs showcase unit tests with the
 # experimental async rest transport and must be removed once support for async rest is GA.
 # See related issue: https://github.com/googleapis/gapic-generator-python/issues/2121.
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_w_rest_async(
     session,
     templates="DEFAULT",
@@ -719,7 +719,7 @@ def showcase_unit_w_rest_async(
         run_showcase_unit_tests(session, rest_async_io_enabled=True)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_alternative_templates(session):
     with showcase_library(
         session, templates=ADS_TEMPLATES, other_opts=("old-naming",)
@@ -728,21 +728,21 @@ def showcase_unit_alternative_templates(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_unit_add_iam_methods(session):
     with showcase_library(session, other_opts=("add-iam-methods",)) as lib:
         session.chdir(lib)
         run_showcase_unit_tests(session, fail_under=100)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_mixins(session):
     with showcase_library(session, include_service_yaml=True) as lib:
         session.chdir(lib)
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def showcase_unit_alternative_templates_mixins(session):
     with showcase_library(
         session,
@@ -754,7 +754,7 @@ def showcase_unit_alternative_templates_mixins(session):
         run_showcase_unit_tests(session)
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy(
     session,
     templates="DEFAULT",
@@ -791,12 +791,12 @@ def showcase_mypy(
         session.run("mypy", "-p", "google", "--check-untyped-defs")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def showcase_mypy_alternative_templates(session):
     showcase_mypy(session, templates=ADS_TEMPLATES, other_opts=("old-naming",))
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def snippetgen(session):
     # Clone googleapis/api-common-protos which are referenced by the snippet
     # protos
@@ -922,7 +922,7 @@ def mypy(session):
     session.run("mypy", f"--config-file={MYPY_CONFIG_FILE}", "-p", "gapic")
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint(session):
     """Run linters.
 
@@ -969,7 +969,7 @@ def lint(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def lint_setup_py(session):
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16186):
     # SKIP: This session was not enforced in the standalone (split) repo
@@ -1004,7 +1004,7 @@ def blacken(session):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def format(session):
     """
     Run ruff to sort imports and format code.
@@ -1139,7 +1139,7 @@ def google_ads_library(session):
         yield sdk_dir
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 def system(session):
     """Run the system test suite."""
     with google_ads_library(session):
@@ -1150,7 +1150,7 @@ def system(session):
         )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=PREVIEW_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -1166,7 +1166,7 @@ def prerelease_deps(session, protobuf_implementation):
     )
 
 
-@nox.session(python=NEWEST_PYTHON)
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
