@@ -846,6 +846,14 @@ class Iterator(page_iterator.Iterator):
             response_pb = self.client._datastore_api.run_query(
                 request=request.copy(), **kwargs
             )
+            # set new transaction id if we just started a transaction
+            transaction = self.client.current_transaction
+            if transaction is not None and response_pb.transaction:
+                transaction._begin_with_id(response_pb.transaction)
+                # follow-up requests must use the transaction just started
+                request["read_options"] = helpers.get_read_options(
+                    False, response_pb.transaction
+                )
             # capture explain metrics if present in response
             # should only be present in last response, and only if explain_options was set
             if response_pb and response_pb.explain_metrics:
