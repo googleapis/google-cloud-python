@@ -103,7 +103,7 @@ SYSTEM_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
 nox.options.sessions = [
     "unit",
-    "system-3.13",
+    "system",
     "cover",
     "lint",
     "lint_setup_py",
