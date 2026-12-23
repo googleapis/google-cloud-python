@@ -532,7 +532,7 @@ def blacken(session):
     session.run("black", *BLACK_PATHS)
 
 
-@nox.session(python="3.11")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
 def docs(session):
     """Build the docs."""
@@ -571,7 +571,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.11")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
 def docfx(session):
     """Build the docfx yaml files for this library."""

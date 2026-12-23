@@ -807,7 +807,7 @@ replacements:
           session.run("coverage", "erase")
 
 
-      @nox.session(python="3.15")
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def docs(session):
           """Build the docs for this library."""
 
@@ -840,7 +840,7 @@ replacements:
           )
 
 
-      @nox.session(python="3.15")
+      @nox.session(python=DEFAULT_PYTHON_VERSION)
       def docfx(session):
           """Build the docfx yaml files for this library."""
 
