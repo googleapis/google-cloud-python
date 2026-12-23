@@ -39,16 +39,16 @@ DEFAULT_MOCK_SERVER_TESTS_PYTHON_VERSION = os.environ.get(
     if shutil.which("python3.12")
     else f"{sys.version_info.major}.{sys.version_info.minor}",
 )
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.12"]
-
-ALL_PYTHON: List[str] = [
+ALL_PYTHON_VERSIONS: List[str] = [
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
 ]
-LOWEST_PYTHON = ALL_PYTHON[0]
+LOWEST_PYTHON_VERSION = ALL_PYTHON_VERSIONS[0]
+
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ALL_PYTHON_VERSIONS
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "asyncmock",
@@ -122,7 +122,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -132,7 +132,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -154,7 +154,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -177,7 +177,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -186,7 +186,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -236,7 +236,7 @@ def install_unittest_dependencies(session, *constraints):
     session.run("pip", "list")
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -570,7 +570,7 @@ def prerelease_deps(session, protobuf_implementation, database_dialect):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON_VERSION}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -781,7 +781,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON_VERSION}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
