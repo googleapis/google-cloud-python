@@ -21,6 +21,7 @@
 
 import copy
 import datetime
+import re
 
 import google.cloud.monitoring_v3 as monitoring_v3
 from google.cloud.monitoring_v3 import _dataframe, types
@@ -216,8 +217,8 @@ class Query(object):
 
             resource.label.<label> = "<value>"
 
-        However, by adding ``"_prefix"`` or ``"_suffix"`` to the keyword,
-        you can specify a partial match.
+        However, by adding ``"_prefix"``, ``"_suffix"``, or ``"_fullmatch"`` to
+        the keyword, you can specify a partial or regular-expression match.
 
         ``<label>_prefix=<value>`` generates::
 
@@ -226,6 +227,10 @@ class Query(object):
         ``<label>_suffix=<value>`` generates::
 
             resource.label.<label> = ends_with("<value>")
+
+        ``<label>_fullmatch=<value>`` generates::
+
+            resource.label.<label> = monitoring.regex.full_match("<value>")
 
         As a special case, ``"resource_type"`` is treated as a special
         pseudo-label corresponding to the filter object ``resource.type``.
@@ -278,8 +283,8 @@ class Query(object):
 
             metric.label.<label> != <value>
 
-        By adding ``"_prefix"`` or ``"_suffix"`` to the keyword, you can specify
-        a partial match.
+        By adding ``"_prefix"``, ``"_suffix"``, or ``"_fullmatch"`` to the
+        keyword, you can specify a partial or regular-expression match.
 
         ``<label>_prefix=<value>`` generates::
 
@@ -288,6 +293,10 @@ class Query(object):
         ``<label>_suffix=<value>`` generates::
 
             metric.label.<label> = ends_with("<value>")
+
+        ``<label>_fullmatch=<value>`` generates::
+
+            metric.label.<label> = monitoring.regex.full_match("<value>")
 
         If the label's value type is ``INT64``, a similar notation can be
         used to express inequalities:
@@ -593,6 +602,22 @@ class _Filter(object):
         return " AND ".join(filters)
 
 
+_FULL_MATCH_LITERAL_RE = re.compile(
+    r'^monitoring\.regex\.full_match\((?:"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')\)$'
+)
+_FILTER_TERM_BY_SUFFIX = {
+    "prefix": '{key} = starts_with("{value}")',
+    "suffix": '{key} = ends_with("{value}")',
+    "fullmatch": '{key} = monitoring.regex.full_match("{value}")',
+    "greater": "{key} > {value}",
+    "greaterequal": "{key} >= {value}",
+    "less": "{key} < {value}",
+    "lessequal": "{key} <= {value}",
+    "notequal": "{key} != {value}",
+}
+_FILTER_SUFFIXES = tuple(f"_{s}" for s in _FILTER_TERM_BY_SUFFIX)
+
+
 def _build_label_filter(category, *args, **kwargs):
     """Construct a filter string to filter on metric or resource labels."""
     terms = list(args)
@@ -601,17 +626,7 @@ def _build_label_filter(category, *args, **kwargs):
             continue
 
         suffix = None
-        if key.endswith(
-            (
-                "_prefix",
-                "_suffix",
-                "_greater",
-                "_greaterequal",
-                "_less",
-                "_lessequal",
-                "_notequal",
-            )
-        ):
+        if key.endswith(_FILTER_SUFFIXES):
             key, suffix = key.rsplit("_", 1)
 
         if category == "resource" and key == "resource_type":
@@ -619,20 +634,10 @@ def _build_label_filter(category, *args, **kwargs):
         else:
             key = ".".join((category, "label", key))
 
-        if suffix == "prefix":
-            term = '{key} = starts_with("{value}")'
-        elif suffix == "suffix":
-            term = '{key} = ends_with("{value}")'
-        elif suffix == "greater":
-            term = "{key} > {value}"
-        elif suffix == "greaterequal":
-            term = "{key} >= {value}"
-        elif suffix == "less":
-            term = "{key} < {value}"
-        elif suffix == "lessequal":
-            term = "{key} <= {value}"
-        elif suffix == "notequal":
-            term = "{key} != {value}"
+        if suffix is not None:
+            term = _FILTER_TERM_BY_SUFFIX[suffix]
+        elif isinstance(value, str) and _FULL_MATCH_LITERAL_RE.match(value):
+            term = "{key} = {value}"
         else:
             term = '{key} = "{value}"'
 
