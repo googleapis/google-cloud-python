@@ -19,7 +19,7 @@ import string
 import unittest
 
 import mock
-from google.api_core.exceptions import RequestRangeNotSatisfiable
+from google.api_core.exceptions import RequestRangeNotSatisfiable, ServiceUnavailable
 
 from google.cloud.storage.fileio import CHUNK_SIZE_MULTIPLE
 from google.cloud.storage.retry import (
@@ -111,6 +111,43 @@ class TestBlobReaderBinary(unittest.TestCase, _BlobReaderBase):
         )
 
         reader.close()
+
+    def test_failed_download_preserves_unread_bytes(self):
+        for size, expected in ((4, b"cdef"), (-1, b"cdefgh")):
+            with self.subTest(size=size):
+                blob = mock.Mock(size=8)
+                blob.download_as_bytes.side_effect = [
+                    b"abcd",
+                    ServiceUnavailable("temporary"),
+                    b"efgh",
+                ]
+                with self._make_blob_reader(blob, chunk_size=3, retry=None) as reader:
+                    self.assertEqual(reader.read(2), b"ab")
+                    with self.assertRaises(ServiceUnavailable):
+                        reader.read(size)
+
+                    self.assertEqual(reader.tell(), 2)
+                    self.assertEqual(reader.read(size), expected)
+                    self.assertEqual(reader.tell(), 2 + len(expected))
+                    self.assertEqual(
+                        blob.download_as_bytes.call_args.kwargs["start"], 4
+                    )
+                    if size == 4:
+                        self.assertEqual(reader.read(2), b"gh")
+                    self.assertEqual(blob.download_as_bytes.call_count, 3)
+
+    def test_read_past_eof_returns_buffered_bytes_once(self):
+        blob = mock.Mock(size=4)
+        blob.download_as_bytes.side_effect = [
+            b"abcd",
+            RequestRangeNotSatisfiable("eof"),
+            RequestRangeNotSatisfiable("eof"),
+        ]
+        with self._make_blob_reader(blob, chunk_size=3) as reader:
+            self.assertEqual(reader.read(2), b"ab")
+            self.assertEqual(reader.read(4), b"cd")
+            self.assertEqual(reader.tell(), 4)
+            self.assertEqual(reader.read(1), b"")
 
     def test_read_with_raw_download(self):
         blob = mock.Mock()
