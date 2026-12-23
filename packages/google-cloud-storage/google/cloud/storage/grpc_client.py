@@ -14,6 +14,7 @@
 
 """A client for interacting with Google Cloud Storage using the gRPC API."""
 
+import inspect
 import os
 import warnings
 
@@ -25,6 +26,9 @@ from google.cloud.client import ClientWithProject
 
 from google.cloud import _storage_v2 as storage_v2
 from google.cloud._storage_v2._compat import get_universe_domain
+from google.cloud._storage_v2.services.storage.transports.base import (
+    DEFAULT_CLIENT_INFO,
+)
 from google.cloud.storage import _opentelemetry_metrics
 
 _marker = object()
@@ -134,21 +138,48 @@ def _is_mtls_endpoint(host: str) -> bool:
     )
 
 
+def _client_caller_stacklevel() -> int:
+    """Returns the ``warnings.warn`` stacklevel for the ``GrpcClient`` caller."""
+    frame = inspect.currentframe()
+    try:
+        level = 0
+        while frame is not None:
+            if frame.f_code is GrpcClient.__init__.__code__:
+                return level + 1
+            frame = frame.f_back
+            level += 1
+        return 2
+    finally:
+        del frame
+
+
 def _normalize_grpc_client_info(client_info):
-    """Converts ``api_core.client_info.ClientInfo`` for GAPIC gRPC transports."""
-    if not isinstance(client_info, api_core_client_info.ClientInfo) or hasattr(
-        client_info, "to_grpc_metadata"
+    """Normalizes ``ClientInfo`` for GAPIC gRPC transports with default version tokens."""
+    if not isinstance(client_info, api_core_client_info.ClientInfo):
+        return client_info
+    if (
+        hasattr(client_info, "to_grpc_metadata")
+        and client_info.gapic_version is not None
+        and client_info.protobuf_runtime_version is not None
     ):
         return client_info
     return gapic_client_info.ClientInfo(
         python_version=client_info.python_version,
         grpc_version=client_info.grpc_version,
         api_core_version=client_info.api_core_version,
-        gapic_version=client_info.gapic_version,
+        gapic_version=(
+            client_info.gapic_version
+            if client_info.gapic_version is not None
+            else DEFAULT_CLIENT_INFO.gapic_version
+        ),
         client_library_version=client_info.client_library_version,
         user_agent=client_info.user_agent,
         rest_version=client_info.rest_version,
-        protobuf_runtime_version=client_info.protobuf_runtime_version,
+        protobuf_runtime_version=(
+            client_info.protobuf_runtime_version
+            if client_info.protobuf_runtime_version is not None
+            else DEFAULT_CLIENT_INFO.protobuf_runtime_version
+        ),
     )
 
 
@@ -283,8 +314,9 @@ class GrpcClient(ClientWithProject):
         Interconnect is enabled, by its argument or by the environment
         variable, ``attempt_direct_path`` is treated as ``True``. When the
         channel uses mutual TLS (a client certificate or an mTLS endpoint),
-        DirectPath and DirectPath over Interconnect are not attempted and the
-        endpoint is not rewritten.
+        a request for DirectPath over Interconnect is ignored with a
+        ``UserWarning``, DirectPath is not attempted, and the endpoint is not
+        rewritten.
 
     :type attempt_direct_path_xds_over_interconnect: bool or None
     :param attempt_direct_path_xds_over_interconnect:
@@ -301,8 +333,9 @@ class GrpcClient(ClientWithProject):
         ``None`` raises ``TypeError``. Outside the
         default universe domain a request for DirectPath over Interconnect is
         ignored with a ``UserWarning``. When the channel uses mutual TLS (a
-        client certificate or an mTLS endpoint), DirectPath and DirectPath over
-        Interconnect are not attempted and the endpoint is not rewritten.
+        client certificate or an mTLS endpoint), a request for DirectPath over
+        Interconnect is ignored with a ``UserWarning``, DirectPath is not
+        attempted, and the endpoint is not rewritten.
         Defaults to ``None``, which is off unless the variable turns it on.
 
     :type enable_metrics: bool or None
@@ -433,6 +466,18 @@ class GrpcClient(ClientWithProject):
                 "ssl_credentials"
             ) is not None or _is_mtls_endpoint(host)
             if is_mtls_active:
+                if dp_interconnect_kwarg:
+                    interconnect_source = (
+                        _INTERCONNECT_SOURCE_ARGUMENT
+                        if attempt_direct_path_xds_over_interconnect is not None
+                        else _INTERCONNECT_SOURCE_ENV
+                    )
+                    warnings.warn(
+                        f"{interconnect_source} is ignored when mutual TLS is used. "
+                        "DirectPath over Interconnect is not available with mutual TLS.",
+                        UserWarning,
+                        stacklevel=_client_caller_stacklevel(),
+                    )
                 channel_kwargs["attempt_direct_path"] = False
                 if dp_interconnect_kwarg is not None:
                     channel_kwargs["attempt_direct_path_xds_over_interconnect"] = False

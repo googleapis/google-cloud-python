@@ -61,6 +61,7 @@ _DEFAULT_CHANNEL_OPTIONS = [
 def _invoke_factories(
     mock_storage_client,
     mock_transport_cls,
+    ssl_credentials=None,
     **transport_kwargs,
 ):
     """Invokes transport and channel factories using StorageGrpcTransport's call shape."""
@@ -78,7 +79,7 @@ def _invoke_factories(
         credentials=transport_kwargs.get("credentials"),
         credentials_file=None,
         scopes=transport_kwargs.get("scopes"),
-        ssl_credentials=None,
+        ssl_credentials=ssl_credentials,
         quota_project_id=transport_kwargs.get("quota_project_id"),
         options=_DEFAULT_CHANNEL_OPTIONS,
     )
@@ -610,6 +611,31 @@ class TestGrpcClient(unittest.TestCase):
                 True,
                 "storage.googleapis.com:443",
                 True,
+                _ARGUMENT_SOURCE,
+            ),
+            (
+                "cert_source_w_interconnect_env",
+                {
+                    "GOOGLE_API_USE_CLIENT_CERTIFICATE": "true",
+                    _INTERCONNECT_ENV: "true",
+                },
+                client_options_lib.ClientOptions(client_cert_source=cert_source),
+                None,
+                "storage.mtls.googleapis.com:443",
+                True,
+                _ENV_SOURCE,
+            ),
+            (
+                "cert_source_w_arg_and_env",
+                {
+                    "GOOGLE_API_USE_CLIENT_CERTIFICATE": "true",
+                    _INTERCONNECT_ENV: "true",
+                },
+                client_options_lib.ClientOptions(client_cert_source=cert_source),
+                True,
+                "storage.mtls.googleapis.com:443",
+                True,
+                _ARGUMENT_SOURCE,
             ),
             (
                 "env_mtls_always_and_interconnect_arg",
@@ -618,6 +644,7 @@ class TestGrpcClient(unittest.TestCase):
                 True,
                 "storage.mtls.googleapis.com:443",
                 False,
+                _ARGUMENT_SOURCE,
             ),
             (
                 "env_mtls_always_and_interconnect_env",
@@ -629,6 +656,7 @@ class TestGrpcClient(unittest.TestCase):
                 None,
                 "storage.mtls.googleapis.com:443",
                 False,
+                _ENV_SOURCE,
             ),
             (
                 "sandbox_mtls_endpoint_and_interconnect_arg",
@@ -637,6 +665,7 @@ class TestGrpcClient(unittest.TestCase):
                 True,
                 "storage.mtls.sandbox.googleapis.com:443",
                 False,
+                _ARGUMENT_SOURCE,
             ),
         ]
         for (
@@ -646,15 +675,25 @@ class TestGrpcClient(unittest.TestCase):
             interconnect_opt,
             expected_target,
             expect_ssl,
+            expected_source,
         ) in cases:
             with self.subTest(name), mock.patch.dict("os.environ", env):
                 mock_create_channel.reset_mock()
-                grpc_client.GrpcClient(
-                    project="test-project",
-                    credentials=_make_credentials(),
-                    client_options=options,
-                    attempt_direct_path_xds_over_interconnect=interconnect_opt,
-                )
+                with pytest.warns(UserWarning) as record:
+                    grpc_client.GrpcClient(
+                        project="test-project",
+                        credentials=_make_credentials(),
+                        client_options=options,
+                        attempt_direct_path_xds_over_interconnect=interconnect_opt,
+                    )
+                self.assertEqual(len(record), 1)
+                message = str(record[0].message)
+                self.assertTrue(message.startswith(expected_source))
+                self.assertIn("mutual TLS", message)
+                self.assertEqual(record[0].filename, __file__)
+                source_line = linecache.getline(__file__, record[0].lineno)
+                self.assertIn("grpc_client.GrpcClient(", source_line)
+
                 mock_create_channel.assert_called_once()
                 self.assertEqual(mock_create_channel.call_args.args[0], expected_target)
                 kwargs = mock_create_channel.call_args.kwargs
@@ -667,10 +706,110 @@ class TestGrpcClient(unittest.TestCase):
                 else:
                     self.assertIsNone(kwargs["ssl_credentials"])
 
+    @mock.patch("grpc.ssl_channel_credentials")
+    @mock.patch("google.api_core.grpc_helpers.create_channel")
+    def test_no_interconnect_request_with_mtls_is_silent(
+        self, mock_create_channel, mock_ssl_creds
+    ):
+        import grpc
+
+        mock_create_channel.return_value = mock.MagicMock(spec=grpc.Channel)
+        cert_source = mock.Mock(return_value=(b"example-cert", b"example-key"))
+        cases = [
+            (
+                "cert_source_defaults",
+                {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"},
+                client_options_lib.ClientOptions(client_cert_source=cert_source),
+                None,
+                False,
+            ),
+            (
+                "mtls_always_env_false",
+                {
+                    "GOOGLE_API_USE_MTLS_ENDPOINT": "always",
+                    _INTERCONNECT_ENV: "false",
+                },
+                None,
+                None,
+                True,
+            ),
+            (
+                "mtls_always_arg_false_over_env_true",
+                {
+                    "GOOGLE_API_USE_MTLS_ENDPOINT": "always",
+                    _INTERCONNECT_ENV: "true",
+                },
+                None,
+                False,
+                True,
+            ),
+        ]
+        for name, env, options, interconnect_opt, expect_interconnect_kwarg in cases:
+            with (
+                self.subTest(name),
+                mock.patch.dict("os.environ", env),
+                warnings.catch_warnings(),
+            ):
+                warnings.simplefilter("error")
+                mock_create_channel.reset_mock()
+                grpc_client.GrpcClient(
+                    project="test-project",
+                    credentials=_make_credentials(),
+                    client_options=options,
+                    attempt_direct_path_xds_over_interconnect=interconnect_opt,
+                )
+                mock_create_channel.assert_called_once()
+                kwargs = mock_create_channel.call_args.kwargs
+                self.assertFalse(kwargs["attempt_direct_path"])
+                if expect_interconnect_kwarg:
+                    self.assertFalse(
+                        kwargs["attempt_direct_path_xds_over_interconnect"]
+                    )
+                else:
+                    self.assertNotIn(
+                        "attempt_direct_path_xds_over_interconnect", kwargs
+                    )
+
+    @mock.patch("google.cloud._storage_v2.StorageClient")
+    def test_mtls_warning_direct_channel_factory_invocation_stacklevel_fallback(
+        self, mock_storage_client
+    ):
+        _, mock_transport_cls = _make_client_w_mock_transport(
+            mock_storage_client, attempt_direct_path_xds_over_interconnect=True
+        )
+        mock_ssl_creds = mock.Mock()
+        with pytest.warns(UserWarning) as record:
+            _invoke_factories(
+                mock_storage_client,
+                mock_transport_cls,
+                ssl_credentials=mock_ssl_creds,
+                credentials=mock_storage_client.call_args.kwargs["credentials"],
+            )
+
+        self.assertEqual(len(record), 1)
+        self.assertTrue(str(record[0].message).startswith(_ARGUMENT_SOURCE))
+        self.assertEqual(record[0].filename, __file__)
+        source_line = linecache.getline(__file__, record[0].lineno)
+        self.assertIn("channel_factory(", source_line)
+        mock_transport_cls.create_channel.assert_called_once_with(
+            "storage.googleapis.com",
+            credentials=mock.ANY,
+            credentials_file=None,
+            scopes=None,
+            ssl_credentials=mock_ssl_creds,
+            quota_project_id=None,
+            options=_DEFAULT_CHANNEL_OPTIONS,
+            attempt_direct_path=False,
+            attempt_direct_path_xds_over_interconnect=False,
+        )
+
     @mock.patch("google.api_core.grpc_helpers.create_channel")
     def test_init_accepts_api_core_and_gapic_client_info(self, mock_create_channel):
         import grpc
 
+        from google.cloud._storage_v2.services.storage.transports import (
+            base as storage_transports_base,
+        )
         from google.cloud._storage_v2.types import storage
 
         mock_channel = mock.MagicMock(spec=grpc.Channel)
@@ -680,20 +819,103 @@ class TestGrpcClient(unittest.TestCase):
         )
         mock_create_channel.return_value = mock_channel
         mock_creds = _make_credentials()
+        default_gapic_token = (
+            f"gapic/{storage_transports_base.DEFAULT_CLIENT_INFO.gapic_version}"
+        )
+        default_pb_token = (
+            f"pb/{storage_transports_base.DEFAULT_CLIENT_INFO.protobuf_runtime_version}"
+        )
 
-        api_core_info = api_core_client_info.ClientInfo(
+        api_core_user_agent_only = api_core_client_info.ClientInfo(
+            user_agent="my-app/1.0"
+        )
+        gapic_user_agent_only = gapic_client_info.ClientInfo(
+            user_agent="my-gapic-app/2.0"
+        )
+        api_core_explicit = api_core_client_info.ClientInfo(
             python_version="3.13.0",
             grpc_version="1.70.0",
             api_core_version="2.45.0",
             gapic_version="1.2.3",
             client_library_version="3.18.0",
-            user_agent="my-app/1.0",
+            user_agent="my-app-explicit/1.0",
             rest_version="2.33.0",
             protobuf_runtime_version="6.33.5",
         )
-        gapic_info = gapic_client_info.ClientInfo(user_agent="my-gapic-app/2.0")
+        gapic_explicit = gapic_client_info.ClientInfo(
+            user_agent="my-gapic-explicit/3.0",
+            gapic_version="1.2.3",
+            protobuf_runtime_version="6.33.5",
+        )
+        gapic_partial = gapic_client_info.ClientInfo(
+            user_agent="my-gapic-partial/4.0",
+            gapic_version="1.2.3",
+        )
 
-        for name, info in (("api_core", api_core_info), ("gapic_v1", gapic_info)):
+        self.assertIs(
+            grpc_client._normalize_grpc_client_info(gapic_explicit), gapic_explicit
+        )
+
+        cases = [
+            (
+                "api_core_user_agent_only",
+                api_core_user_agent_only,
+                ["my-app/1.0", default_gapic_token, default_pb_token],
+                [default_gapic_token, default_pb_token],
+                None,
+                None,
+            ),
+            (
+                "gapic_user_agent_only",
+                gapic_user_agent_only,
+                ["my-gapic-app/2.0", default_gapic_token, default_pb_token],
+                [default_gapic_token, default_pb_token],
+                None,
+                None,
+            ),
+            (
+                "api_core_explicit",
+                api_core_explicit,
+                [
+                    "my-app-explicit/1.0",
+                    "gl-python/3.13.0",
+                    "grpc/1.70.0",
+                    "rest/2.33.0",
+                    "gax/2.45.0",
+                    "gapic/1.2.3",
+                    "gccl/3.18.0",
+                    "pb/6.33.5",
+                ],
+                [],
+                "1.2.3",
+                "6.33.5",
+            ),
+            (
+                "gapic_explicit",
+                gapic_explicit,
+                ["my-gapic-explicit/3.0", "gapic/1.2.3", "pb/6.33.5"],
+                [],
+                "1.2.3",
+                "6.33.5",
+            ),
+            (
+                "gapic_partial",
+                gapic_partial,
+                ["my-gapic-partial/4.0", "gapic/1.2.3", default_pb_token],
+                [default_pb_token],
+                "1.2.3",
+                None,
+            ),
+        ]
+
+        for (
+            name,
+            info,
+            expected_tokens,
+            extra_default_tokens,
+            orig_gapic_version,
+            orig_pb_version,
+        ) in cases:
             mock_channel.reset_mock()
             with self.subTest(name):
                 client = grpc_client.GrpcClient(
@@ -713,10 +935,20 @@ class TestGrpcClient(unittest.TestCase):
                     if key == gapic_client_info.METRICS_METADATA_KEY
                 ]
                 self.assertEqual(len(api_client_headers), 1)
+                tokens = api_client_headers[0].split()
                 self.assertEqual(
-                    list(dict.fromkeys(api_client_headers[0].split())),
-                    list(dict.fromkeys(info.to_user_agent().split())),
+                    list(dict.fromkeys(tokens)),
+                    list(
+                        dict.fromkeys(
+                            info.to_user_agent().split() + extra_default_tokens
+                        )
+                    ),
                 )
+                for expected_token in expected_tokens:
+                    self.assertIn(expected_token, tokens)
+                # Caller-provided ClientInfo must not be mutated.
+                self.assertEqual(info.gapic_version, orig_gapic_version)
+                self.assertEqual(info.protobuf_runtime_version, orig_pb_version)
 
     @mock.patch("google.api_core.grpc_helpers.create_channel")
     def test_init_propagates_client_options_and_default_client_info(
