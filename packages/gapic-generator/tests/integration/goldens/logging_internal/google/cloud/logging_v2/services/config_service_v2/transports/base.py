@@ -55,6 +55,8 @@ class ConfigServiceV2Transport(abc.ABC):
     )
 
     DEFAULT_HOST: str = 'logging.googleapis.com'
+    _is_async: bool = False
+    _retry_type = retries.Retry
 
     def __init__(
             self, *,
@@ -152,7 +154,7 @@ class ConfigServiceV2Transport(abc.ABC):
     def host(self):
         return self._host
 
-    def _wrap_method(self, func, *args, **kwargs):
+    def _wrap_rpc(self, func, *args, is_async: bool = False, **kwargs):
         """Wrap an RPC method with common client-level features.
 
         Applies retry, timeout, metadata, and tracing wrappers to the
@@ -162,17 +164,33 @@ class ConfigServiceV2Transport(abc.ABC):
         stripped for backward compatibility with older `google-api-core`
         versions.
         """
-        if _WRAP_METHOD_SUPPORTS_TRACING:
+        supports_tracing = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_TRACING
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_TRACING
+        )
+        supports_kind = (
+            _ASYNC_WRAP_METHOD_SUPPORTS_KIND
+            if is_async
+            else _WRAP_METHOD_SUPPORTS_KIND
+        )
+        wrap_method = (
+            gapic_v1.method_async.wrap_method
+            if is_async
+            else gapic_v1.method.wrap_method
+        )
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if supports_tracing:
             kwargs["client_options"] = self._client_options
             if _SUPPORTS_DEFAULT_HOST:
                 kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
             if kind:
                 kwargs["kind"] = kind
-            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+            return wrap_method(func, *args, **kwargs)
         # Fallback for older runtime versions of google-api-core:
         # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
         # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
@@ -181,143 +199,118 @@ class ConfigServiceV2Transport(abc.ABC):
         for k in ["client_options", "method_name", "is_streaming", "default_host"]:
             kwargs.pop(k, None)
 
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+        if supports_kind and kind:
             kwargs["kind"] = kind
         else:
             kwargs.pop("kind", None)
 
-        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        return wrap_method(func, *args, **kwargs)
+
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap a synchronous RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=False, **kwargs)
 
     def _wrap_async_method(self, func, *args, **kwargs):
-        """Wrap an async RPC method with common client-level features.
-
-        Applies asynchronous retry, timeout, metadata, and tracing wrappers
-        to the underlying RPC method callable. If the runtime `google-api-core`
-        version supports tracing, transport attributes (`client_options` and
-        `kind`) are injected. Otherwise, tracing-specific arguments are
-        stripped for backward compatibility with older `google-api-core`
-        versions.
-        """
-        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
-            kwargs["client_options"] = self._client_options
-            if _SUPPORTS_DEFAULT_HOST:
-                kwargs["default_host"] = self._default_host
-            try:
-                kind = self.kind
-            except NotImplementedError:
-                kind = None
-            if kind:
-                kwargs["kind"] = kind
-            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
-        # Fallback for older runtime versions of google-api-core:
-        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
-        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
-        #   falling back to gRPC wrapping), but tracing args are not.
-        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
-        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
-            kwargs.pop(k, None)
-
-        try:
-            kind = self.kind
-        except NotImplementedError:
-            kind = None
-
-        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
-            kwargs["kind"] = kind
-        else:
-            kwargs.pop("kind", None)
-
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        """Wrap an async RPC method with common client-level features."""
+        return self._wrap_rpc(func, *args, is_async=True, **kwargs)
 
     def _prep_wrapped_messages(self, client_info):
         """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.list_buckets: self._wrap_method(
+            self.list_buckets: self._wrap_rpc(
                 self.list_buckets,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/ListBuckets",
+                is_async=self._is_async,
             ),
-            self.get_bucket: self._wrap_method(
+            self.get_bucket: self._wrap_rpc(
                 self.get_bucket,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/GetBucket",
+                is_async=self._is_async,
             ),
-            self.create_bucket_async: self._wrap_method(
+            self.create_bucket_async: self._wrap_rpc(
                 self.create_bucket_async,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/CreateBucketAsync",
+                is_async=self._is_async,
             ),
-            self.update_bucket_async: self._wrap_method(
+            self.update_bucket_async: self._wrap_rpc(
                 self.update_bucket_async,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UpdateBucketAsync",
+                is_async=self._is_async,
             ),
-            self.create_bucket: self._wrap_method(
+            self.create_bucket: self._wrap_rpc(
                 self.create_bucket,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/CreateBucket",
+                is_async=self._is_async,
             ),
-            self.update_bucket: self._wrap_method(
+            self.update_bucket: self._wrap_rpc(
                 self.update_bucket,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UpdateBucket",
+                is_async=self._is_async,
             ),
-            self.delete_bucket: self._wrap_method(
+            self.delete_bucket: self._wrap_rpc(
                 self.delete_bucket,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/DeleteBucket",
+                is_async=self._is_async,
             ),
-            self.undelete_bucket: self._wrap_method(
+            self.undelete_bucket: self._wrap_rpc(
                 self.undelete_bucket,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UndeleteBucket",
+                is_async=self._is_async,
             ),
-            self.list_views: self._wrap_method(
+            self.list_views: self._wrap_rpc(
                 self.list_views,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/ListViews",
+                is_async=self._is_async,
             ),
-            self.get_view: self._wrap_method(
+            self.get_view: self._wrap_rpc(
                 self.get_view,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/GetView",
+                is_async=self._is_async,
             ),
-            self.create_view: self._wrap_method(
+            self.create_view: self._wrap_rpc(
                 self.create_view,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/CreateView",
+                is_async=self._is_async,
             ),
-            self.update_view: self._wrap_method(
+            self.update_view: self._wrap_rpc(
                 self.update_view,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UpdateView",
+                is_async=self._is_async,
             ),
-            self.delete_view: self._wrap_method(
+            self.delete_view: self._wrap_rpc(
                 self.delete_view,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/DeleteView",
+                is_async=self._is_async,
             ),
-            self.list_sinks: self._wrap_method(
+            self.list_sinks: self._wrap_rpc(
                 self.list_sinks,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -331,10 +324,11 @@ class ConfigServiceV2Transport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/ListSinks",
+                is_async=self._is_async,
             ),
-            self.get_sink: self._wrap_method(
+            self.get_sink: self._wrap_rpc(
                 self.get_sink,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -348,16 +342,18 @@ class ConfigServiceV2Transport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/GetSink",
+                is_async=self._is_async,
             ),
-            self.create_sink: self._wrap_method(
+            self.create_sink: self._wrap_rpc(
                 self.create_sink,
                 default_timeout=120.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/CreateSink",
+                is_async=self._is_async,
             ),
-            self.update_sink: self._wrap_method(
+            self.update_sink: self._wrap_rpc(
                 self.update_sink,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -371,10 +367,11 @@ class ConfigServiceV2Transport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UpdateSink",
+                is_async=self._is_async,
             ),
-            self.delete_sink: self._wrap_method(
+            self.delete_sink: self._wrap_rpc(
                 self.delete_sink,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -388,34 +385,39 @@ class ConfigServiceV2Transport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/DeleteSink",
+                is_async=self._is_async,
             ),
-            self.create_link: self._wrap_method(
+            self.create_link: self._wrap_rpc(
                 self.create_link,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/CreateLink",
+                is_async=self._is_async,
             ),
-            self.delete_link: self._wrap_method(
+            self.delete_link: self._wrap_rpc(
                 self.delete_link,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/DeleteLink",
+                is_async=self._is_async,
             ),
-            self.list_links: self._wrap_method(
+            self.list_links: self._wrap_rpc(
                 self.list_links,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/ListLinks",
+                is_async=self._is_async,
             ),
-            self.get_link: self._wrap_method(
+            self.get_link: self._wrap_rpc(
                 self.get_link,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/GetLink",
+                is_async=self._is_async,
             ),
-            self.list_exclusions: self._wrap_method(
+            self.list_exclusions: self._wrap_rpc(
                 self.list_exclusions,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -429,10 +431,11 @@ class ConfigServiceV2Transport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/ListExclusions",
+                is_async=self._is_async,
             ),
-            self.get_exclusion: self._wrap_method(
+            self.get_exclusion: self._wrap_rpc(
                 self.get_exclusion,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -446,22 +449,25 @@ class ConfigServiceV2Transport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/GetExclusion",
+                is_async=self._is_async,
             ),
-            self.create_exclusion: self._wrap_method(
+            self.create_exclusion: self._wrap_rpc(
                 self.create_exclusion,
                 default_timeout=120.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/CreateExclusion",
+                is_async=self._is_async,
             ),
-            self.update_exclusion: self._wrap_method(
+            self.update_exclusion: self._wrap_rpc(
                 self.update_exclusion,
                 default_timeout=120.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UpdateExclusion",
+                is_async=self._is_async,
             ),
-            self.delete_exclusion: self._wrap_method(
+            self.delete_exclusion: self._wrap_rpc(
                 self.delete_exclusion,
-                default_retry=retries.Retry(
+                default_retry=self._retry_type(
                     initial=0.1,
                     maximum=60.0,
                     multiplier=1.3,
@@ -475,56 +481,65 @@ class ConfigServiceV2Transport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/DeleteExclusion",
+                is_async=self._is_async,
             ),
-            self.get_cmek_settings: self._wrap_method(
+            self.get_cmek_settings: self._wrap_rpc(
                 self.get_cmek_settings,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/GetCmekSettings",
+                is_async=self._is_async,
             ),
-            self.update_cmek_settings: self._wrap_method(
+            self.update_cmek_settings: self._wrap_rpc(
                 self.update_cmek_settings,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UpdateCmekSettings",
+                is_async=self._is_async,
             ),
-            self.get_settings: self._wrap_method(
+            self.get_settings: self._wrap_rpc(
                 self.get_settings,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/GetSettings",
+                is_async=self._is_async,
             ),
-            self.update_settings: self._wrap_method(
+            self.update_settings: self._wrap_rpc(
                 self.update_settings,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/UpdateSettings",
+                is_async=self._is_async,
             ),
-            self.copy_log_entries: self._wrap_method(
+            self.copy_log_entries: self._wrap_rpc(
                 self.copy_log_entries,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.logging.v2.ConfigServiceV2/CopyLogEntries",
+                is_async=self._is_async,
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_rpc(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/CancelOperation",
+                is_async=self._is_async,
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_rpc(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/GetOperation",
+                is_async=self._is_async,
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_rpc(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
                 method_name="google.longrunning.Operations/ListOperations",
+                is_async=self._is_async,
             ),
-         }
+        }
 
     def close(self):
         """Closes resources associated with the transport.
