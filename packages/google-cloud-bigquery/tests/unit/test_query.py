@@ -1307,6 +1307,33 @@ class Test_ArrayQueryParameter(unittest.TestCase):
         self.assertEqual(param.array_type, "INT64")
         self.assertEqual(param.values, [1, None])
 
+    def test_from_api_repr_w_empty_struct_array(self):
+        from google.cloud.bigquery.query import (
+            ArrayQueryParameterType,
+            ScalarQueryParameterType,
+            StructQueryParameterType,
+        )
+
+        item_type = StructQueryParameterType(
+            ScalarQueryParameterType("INT64", name="id"),
+            ArrayQueryParameterType(ScalarQueryParameterType("STRING"), name="tags"),
+        )
+        klass = self._get_target_class()
+        expected = klass("rows", item_type, []).to_api_repr()
+
+        for values in ({"arrayValues": []}, {}, None):
+            with self.subTest(parameter_value=values):
+                resource = expected.copy()
+                if values is None:
+                    del resource["parameterValue"]
+                else:
+                    resource["parameterValue"] = values
+
+                param = klass.from_api_repr(resource)
+
+                self.assertEqual(param.values, [])
+                self.assertEqual(param.to_api_repr(), expected)
+
     def test_from_api_repr_w_struct_type(self):
         from google.cloud.bigquery.query import StructQueryParameter
 
