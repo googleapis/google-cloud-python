@@ -63,18 +63,6 @@ replacements:
       packages/google-cloud-bigquery-storage/noxfile.py,
     ]
     before: |
-      nox.options.sessions = \[
-          "unit",
-          "system",
-    after: |
-      nox.options.sessions = [
-          "unit",
-          "system-3.13",
-    count: 1
-  - paths: [
-      packages/google-cloud-bigquery-storage/noxfile.py,
-    ]
-    before: |
       if system_test_folder_exists:
       \        session.run\(
       \            "py.test",

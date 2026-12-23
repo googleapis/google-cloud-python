@@ -82,10 +82,7 @@ MYPY_CONFIG_FILE = next(
 
 # 'docfx' is excluded since it only needs to run in 'docs-presubmit'
 nox.options.sessions = [
-    "unit-3.11",
-    "unit-3.12",
-    "unit-3.13",
-    "unit-3.14",
+    "unit",
     "system_emulated",
     "system",
     "mypy",
