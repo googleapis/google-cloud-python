@@ -187,20 +187,30 @@ def test_like_autoescape_repeated_compile_idempotent(build_expr):
 @pytest.mark.parametrize(
     "build_expr",
     [
-        lambda col: col.icontains(r"ab\%c_d\e", autoescape=True),
-        lambda col: col.istartswith(r"ab\%c_d\e", autoescape=True),
-        lambda col: col.iendswith(r"ab\%c_d\e", autoescape=True),
-        lambda col: ~col.icontains(r"ab\%c_d\e", autoescape=True),
-        lambda col: ~col.istartswith(r"ab\%c_d\e", autoescape=True),
-        lambda col: ~col.iendswith(r"ab\%c_d\e", autoescape=True),
-    ],
-    ids=[
-        "icontains",
-        "istartswith",
-        "iendswith",
-        "not_icontains",
-        "not_istartswith",
-        "not_iendswith",
+        pytest.param(
+            lambda col: col.icontains(r"ab\%c_d\e", autoescape=True),
+            id="icontains",
+        ),
+        pytest.param(
+            lambda col: col.istartswith(r"ab\%c_d\e", autoescape=True),
+            id="istartswith",
+        ),
+        pytest.param(
+            lambda col: col.iendswith(r"ab\%c_d\e", autoescape=True),
+            id="iendswith",
+        ),
+        pytest.param(
+            lambda col: ~col.icontains(r"ab\%c_d\e", autoescape=True),
+            id="not_icontains",
+        ),
+        pytest.param(
+            lambda col: ~col.istartswith(r"ab\%c_d\e", autoescape=True),
+            id="not_istartswith",
+        ),
+        pytest.param(
+            lambda col: ~col.iendswith(r"ab\%c_d\e", autoescape=True),
+            id="not_iendswith",
+        ),
     ],
 )
 def test_ilike_autoescape_reescaped(build_expr):
@@ -211,3 +221,34 @@ def test_ilike_autoescape_reescaped(build_expr):
 
     assert "ESCAPE" not in compiled.string
     assert list(compiled.params.values()) == [r"ab\\\%c\_d\\e"]
+
+
+@pytest.mark.parametrize(
+    "build_expr,operator",
+    [
+        pytest.param(lambda col, *a, **kw: col.like(*a, **kw), "LIKE", id="like"),
+        pytest.param(
+            lambda col, *a, **kw: ~col.like(*a, **kw), "NOT LIKE", id="not_like"
+        ),
+        pytest.param(lambda col, *a, **kw: col.ilike(*a, **kw), "LIKE", id="ilike"),
+        pytest.param(
+            lambda col, *a, **kw: ~col.ilike(*a, **kw), "NOT LIKE", id="not_ilike"
+        ),
+    ],
+)
+def test_like_custom_escape_reescaped(build_expr, operator):
+    dialect = sqlalchemy_bigquery.BigQueryDialect()
+    col = sqlalchemy.sql.schema.Column("c", sqlalchemy.String)
+    other_col = sqlalchemy.sql.schema.Column("other", sqlalchemy.String)
+
+    compiled = build_expr(col, r"50!%!!\%", escape="!").compile(dialect=dialect)
+
+    assert f" {operator} " in compiled.string
+    assert "ESCAPE" not in compiled.string
+    assert list(compiled.params.values()) == [r"50\%!\\%"]
+
+    with pytest.raises(
+        sqlalchemy.exc.CompileError,
+        match="BigQuery only supports a custom escape character for literal strings",
+    ):
+        build_expr(col, other_col, escape="!").compile(dialect=dialect)

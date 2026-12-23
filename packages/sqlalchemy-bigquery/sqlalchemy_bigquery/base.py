@@ -559,6 +559,26 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
             )
         return binary
 
+    def visit_like_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_like_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_like_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_like_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_ilike_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_ilike_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_ilike_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_ilike_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
     def visit_contains_op_binary(self, binary, operator, **kw):
         return super(BigQueryCompiler, self).visit_contains_op_binary(
             self._maybe_reescape(binary), operator, **kw
