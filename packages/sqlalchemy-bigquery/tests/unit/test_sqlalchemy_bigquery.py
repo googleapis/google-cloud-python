@@ -219,6 +219,19 @@ def test_unnest_function_errors(args, kw, error):
         expression.compile(dialect=sqlalchemy_bigquery.BigQueryDialect())
 
 
+def test_unnest_checks_replaced_argument():
+    items = sqlalchemy.column("items", sqlalchemy.ARRAY(sqlalchemy.Integer))
+    scalar = sqlalchemy.column("item", sqlalchemy.Integer)
+    expression = sqlalchemy.sql.visitors.replacement_traverse(
+        sqlalchemy.func.unnest(items),
+        {},
+        lambda node: scalar if node is items else None,
+    )
+
+    with pytest.raises(TypeError, match="must have an ARRAY type"):
+        expression.compile(dialect=sqlalchemy_bigquery.BigQueryDialect())
+
+
 def test_postgresql_unnest_after_importing_bigquery():
     values = sqlalchemy.column("items")
     keys = sqlalchemy.column("ids", sqlalchemy.ARRAY(sqlalchemy.Integer))

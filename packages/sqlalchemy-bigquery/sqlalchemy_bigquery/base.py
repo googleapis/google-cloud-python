@@ -1799,6 +1799,13 @@ def safe_cast(expression: Any, type_: Any) -> SafeCast:
     return SafeCast(expression, type_)
 
 
+def _is_array_expression(arg):
+    return isinstance(arg, sqlalchemy.sql.expression.ColumnElement) and (
+        isinstance(arg.type, sqlalchemy.sql.sqltypes.ARRAY)
+        or isinstance(getattr(arg.type, "impl", None), sqlalchemy.sql.sqltypes.ARRAY)
+    )
+
+
 class unnest(sqlalchemy.sql.functions.GenericFunction):
     def __init__(self, *args, **kwargs):
         expr = kwargs.pop("expr", None)
@@ -1806,17 +1813,8 @@ class unnest(sqlalchemy.sql.functions.GenericFunction):
             args = (expr,) + args
         # GenericFunction registers func.unnest for every dialect. Infer the
         # element type here, but enforce BigQuery's rules only at compilation.
-        self._invalid_array = False
-        if len(args) == 1 and isinstance(
-            args[0], sqlalchemy.sql.expression.ColumnElement
-        ):
-            arg_type = args[0].type
-            if isinstance(arg_type, sqlalchemy.sql.sqltypes.ARRAY) or isinstance(
-                getattr(arg_type, "impl", None), sqlalchemy.sql.sqltypes.ARRAY
-            ):
-                self.type = arg_type.item_type
-            else:
-                self._invalid_array = True
+        if len(args) == 1 and _is_array_expression(args[0]):
+            self.type = args[0].type.item_type
         super().__init__(*args, **kwargs)
 
 
@@ -1824,7 +1822,12 @@ class unnest(sqlalchemy.sql.functions.GenericFunction):
 def _compile_unnest(element, compiler, **kw):
     if len(element.clauses) != 1:
         raise TypeError("The unnest function requires a single argument.")
-    if element._invalid_array:
+    arg = next(iter(element.clauses))
+    # SQLAlchemy coerces a Python list to an untyped bind parameter.
+    if not _is_array_expression(arg) and not (
+        isinstance(arg, sqlalchemy.sql.elements.BindParameter)
+        and isinstance(arg.value, (list, tuple))
+    ):
         raise TypeError("The argument to unnest must have an ARRAY type.")
     return compiler.visit_function(element, **kw)
 
