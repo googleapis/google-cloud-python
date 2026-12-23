@@ -21,6 +21,7 @@ from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import (
     BeginTransactionRequest,
+    CommitRequest,
     ExecuteBatchDmlRequest,
     ExecuteSqlRequest,
     KeySet,
@@ -259,6 +260,54 @@ class TestBasics(MockServerTestBase):
         self.assertEqual(len(batch_requests[0].statements), 2)
         self.assertEqual(batch_requests[0].statements[0].sql, expected_sql)
         self.assertEqual(batch_requests[0].statements[1].sql, expected_sql)
+
+    def test_dbapi_batch_dml_multiple_batches_across_transactions(self):
+        sql = "INSERT INTO singers (id, name) VALUES (1, 'Some Singer')"
+        add_update_count(sql, 1)
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(sql)
+
+                cursor.execute("start batch dml")
+                cursor.execute(sql)
+                cursor.execute(sql)
+                cursor.execute("run batch")
+
+                cursor.execute(sql)
+
+                cursor.execute("start batch dml")
+                cursor.execute(sql)
+                cursor.execute(sql)
+                cursor.execute("run batch")
+
+                connection.commit()
+
+                cursor.execute("start batch dml")
+                cursor.execute(sql)
+                cursor.execute(sql)
+                cursor.execute("run batch")
+
+                cursor.execute(sql)
+
+                connection.commit()
+        finally:
+            connection.close()
+
+        requests = self.spanner_service.requests
+        batch_requests = [
+            request
+            for request in requests
+            if isinstance(request, ExecuteBatchDmlRequest)
+        ]
+        commit_requests = [
+            request for request in requests if isinstance(request, CommitRequest)
+        ]
+        self.assertEqual(len(batch_requests), 3)
+        for batch_request in batch_requests:
+            self.assertEqual(len(batch_request.statements), 2)
+        self.assertEqual(len(commit_requests), 2)
 
     def test_batch_create_sessions_unavailable(self):
         add_select1_result()
