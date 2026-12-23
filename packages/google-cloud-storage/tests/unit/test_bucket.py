@@ -1394,6 +1394,32 @@ class Test_Bucket(unittest.TestCase):
         client._list_resource.assert_called_once_with(
             expected_path,
             expected_item_to_value,
+            extra_params={},
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY,
+        )
+
+    def test_list_notifications_w_user_project(self):
+        from google.cloud.storage.bucket import _item_to_notification
+
+        bucket_name = "name"
+        user_project = "user-project-123"
+        client = self._make_client()
+        client._list_resource = mock.Mock(spec=[])
+        bucket = self._make_one(
+            client=client, name=bucket_name, user_project=user_project
+        )
+
+        iterator = bucket.list_notifications()
+
+        self.assertIs(iterator, client._list_resource.return_value)
+        self.assertIs(iterator.bucket, bucket)
+
+        expected_path = f"/b/{bucket_name}/notificationConfigs"
+        client._list_resource.assert_called_once_with(
+            expected_path,
+            _item_to_notification,
+            extra_params={"userProject": user_project},
             timeout=self._get_default_timeout(),
             retry=DEFAULT_RETRY,
         )
@@ -1422,6 +1448,7 @@ class Test_Bucket(unittest.TestCase):
         other_client._list_resource.assert_called_once_with(
             expected_path,
             expected_item_to_value,
+            extra_params={},
             timeout=timeout,
             retry=retry,
         )
