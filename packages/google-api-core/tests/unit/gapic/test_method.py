@@ -1229,52 +1229,19 @@ def test_gapic_callable_logging_fail_open_on_feature_gate_and_attr_errors(
     mock_service_logger.log.assert_not_called()
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "wrap_kwargs,expected_rpc_system,expected_rpc_method,expected_target_arg",
     [
-        pytest.param(
-            {
-                "method_name": "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
-                "kind": "grpc",
-            },
-            "grpc",
-            "google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
-            "google.cloud.secretmanager.v1.SecretManagerService/GetSecret",
-            id="tracing_disabled_grpc_named",
-        ),
-        pytest.param(
-            {"method_name": None, "kind": "rest"},
-            "http",
-            None,
-            "unknown_rpc",
-            id="method_name_none_omits_rpc_method",
-        ),
-        pytest.param(
-            {"method_name": "", "kind": "grpc"},
-            "grpc",
-            None,
-            "unknown_rpc",
-            id="method_name_empty_omits_rpc_method",
-        ),
-        pytest.param(
-            {"method_name": "///", "kind": "grpc"},
-            "grpc",
-            None,
-            "unknown_rpc",
-            id="method_name_slash_only_omits_rpc_method",
-        ),
-        pytest.param(
-            {
-                "method_name": "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets",
-                "is_streaming": True,
-            },
-            "grpc",
-            "google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets",
-            "google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets",
-            id="streaming_rpc_without_span",
-        ),
+        pytest.param({"method_name": "/google.cloud.secretmanager.v1.SecretManagerService/GetSecret", "kind": "grpc"}, "grpc", "google.cloud.secretmanager.v1.SecretManagerService/GetSecret", "google.cloud.secretmanager.v1.SecretManagerService/GetSecret", id="tracing_disabled_grpc_named"),
+        pytest.param({"method_name": None, "kind": "rest"}, "http", None, "unknown_rpc", id="method_name_none_omits_rpc_method"),
+        pytest.param({"method_name": "", "kind": "grpc"}, "grpc", None, "unknown_rpc", id="method_name_empty_omits_rpc_method"),
+        pytest.param({"method_name": "///", "kind": "grpc"}, "grpc", None, "unknown_rpc", id="method_name_slash_only_omits_rpc_method"),
+        pytest.param({"method_name": "/google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", "is_streaming": True}, "grpc", "google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", "google.cloud.secretmanager.v1.SecretManagerService/StreamSecrets", id="streaming_rpc_without_span"),
     ],
 )
+# fmt: on
 def test_gapic_callable_logging_without_tracing_span(
     monkeypatch,
     mock_service_logger,

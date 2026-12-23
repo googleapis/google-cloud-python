@@ -3234,18 +3234,16 @@ class _BadCodeSyncRpcError(Exception):
         raise RuntimeError("bad code")
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "exc_cls,expected_status,expected_error_type",
     [
         pytest.param(_FakeSyncRpcError, "INTERNAL", "INTERNAL", id="valid_status_code"),
-        pytest.param(
-            _BadCodeSyncRpcError,
-            None,
-            "_BadCodeSyncRpcError",
-            id="status_code_method_raises",
-        ),
+        pytest.param(_BadCodeSyncRpcError, None, "_BadCodeSyncRpcError", id="status_code_method_raises"),
     ],
 )
+# fmt: on
 def test_grpc_attempt_logging_interceptor_sync_exceptions(
     mock_service_logger, exc_cls, expected_status, expected_error_type
 ):
@@ -3554,18 +3552,16 @@ async def test_grpc_attempt_logging_interceptor_async_without_grpc(
         assert call_kwargs["exc"] is None
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "exc_cls,expected_status,expected_error_type",
     [
         pytest.param(_FakeSyncRpcError, "INTERNAL", "INTERNAL", id="valid_status_code"),
-        pytest.param(
-            _BadCodeSyncRpcError,
-            None,
-            "_BadCodeSyncRpcError",
-            id="status_code_method_raises",
-        ),
+        pytest.param(_BadCodeSyncRpcError, None, "_BadCodeSyncRpcError", id="status_code_method_raises"),
     ],
 )
+# fmt: on
 @pytest.mark.asyncio
 async def test_grpc_attempt_logging_interceptor_async_exceptions(
     mock_service_logger, exc_cls, expected_status, expected_error_type
@@ -3987,55 +3983,20 @@ def test_trace_context_record_response_skips_body_parsing_when_telemetry_disable
     response.json.assert_not_called()
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "exc_factory,expected_display_status,expected_http_status,expected_exc_type",
     [
-        pytest.param(
-            lambda: requests.ConnectionError("reset"),
-            "ConnectionError",
-            None,
-            "ConnectionError",
-            id="requests_connection_error_without_status",
-        ),
-        pytest.param(
-            lambda: exceptions.NotFound("not found"),
-            "404",
-            404,
-            "NotFound",
-            id="google_api_call_error_with_code_404",
-        ),
-        pytest.param(
-            lambda: requests.HTTPError(
-                "bad gateway", response=_make_requests_response(502)
-            ),
-            "502",
-            502,
-            "HTTPError",
-            id="requests_http_error_with_response_status_502",
-        ),
-        pytest.param(
-            lambda: _FakeSyncRpcError("callable code"),
-            "INTERNAL",
-            None,
-            "_FakeSyncRpcError",
-            id="exception_with_callable_code_method",
-        ),
-        pytest.param(
-            lambda: _BadCodeSyncRpcError("bad code method"),
-            "_BadCodeSyncRpcError",
-            None,
-            "_BadCodeSyncRpcError",
-            id="exception_with_raising_code_method",
-        ),
-        pytest.param(
-            lambda: asyncio.CancelledError("async rest cancelled"),
-            "CancelledError",
-            None,
-            "CancelledError",
-            id="asyncio_cancelled_error_logged_and_reraised",
-        ),
+        pytest.param(lambda: requests.ConnectionError("reset"), "ConnectionError", None, "ConnectionError", id="requests_connection_error_without_status"),
+        pytest.param(lambda: exceptions.NotFound("not found"), "404", 404, "NotFound", id="google_api_call_error_with_code_404"),
+        pytest.param(lambda: requests.HTTPError("bad gateway", response=_make_requests_response(502)), "502", 502, "HTTPError", id="requests_http_error_with_response_status_502"),
+        pytest.param(lambda: _FakeSyncRpcError("callable code"), "INTERNAL", None, "_FakeSyncRpcError", id="exception_with_callable_code_method"),
+        pytest.param(lambda: _BadCodeSyncRpcError("bad code method"), "_BadCodeSyncRpcError", None, "_BadCodeSyncRpcError", id="exception_with_raising_code_method"),
+        pytest.param(lambda: asyncio.CancelledError("async rest cancelled"), "CancelledError", None, "CancelledError", id="asyncio_cancelled_error_logged_and_reraised"),
     ],
 )
+# fmt: on
 def test_trace_context_exit_logs_dispatch_exceptions_when_tracing_disabled(
     monkeypatch,
     mock_service_logger,
@@ -4338,6 +4299,8 @@ class _FakeAsyncHttpResponse:
         return self._body
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "response_factory,expected_status,expected_error_type,expected_domain,expected_metadata,expected_message,expect_read_calls",
@@ -4345,106 +4308,21 @@ class _FakeAsyncHttpResponse:
         pytest.param(
             lambda: _FakeAsyncHttpResponse(
                 400,
-                body=(
-                    b'{"error": {"code": 400, "message": "Invalid argument.", '
-                    b'"details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", '
-                    b'"reason": "INVALID_ARGUMENT_REASON", "domain": "showcase.googleapis.com", '
-                    b'"metadata": {"zone": "us-east1-a"}}]}}'
-                ),
+                body=(b'{"error": {"code": 400, "message": "Invalid argument.", '
+                      b'"details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "INVALID_ARGUMENT_REASON", "domain": "showcase.googleapis.com", "metadata": {"zone": "us-east1-a"}}]}}'),
                 headers={"Content-Length": "188"},
             ),
-            400,
-            "INVALID_ARGUMENT_REASON",
-            "showcase.googleapis.com",
-            {"gcp.errors.metadata.zone": "us-east1-a"},
-            "Invalid argument.",
-            1,
-            id="async_bytes_json_with_error_info",
+            400, "INVALID_ARGUMENT_REASON", "showcase.googleapis.com", {"gcp.errors.metadata.zone": "us-east1-a"}, "Invalid argument.", 1, id="async_bytes_json_with_error_info",
         ),
-        pytest.param(
-            lambda: _FakeAsyncHttpResponse(
-                400,
-                body='{"error": "String error detail"}',
-            ),
-            400,
-            "400",
-            None,
-            {},
-            "String error detail",
-            1,
-            id="async_str_json_with_string_error",
-        ),
-        pytest.param(
-            lambda: _FakeAsyncHttpResponse(
-                502,
-                body=b"Bad Gateway",
-            ),
-            502,
-            "502",
-            None,
-            {},
-            "Bad Gateway",
-            1,
-            id="async_plain_text_non_json_bytes",
-        ),
-        pytest.param(
-            lambda: _FakeAsyncHttpResponse(
-                503,
-                body=b"   ",
-                reason="Service Unavailable",
-            ),
-            503,
-            "503",
-            None,
-            {},
-            "Service Unavailable",
-            1,
-            id="async_whitespace_body_falls_back_to_reason",
-        ),
-        pytest.param(
-            lambda: _FakeAsyncHttpResponse(
-                400,
-                body=12345,
-                reason="Bad Request",
-            ),
-            400,
-            "400",
-            None,
-            {},
-            "Bad Request",
-            1,
-            id="async_non_string_body_falls_back_to_reason",
-        ),
-        pytest.param(
-            lambda: _FakeAsyncHttpResponse(
-                504,
-                reason="Gateway Timeout",
-                read_error=RuntimeError("stream closed"),
-            ),
-            504,
-            "504",
-            None,
-            {},
-            "Gateway Timeout",
-            1,
-            id="async_read_raises_fails_open_to_reason",
-        ),
-        pytest.param(
-            lambda: _make_requests_response(
-                400,
-                body=b'{"error": {"message": "Sync fallback body"}}',
-                reason="Bad Request",
-            ),
-            400,
-            "400",
-            None,
-            {},
-            "Sync fallback body",
-            None,
-            id="sync_response_without_async_read_delegates_to_sync_extractor",
-        ),
+        pytest.param(lambda: _FakeAsyncHttpResponse(400, body='{"error": "String error detail"}'), 400, "400", None, {}, "String error detail", 1, id="async_str_json_with_string_error"),
+        pytest.param(lambda: _FakeAsyncHttpResponse(502, body=b"Bad Gateway"), 502, "502", None, {}, "Bad Gateway", 1, id="async_plain_text_non_json_bytes"),
+        pytest.param(lambda: _FakeAsyncHttpResponse(503, body=b"   ", reason="Service Unavailable"), 503, "503", None, {}, "Service Unavailable", 1, id="async_whitespace_body_falls_back_to_reason"),
+        pytest.param(lambda: _FakeAsyncHttpResponse(400, body=12345, reason="Bad Request"), 400, "400", None, {}, "Bad Request", 1, id="async_non_string_body_falls_back_to_reason"),
+        pytest.param(lambda: _FakeAsyncHttpResponse(504, reason="Gateway Timeout", read_error=RuntimeError("stream closed")), 504, "504", None, {}, "Gateway Timeout", 1, id="async_read_raises_fails_open_to_reason"),
+        pytest.param(lambda: _make_requests_response(400, body=b'{"error": {"message": "Sync fallback body"}}', reason="Bad Request"), 400, "400", None, {}, "Sync fallback body", None, id="sync_response_without_async_read_delegates_to_sync_extractor"),
     ],
 )
+# fmt: on
 async def test_trace_context_record_response_async_extracts_error_info(
     monkeypatch,
     mock_otel,

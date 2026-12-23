@@ -532,131 +532,34 @@ def _raising_code():
     raise RuntimeError("boom")
 
 
+# ruff/black: Ignore line length so params and IDs are easier to read and compare.
+# fmt: off
 @pytest.mark.parametrize(
     "exc_obj, kwargs, expected_code",
     [
         pytest.param(None, {}, None, id="none_no_default"),
-        pytest.param(
-            None, {"default": "UNAVAILABLE"}, "UNAVAILABLE", id="none_with_default"
-        ),
-        pytest.param(
-            exceptions.NotFound("missing"),
-            {},
-            "NOT_FOUND",
-            id="google_api_call_error_with_grpc_code",
-        ),
-        pytest.param(
-            exceptions.BadRequest("invalid"),
-            {},
-            "INVALID_ARGUMENT",
-            id="google_api_call_error_http_400_maps_to_invalid_argument",
-        ),
-        pytest.param(
-            exceptions.Unauthorized("unauth"),
-            {},
-            "UNAUTHENTICATED",
-            id="google_api_call_error_http_401_maps_to_unauthenticated",
-        ),
-        pytest.param(
-            exceptions.Forbidden("denied"),
-            {},
-            "PERMISSION_DENIED",
-            id="google_api_call_error_http_403_maps_to_permission_denied",
-        ),
-        pytest.param(
-            exceptions.Conflict("conflict"),
-            {},
-            "ABORTED",
-            id="google_api_call_error_http_409_maps_to_aborted",
-        ),
-        pytest.param(
-            exceptions.TooManyRequests("throttled"),
-            {},
-            "RESOURCE_EXHAUSTED",
-            id="google_api_call_error_http_429_maps_to_resource_exhausted",
-        ),
-        pytest.param(
-            exceptions.GatewayTimeout("timed out"),
-            {},
-            "DEADLINE_EXCEEDED",
-            id="google_api_call_error_http_504_maps_to_deadline_exceeded",
-        ),
-        pytest.param(
-            types.SimpleNamespace(grpc_status_code=types.SimpleNamespace(name=None)),
-            {},
-            None,
-            id="grpc_status_code_without_name_returns_none",
-        ),
-        pytest.param(
-            types.SimpleNamespace(
-                code=lambda: types.SimpleNamespace(name="DEADLINE_EXCEEDED")
-            ),
-            {},
-            "DEADLINE_EXCEEDED",
-            id="callable_code_returns_enum_name",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code=lambda: types.SimpleNamespace(name=None)),
-            {},
-            None,
-            id="callable_code_without_name_returns_none",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code=_raising_code),
-            {},
-            None,
-            id="callable_code_raises_returns_none",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code=_raising_code),
-            {"default": "UNAVAILABLE"},
-            "UNAVAILABLE",
-            id="callable_code_raises_falls_back_to_default",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code=5),
-            {},
-            "NOT_FOUND",
-            marks=pytest.mark.skipif(grpc is None, reason="requires grpc"),
-            id="int_grpc_code_mapped",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code=404),
-            {},
-            "NOT_FOUND",
-            id="int_http_status_code_mapped",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code=405),
-            {},
-            "METHOD_NOT_ALLOWED",
-            id="int_non_canonical_http_status_falls_back_to_http_status_name",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code=999),
-            {},
-            "999",
-            id="int_unknown_code_stringified",
-        ),
-        pytest.param(
-            types.SimpleNamespace(code="unknown_code"),
-            {},
-            None,
-            id="non_int_code_without_name_returns_none",
-        ),
-        pytest.param(
-            ValueError("bad val"),
-            {},
-            None,
-            id="standard_exception_returns_none",
-        ),
-        pytest.param(
-            ValueError("bad val"),
-            {"default": "503"},
-            "503",
-            id="standard_exception_with_default",
-        ),
+        pytest.param(None, {"default": "UNAVAILABLE"}, "UNAVAILABLE", id="none_with_default"),
+        pytest.param(exceptions.NotFound("missing"), {}, "NOT_FOUND", id="google_api_call_error_with_grpc_code"),
+        pytest.param(exceptions.BadRequest("invalid"), {}, "INVALID_ARGUMENT", id="google_api_call_error_http_400_maps_to_invalid_argument"),
+        pytest.param(exceptions.Unauthorized("unauth"), {}, "UNAUTHENTICATED", id="google_api_call_error_http_401_maps_to_unauthenticated"),
+        pytest.param(exceptions.Forbidden("denied"), {}, "PERMISSION_DENIED", id="google_api_call_error_http_403_maps_to_permission_denied"),
+        pytest.param(exceptions.Conflict("conflict"), {}, "ABORTED", id="google_api_call_error_http_409_maps_to_aborted"),
+        pytest.param(exceptions.TooManyRequests("throttled"), {}, "RESOURCE_EXHAUSTED", id="google_api_call_error_http_429_maps_to_resource_exhausted"),
+        pytest.param(exceptions.GatewayTimeout("timed out"), {}, "DEADLINE_EXCEEDED", id="google_api_call_error_http_504_maps_to_deadline_exceeded"),
+        pytest.param(types.SimpleNamespace(grpc_status_code=types.SimpleNamespace(name=None)), {}, None, id="grpc_status_code_without_name_returns_none"),
+        pytest.param(types.SimpleNamespace(code=lambda: types.SimpleNamespace(name="DEADLINE_EXCEEDED")), {}, "DEADLINE_EXCEEDED", id="callable_code_returns_enum_name"),
+        pytest.param(types.SimpleNamespace(code=lambda: types.SimpleNamespace(name=None)), {}, None, id="callable_code_without_name_returns_none"),
+        pytest.param(types.SimpleNamespace(code=_raising_code), {}, None, id="callable_code_raises_returns_none"),
+        pytest.param(types.SimpleNamespace(code=_raising_code), {"default": "UNAVAILABLE"}, "UNAVAILABLE", id="callable_code_raises_falls_back_to_default"),
+        pytest.param(types.SimpleNamespace(code=5), {}, "NOT_FOUND", marks=pytest.mark.skipif(grpc is None, reason="requires grpc"), id="int_grpc_code_mapped"),
+        pytest.param(types.SimpleNamespace(code=404), {}, "NOT_FOUND", id="int_http_status_code_mapped"),
+        pytest.param(types.SimpleNamespace(code=405), {}, "METHOD_NOT_ALLOWED", id="int_non_canonical_http_status_falls_back_to_http_status_name"),
+        pytest.param(types.SimpleNamespace(code=999), {}, "999", id="int_unknown_code_stringified"),
+        pytest.param(types.SimpleNamespace(code="unknown_code"), {}, None, id="non_int_code_without_name_returns_none"),
+        pytest.param(ValueError("bad val"), {}, None, id="standard_exception_returns_none"),
+        pytest.param(ValueError("bad val"), {"default": "503"}, "503", id="standard_exception_with_default"),
     ],
 )
+# fmt: on
 def test_extract_status_code_from_exceptions(exc_obj, kwargs, expected_code):
     assert exceptions._extract_status_code(exc_obj, **kwargs) == expected_code
