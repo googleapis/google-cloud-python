@@ -1804,3 +1804,416 @@ class TestUtils(SpannerSimpleTestClass):
                 "extra_text STRING(100) NOT NULL;",
             ],
         )
+
+    def _make_batch_ddl_mock_conn(
+        self, events, batch_ddl=True, flush_exc=None, rollback_exc=None
+    ):
+        from django_spanner.base import DatabaseWrapper
+
+        class FakeDBAPIConn:
+            def __init__(self):
+                self._ac = True
+                self.flush_exc = flush_exc
+                self.rollback_exc = rollback_exc
+
+            @property
+            def autocommit(self):
+                return self._ac
+
+            @autocommit.setter
+            def autocommit(self, value):
+                events.append(("autocommit", value))
+                self._ac = value
+
+            def run_prior_DDL_statements(self):
+                events.append("run_prior_DDL_statements")
+                if self.flush_exc is not None:
+                    exc = self.flush_exc
+                    self.flush_exc = None
+                    raise exc
+
+            def rollback(self):
+                events.append("rollback")
+                if self.rollback_exc is not None:
+                    raise self.rollback_exc
+
+        mock_conn = mock.MagicMock()
+        mock_conn.autocommit = True
+        mock_conn.in_atomic_block = False
+        mock_conn.features.can_rollback_ddl = False
+        mock_conn.get_autocommit.return_value = True
+        mock_conn.settings_dict = (
+            {"OPTIONS": {"batch_ddl": batch_ddl}} if batch_ddl is not None else {}
+        )
+        mock_conn.connection = FakeDBAPIConn()
+
+        def call_flush_ddl_batch():
+            return DatabaseWrapper.flush_ddl_batch(mock_conn)
+
+        mock_conn.flush_ddl_batch.side_effect = call_flush_ddl_batch
+        wrappers = []
+
+        def fake_execute_wrapper(wrapper):
+            cm = mock.MagicMock()
+            cm.__enter__.side_effect = lambda: wrappers.append(wrapper)
+            cm.__exit__.side_effect = lambda *args: (
+                wrappers.remove(wrapper) if wrapper in wrappers else None
+            )
+            return cm
+
+        mock_conn.execute_wrapper.side_effect = fake_execute_wrapper
+
+        def base_execute(sql, params, many, context):
+            events.append(("cursor_execute", sql))
+
+        def run_cursor_execute(sql, params=None):
+            if wrappers:
+                return wrappers[-1](
+                    base_execute, sql, params, False, {"connection": mock_conn}
+                )
+            return base_execute(sql, params, False, {"connection": mock_conn})
+
+        cursor_cm = mock.MagicMock()
+        cursor_cm.__enter__.return_value.execute.side_effect = run_cursor_execute
+        mock_conn.cursor.return_value = cursor_cm
+        return mock_conn
+
+    def test_schema_editor_batches_ddl_lazily_when_option_enabled(self):
+        """Lazily sets connection.autocommit=False on DDL and restores connection.autocommit=True on exit."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with DatabaseSchemaEditor(mock_conn) as editor:
+            self.assertEqual(events, [])
+            editor.execute("CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None)
+            self.assertFalse(mock_conn.connection.autocommit)
+            editor.deferred_sql.append("CREATE INDEX idx_t1 ON t1 (id)")
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                (
+                    "cursor_execute",
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                ),
+                ("cursor_execute", "CREATE INDEX idx_t1 ON t1 (id)"),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+        mock_conn.set_autocommit.assert_not_called()
+
+    def test_schema_editor_noop_without_ddl_does_not_toggle_autocommit(self):
+        """Does not toggle DB-API autocommit when no DDL statement executes."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with DatabaseSchemaEditor(mock_conn) as editor:
+            editor.execute("SELECT 1", None)
+            # Also exercise executemany (many=True) path through ddl_batch_wrapper.
+            editor.ddl_batch_wrapper(
+                lambda sql, params, many, ctx: events.append(("executemany", sql)),
+                "INSERT INTO t1 (id) VALUES (%s)",
+                [(1,), (2,)],
+                True,
+                {"connection": mock_conn},
+            )
+
+        self.assertEqual(
+            events,
+            [
+                ("cursor_execute", "SELECT 1"),
+                ("executemany", "INSERT INTO t1 (id) VALUES (%s)"),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+        mock_conn.set_autocommit.assert_not_called()
+
+    def test_schema_editor_flushes_ddl_before_non_ddl_and_resumes_batching(self):
+        """Flushes queued DDLs via run_prior_DDL_statements() before DML/DQL, then resumes batching on next DDL."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with DatabaseSchemaEditor(mock_conn) as editor:
+            editor.execute("ALTER TABLE t1 ADD COLUMN c1 INT64", None)
+            editor.execute("UPDATE t1 SET c1 = %s WHERE 1=1", (0,))
+            editor.execute("ALTER TABLE t1 ALTER COLUMN c1 INT64 NOT NULL", None)
+            editor.deferred_sql.append("CREATE INDEX idx_t1_c1 ON t1 (c1)")
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                ("cursor_execute", "ALTER TABLE t1 ADD COLUMN c1 INT64"),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+                ("cursor_execute", "UPDATE t1 SET c1 = %s WHERE 1=1"),
+                ("autocommit", False),
+                ("cursor_execute", "ALTER TABLE t1 ALTER COLUMN c1 INT64 NOT NULL"),
+                ("cursor_execute", "CREATE INDEX idx_t1_c1 ON t1 (c1)"),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+            ],
+        )
+
+    def test_schema_editor_rolls_back_on_exception_when_batching(self):
+        """Calls connection.rollback() and restores connection.autocommit=True on exception."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with self.assertRaisesRegex(ValueError, "ddl failure"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                editor.execute(
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                )
+                raise ValueError("ddl failure")
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                (
+                    "cursor_execute",
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                ),
+                "rollback",
+                ("autocommit", True),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_rolls_back_on_deferred_sql_exception_when_batching(self):
+        """Calls connection.rollback() and restores autocommit=True when super().__exit__() raises."""
+        for exc_cls in (RuntimeError, KeyboardInterrupt):
+            with self.subTest(exc=exc_cls.__name__):
+                events = []
+                mock_conn = self._make_batch_ddl_mock_conn(events)
+
+                editor = DatabaseSchemaEditor(mock_conn)
+
+                def fail_on_index(
+                    sql, params=None, exc_cls=exc_cls, orig=editor.execute
+                ):
+                    if "idx_bad" in sql:
+                        raise exc_cls("deferred failure")
+                    return orig(sql, params)
+
+                with self.assertRaisesRegex(exc_cls, "deferred failure"):
+                    with editor:
+                        editor.execute(
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                        )
+                        editor.execute = fail_on_index
+                        editor.deferred_sql.append("CREATE INDEX idx_bad ON t1 (id)")
+
+                self.assertEqual(
+                    events,
+                    [
+                        ("autocommit", False),
+                        (
+                            "cursor_execute",
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                        ),
+                        "rollback",
+                        ("autocommit", True),
+                    ],
+                )
+                self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_restores_autocommit_when_commit_raises(self):
+        """Restores connection.autocommit=True even if run_prior_DDL_statements() raises."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(
+            events, flush_exc=RuntimeError("server DDL error")
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "server DDL error"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                editor.execute(
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                )
+
+        self.assertEqual(
+            events,
+            [
+                ("autocommit", False),
+                (
+                    "cursor_execute",
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)",
+                ),
+                "run_prior_DDL_statements",
+                ("autocommit", True),
+            ],
+        )
+        self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_skips_autocommit_toggle_by_default(self):
+        """Sets batch_ddl=False for unset, None, or False OPTIONS['batch_ddl']."""
+        for settings_dict in (
+            {},
+            {"OPTIONS": None},
+            {"OPTIONS": {}},
+            {"OPTIONS": {"batch_ddl": False}},
+        ):
+            with self.subTest(settings_dict=settings_dict):
+                mock_conn = mock.MagicMock()
+                mock_conn.in_atomic_block = False
+                mock_conn.features.can_rollback_ddl = False
+                mock_conn.get_autocommit.return_value = True
+                mock_conn.settings_dict = settings_dict
+
+                with DatabaseSchemaEditor(mock_conn) as editor:
+                    self.assertFalse(editor.batch_ddl)
+
+    def test_schema_editor_rejects_non_bool_batch_ddl(self):
+        """Raises ImproperlyConfigured when OPTIONS['batch_ddl'] is not a bool."""
+        from django.core.exceptions import ImproperlyConfigured
+
+        for invalid_value in ("false", "true", 1, 0, None):
+            with self.subTest(invalid_value=invalid_value):
+                mock_conn = mock.MagicMock()
+                mock_conn.in_atomic_block = False
+                mock_conn.features.can_rollback_ddl = False
+                mock_conn.get_autocommit.return_value = True
+                mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": invalid_value}}
+
+                with self.assertRaisesRegex(ImproperlyConfigured, "batch_ddl"):
+                    DatabaseSchemaEditor(mock_conn)
+
+    def test_schema_editor_exception_in_manual_tx_preserves_caller_tx(self):
+        """Does not roll back or restore autocommit when an exception occurs in a caller's manual transaction."""
+        from django_spanner.base import DatabaseWrapper
+
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(events)
+
+        with self.assertRaisesRegex(RuntimeError, "caller failure"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                self.assertTrue(editor.batch_ddl)
+                # Simulate caller entering manual transaction mode mid-block.
+                mock_conn.autocommit = False
+                mock_conn.get_autocommit.return_value = False
+                mock_conn.connection.autocommit = False
+                raise RuntimeError("caller failure")
+
+        self.assertEqual(events, [("autocommit", False)])
+        self.assertFalse(mock_conn.connection.autocommit)
+
+        # Calling flush_ddl_batch while Django autocommit is False also preserves DB-API autocommit=False.
+        DatabaseWrapper.flush_ddl_batch(mock_conn)
+        self.assertEqual(events, [("autocommit", False), "run_prior_DDL_statements"])
+        self.assertFalse(mock_conn.connection.autocommit)
+
+    def test_schema_editor_skips_autocommit_toggle_for_collect_sql_or_atomic_or_manual(
+        self,
+    ):
+        """Skips batching when collect_sql=True, in_atomic_block=True, or autocommit=False."""
+        for collect_sql, in_atomic, is_autocommit in [
+            (True, False, True),
+            (False, True, True),
+            (False, False, False),
+        ]:
+            with self.subTest(
+                collect_sql=collect_sql,
+                in_atomic=in_atomic,
+                is_autocommit=is_autocommit,
+            ):
+                mock_conn = mock.MagicMock()
+                mock_conn.in_atomic_block = in_atomic
+                mock_conn.features.can_rollback_ddl = False
+                mock_conn.get_autocommit.return_value = is_autocommit
+                mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": True}}
+
+                with DatabaseSchemaEditor(mock_conn, collect_sql=collect_sql) as editor:
+                    self.assertFalse(editor.batch_ddl)
+
+    def test_schema_editor_skips_autocommit_toggle_when_atomic_false(self):
+        """Skips batching when schema_editor(atomic=False) is requested."""
+        mock_conn = mock.MagicMock()
+        mock_conn.in_atomic_block = False
+        mock_conn.features.can_rollback_ddl = False
+        mock_conn.get_autocommit.return_value = True
+        mock_conn.settings_dict = {"OPTIONS": {"batch_ddl": True}}
+
+        with DatabaseSchemaEditor(mock_conn, atomic=False) as editor:
+            self.assertFalse(editor.batch_ddl)
+
+    def test_schema_editor_maps_google_api_errors_to_django_database_errors(self):
+        """Maps GoogleAPICallError subclasses on autocommit=True flush to django.db DatabaseErrors."""
+        from django.db import IntegrityError, OperationalError, ProgrammingError
+        from google.api_core.exceptions import (
+            FailedPrecondition,
+            InternalServerError,
+            InvalidArgument,
+        )
+
+        cases = [
+            (FailedPrecondition("Duplicate name"), IntegrityError, "Duplicate name"),
+            (InvalidArgument("400 Invalid DDL"), ProgrammingError, "Invalid DDL"),
+            (
+                InternalServerError("Internal failure"),
+                OperationalError,
+                "Internal failure",
+            ),
+        ]
+        for api_exc, expected_django_exc, expected_msg in cases:
+            with self.subTest(exc=type(api_exc).__name__):
+                events = []
+                mock_conn = self._make_batch_ddl_mock_conn(events, flush_exc=api_exc)
+
+                with self.assertRaises(expected_django_exc) as cm:
+                    with DatabaseSchemaEditor(mock_conn) as editor:
+                        editor.execute(
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                        )
+
+                self.assertIn(expected_msg, str(cm.exception))
+                self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_flush_ddl_batch_maps_remaining_google_api_errors(self):
+        """Maps AlreadyExists/OutOfRange to IntegrityError and other GoogleAPICallErrors to OperationalError."""
+        from django.db import IntegrityError, OperationalError
+        from google.api_core.exceptions import (
+            AlreadyExists,
+            DeadlineExceeded,
+            OutOfRange,
+        )
+
+        cases = [
+            (AlreadyExists("Table exists"), IntegrityError, "Table exists"),
+            (OutOfRange("Value out of range"), IntegrityError, "Value out of range"),
+            (DeadlineExceeded("DDL deadline"), OperationalError, "DDL deadline"),
+        ]
+        for api_exc, expected_django_exc, expected_msg in cases:
+            with self.subTest(exc=type(api_exc).__name__):
+                events = []
+                mock_conn = self._make_batch_ddl_mock_conn(events, flush_exc=api_exc)
+
+                with self.assertRaises(expected_django_exc) as cm:
+                    with DatabaseSchemaEditor(mock_conn) as editor:
+                        editor.execute(
+                            "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                        )
+
+                self.assertIs(cm.exception.__cause__, api_exc)
+                self.assertIn(expected_msg, str(cm.exception))
+                self.assertTrue(mock_conn.connection.autocommit)
+
+    def test_schema_editor_restores_autocommit_when_rollback_raises(self):
+        """Restores connection.autocommit=True via finally even if rollback() raises."""
+        events = []
+        mock_conn = self._make_batch_ddl_mock_conn(
+            events,
+            rollback_exc=RuntimeError("rollback error"),
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "rollback error"):
+            with DatabaseSchemaEditor(mock_conn) as editor:
+                editor.execute(
+                    "CREATE TABLE t1 (id INT64 NOT NULL) PRIMARY KEY(id)", None
+                )
+                raise ValueError("ddl failure")
+
+        self.assertTrue(mock_conn.connection.autocommit)
