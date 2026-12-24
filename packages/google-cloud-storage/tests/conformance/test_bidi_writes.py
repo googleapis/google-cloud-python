@@ -282,3 +282,125 @@ async def test_bidi_writes(testbench):
             await gapic_client.delete_bucket(request=delete_bucket_req)
         except Exception as e:
             print(f"Warning: Cleanup failed: {e}")
+
+
+@pytest.mark.parametrize(
+    "instructions,append_metadata",
+    [
+        pytest.param(
+            ["return-503-after-3072K", "return-503-on-finish-write"],
+            None,
+            id="transient-503-open-metadata-only",
+        ),
+        pytest.param(
+            [
+                "redirect-send-handle-and-token-tokenval",
+                "return-503-after-3072K",
+            ],
+            (("x-per-call", "1"),),
+            id="redirect-and-503-with-per-call-metadata",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_bidi_writes_open_metadata_preserved_on_reconnect(
+    testbench, instructions, append_metadata
+):
+    """Verify open-time metadata is re-sent and layered across writer reconnects."""
+    grpc_endpoint, http_endpoint = testbench
+    start_grpc_server(grpc_endpoint, http_endpoint)
+
+    grpc_client = AsyncGrpcClient._create_insecure_grpc_client(
+        client_options=client_options.ClientOptions(api_endpoint=grpc_endpoint),
+    )
+    gapic_client = grpc_client.grpc_client
+    http_client = requests.Session()
+
+    bucket_name = f"grpc-test-bucket-{uuid.uuid4().hex[:8]}"
+    object_name = f"reconnect-metadata-{uuid.uuid4().hex[:8]}"
+    retry_count = 0
+    retry_test_id = None
+
+    def on_retry_error(_exc):
+        nonlocal retry_count
+        retry_count += 1
+
+    retry_policy = AsyncRetry(
+        predicate=_is_retryable,
+        on_error=on_retry_error,
+        initial=0.1,
+        multiplier=1.0,
+    )
+
+    try:
+        bucket_resource = storage_v2.Bucket(project=f"projects/{PROJECT_NUMBER}")
+        await gapic_client.create_bucket(
+            request=storage_v2.CreateBucketRequest(
+                parent="projects/_", bucket_id=bucket_name, bucket=bucket_resource
+            )
+        )
+
+        resp = http_client.post(
+            f"{http_endpoint}/retry_test",
+            json={
+                "instructions": {"storage.objects.insert": instructions},
+                "transport": "GRPC",
+            },
+        )
+        resp.raise_for_status()
+        retry_test_id = resp.json()["id"]
+
+        writer = AsyncAppendableObjectWriter(
+            grpc_client,
+            bucket_name,
+            object_name,
+            writer_options={"FLUSH_INTERVAL_BYTES": 2 * 1024 * 1024},
+        )
+        await writer.open(
+            metadata=(("x-retry-test-id", retry_test_id),),
+            retry_policy=retry_policy,
+        )
+        await writer.append(
+            CONTENT,
+            metadata=append_metadata,
+            retry_policy=retry_policy,
+        )
+        await writer.close(finalize_on_close=True, retry_policy=retry_policy)
+
+        read_stream = await gapic_client.read_object(
+            request=storage_v2.ReadObjectRequest(
+                bucket=f"projects/_/buckets/{bucket_name}",
+                object=object_name,
+            )
+        )
+        data = b""
+        async for chunk in read_stream:
+            data += chunk.checksummed_data.content
+        assert data == CONTENT
+        assert retry_count >= 2
+
+        status_resp = http_client.get(f"{http_endpoint}/retry_test/{retry_test_id}")
+        status_resp.raise_for_status()
+        assert status_resp.json()["completed"] is True
+    finally:
+        if retry_test_id:
+            http_client.delete(f"{http_endpoint}/retry_test/{retry_test_id}")
+        try:
+            list_objects_res = await gapic_client.list_objects(
+                request=storage_v2.ListObjectsRequest(
+                    parent=f"projects/_/buckets/{bucket_name}",
+                )
+            )
+            async for obj in list_objects_res:
+                await gapic_client.delete_object(
+                    request=storage_v2.DeleteObjectRequest(
+                        bucket=f"projects/_/buckets/{bucket_name}", object=obj.name
+                    )
+                )
+            await gapic_client.delete_bucket(
+                request=storage_v2.DeleteBucketRequest(
+                    name=f"projects/_/buckets/{bucket_name}"
+                )
+            )
+        except Exception as e:
+            print(f"Warning: Cleanup failed: {e}")
