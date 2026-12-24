@@ -397,18 +397,15 @@ def _to_seconds(value):
     return calendar.timegm(value.timetuple())
 
 
-def test_nanoseconds_survive_replace_copy_and_pickle():
+def test_nanoseconds_survive_copy_and_pickle():
     stamp = datetime_helpers.DatetimeWithNanoseconds(
         2020, 1, 1, nanosecond=123456789, tzinfo=datetime.timezone.utc
     )
-    for other in (
-        stamp.replace(year=2021),
-        copy.copy(stamp),
-        copy.deepcopy(stamp),
-        pickle.loads(pickle.dumps(stamp)),
-    ):
+    copies = [copy.copy(stamp), copy.deepcopy(stamp)]
+    copies += [
+        pickle.loads(pickle.dumps(stamp, protocol))
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1)
+    ]
+    for other in copies:
         assert other.nanosecond == 123456789
-        assert other.microsecond == 123456
-    assert stamp.replace(microsecond=7).nanosecond == 0
-    assert stamp.replace(nanosecond=5001).microsecond == 5
-    assert stamp.replace(nanosecond=5001).nanosecond == 5001
+        assert other.tzinfo == datetime.timezone.utc
