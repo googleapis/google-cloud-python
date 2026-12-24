@@ -409,3 +409,20 @@ def test_nanoseconds_survive_copy_and_pickle():
     for other in copies:
         assert other.nanosecond == 123456789
         assert other.tzinfo == datetime.timezone.utc
+
+
+class _Labelled(datetime_helpers.DatetimeWithNanoseconds):
+    pass
+
+
+def test_subclass_attributes_survive_copy_and_pickle():
+    stamp = _Labelled(2020, 1, 1, nanosecond=123456789)
+    stamp.label = "a"
+    for other in (
+        copy.copy(stamp),
+        copy.deepcopy(stamp),
+        pickle.loads(pickle.dumps(stamp)),
+    ):
+        assert type(other) is _Labelled
+        assert other.label == "a"
+        assert other.nanosecond == 123456789

@@ -208,7 +208,9 @@ class DatetimeWithNanoseconds(datetime.datetime):
         # datetime's own reduction knows nothing about _nanosecond, so copies
         # and pickles would lose it.
         reconstructor, args = super().__reduce_ex__(protocol)[:2]
-        return reconstructor, args, (None, {"_nanosecond": self._nanosecond})
+        # Only subclasses have a __dict__; this class itself uses __slots__.
+        state = getattr(self, "__dict__", None)
+        return reconstructor, args, (state, {"_nanosecond": self._nanosecond})
 
     def rfc3339(self):
         """Return an RFC3339-compliant timestamp.
