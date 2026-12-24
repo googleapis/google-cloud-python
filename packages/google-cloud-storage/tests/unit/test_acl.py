@@ -794,6 +794,30 @@ class Test_ACL(unittest.TestCase):
             retry=DEFAULT_RETRY_IF_METAGENERATION_SPECIFIED,
         )
 
+    def test_save_predefined_not_loaded_does_not_reload(self):
+        class Derived(self._get_target_class()):
+            client = None
+
+        api_response = {
+            "acl": [
+                {"entity": "allUsers", "role": "READER"},
+                {"entity": "user-a@example.com", "role": "OWNER"},
+            ]
+        }
+        client = mock.Mock(spec=["_patch_resource", "_get_resource"])
+        client._patch_resource.return_value = api_response
+        acl = Derived()
+        acl.reload_path = "/reload"
+        acl.save_path = "/testing"
+        acl.client = client
+        self.assertFalse(acl.loaded)
+
+        acl.save_predefined("publicRead")
+
+        client._get_resource.assert_not_called()
+        self.assertTrue(acl.loaded)
+        self.assertEqual(sorted(acl.entities), ["allUsers", "user-a@example.com"])
+
     def test_save_predefined_w_XML_alias_w_timeout(self):
         save_path = "/testing"
         predefined_xml = "project-private"

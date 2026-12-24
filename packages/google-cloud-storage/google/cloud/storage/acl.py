@@ -482,11 +482,13 @@ class ACL(object):
         )
 
         self.entities.clear()
+        # Mark as loaded *before* repopulating: ``add_entity`` / ``entity``
+        # call ``_ensure_loaded``, which would otherwise issue a redundant
+        # reload() request for an ACL that was never loaded.
+        self.loaded = True
 
         for entry in result.get(self._URL_PATH_ELEM, ()):
             self.add_entity(self.entity_from_dict(entry))
-
-        self.loaded = True
 
     def save(
         self,
