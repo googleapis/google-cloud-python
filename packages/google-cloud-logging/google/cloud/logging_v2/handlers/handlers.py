@@ -326,7 +326,7 @@ def setup_logging(
             as set by the :meth:`logging.Logger.setLevel` method. Defaults to
             :const:`logging.INFO`.
     """
-    all_excluded_loggers = set(excluded_loggers + _INTERNAL_LOGGERS)
+    all_excluded_loggers = set(excluded_loggers or ()) | set(_INTERNAL_LOGGERS)
     logger = logging.getLogger()
 
     # remove built-in handlers on App Engine or Cloud Functions environments
