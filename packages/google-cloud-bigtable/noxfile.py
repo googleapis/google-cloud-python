@@ -27,14 +27,14 @@ LINT_PATHS = ["google", "samples", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = "3.14"
 
-ALL_PYTHON = [
+ALL_PYTHON_VERSIONS = [
     "3.11",
     "3.12",
     "3.13",
     "3.14",
     "3.15",
 ]
-LOWEST_PYTHON = ALL_PYTHON[0]
+LOWEST_PYTHON_VERSION = ALL_PYTHON_VERSIONS[0]
 
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
@@ -50,7 +50,7 @@ UNIT_TEST_DEPENDENCIES: List[str] = []
 UNIT_TEST_EXTRAS: List[str] = []
 UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {}
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ["3.11", "3.15"]
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ALL_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     "pytest",
@@ -113,7 +113,7 @@ def lint(session):
         "check",
         "--select",
         "I",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -123,7 +123,7 @@ def lint(session):
         "ruff",
         "format",
         "--check",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -143,7 +143,7 @@ def blacken(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",
         *LINT_PATHS,
     )
@@ -166,7 +166,7 @@ def format(session):
         "--select",
         "I",
         "--fix",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -175,7 +175,7 @@ def format(session):
     session.run(
         "ruff",
         "format",
-        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        f"--target-version=py{LOWEST_PYTHON_VERSION.replace('.', '')}",
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
@@ -238,7 +238,7 @@ def install_unittest_dependencies(session, *constraints):
         session.install("-e", ".", *constraints)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON_VERSIONS)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -554,7 +554,7 @@ def prerelease_deps(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{ALL_PYTHON[0]}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON_VERSION}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
@@ -646,7 +646,7 @@ def core_deps_from_source(session, protobuf_implementation):
     # version, the first version we test with in the unit tests sessions has a
     # constraints file containing all dependencies and extras.
     with open(
-        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON}.txt",
+        CURRENT_DIRECTORY / "testing" / f"constraints-{LOWEST_PYTHON_VERSION}.txt",
         encoding="utf-8",
     ) as constraints_file:
         constraints_text = constraints_file.read()
