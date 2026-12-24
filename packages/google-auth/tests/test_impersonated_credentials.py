@@ -239,6 +239,62 @@ class TestImpersonatedCredentials(object):
         cred_copy = credentials._make_copy()
         assert cred_copy._cred_file_path == "/path/to/file"
 
+    @pytest.mark.parametrize("subject", [None, "test@email.com"])
+    @pytest.mark.parametrize(
+        "derive",
+        [
+            lambda creds: creds._make_copy(),
+            lambda creds: creds.with_scopes(["fake_scope"]),
+            lambda creds: creds.with_quota_project("project-foo"),
+        ],
+        ids=["make_copy", "with_scopes", "with_quota_project"],
+    )
+    def test_derived_credentials_keep_subject(self, subject, derive):
+        credentials = self.make_credentials(subject=subject)
+
+        derived = derive(credentials)
+
+        assert derived is not credentials
+        assert derived._subject == subject
+        assert credentials._subject == subject
+
+    def test_derived_credentials_with_subject_skip_regional_access_boundary(self):
+        credentials = self.make_credentials(subject="user@example.com")
+
+        derived = credentials.with_scopes(["fake_scope"]).with_quota_project("foo")
+
+        assert derived._build_regional_access_boundary_lookup_url() is None
+        assert derived._rab_manager._data.encoded_locations is None
+
+    def test_derived_credentials_without_subject_keep_regional_access_boundary_url(
+        self, monkeypatch
+    ):
+        from google.auth.transport import _mtls_helper
+
+        monkeypatch.setattr(_mtls_helper, "check_use_client_cert", lambda: False)
+        credentials = self.make_credentials()
+
+        derived = credentials.with_scopes(["fake_scope"])
+
+        assert derived._build_regional_access_boundary_lookup_url() == (
+            credentials._build_regional_access_boundary_lookup_url()
+        )
+
+    def test_derived_credentials_use_domain_wide_delegation_flow(
+        self, mock_dwd_credentials
+    ):
+        credentials = self.make_credentials(subject="test@email.com", lifetime=None)
+        scoped = credentials.with_scopes(["fake_scope"])
+        request = self.make_request(
+            data=json.dumps({"signedJwt": "example_signed_jwt"}),
+            status=http_client.OK,
+        )
+
+        scoped.refresh(request)
+
+        assert ":signJwt" in request.call_args.kwargs["url"]
+        assert scoped.token == "1/fFAGRNJasdfz70BzhT3Zg"
+
     def test_make_from_user_credentials(self):
         credentials = self.make_credentials(
             source_credentials=self.USER_SOURCE_CREDENTIALS
