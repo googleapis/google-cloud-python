@@ -204,6 +204,30 @@ class DatetimeWithNanoseconds(datetime.datetime):
         """Read-only: nanosecond precision."""
         return self._nanosecond
 
+    def replace(self, *args, **kw):
+        """Like :meth:`datetime.datetime.replace`, keeping the nanoseconds.
+
+        They are dropped only when a new ``microsecond`` is given without
+        ``nanosecond``.
+        """
+        nanos = kw.pop("nanosecond", None)
+        if nanos is None:
+            keep = "microsecond" not in kw and len(args) < 7
+            nanos = self._nanosecond if keep else 0
+        result = super().replace(*args, **kw)
+        if nanos:
+            result = super(DatetimeWithNanoseconds, result).replace(
+                microsecond=nanos // 1000
+            )
+        result._nanosecond = nanos
+        return result
+
+    def __reduce_ex__(self, protocol):
+        # datetime's own reduction knows nothing about _nanosecond, so copies
+        # and pickles would lose it.
+        reconstructor, args = super().__reduce_ex__(protocol)[:2]
+        return reconstructor, args, (None, {"_nanosecond": self._nanosecond})
+
     def rfc3339(self):
         """Return an RFC3339-compliant timestamp.
 
