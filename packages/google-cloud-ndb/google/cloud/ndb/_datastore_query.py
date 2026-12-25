@@ -156,30 +156,33 @@ def _count_brute_force(query):
 @tasklets.tasklet
 def _count_by_skipping(query):
     limit = query.limit
+    # Results the caller asked to skip first. They are skipped along with the
+    # results being counted, then taken back off the total.
+    initial_offset = query.offset or 0
     query = query.copy(projection=["__key__"], order_by=None, limit=1)
-    count = 0
+    consumed = 0
     more_results = NOT_FINISHED
     cursor = None
 
     while more_results != NO_MORE_RESULTS:
         if limit:
-            offset = limit - count - 1
+            offset = initial_offset + limit - consumed - 1
         else:
-            offset = 10000
+            offset = 10000 + max(0, initial_offset - consumed)
 
         query = query.copy(offset=offset, start_cursor=cursor)
         response = yield _datastore_run_query(query)
         batch = response.batch
 
-        count += batch.skipped_results + len(batch.entity_results)
-        if limit and count >= limit:
+        consumed += batch.skipped_results + len(batch.entity_results)
+        if limit and consumed - initial_offset >= limit:
             break
 
         cursor = Cursor(batch.end_cursor)
 
         more_results = batch.more_results
 
-    raise tasklets.Return(count)
+    raise tasklets.Return(max(0, consumed - initial_offset))
 
 
 def iterate(query, raw=False):
