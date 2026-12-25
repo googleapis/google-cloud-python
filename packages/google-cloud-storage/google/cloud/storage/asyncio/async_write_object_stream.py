@@ -14,18 +14,22 @@
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 import grpc
 from google.api_core.bidi_async import AsyncBidiRpc
 
 from google.cloud import _storage_v2
-from google.cloud.storage import Blob, _grpc_conversions
+from google.cloud.storage import Blob, _grpc_conversions, _opentelemetry_metrics
 from google.cloud.storage.asyncio import _utils
 from google.cloud.storage.asyncio.async_abstract_object_stream import (
     _AsyncAbstractObjectStream,
 )
-from google.cloud.storage.asyncio.async_grpc_client import AsyncGrpcClient
+from google.cloud.storage.asyncio.async_grpc_client import (
+    AsyncGrpcClient,
+    _mark_call_closing_cleanly,
+    _resolve_network_path,
+)
 
 if TYPE_CHECKING:
     from google.cloud.storage.asyncio.async_appendable_object_writer import (
@@ -90,6 +94,7 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
         blob: Optional[Blob] = None,
         storage_class: Optional[str] = None,
         preconditions: Optional["Preconditions"] = None,
+        metrics_recorder: Optional[Any] = None,
     ) -> None:
         if client is None:
             raise ValueError("client must be provided")
@@ -109,6 +114,11 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
         self.blob: Optional[Blob] = blob
         self.storage_class: Optional[str] = storage_class
         self.preconditions: Optional["Preconditions"] = preconditions
+        self._metrics_recorder = (
+            metrics_recorder
+            if metrics_recorder is not None
+            else _opentelemetry_metrics.get_active_recorder(client)
+        )
         self._full_bucket_name = f"projects/_/buckets/{self.bucket_name}"
 
         self.rpc = self.client._client._transport._wrapped_methods[
@@ -227,6 +237,13 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
             # precondition. Close the RPC so its request task doesn't leak.
             await self._close_socket_like_rpc()
             raise
+        if self._metrics_recorder is not None:
+            net_path = self._get_network_path(received_server_response=True)
+            _opentelemetry_metrics.record_pending_retry(
+                self._metrics_recorder,
+                operation="WriteObject",
+                network_path=net_path,
+            )
         self._is_stream_open = True
 
         if response.persisted_size:
@@ -250,12 +267,24 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
         except Exception as exc:
             logger.debug("Error while closing the write bidi-gRPC stream: %s", exc)
 
+    def _get_network_path(self, received_server_response: bool = True) -> str:
+        """Resolves ``network.path`` for the active gRPC stream call."""
+        return _resolve_network_path(
+            call=getattr(self.socket_like_rpc, "call", None),
+            received_server_response=received_server_response,
+        )
+
+    def _mark_closing_cleanly(self) -> None:
+        """Marks the underlying gRPC call as closing cleanly for metrics."""
+        _mark_call_closing_cleanly(getattr(self.socket_like_rpc, "call", None))
+
     async def close(self) -> None:
         """Closes the bidi-gRPC connection."""
         if not self._is_stream_open:
             raise ValueError("Stream is not open")
         try:
             await self.requests_done()
+            self._mark_closing_cleanly()
         finally:
             self._is_stream_open = False
             await self._close_socket_like_rpc()
