@@ -832,13 +832,19 @@ class BigQueryTypeCompiler(GenericTypeCompiler):
                 suffix = f"({precision}, {scale})"
             else:
                 suffix = f"({precision})"
+            # A parameterized NUMERIC(P[, S]) is narrower than the plain type:
+            # P can be at most S + 29, and S is 0 when it is not given.
+            # https://cloud.google.com/bigquery/docs/reference/standard-sql/data-types#parameterized_decimal_type
+            exceeds_parameterized_numeric = precision > (scale or 0) + 29
         else:
             suffix = ""
+            exceeds_parameterized_numeric = False
 
         return (
             "BIGNUMERIC"
             if (precision is not None and precision > 38)
             or (scale is not None and scale > 9)
+            or exceeds_parameterized_numeric
             else "NUMERIC"
         ) + suffix
 
