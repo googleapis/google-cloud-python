@@ -14,6 +14,7 @@
 
 import datetime
 import http.client as http_client
+import io
 import json
 import os
 import threading
@@ -173,6 +174,73 @@ class TestAuthorizedHttp(object):
             ("GET", self.TEST_URL, None, {"authorization": "token"}, {}),
             ("GET", self.TEST_URL, None, {"authorization": "token1"}, {}),
         ]
+
+    @pytest.mark.parametrize(
+        "make_body",
+        [
+            lambda: io.BytesIO(b"payload"),
+            lambda: (chunk for chunk in [b"pay", b"load"]),
+        ],
+        ids=["file", "generator"],
+    )
+    def test_urlopen_refresh_streaming_body_not_retried(self, make_body):
+        credentials = mock.Mock(wraps=CredentialsStub())
+        unauthorized = ResponseStub(status=http_client.UNAUTHORIZED)
+        final_response = ResponseStub(status=http_client.OK)
+        http = HttpStub([unauthorized, final_response])
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(
+            credentials, http=http
+        )
+
+        result = authed_http.urlopen("POST", self.TEST_URL, body=make_body())
+
+        assert result is unauthorized
+        assert len(http.requests) == 1
+        credentials.refresh.assert_called_once()
+
+        # The caller can retry with a new body and the refreshed credentials.
+        result = authed_http.urlopen("POST", self.TEST_URL, body=make_body())
+
+        assert result is final_response
+        assert http.requests[1][3] == {"authorization": "token1"}
+
+    def test_urlopen_refresh_repeatable_body_retried(self):
+        credentials = mock.Mock(wraps=CredentialsStub())
+        final_response = ResponseStub(status=http_client.OK)
+        http = HttpStub([ResponseStub(status=http_client.UNAUTHORIZED), final_response])
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(
+            credentials, http=http
+        )
+
+        result = authed_http.urlopen("POST", self.TEST_URL, body=b"payload")
+
+        assert result is final_response
+        assert [request[2] for request in http.requests] == [b"payload", b"payload"]
+
+    @mock.patch(
+        "google.auth.transport._mtls_helper.check_parameters_for_unauthorized_response",
+        return_value=(b"cert", b"key", "old_fp", "new_fp"),
+    )
+    def test_urlopen_streaming_body_reconfigures_mtls_before_returning(
+        self, mock_check_params
+    ):
+        credentials = mock.Mock(wraps=CredentialsStub())
+        unauthorized = ResponseStub(status=http_client.UNAUTHORIZED)
+        http = HttpStub([unauthorized])
+        authed_http = google.auth.transport.urllib3.AuthorizedHttp(
+            credentials, http=http
+        )
+        authed_http._is_mtls = True
+        authed_http.configure_mtls_channel = mock.Mock()
+
+        result = authed_http.urlopen(
+            "POST", "https://example.mtls.googleapis.com", body=io.BytesIO(b"payload")
+        )
+
+        assert result is unauthorized
+        assert len(http.requests) == 1
+        authed_http.configure_mtls_channel.assert_called_once()
+        credentials.refresh.assert_called_once()
 
     def test_urlopen_no_default_host(self):
         credentials = mock.create_autospec(service_account.Credentials)

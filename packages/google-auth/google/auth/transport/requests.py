@@ -425,6 +425,28 @@ class _MutualTlsOffloadAdapter(requests.adapters.HTTPAdapter):
         return super(_MutualTlsOffloadAdapter, self).proxy_manager_for(*args, **kwargs)
 
 
+def _has_streaming_payload(data, files):
+    """Checks whether sending the request consumes its payload.
+
+    Args:
+        data (Any): The ``data`` argument of :meth:`requests.Session.request`.
+        files (Any): The ``files`` argument of :meth:`requests.Session.request`.
+
+    Returns:
+        bool: True if the payload can only be sent once, False otherwise.
+    """
+    if _helpers.is_streaming_payload(data) or _helpers.is_streaming_payload(files):
+        return True
+
+    # `files` is a mapping or a list of pairs. Each value is either the content
+    # or a tuple of the form (filename, content, ...).
+    for _, value in requests.utils.to_key_val_list(files) or ():
+        content = value[1] if isinstance(value, (tuple, list)) else value
+        if _helpers.is_streaming_payload(content):
+            return True
+    return False
+
+
 class AuthorizedSession(requests.Session):
     """A Requests Session class with credentials.
 
@@ -496,7 +518,9 @@ class AuthorizedSession(requests.Session):
             add to the request.
         refresh_status_codes (Sequence[int]): Which HTTP status codes indicate
             that credentials should be refreshed and the request should be
-            retried.
+            retried. A request with a streaming payload (a file-like object or
+            an iterator) is not retried, because the payload has already been
+            consumed. Its response is returned after refreshing the credentials.
         max_refresh_attempts (int): The maximum number of times to attempt to
             refresh the credentials and retry the request.
         refresh_timeout (Optional[int]): The timeout value in seconds for
@@ -799,6 +823,12 @@ class AuthorizedSession(requests.Session):
                 ):
                     self.credentials.refresh(auth_request)
             remaining_time = guard.remaining_timeout
+
+            # The payload was consumed by the first attempt, so retrying would
+            # send an empty body. Return the response and let the caller retry
+            # with a new payload and the refreshed credentials.
+            if _has_streaming_payload(data, kwargs.get("files")):
+                return response
 
             # Recurse. Pass in the original headers, not our modified set, but
             # do pass the adjusted max allowed time (i.e. the remaining total time).
