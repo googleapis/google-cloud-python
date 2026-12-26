@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import collections
+import copy
 import re
 from collections import abc as collections_abc
 from typing import Optional
@@ -210,7 +211,8 @@ class Cursor(object):
         # libraries.
         query_parameters = _helpers.to_query_parameters(parameters, parameter_types)
 
-        config = job_config or job.QueryJobConfig()
+        # Work on a copy so the caller's job config is not modified.
+        config = copy.deepcopy(job_config) if job_config else job.QueryJobConfig()
         config.query_parameters = query_parameters
 
         # Start the query and wait for the query to finish.
