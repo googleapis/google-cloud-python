@@ -126,12 +126,11 @@ class BlobReader(io.BufferedIOBase):
         # If the read request demands more bytes than are buffered, fetch more.
         remaining_size = size - len(result)
         if remaining_size > 0 or size < 0:
-            self._pos += self._buffer.tell()
-            read_size = len(result)
-
-            self._buffer.seek(0)
-            self._buffer.truncate(0)  # Clear the buffer to make way for new data.
-            fetch_start = self._pos
+            # Keep the buffered prefix available if the download fails before
+            # we can return it to the caller.
+            self._buffer.seek(-len(result), io.SEEK_CUR)
+            read_start = self._pos + self._buffer.tell()
+            fetch_start = read_start + len(result)
             if size > 0:
                 # Fetch the larger of self._chunk_size or the remaining_size.
                 fetch_end = fetch_start + max(remaining_size, self._chunk_size)
@@ -156,12 +155,14 @@ class BlobReader(io.BufferedIOBase):
 
             # If more bytes were read than is immediately needed, buffer the
             # remainder and then trim the result.
+            self._buffer.seek(0)
+            self._buffer.truncate(0)
             if size > 0 and len(result) > size:
                 self._buffer.write(result[size:])
                 self._buffer.seek(0)
                 result = result[:size]
             # Increment relative offset by true amount read.
-            self._pos += len(result) - read_size
+            self._pos = read_start + len(result)
         return result
 
     def read1(self, size=-1):
