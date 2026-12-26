@@ -1303,7 +1303,7 @@ def test_consume_large_body_in_few_writes(download_class):
 
     writes = [call.args[0] for call in stream.write.call_args_list]
     assert b"".join(writes) == body
-    assert len(writes) <= 16
+    assert len(writes) == 16
 
 
 class Test__add_decoder(object):
