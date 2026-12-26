@@ -326,7 +326,6 @@ class TestClientContext(unittest.TestCase):
         database.name = "database-name"
         database._route_to_leader_enabled = False
         database.with_error_augmentation.return_value = (None, mock.MagicMock())
-        database.metadata_with_request_id.return_value = []
         database._next_nth_request = 1
 
         client = database._instance._client = mock.Mock()
@@ -341,10 +340,7 @@ class TestClientContext(unittest.TestCase):
 
         api = database.spanner_api = mock.Mock()
 
-        with mock.patch(
-            "google.cloud.spanner_v1._helpers._retry", side_effect=lambda f, **kw: f()
-        ):
-            mg.batch_write()
+        mg.batch_write()
 
         args, kwargs = api.batch_write.call_args
         request = kwargs["request"]
@@ -784,14 +780,10 @@ class TestClientContext(unittest.TestCase):
         session, database = _make_session()
         mg_a = MutationGroups(session, client_context=ctx_a)
         mg_b = MutationGroups(session, client_context=ctx_b)
-        with mock.patch(
-            "google.cloud.spanner_v1._helpers._retry",
-            side_effect=lambda f, **kw: f(),
-        ):
-            mg_a.batch_write(request_options=shared_options)
-            req_a = database.spanner_api.batch_write.call_args.kwargs["request"]
-            mg_b.batch_write(request_options=shared_options)
-            req_b = database.spanner_api.batch_write.call_args.kwargs["request"]
+        mg_a.batch_write(request_options=shared_options)
+        req_a = database.spanner_api.batch_write.call_args.kwargs["request"]
+        mg_b.batch_write(request_options=shared_options)
+        req_b = database.spanner_api.batch_write.call_args.kwargs["request"]
         self.assertEqual(
             dict(req_a.request_options.client_context.secure_context),
             {"tenant": "A", "only_a": "secret"},

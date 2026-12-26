@@ -1739,6 +1739,7 @@ class TestDatabase(_BaseTest):
         from google.protobuf.struct_pb2 import Struct
 
         from google.cloud.spanner_v1 import (
+            BeginTransactionRequest,
             ExecuteSqlRequest,
             PartialResultSet,
             ResultSetStats,
@@ -1816,23 +1817,14 @@ class TestDatabase(_BaseTest):
             exclude_txn_from_change_streams=exclude_txn_from_change_streams,
         )
 
+        expected_begin_request = BeginTransactionRequest(
+            session=expected_session.name,
+            options=txn_options,
+        )
         if retried:
-            api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
-                metadata=[
-                    ("google-cloud-resource-prefix", database.name),
-                    ("x-goog-spanner-route-to-leader", "true"),
-                    (
-                        "x-goog-spanner-request-id",
-                        f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
-                    ),
-                ],
-            )
             self.assertEqual(api.begin_transaction.call_count, 2)
             api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
+                request=expected_begin_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),
                     ("x-goog-spanner-route-to-leader", "true"),
@@ -1842,24 +1834,13 @@ class TestDatabase(_BaseTest):
                         f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.3.1",
                     ),
                 ],
+                retry=None,
+                timeout=None,
             )
         else:
-            api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
-                metadata=[
-                    ("google-cloud-resource-prefix", database.name),
-                    ("x-goog-spanner-route-to-leader", "true"),
-                    (
-                        "x-goog-spanner-request-id",
-                        f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
-                    ),
-                ],
-            )
             self.assertEqual(api.begin_transaction.call_count, 1)
             api.begin_transaction.assert_called_with(
-                session=expected_session.name,
-                options=txn_options,
+                request=expected_begin_request,
                 metadata=[
                     ("google-cloud-resource-prefix", database.name),
                     ("x-goog-spanner-route-to-leader", "true"),
@@ -1868,6 +1849,8 @@ class TestDatabase(_BaseTest):
                         f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                     ),
                 ],
+                retry=None,
+                timeout=None,
             )
 
         if params:
@@ -3337,6 +3320,8 @@ class TestBatchCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
     @CrossSync.pytest
@@ -3390,6 +3375,8 @@ class TestBatchCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         database.logger.info.assert_called_once_with(
@@ -3414,8 +3401,22 @@ class TestBatchCheckout(_BaseTest):
             database, timeout_secs=0.1, default_retry_delay=0
         )
 
+        delay_call_count = 0
+
+        async def fake_delay(exc, *args, **kwargs):
+            nonlocal delay_call_count
+            delay_call_count += 1
+            if delay_call_count >= 2:
+                raise exc
+
         # Exception has request_id attribute added
-        with pytest.raises(Aborted) as context:
+        with (
+            mock.patch(
+                "google.cloud.spanner_v1._async._helpers._delay_until_retry",
+                side_effect=fake_delay,
+            ),
+            pytest.raises(Aborted) as context,
+        ):
             async with checkout as batch:
                 self.assertIsNone(pool._session)
                 self.assertIsInstance(batch, Batch)
@@ -3435,7 +3436,8 @@ class TestBatchCheckout(_BaseTest):
             return_commit_stats=True,
             request_options=RequestOptions(),
         )
-        self.assertGreater(api.commit.call_count, 1)
+        self.assertEqual(delay_call_count, 2)
+        self.assertEqual(api.commit.call_count, 2)
         api.commit.assert_any_call(
             request=request,
             metadata=[
@@ -3446,6 +3448,8 @@ class TestBatchCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
+            timeout=None,
         )
 
         database.logger.info.assert_not_called()
@@ -4648,6 +4652,7 @@ class TestMutationGroupsCheckout(_BaseTest):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
+            retry=None,
         )
 
     @CrossSync.pytest

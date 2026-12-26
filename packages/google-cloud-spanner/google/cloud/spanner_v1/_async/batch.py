@@ -18,13 +18,12 @@ __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.batch"
 import time
 from typing import List, Optional
 
-from google.api_core.exceptions import InternalServerError
 from google.cloud._helpers import _datetime_to_pb_timestamp
 
 from google.cloud.aio._cross_sync import CrossSync
-from google.cloud.spanner_v1._async._helpers import _retry, _retry_on_aborted_exception
+from google.cloud.spanner_v1._async._helpers import _retry_on_aborted_exception
+from google.cloud.spanner_v1._async._retry import execute_unary_rpc
 from google.cloud.spanner_v1._helpers import (
-    _is_retryable_internal_error,
     _make_list_value_pb,
     _make_list_value_pbs,
     _make_value_pb,
@@ -300,6 +299,15 @@ class Batch(_BatchBase):
         # Request tags are not supported for commit requests.
         request_options.request_tag = None
 
+        commit_request = CommitRequest(
+            session=session.name,
+            mutations=mutations,
+            single_use_transaction=txn_options,
+            return_commit_stats=return_commit_stats,
+            max_commit_delay=max_commit_delay,
+            request_options=request_options,
+        )
+
         with (
             trace_call(
                 name=f"CloudSpanner.{type(self).__name__}.commit",
@@ -311,32 +319,22 @@ class Batch(_BatchBase):
             MetricsCapture(self._resource_info),
         ):
 
-            async def wrapped_method():
-                commit_request = CommitRequest(
-                    session=session.name,
-                    mutations=mutations,
-                    single_use_transaction=txn_options,
-                    return_commit_stats=return_commit_stats,
-                    max_commit_delay=max_commit_delay,
-                    request_options=request_options,
+            async def commit_rpc():
+                # Transient transport errors retry inside execute_unary_rpc with
+                # incrementing attempt numbers. Aborted errors bubble out to
+                # _retry_on_aborted_exception and allocate a fresh request number
+                # starting at attempt 1.
+                return await execute_unary_rpc(
+                    database,
+                    api,
+                    "commit",
+                    commit_request,
+                    metadata=metadata,
+                    span=span,
                 )
-                # This code is retried due to ABORTED, hence nth_request
-                # should be increased. attempt can only be increased if
-                # we encounter UNAVAILABLE or INTERNAL.
-                call_metadata, error_augmenter = database.with_error_augmentation(
-                    getattr(database, "_next_nth_request", 0),
-                    1,
-                    metadata,
-                    span,
-                )
-                with error_augmenter:
-                    return await api.commit(
-                        request=commit_request,
-                        metadata=call_metadata,
-                    )
 
             response = await _retry_on_aborted_exception(
-                wrapped_method,
+                commit_rpc,
                 deadline=time.time() + timeout_secs,
                 default_retry_delay=default_retry_delay,
             )
@@ -444,6 +442,13 @@ class MutationGroups(_SessionWrapper):
         if request_options is None:
             request_options = RequestOptions()
 
+        batch_write_request = BatchWriteRequest(
+            session=session.name,
+            mutation_groups=mutation_groups,
+            request_options=request_options,
+            exclude_txn_from_change_streams=exclude_txn_from_change_streams,
+        )
+
         with (
             trace_call(
                 name="CloudSpanner.batch_write",
@@ -454,34 +459,19 @@ class MutationGroups(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            attempt = 0
-            nth_request = getattr(database, "_next_nth_request", 0)
-
-            def wrapped_method():
-                nonlocal attempt
-                attempt += 1
-                batch_write_request = BatchWriteRequest(
-                    session=session.name,
-                    mutation_groups=mutation_groups,
-                    request_options=request_options,
-                    exclude_txn_from_change_streams=exclude_txn_from_change_streams,
-                )
-                return api.batch_write(
-                    request=batch_write_request,
-                    metadata=database.metadata_with_request_id(
-                        nth_request,
-                        attempt,
-                        metadata,
-                        span,
-                    ),
-                )
-
-            response = await _retry(
-                wrapped_method,
-                allowed_exceptions={
-                    InternalServerError: _is_retryable_internal_error,
-                },
+            call_metadata, error_augmenter = database.with_error_augmentation(
+                database._next_nth_request,
+                1,
+                metadata,
+                span,
             )
+            with error_augmenter:
+                # BatchWrite is a non-replay-protected stream, so disable retries.
+                response = await api.batch_write(
+                    request=batch_write_request,
+                    metadata=call_metadata,
+                    retry=None,
+                )
 
         self.committed = True
         return response

@@ -339,6 +339,42 @@ def execute_unary_with_retry(
     return updated_retry(call_target)()
 
 
+def execute_unary_rpc(
+    database: Any,
+    api: Any,
+    method_name: str,
+    request: Any,
+    *,
+    metadata: Metadata = None,
+    span: Any = None,
+    retry: Any = gapic_v1.method.DEFAULT,
+    timeout: Any = gapic_v1.method.DEFAULT,
+) -> Any:
+    """Resolve retry and timeout defaults and execute a unary Spanner RPC.
+
+    Resolves ``retry`` and ``timeout`` via :func:`resolve_unary_retry` and
+    :func:`resolve_unary_timeout`, invokes ``getattr(api, method_name)`` with
+    ``retry=None`` so the generated client does not run a duplicate retry loop,
+    and delegates execution to :func:`execute_unary_with_retry`."""
+    retry_policy = resolve_unary_retry(api, method_name, retry)
+    timeout_policy = resolve_unary_timeout(api, method_name, timeout)
+    rpc_method = getattr(api, method_name)
+
+    def unary_rpc(call_metadata: Metadata, call_timeout: Optional[float]) -> Any:
+        return rpc_method(
+            request=request, metadata=call_metadata, retry=None, timeout=call_timeout
+        )
+
+    return execute_unary_with_retry(
+        database,
+        unary_rpc,
+        metadata=metadata,
+        span=span,
+        retry_policy=retry_policy,
+        timeout_policy=timeout_policy,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _StreamingRetryConfig:
     """Resolved retry policy configuration for a streaming RPC."""

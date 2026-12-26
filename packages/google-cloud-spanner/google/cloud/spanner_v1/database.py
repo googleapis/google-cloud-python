@@ -67,7 +67,10 @@ from google.cloud.spanner_v1._opentelemetry_tracing import (
     get_current_span,
     trace_call,
 )
-from google.cloud.spanner_v1._retry import resolve_streaming_retry_and_timeout
+from google.cloud.spanner_v1._retry import (
+    execute_unary_rpc,
+    resolve_streaming_retry_and_timeout,
+)
 from google.cloud.spanner_v1.batch import Batch, MutationGroups
 from google.cloud.spanner_v1.database_sessions_manager import (
     DatabaseSessionsManager,
@@ -100,7 +103,11 @@ from google.cloud.spanner_v1.transaction import (
     BatchTransactionId,
     DefaultTransactionOptions,
 )
-from google.cloud.spanner_v1.types.spanner import ExecuteSqlRequest, RequestOptions
+from google.cloud.spanner_v1.types.spanner import (
+    BeginTransactionRequest,
+    ExecuteSqlRequest,
+    RequestOptions,
+)
 from google.cloud.spanner_v1.types.transaction import (
     TransactionOptions,
     TransactionSelector,
@@ -933,16 +940,18 @@ class Database(object):
                 session = self._sessions_manager.get_session(transaction_type)
                 try:
                     add_span_event(span, "Starting BeginTransaction")
-                    call_metadata, error_augmenter = self.with_error_augmentation(
-                        self._next_nth_request, 1, metadata, span
+                    begin_transaction_request = BeginTransactionRequest(
+                        session=session.name, options=txn_options
                     )
-                    with error_augmenter:
-                        txn = api.begin_transaction(
-                            session=session.name,
-                            options=txn_options,
-                            metadata=call_metadata,
-                        )
-                    txn_selector = TransactionSelector(id=txn.id)
+                    transaction = execute_unary_rpc(
+                        self,
+                        api,
+                        "begin_transaction",
+                        begin_transaction_request,
+                        metadata=metadata,
+                        span=span,
+                    )
+                    txn_selector = TransactionSelector(id=transaction.id)
                     request = ExecuteSqlRequest(
                         session=session.name,
                         sql=dml,
