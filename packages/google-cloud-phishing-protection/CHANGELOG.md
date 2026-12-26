@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-phishing-protection/#history
 
+## [1.19.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-phishing-protection-v1.19.0...google-cloud-phishing-protection-v1.19.1) (2026-12-26)
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from generated READMEs ([#19658](https://github.com/googleapis/google-cloud-python/issues/19658)) ([f097684](https://github.com/googleapis/google-cloud-python/commit/f09768472b8e17ba917c4f1d8f6e1ea7da36e07d))
+
 ## [1.19.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-phishing-protection-v1.18.0...google-cloud-phishing-protection-v1.19.0) (2026-10-01)
 
 

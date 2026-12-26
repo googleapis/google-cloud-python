@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-resumable-media/#history
 
+## [2.11.2](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.11.1...google-resumable-media-v2.11.2) (2026-12-26)
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from handwritten READMEs ([#19632](https://github.com/googleapis/google-cloud-python/issues/19632)) ([49c4495](https://github.com/googleapis/google-cloud-python/commit/49c4495e13479050452b1d4df649951a5bdc986c))
+
 ## [2.11.1](https://github.com/googleapis/google-cloud-python/compare/google-resumable-media-v2.11.0...google-resumable-media-v2.11.1) (2026-12-15)
 
 

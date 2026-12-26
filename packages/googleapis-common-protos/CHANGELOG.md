@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/googleapis-common-protos/#history
 
+## [1.76.1](https://github.com/googleapis/google-cloud-python/compare/googleapis-common-protos-v1.76.0...googleapis-common-protos-v1.76.1) (2026-12-26)
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from generated READMEs ([#19658](https://github.com/googleapis/google-cloud-python/issues/19658)) ([f097684](https://github.com/googleapis/google-cloud-python/commit/f09768472b8e17ba917c4f1d8f6e1ea7da36e07d))
+
 ## [1.76.0](https://github.com/googleapis/google-cloud-python/compare/googleapis-common-protos-v1.75.5...googleapis-common-protos-v1.76.0) (2026-10-22)
 
 

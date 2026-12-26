@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-runtimeconfig/#history
 
+## [0.37.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.4...google-cloud-runtimeconfig-v0.37.5) (2026-12-26)
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from handwritten READMEs ([#19632](https://github.com/googleapis/google-cloud-python/issues/19632)) ([49c4495](https://github.com/googleapis/google-cloud-python/commit/49c4495e13479050452b1d4df649951a5bdc986c))
+
 ## [0.37.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-runtimeconfig-v0.37.3...google-cloud-runtimeconfig-v0.37.4) (2026-12-15)
 
 

@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/google-cloud-documentai-toolbox/#history
 
+## [0.17.8](https://github.com/googleapis/google-cloud-python/compare/google-cloud-documentai-toolbox-v0.17.7...google-cloud-documentai-toolbox-v0.17.8) (2026-12-26)
+
+
+### Bug Fixes
+
+* **documentai-toolbox:** make page child lookup linear in words per page ([#19237](https://github.com/googleapis/google-cloud-python/issues/19237)) ([9f26be6](https://github.com/googleapis/google-cloud-python/commit/9f26be67c2c1b0a366e26ed8b661c8e31c2f52c5))
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from handwritten READMEs ([#19632](https://github.com/googleapis/google-cloud-python/issues/19632)) ([49c4495](https://github.com/googleapis/google-cloud-python/commit/49c4495e13479050452b1d4df649951a5bdc986c))
+
 ## [0.17.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-documentai-toolbox-v0.17.6...google-cloud-documentai-toolbox-v0.17.7) (2026-12-07)
 
 
