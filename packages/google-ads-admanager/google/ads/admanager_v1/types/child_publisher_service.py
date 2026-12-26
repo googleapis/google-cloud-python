@@ -41,8 +41,6 @@ __protobuf__ = proto.module(
         "BatchResendChildPublisherInvitationEmailsResponse",
         "BatchWithdrawChildPublishersRequest",
         "BatchWithdrawChildPublishersResponse",
-        "BatchRejectChildPublishersRequest",
-        "BatchRejectChildPublishersResponse",
     },
 )
 
@@ -361,7 +359,7 @@ class RenegotiateChildPublisherAgreementRequest(proto.Message):
             Required. Resource name of the
             [ChildPublisher][google.ads.admanager.v1.ChildPublisher]
             whose agreement is being renegotiated. Format:
-            ``networks/{network_code}/childPublisher/{child_publisher_id}``
+            ``networks/{network_code}/childPublishers/{child_publisher_id}``
         display_name (str):
             Optional. The display name to set for the
             [ChildPublisher][google.ads.admanager.v1.ChildPublisher]
@@ -480,7 +478,7 @@ class BatchResendChildPublisherInvitationEmailsRequest(proto.Message):
             Required. Resource names of the
             [ChildPublishers][google.ads.admanager.v1.ChildPublisher]
             that should be resent invitation emails. Format:
-            ``networks/{network_code}/childPublisher/{child_publisher_id}``
+            ``networks/{network_code}/childPublishers/{child_publisher_id}``
     """
 
     parent: str = proto.Field(
@@ -510,7 +508,7 @@ class BatchWithdrawChildPublishersRequest(proto.Message):
             Required. Resource names of the
             [ChildPublishers][google.ads.admanager.v1.ChildPublisher] to
             withdraw. Format:
-            ``networks/{network_code}/childPublisher/{child_publisher_id}``
+            ``networks/{network_code}/childPublishers/{child_publisher_id}``
     """
 
     parent: str = proto.Field(
@@ -525,33 +523,6 @@ class BatchWithdrawChildPublishersRequest(proto.Message):
 
 class BatchWithdrawChildPublishersResponse(proto.Message):
     r"""Response message for ``BatchWithdrawChildPublishers`` method."""
-
-
-class BatchRejectChildPublishersRequest(proto.Message):
-    r"""Request message for ``BatchRejectChildPublishers`` method.
-
-    Attributes:
-        parent (str):
-            Required. Format: ``networks/{network_code}``
-        names (MutableSequence[str]):
-            Required. Resource names of the
-            [ChildPublishers][google.ads.admanager.v1.ChildPublisher] to
-            reject. Format:
-            ``networks/{network_code}/childPublisher/{child_publisher_id}``
-    """
-
-    parent: str = proto.Field(
-        proto.STRING,
-        number=1,
-    )
-    names: MutableSequence[str] = proto.RepeatedField(
-        proto.STRING,
-        number=2,
-    )
-
-
-class BatchRejectChildPublishersResponse(proto.Message):
-    r"""Response message for ``BatchRejectChildPublishers`` method."""
 
 
 __all__ = tuple(sorted(__protobuf__.manifest))

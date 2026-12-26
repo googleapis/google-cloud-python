@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-gsuiteaddons/#history
 
+## [0.5.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-gsuiteaddons-v0.5.4...google-cloud-gsuiteaddons-v0.5.5) (2026-12-15)
+
+
+### Features
+
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
 ## [0.5.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-gsuiteaddons-v0.5.3...google-cloud-gsuiteaddons-v0.5.4) (2026-12-07)
 
 

@@ -75,11 +75,16 @@ class Proposal(proto.Message):
             [Order][google.ads.admanager.v1.Order] and
             [LineItems][google.ads.admanager.v1.LineItem] associated
             with the Proposal are eligible to begin serving. This
-            attribute is derived from the [ProposalLineItem][] with the
-            earliest [startTime][ProposalLineItem.start_time]. This
-            attribute will be empty if this Proposal has no associated
-            [ProposalLineItems][ProposalLineItem] or if none of its
-            [ProposalLineItems][ProposalLineItem] have a start time.
+            attribute is derived from the
+            [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem]
+            with the earliest
+            [startTime][google.ads.admanager.v1.ProposalLineItem.start_time].
+            This attribute will be empty if this Proposal has no
+            associated
+            [ProposalLineItems][google.ads.admanager.v1.ProposalLineItem]
+            or if none of its
+            [ProposalLineItems][google.ads.admanager.v1.ProposalLineItem]
+            have a start time.
 
             This field is a member of `oneof`_ ``_start_time``.
         end_time (google.protobuf.timestamp_pb2.Timestamp):
@@ -87,11 +92,16 @@ class Proposal(proto.Message):
             [Order][google.ads.admanager.v1.Order] and
             [LineItems][google.ads.admanager.v1.LineItem] associated
             with the Proposal stop serving. This attribute is derived
-            from the [ProposalLineItem][] with the latest
-            [endTime][ProposalLineItem.end_time]. This attribute will be
-            empty if this Proposal has no associated
-            [ProposalLineItems][ProposalLineItem] or if none of its
-            [ProposalLineItems][ProposalLineItem] have an end time.
+            from the
+            [ProposalLineItem][google.ads.admanager.v1.ProposalLineItem]
+            with the latest
+            [endTime][google.ads.admanager.v1.ProposalLineItem.end_time].
+            This attribute will be empty if this Proposal has no
+            associated
+            [ProposalLineItems][google.ads.admanager.v1.ProposalLineItem]
+            or if none of its
+            [ProposalLineItems][google.ads.admanager.v1.ProposalLineItem]
+            have an end time.
 
             This field is a member of `oneof`_ ``_end_time``.
         archived (bool):
@@ -554,9 +564,9 @@ class ProposalMarketplaceInfo(proto.Message):
             buyer updates the Proposal while this is open for local
             editing, Google will set
             [newVersionFromBuyer][google.ads.admanager.v1.ProposalMarketplaceInfo.new_version_from_buyer]
-            to ``true``. You will then need to call
-            [ProposalService.BatchDiscardDraftProposals][google.ads.admanager.v1.ProposalService.BatchDiscardDraftProposals]
-            to revert your edits to get the buyer's latest changes.
+            to ``true``. To revert your local edits and get the buyer's
+            latest changes, call
+            [ProposalService.BatchDiscardDraftProposals][google.ads.admanager.v1.ProposalService.BatchDiscardDraftProposals].
 
             This field is a member of `oneof`_ ``_draft_proposal``.
         negotiation_status (google.ads.admanager_v1.types.ProposalNegotiationStatusEnum.ProposalNegotiationStatus):
@@ -578,8 +588,9 @@ class ProposalMarketplaceInfo(proto.Message):
 
             This field is a member of `oneof`_ ``_new_version_from_buyer``.
         buyer_account_id (int):
-            Required. The account ID of the buyer that
-            this Proposal is being negotiated with.
+            Optional. Deprecated: The account ID of the
+            buyer that this Proposal is being negotiated
+            with.
 
             This field is a member of `oneof`_ ``_buyer_account_id``.
         partner_client_id (str):
@@ -589,6 +600,13 @@ class ProposalMarketplaceInfo(proto.Message):
             client buyer account ID.
 
             This field is a member of `oneof`_ ``_partner_client_id``.
+        programmatic_buyer (str):
+            Optional. The resource name of the
+            [ProgrammaticBuyer][google.ads.admanager.v1.ProgrammaticBuyer]
+            that this Proposal is being negotiated with. Format:
+            ``networks/{network_code}/programmaticBuyers/{buyer_account_id}``
+
+            This field is a member of `oneof`_ ``_programmatic_buyer``.
     """
 
     marketplace_order_id: str = proto.Field(
@@ -625,6 +643,11 @@ class ProposalMarketplaceInfo(proto.Message):
     partner_client_id: str = proto.Field(
         proto.STRING,
         number=10,
+        optional=True,
+    )
+    programmatic_buyer: str = proto.Field(
+        proto.STRING,
+        number=12,
         optional=True,
     )
 

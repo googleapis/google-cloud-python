@@ -312,7 +312,8 @@ class BatchDeactivateSitesRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``Site`` objects to
-            deactivate.
+            deactivate. Format:
+            ``networks/{network_code}/sites/{site_id}``
     """
 
     parent: str = proto.Field(
@@ -337,7 +338,8 @@ class BatchSubmitSitesForApprovalRequest(proto.Message):
             Required. Format: ``networks/{network_code}``
         names (MutableSequence[str]):
             Required. The resource names of the ``Site`` objects to
-            submit for approval.
+            submit for approval. Format:
+            ``networks/{network_code}/sites/{site_id}``
     """
 
     parent: str = proto.Field(

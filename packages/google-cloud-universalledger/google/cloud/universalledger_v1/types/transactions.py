@@ -98,11 +98,21 @@ class KeyFormat(proto.Enum):
             A PEM-encoded elliptic curve signing key
             using the P-256 curve with SHA256 digest.
             Signatures must be provided in DER format.
+        KEY_FORMAT_PEM_ML_DSA44 (5):
+            A PEM-encoded ML-DSA-44 signing key intended
+            to meet NIST's level 2 security category for
+            post-quantum cryptography.
+        KEY_FORMAT_PEM_ML_DSA65 (6):
+            A PEM-encoded ML-DSA-65 signing key intended
+            to meet NIST's level 3 security category for
+            post-quantum cryptography.
     """
 
     KEY_FORMAT_UNSPECIFIED = 0
     KEY_FORMAT_TINK_WIRE_FORMAT = 1
     KEY_FORMAT_PEM_EC_P256_SHA256 = 2
+    KEY_FORMAT_PEM_ML_DSA44 = 5
+    KEY_FORMAT_PEM_ML_DSA65 = 6
 
 
 class SettlementRequest(proto.Message):

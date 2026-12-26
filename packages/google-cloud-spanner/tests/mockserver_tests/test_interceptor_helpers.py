@@ -216,13 +216,30 @@ class TestSyncInterceptorsMockServer(MockServerTestBase):
             )
 
         for metadata, expected_regex in (
-            ([("x-goog-spanner-request-id", "not-a-request-id")], "invalid literal"),
-            ([("x-goog-spanner-request-id", "1.2.3")], "not enough values to unpack"),
-            ([("x-goog-spanner-request-id", "1.2.3.4.5.6.7")], "too many values"),
+            (
+                [("x-goog-spanner-request-id", "not-a-request-id")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3.4.5.6.7")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.12345.1.1.1.1")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.0123456789abcdef.bad.1.1.1")],
+                "Invalid request ID format",
+            ),
             (
                 [
-                    ("x-goog-spanner-request-id", "1.1.1.1.1.1"),
-                    ("x-goog-spanner-request-id", "1.1.1.1.1.2"),
+                    ("x-goog-spanner-request-id", "1.0123456789abcdef.1.1.1.1"),
+                    ("x-goog-spanner-request-id", "1.0123456789abcdef.1.1.1.2"),
                 ],
                 "Duplicate x-goog-spanner-request-id header",
             ),
@@ -262,7 +279,7 @@ class TestSyncInterceptorsMockServer(MockServerTestBase):
                         request={"session": session.name, "sql": "select 1"}
                     )
                 )
-            with self.assertRaisesRegex(InvalidArgument, "invalid literal"):
+            with self.assertRaisesRegex(InvalidArgument, "Invalid request ID format"):
                 list(
                     database.spanner_api.execute_streaming_sql(
                         request={"session": session.name, "sql": "select 1"},
@@ -388,13 +405,30 @@ class TestAsyncInterceptorsMockServer(AsyncMockServerTestBase):
             )
 
         for metadata, expected_regex in (
-            ([("x-goog-spanner-request-id", "not-a-request-id")], "invalid literal"),
-            ([("x-goog-spanner-request-id", "1.2.3")], "not enough values to unpack"),
-            ([("x-goog-spanner-request-id", "1.2.3.4.5.6.7")], "too many values"),
+            (
+                [("x-goog-spanner-request-id", "not-a-request-id")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.2.3.4.5.6.7")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.12345.1.1.1.1")],
+                "Invalid request ID format",
+            ),
+            (
+                [("x-goog-spanner-request-id", "1.0123456789abcdef.bad.1.1.1")],
+                "Invalid request ID format",
+            ),
             (
                 [
-                    ("x-goog-spanner-request-id", "1.1.1.1.1.1"),
-                    ("x-goog-spanner-request-id", "1.1.1.1.1.2"),
+                    ("x-goog-spanner-request-id", "1.0123456789abcdef.1.1.1.1"),
+                    ("x-goog-spanner-request-id", "1.0123456789abcdef.1.1.1.2"),
                 ],
                 "Duplicate x-goog-spanner-request-id header",
             ),
@@ -425,7 +459,7 @@ class TestAsyncInterceptorsMockServer(AsyncMockServerTestBase):
                 )
                 async for _ in stream:
                     pass
-            with self.assertRaisesRegex(InvalidArgument, "invalid literal"):
+            with self.assertRaisesRegex(InvalidArgument, "Invalid request ID format"):
                 stream = await database.spanner_api.execute_streaming_sql(
                     request={"session": session.name, "sql": "select 1"},
                     metadata=[("x-goog-spanner-request-id", "not-a-request-id")],

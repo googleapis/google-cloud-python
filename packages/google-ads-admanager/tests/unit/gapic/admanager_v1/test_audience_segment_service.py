@@ -61,6 +61,9 @@ from google.ads.admanager_v1.services.audience_segment_service import (
     pagers,
     transports,
 )
+from google.ads.admanager_v1.services.audience_segment_service.client import (
+    _observability,
+)
 from google.ads.admanager_v1.types import (
     audience_segment_enums,
     audience_segment_messages,
@@ -3203,6 +3206,7 @@ def test_get_audience_segment_rest_call_success(request_type):
             shared_id=931,
             display_name="display_name_value",
             category_ids=[1277],
+            audience_segment_categories=["audience_segment_categories_value"],
             description="description_value",
             status=audience_segment_enums.AudienceSegmentStatusEnum.AudienceSegmentStatus.ACTIVE,
             size=443,
@@ -3232,6 +3236,7 @@ def test_get_audience_segment_rest_call_success(request_type):
     assert response.shared_id == 931
     assert response.display_name == "display_name_value"
     assert response.category_ids == [1277]
+    assert response.audience_segment_categories == ["audience_segment_categories_value"]
     assert response.description == "description_value"
     assert (
         response.status
@@ -3572,6 +3577,10 @@ def test_create_audience_segment_rest_call_success(request_type):
         "shared_id": 931,
         "display_name": "display_name_value",
         "category_ids": [1278, 1279],
+        "audience_segment_categories": [
+            "audience_segment_categories_value1",
+            "audience_segment_categories_value2",
+        ],
         "description": "description_value",
         "status": 1,
         "size": 443,
@@ -3661,6 +3670,7 @@ def test_create_audience_segment_rest_call_success(request_type):
             shared_id=931,
             display_name="display_name_value",
             category_ids=[1277],
+            audience_segment_categories=["audience_segment_categories_value"],
             description="description_value",
             status=audience_segment_enums.AudienceSegmentStatusEnum.AudienceSegmentStatus.ACTIVE,
             size=443,
@@ -3690,6 +3700,7 @@ def test_create_audience_segment_rest_call_success(request_type):
     assert response.shared_id == 931
     assert response.display_name == "display_name_value"
     assert response.category_ids == [1277]
+    assert response.audience_segment_categories == ["audience_segment_categories_value"]
     assert response.description == "description_value"
     assert (
         response.status
@@ -4036,6 +4047,10 @@ def test_update_audience_segment_rest_call_success(request_type):
         "shared_id": 931,
         "display_name": "display_name_value",
         "category_ids": [1278, 1279],
+        "audience_segment_categories": [
+            "audience_segment_categories_value1",
+            "audience_segment_categories_value2",
+        ],
         "description": "description_value",
         "status": 1,
         "size": 443,
@@ -4125,6 +4140,7 @@ def test_update_audience_segment_rest_call_success(request_type):
             shared_id=931,
             display_name="display_name_value",
             category_ids=[1277],
+            audience_segment_categories=["audience_segment_categories_value"],
             description="description_value",
             status=audience_segment_enums.AudienceSegmentStatusEnum.AudienceSegmentStatus.ACTIVE,
             size=443,
@@ -4154,6 +4170,7 @@ def test_update_audience_segment_rest_call_success(request_type):
     assert response.shared_id == 931
     assert response.display_name == "display_name_value"
     assert response.category_ids == [1277]
+    assert response.audience_segment_categories == ["audience_segment_categories_value"]
     assert response.description == "description_value"
     assert (
         response.status
@@ -5185,6 +5202,34 @@ def test_cancel_operation_rest(request_type):
     assert response is None
 
 
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_cancel_operation_empty_call_rest(request_val):
+    client = AudienceSegmentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.cancel_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.cancel_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.CancelOperationRequest()
+
+
 def test_get_operation_rest_bad_request(
     request_type=operations_pb2.GetOperationRequest,
 ):
@@ -5246,6 +5291,34 @@ def test_get_operation_rest(request_type):
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
+
+
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+def test_get_operation_empty_call_rest(request_val):
+    client = AudienceSegmentServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_operation),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        client.get_operation(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == operations_pb2.GetOperationRequest()
 
 
 def test_initialize_client_w_rest():
@@ -5579,6 +5652,38 @@ def test_audience_segment_service_base_transport_with_adc():
         adc.assert_called_once()
 
 
+# Test _ignore_credentials=True skips Application Default Credentials (ADC)
+# and a host without a port defaults to :443.
+
+
+@pytest.mark.parametrize(
+    "host,expected_host",
+    [
+        pytest.param(
+            "squid.clam.whelk",
+            "squid.clam.whelk:443",
+            id="host_without_port_defaults_to_443",
+        ),
+        pytest.param(
+            "squid.clam.whelk:8080",
+            "squid.clam.whelk:8080",
+            id="host_with_port_preserved",
+        ),
+    ],
+)
+def test_audience_segment_service_base_transport_ignore_credentials(
+    host, expected_host
+):
+    class IgnoreCredsTransport(transports.AudienceSegmentServiceTransport):
+        _ignore_credentials = True
+
+    with mock.patch.object(google.auth, "default", autospec=True, spec_set=True) as adc:
+        transport = IgnoreCredsTransport(host=host)
+        adc.assert_not_called()
+        assert transport._credentials is None
+        assert transport.host == expected_host
+
+
 def test_audience_segment_service_auth_adc():
     # If no credentials are provided, we should use ADC credentials.
     with mock.patch.object(google.auth, "default", autospec=True) as adc:
@@ -5592,6 +5697,27 @@ def test_audience_segment_service_auth_adc():
             ),
             quota_project_id=None,
         )
+
+
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        transports.AudienceSegmentServiceRestTransport,
+    ],
+)
+def test_audience_segment_service_transport_auth_gdch_credentials(transport_class):
+    host = "https://language.com"
+    api_audience_tests = [None, "https://language2.com"]
+    api_audience_expect = [host, "https://language2.com"]
+    for t, e in zip(api_audience_tests, api_audience_expect):
+        with mock.patch.object(google.auth, "default", autospec=True) as adc:
+            gdch_mock = mock.MagicMock()
+            type(gdch_mock).with_gdch_audience = mock.PropertyMock(
+                return_value=gdch_mock
+            )
+            adc.return_value = (gdch_mock, None)
+            transport_class(host=host, api_audience=t)
+            gdch_mock.with_gdch_audience.assert_called_once_with(e)
 
 
 def test_audience_segment_service_http_transport_client_cert_source_for_mtls():
@@ -5747,9 +5873,34 @@ def test_parse_audience_segment_path():
     assert expected == actual
 
 
-def test_cms_metadata_value_path():
+def test_audience_segment_category_path():
     network_code = "winkle"
-    cms_metadata_value = "nautilus"
+    audience_segment_category = "nautilus"
+    expected = "networks/{network_code}/audienceSegmentCategories/{audience_segment_category}".format(
+        network_code=network_code,
+        audience_segment_category=audience_segment_category,
+    )
+    actual = AudienceSegmentServiceClient.audience_segment_category_path(
+        network_code, audience_segment_category
+    )
+    assert expected == actual
+
+
+def test_parse_audience_segment_category_path():
+    expected = {
+        "network_code": "scallop",
+        "audience_segment_category": "abalone",
+    }
+    path = AudienceSegmentServiceClient.audience_segment_category_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = AudienceSegmentServiceClient.parse_audience_segment_category_path(path)
+    assert expected == actual
+
+
+def test_cms_metadata_value_path():
+    network_code = "squid"
+    cms_metadata_value = "clam"
     expected = "networks/{network_code}/cmsMetadataValues/{cms_metadata_value}".format(
         network_code=network_code,
         cms_metadata_value=cms_metadata_value,
@@ -5762,8 +5913,8 @@ def test_cms_metadata_value_path():
 
 def test_parse_cms_metadata_value_path():
     expected = {
-        "network_code": "scallop",
-        "cms_metadata_value": "abalone",
+        "network_code": "whelk",
+        "cms_metadata_value": "octopus",
     }
     path = AudienceSegmentServiceClient.cms_metadata_value_path(**expected)
 
@@ -5773,8 +5924,8 @@ def test_parse_cms_metadata_value_path():
 
 
 def test_custom_targeting_key_path():
-    network_code = "squid"
-    custom_targeting_key = "clam"
+    network_code = "oyster"
+    custom_targeting_key = "nudibranch"
     expected = (
         "networks/{network_code}/customTargetingKeys/{custom_targeting_key}".format(
             network_code=network_code,
@@ -5789,8 +5940,8 @@ def test_custom_targeting_key_path():
 
 def test_parse_custom_targeting_key_path():
     expected = {
-        "network_code": "whelk",
-        "custom_targeting_key": "octopus",
+        "network_code": "cuttlefish",
+        "custom_targeting_key": "mussel",
     }
     path = AudienceSegmentServiceClient.custom_targeting_key_path(**expected)
 
@@ -5800,8 +5951,8 @@ def test_parse_custom_targeting_key_path():
 
 
 def test_custom_targeting_value_path():
-    network_code = "oyster"
-    custom_targeting_value = "nudibranch"
+    network_code = "winkle"
+    custom_targeting_value = "nautilus"
     expected = (
         "networks/{network_code}/customTargetingValues/{custom_targeting_value}".format(
             network_code=network_code,
@@ -5816,8 +5967,8 @@ def test_custom_targeting_value_path():
 
 def test_parse_custom_targeting_value_path():
     expected = {
-        "network_code": "cuttlefish",
-        "custom_targeting_value": "mussel",
+        "network_code": "scallop",
+        "custom_targeting_value": "abalone",
     }
     path = AudienceSegmentServiceClient.custom_targeting_value_path(**expected)
 
@@ -5827,7 +5978,7 @@ def test_parse_custom_targeting_value_path():
 
 
 def test_network_path():
-    network_code = "winkle"
+    network_code = "squid"
     expected = "networks/{network_code}".format(
         network_code=network_code,
     )
@@ -5837,7 +5988,7 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "network_code": "nautilus",
+        "network_code": "clam",
     }
     path = AudienceSegmentServiceClient.network_path(**expected)
 
@@ -5847,8 +5998,8 @@ def test_parse_network_path():
 
 
 def test_placement_path():
-    network_code = "scallop"
-    placement = "abalone"
+    network_code = "whelk"
+    placement = "octopus"
     expected = "networks/{network_code}/placements/{placement}".format(
         network_code=network_code,
         placement=placement,
@@ -5859,8 +6010,8 @@ def test_placement_path():
 
 def test_parse_placement_path():
     expected = {
-        "network_code": "squid",
-        "placement": "clam",
+        "network_code": "oyster",
+        "placement": "nudibranch",
     }
     path = AudienceSegmentServiceClient.placement_path(**expected)
 
@@ -5870,7 +6021,7 @@ def test_parse_placement_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "whelk"
+    billing_account = "cuttlefish"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -5880,7 +6031,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "octopus",
+        "billing_account": "mussel",
     }
     path = AudienceSegmentServiceClient.common_billing_account_path(**expected)
 
@@ -5890,7 +6041,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "oyster"
+    folder = "winkle"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -5900,7 +6051,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nudibranch",
+        "folder": "nautilus",
     }
     path = AudienceSegmentServiceClient.common_folder_path(**expected)
 
@@ -5910,7 +6061,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "cuttlefish"
+    organization = "scallop"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -5920,7 +6071,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "mussel",
+        "organization": "abalone",
     }
     path = AudienceSegmentServiceClient.common_organization_path(**expected)
 
@@ -5930,7 +6081,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "winkle"
+    project = "squid"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -5940,7 +6091,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nautilus",
+        "project": "clam",
     }
     path = AudienceSegmentServiceClient.common_project_path(**expected)
 
@@ -5950,8 +6101,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "scallop"
-    location = "abalone"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -5962,8 +6113,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = AudienceSegmentServiceClient.common_location_path(**expected)
 
@@ -6053,3 +6204,346 @@ def test_api_key_credentials(client_class, transport_class):
                 always_use_jwt_access=True,
                 api_audience=None,
             )
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_audience_segment_service_base_transport_wrap_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.AudienceSegmentServiceRestTransport
+        if is_concrete
+        else transports.AudienceSegmentServiceTransport
+    )
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_audience_segment_service_base_transport_client_options_none():
+    transport = transports.AudienceSegmentServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=None,
+    )
+    assert transport._client_options is None
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_endpoint",
+    [
+        pytest.param(None, id="unset_api_endpoint"),
+        pytest.param("custom.example.com:443", id="explicit_api_endpoint"),
+    ],
+)
+def test_audience_segment_service_base_transport_client_options_object(
+    initial_endpoint,
+):
+    options = client_options.ClientOptions(api_endpoint=initial_endpoint)
+    transport = transports.AudienceSegmentServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint == initial_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+
+
+@pytest.mark.parametrize(
+    "initial_options,expected_endpoint",
+    [
+        pytest.param(
+            {},
+            None,
+            id="unset_api_endpoint",
+        ),
+        pytest.param(
+            {"api_endpoint": "custom.example.com:443"},
+            "custom.example.com:443",
+            id="explicit_api_endpoint",
+        ),
+    ],
+)
+def test_audience_segment_service_base_transport_client_options_dict(
+    initial_options, expected_endpoint
+):
+    options = dict(initial_options)
+    transport = transports.AudienceSegmentServiceTransport(
+        host="default.example.com:443",
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.get("api_endpoint") == expected_endpoint
+    assert transport._user_provided_channel is False
+    assert transport._default_host == "default.example.com:443"
+    assert options == initial_options
+
+
+def test_audience_segment_service_base_transport_default_host_ignored_when_custom_grpc_channel():
+    class _CustomChannelTransport(transports.AudienceSegmentServiceTransport):
+        def __init__(self, **kwargs):
+            self._ignore_credentials = True
+            self._user_provided_channel = True
+            super().__init__(**kwargs)
+
+    options = client_options.ClientOptions()
+    transport = _CustomChannelTransport(
+        host="default.example.com:443",
+        client_options=options,
+    )
+    assert transport._client_options is options
+    assert transport._client_options.api_endpoint is None
+    assert transport._user_provided_channel is True
+    assert transport._default_host is None
+
+
+def test_audience_segment_service_base_transport_wrap_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method"):
+        transport = transports.AudienceSegmentServiceRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.AudienceSegmentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(transports.base.gapic_v1.method, "wrap_method") as mock_wrap:
+        base_transport = transports.AudienceSegmentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+
+@pytest.mark.parametrize(
+    "supports_default_host,is_concrete,expected_kind,expected_has_default_host",
+    [
+        pytest.param(
+            True,
+            True,
+            "rest",
+            True,
+            id="concrete_transport_supports_default_host",
+        ),
+        pytest.param(
+            False,
+            False,
+            None,
+            False,
+            id="base_transport_no_default_host",
+        ),
+    ],
+)
+def test_audience_segment_service_base_transport_wrap_async_method_modern_api_core(
+    monkeypatch,
+    supports_default_host,
+    is_concrete,
+    expected_kind,
+    expected_has_default_host,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", True)
+    monkeypatch.setattr(
+        transports.base, "_SUPPORTS_DEFAULT_HOST", supports_default_host
+    )
+    transport_cls = (
+        transports.AudienceSegmentServiceRestTransport
+        if is_concrete
+        else transports.AudienceSegmentServiceTransport
+    )
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        transport = transport_cls(credentials=ga_credentials.AnonymousCredentials())
+        func = mock.MagicMock()
+        transport._wrap_async_method(func)
+        if expected_kind:
+            assert mock_wrap.call_args.kwargs["kind"] == expected_kind
+        else:
+            assert "kind" not in mock_wrap.call_args.kwargs
+        assert "client_options" in mock_wrap.call_args.kwargs
+        if expected_has_default_host:
+            assert mock_wrap.call_args.kwargs["default_host"] == transport._default_host
+        else:
+            assert "default_host" not in mock_wrap.call_args.kwargs
+
+
+def test_audience_segment_service_base_transport_wrap_async_method_older_api_core_fallbacks(
+    monkeypatch,
+):
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_TRACING", False)
+    with mock.patch.object(transports.base.gapic_v1.method_async, "wrap_method"):
+        transport = transports.AudienceSegmentServiceRestTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+
+    # Era 1: Ancient google-api-core (< 2.29.0: can be removed once google-api-core < 2.29.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", False)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.AudienceSegmentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    # Era 2: Intermediate google-api-core (>= 2.29.0, < 2.36.0: can be removed once google-api-core < 2.36.0 is no longer supported)
+    monkeypatch.setattr(transports.base, "_ASYNC_WRAP_METHOD_SUPPORTS_KIND", True)
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        func = mock.MagicMock()
+        transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert kwargs.get("kind") == "rest"
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs
+
+    with mock.patch.object(
+        transports.base.gapic_v1.method_async, "wrap_method"
+    ) as mock_wrap:
+        base_transport = transports.AudienceSegmentServiceTransport(
+            credentials=ga_credentials.AnonymousCredentials()
+        )
+        func = mock.MagicMock()
+        base_transport._wrap_async_method(
+            func,
+            client_options="fake_options",
+            method_name="fake_method",
+            is_streaming=False,
+        )
+        kwargs = mock_wrap.call_args.kwargs
+        assert "kind" not in kwargs
+        assert "client_options" not in kwargs
+        assert "method_name" not in kwargs
+        assert "is_streaming" not in kwargs

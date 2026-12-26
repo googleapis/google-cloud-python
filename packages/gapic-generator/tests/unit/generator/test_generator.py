@@ -1022,6 +1022,39 @@ def test_routing_headers_client_streaming(
                 assert '("table_name", request.table_name)' in content
 
 
+def test_empty_routing_annotation_suppresses_routing_headers():
+    file_pb = descriptor_pb2.FileDescriptorProto(
+        name="some_service.proto", package="google.cloud.hatstand.v1"
+    )
+    request = file_pb.message_type.add(name="SomeRequest")
+    request.field.add(
+        name="table_name",
+        number=1,
+        type=descriptor_pb2.FieldDescriptorProto.TYPE_STRING,
+    )
+    file_pb.message_type.add(name="SomeResponse")
+    method = file_pb.service.add(name="SomeService").method.add(
+        name="SomeMethod",
+        input_type=".google.cloud.hatstand.v1.SomeRequest",
+        output_type=".google.cloud.hatstand.v1.SomeResponse",
+    )
+    # The empty routing annotation overrides the HTTP binding.
+    method.options.Extensions[annotations_pb2.http].get = "/v1/{table_name}"
+    method.options.Extensions[routing_pb2.routing].SetInParent()
+
+    opts = Options.build("autogen-snippets=false")
+    schema = api.API.build([file_pb], package=file_pb.package, opts=opts)
+    response = generator.Generator(opts).get_response(api_schema=schema, opts=opts)
+    files = {f.name: f.content for f in response.file}
+
+    for name in ("client.py", "async_client.py"):
+        client = files[f"google/cloud/hatstand_v1/services/some_service/{name}"]
+        assert "gapic_v1.routing_header.to_grpc_metadata" not in client
+        assert "header_params" not in client
+    tests = files["tests/unit/gapic/hatstand_v1/test_some_service.py"]
+    assert "routing_parameters_request" not in tests
+
+
 def make_generator(opts_str: str = "") -> generator.Generator:
     return generator.Generator(Options.build(opts_str))
 

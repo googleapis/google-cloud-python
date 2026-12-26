@@ -25,7 +25,7 @@ replacements:
 
   - paths:
       - "packages/google-cloud-pubsub/google/pubsub_v1/services/*/client.py"
-    before: 'class\n(?:[ \t]*\n)*([ \t]+)self\._transport = transport_init\('
+    before: 'class\n(?:[ \t]*\n)*([ \t]+)transport_kwargs = \{'
     after: |-
       class
       \g<1>emulator_host = os.environ.get("PUBSUB_EMULATOR_HOST")
@@ -35,7 +35,7 @@ replacements:
       \g<1>    else:
       \g<1>        channel = grpc.aio.insecure_channel(target=emulator_host)
       \g<1>    transport_init = functools.partial(transport_init, channel=channel)
-      \g<1>self._transport = transport_init(
+      \g<1>transport_kwargs = {
     count: 3
 
   - paths:
@@ -432,7 +432,7 @@ replacements:
     count: 1
   - paths:
       - "packages/google-cloud-pubsub/noxfile.py"
-    before: '@nox\.session\(python=ALL_PYTHON\)\ndef mypy\(session\):[\s\S]+?\n(@nox\.session\ndef update_lower_bounds\(session\):)'
+    before: '@nox\.session\(python=DEFAULT_PYTHON_VERSION\)\ndef mypy\(session\):\n    """Run the type checker\."""[\s\S]+?\n(@nox\.session\ndef update_lower_bounds\(session\):)'
     after: |-
       MYPY_VERSION = "mypy==1.10.0"
 
@@ -530,8 +530,8 @@ replacements:
     count: 1
 
   - paths:
-      - "packages/google-cloud-pubsub/testing/constraints-3.10.txt"
-    before: 'grpc-google-iam-v1==0\.14\.2\n(?!grpcio-status)'
+      - "packages/google-cloud-pubsub/testing/constraints-3.11.txt"
+    before: 'grpc-google-iam-v1==0\.14\.2(?!\ngrpcio-status)'
     after: |-
       grpc-google-iam-v1==0.14.2
       grpcio-status==1.59.0

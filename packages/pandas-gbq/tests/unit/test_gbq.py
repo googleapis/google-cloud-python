@@ -174,6 +174,33 @@ def test_GbqConnector_download_results_warns_for_large_tables(default_bigquery_c
         connector._download_results(rows_iter)
 
 
+def test_GbqConnector_download_results_uses_provided_client(default_bigquery_client):
+    gbq._test_google_api_imports()
+    provided_client = mock.MagicMock()
+    provided_client.project = "my-proj"
+    provided_client._credentials = mock.sentinel.credentials
+    connector = gbq.GbqConnector(None, bigquery_client=provided_client)
+    rows_iter = mock.create_autospec(
+        google.cloud.bigquery.table.RowIterator, instance=True
+    )
+    rows_iter._table = google.cloud.bigquery.Table.from_api_repr(
+        {
+            "tableReference": {
+                "projectId": "my-proj",
+                "datasetId": "my-dset",
+                "tableId": "my_tbl",
+            },
+            "numBytes": 1,
+        },
+    )
+    provided_client.get_table.return_value = rows_iter._table
+
+    connector._download_results(rows_iter)
+
+    provided_client.get_table.assert_called_once()
+    default_bigquery_client.get_table.assert_not_called()
+
+
 def test_GbqConnector_download_results_doesnt_warn_for_small_tables(
     default_bigquery_client,
 ):
@@ -845,6 +872,50 @@ def test_run_query_with_dml_query(mock_bigquery_client, mock_query_job):
     type(mock_query_job).destination = mock.PropertyMock(return_value=None)
     connector.run_query("UPDATE tablename SET value = '';")
     mock_bigquery_client.list_rows.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("dialect", "configuration", "expected_use_legacy_sql", "expected_use_query_cache"),
+    [
+        # No configuration passed: dialect controls useLegacySql.
+        ("legacy", None, True, None),
+        ("standard", None, False, None),
+        # Configuration with other query options preserves dialect's useLegacySql.
+        ("legacy", {"query": {"useQueryCache": False}}, True, False),
+        ("standard", {"query": {"useQueryCache": False}}, False, False),
+        # Explicit useLegacySql in configuration wins over dialect.
+        ("legacy", {"query": {"useLegacySql": False}}, False, None),
+        ("standard", {"query": {"useLegacySql": True}}, True, None),
+        # Configuration without a "query" key still preserves dialect's useLegacySql.
+        ("legacy", {"jobTimeoutMs": "1000"}, True, None),
+        # Explicit "query": None does not crash and preserves dialect's useLegacySql.
+        ("legacy", {"query": None}, True, None),
+    ],
+)
+def test_run_query_preserves_use_legacy_sql(
+    mock_bigquery_client,
+    dialect,
+    configuration,
+    expected_use_legacy_sql,
+    expected_use_query_cache,
+):
+    """Preserve useLegacySql when merging configuration['query'] (b/581908898)."""
+    connector = _make_connector(dialect=dialect)
+    connector.run_query("SELECT 1", configuration=configuration)
+
+    mock_bigquery_client.query_and_wait.assert_called_once()
+    job_config = mock_bigquery_client.query_and_wait.call_args.kwargs["job_config"]
+    assert job_config.use_legacy_sql is expected_use_legacy_sql
+    assert job_config.use_query_cache is expected_use_query_cache
+
+
+def test_run_query_does_not_mutate_configuration(mock_bigquery_client):
+    """run_query should not mutate the caller's configuration['query'] dict."""
+    connector = _make_connector(dialect="legacy")
+    configuration = {"query": {"useQueryCache": False}}
+    connector.run_query("SELECT 1", configuration=configuration)
+
+    assert configuration == {"query": {"useQueryCache": False}}
 
 
 def test_read_gbq_with_dry_run(mock_bigquery_client, mock_query_job):

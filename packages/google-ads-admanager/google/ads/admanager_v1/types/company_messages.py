@@ -40,11 +40,6 @@ class Company(proto.Message):
             Identifier. The resource name of the
             [Company][google.ads.admanager.v1.Company]. Format:
             ``networks/{network_code}/companies/{company_id}``
-        company_id (int):
-            Output only. Deprecated:
-            [Company][google.ads.admanager.v1.Company] ID.
-
-            This field is a member of `oneof`_ ``_company_id``.
         display_name (str):
             Required. The display name of the
             [Company][google.ads.admanager.v1.Company].
@@ -141,11 +136,6 @@ class Company(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    company_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
     )
     display_name: str = proto.Field(
         proto.STRING,

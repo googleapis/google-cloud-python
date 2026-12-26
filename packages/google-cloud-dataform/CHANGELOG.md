@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-dataform/#history
 
+## [0.11.8](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dataform-v0.11.7...google-cloud-dataform-v0.11.8) (2026-12-15)
+
+
+### Features
+
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
 ## [0.11.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dataform-v0.11.6...google-cloud-dataform-v0.11.7) (2026-12-07)
 
 

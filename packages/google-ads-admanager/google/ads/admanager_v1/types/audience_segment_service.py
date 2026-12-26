@@ -113,6 +113,7 @@ class ListAudienceSegmentsRequest(proto.Message):
             **Filterable fields:**
 
             - ``adIdSize``
+            - ``audienceSegmentCategories``
             - ``categoryIds``
             - ``dataProviderDisplayName``
             - ``displayName``

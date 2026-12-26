@@ -100,6 +100,7 @@ class ListAdUnitsRequest(proto.Message):
             **Filterable fields:**
 
             - ``adUnitCode``
+            - ``ctvApplication``
             - ``displayName``
             - ``effectiveAdsenseEnabled``
             - ``explicitlyTargeted``

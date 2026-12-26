@@ -98,7 +98,11 @@ def test_observability_options_propagation():
         except Exception:
             pass
 
-        assert db.observability_options == observability_options
+        assert db.observability_options == {
+            **observability_options,
+            "db_name": db.name,
+        }
+        assert "db_name" not in observability_options
         with db.snapshot() as snapshot:
             res = snapshot.execute_sql("SELECT 1")
             for val in res:

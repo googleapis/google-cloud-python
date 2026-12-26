@@ -36,6 +36,14 @@ def mock_transport(monkeypatch):
 
     transport.create_read_session = mock.Mock(name="fake_create_read_session")
     transport.read_rows = mock.Mock(name="fake_read_rows")
+    transport._client_options = None
+    transport._default_host = None
+    transport.kind = "grpc"
+    transport._wrap_method = (
+        transports.grpc.BigQueryReadGrpcTransport._wrap_method.__get__(
+            transport, transports.grpc.BigQueryReadGrpcTransport
+        )
+    )
     transports.grpc.BigQueryReadGrpcTransport._prep_wrapped_messages(
         transport, client_info.ClientInfo()
     )

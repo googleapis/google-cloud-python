@@ -120,7 +120,7 @@ class BigtableColumn(object):
     def qualifier_encoded(self):
         """Union[str, bytes]: The qualifier encoded in binary.
 
-        The type is ``str`` (Python 2.x) or ``bytes`` (Python 3.x). The module
+        The type is ``bytes`` (or ``str``). The module
         will handle base64 encoding for you.
 
         See

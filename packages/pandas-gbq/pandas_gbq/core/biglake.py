@@ -69,9 +69,11 @@ def get_table_metadata(
             )
         )
     )
-    assert len(count_rows) == 1, (
-        "got unexpected query response when determining number of rows"
-    )
+    if len(count_rows) != 1:
+        raise RuntimeError(
+            "Got unexpected query response when determining number of rows: "
+            f"expected 1 row, got {len(count_rows)}."
+        )
     total_rows = count_rows[0].total_rows
 
     return BigLakeTableMetadata(

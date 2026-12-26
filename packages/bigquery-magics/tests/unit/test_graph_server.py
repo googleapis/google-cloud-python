@@ -15,6 +15,7 @@
 import json
 import time
 import unittest
+from collections import OrderedDict
 from unittest import mock
 
 import pandas as pd
@@ -478,14 +479,18 @@ class TestGraphServer(unittest.TestCase):
             graph_server.GraphServer.endpoints["post_query"]
         )
 
-        data = {
-            "query_result": {
+        widget_id = graph_server.register_widget_context(
+            args={"project": None, "bigquery_api_endpoint": None, "location": None},
+            destination_table={"projectId": "p", "datasetId": "d", "tableId": "t"},
+            query_result={
                 "result": {
                     "0": json.dumps(row_alex_owns_account),
                 }
-            }
-        }
-        response = requests.post(route, json={"params": json.dumps(data)})
+            },
+        )
+        response = requests.post(
+            route, json={"params": json.dumps({"widget_id": widget_id})}
+        )
         self.assertEqual(response.status_code, 200)
         response_data = response.json()["response"]
 
@@ -508,14 +513,14 @@ class TestGraphServer(unittest.TestCase):
             graph_server.GraphServer.endpoints["post_query"]
         )
 
-        params = {
-            "destination_table": {"projectId": "p", "datasetId": "d", "tableId": "t"},
-            "args": {
+        widget_id = graph_server.register_widget_context(
+            destination_table={"projectId": "p", "datasetId": "d", "tableId": "t"},
+            args={
                 "project": "p",
-                "bigquery_api_endpoint": "e",
+                "bigquery_api_endpoint": "https://custom-endpoint.example.com",
                 "location": "l",
             },
-        }
+        )
 
         with mock.patch("bigquery_magics.core.create_bq_client") as mock_create:
             mock_client = mock.Mock()
@@ -525,13 +530,22 @@ class TestGraphServer(unittest.TestCase):
             )
             mock_client.list_rows.return_value.to_dataframe.return_value = mock_df
 
-            response = requests.post(route, json={"params": json.dumps(params)})
+            response = requests.post(
+                route, json={"params": json.dumps({"widget_id": widget_id})}
+            )
             self.assertEqual(response.status_code, 200)
 
             mock_create.assert_called_once_with(
-                project="p", bigquery_api_endpoint="e", location="l"
+                project="p",
+                bigquery_api_endpoint="https://custom-endpoint.example.com",
+                location="l",
             )
             mock_client.list_rows.assert_called_once()
+            table_ref = mock_client.list_rows.call_args[0][0]
+            self.assertEqual(
+                table_ref.to_api_repr(),
+                {"projectId": "p", "datasetId": "d", "tableId": "t"},
+            )
 
         response_data = response.json()["response"]
         self.assertEqual(len(response_data["nodes"]), 2)
@@ -543,6 +557,23 @@ class TestGraphServer(unittest.TestCase):
             response_data["query_result"], {"result": [row_alex_owns_account_converted]}
         )
         self.assertIsNone(response_data["schema"])
+
+    @pytest.mark.skipif(
+        graph_visualization is None, reason="Requires `spanner-graph-notebook`"
+    )
+    def test_post_query_unknown_widget_id(self):
+        route = graph_server.graph_server.build_route(
+            graph_server.GraphServer.endpoints["post_query"]
+        )
+        with mock.patch("bigquery_magics.core.create_bq_client") as mock_create:
+            response = requests.post(
+                route, json={"params": json.dumps({"widget_id": "missing"})}
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.json(), {"error": "Invalid or missing widget_id."}
+            )
+            mock_create.assert_not_called()
 
     @pytest.mark.skipif(
         graph_visualization is None, reason="Requires `spanner-graph-notebook`"
@@ -586,6 +617,181 @@ class TestGraphServer(unittest.TestCase):
 
 def test_stop_server_never_started():
     graph_server.graph_server.stop_server()
+
+
+def test_register_widget_context_evicts_oldest(monkeypatch):
+    monkeypatch.setattr(graph_server, "_widget_contexts", OrderedDict())
+    monkeypatch.setattr(graph_server, "_MAX_WIDGET_CONTEXTS", 2)
+
+    base_args = {"project": "p", "bigquery_api_endpoint": None, "location": "US"}
+    base_table = {"projectId": "p", "datasetId": "d", "tableId": "t"}
+
+    first = graph_server.register_widget_context(
+        args=base_args, destination_table=base_table
+    )
+    second = graph_server.register_widget_context(
+        args=base_args, destination_table=base_table
+    )
+    third = graph_server.register_widget_context(
+        args=base_args, destination_table=base_table
+    )
+
+    assert graph_server.get_widget_context(first) is None
+    assert graph_server.get_widget_context(second) is not None
+    assert graph_server.get_widget_context(third) is not None
+
+
+def test_register_widget_context_copies_dicts(monkeypatch):
+    monkeypatch.setattr(graph_server, "_widget_contexts", OrderedDict())
+
+    args = {
+        "project": "p",
+        "bigquery_api_endpoint": "https://a.example",
+        "location": "US",
+    }
+    table = {"projectId": "p", "datasetId": "d", "tableId": "t"}
+    widget_id = graph_server.register_widget_context(args=args, destination_table=table)
+
+    args["bigquery_api_endpoint"] = "https://b.example"
+    table["tableId"] = "other"
+
+    stored = graph_server.get_widget_context(widget_id)
+    assert stored is not None
+    assert stored.args["bigquery_api_endpoint"] == "https://a.example"
+    assert stored.destination_table["tableId"] == "t"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"widget_id": None},
+        {"widget_id": ""},
+        {"widget_id": 123},
+        {"widget_id": "unknown"},
+        {
+            "destination_table": {"projectId": "p", "datasetId": "d", "tableId": "t"},
+            "args": {
+                "project": "p",
+                "bigquery_api_endpoint": "https://other.example.com",
+                "location": "US",
+            },
+        },
+        None,
+        [],
+    ],
+)
+def test_convert_graph_params_rejects_invalid_or_missing_widget_id(monkeypatch, params):
+    monkeypatch.setattr(graph_server, "_widget_contexts", OrderedDict())
+    with mock.patch("bigquery_magics.core.create_bq_client") as mock_create:
+        assert graph_server.convert_graph_params(params) == {
+            "error": "Invalid or missing widget_id."
+        }
+        mock_create.assert_not_called()
+
+
+def test_convert_graph_params_ignores_request_overrides_from_table(monkeypatch):
+    monkeypatch.setattr(graph_server, "_widget_contexts", OrderedDict())
+    widget_id = graph_server.register_widget_context(
+        args={
+            "project": "stored-project",
+            "bigquery_api_endpoint": "https://custom.example.com",
+            "location": "US",
+        },
+        destination_table={
+            "projectId": "stored-project",
+            "datasetId": "stored_ds",
+            "tableId": "stored_tbl",
+        },
+        schema=json.dumps({"name": "StoredGraph"}),
+    )
+
+    with (
+        mock.patch("bigquery_magics.core.create_bq_client") as mock_create,
+        mock.patch.object(
+            graph_server, "_convert_graph_data", return_value={"response": {}}
+        ) as mock_convert,
+    ):
+        mock_client = mock.Mock()
+        mock_create.return_value = mock_client
+        mock_client.list_rows.return_value.to_dataframe.return_value = pd.DataFrame(
+            ['{"k": "v"}'], columns=["result"]
+        )
+
+        result = graph_server.convert_graph_params(
+            {
+                "widget_id": widget_id,
+                "args": {
+                    "project": "other-project",
+                    "bigquery_api_endpoint": "https://other.example.com",
+                    "location": "EU",
+                },
+                "destination_table": {
+                    "projectId": "other-project",
+                    "datasetId": "other_ds",
+                    "tableId": "other_tbl",
+                },
+                "schema": json.dumps({"name": "OtherGraph"}),
+                "query_result": {"result": {"0": '{"k": "override"}'}},
+            }
+        )
+
+        assert result == {"response": {}}
+        mock_create.assert_called_once_with(
+            project="stored-project",
+            bigquery_api_endpoint="https://custom.example.com",
+            location="US",
+        )
+        assert mock_client.list_rows.call_args[0][0].to_api_repr() == {
+            "projectId": "stored-project",
+            "datasetId": "stored_ds",
+            "tableId": "stored_tbl",
+        }
+        mock_convert.assert_called_once_with(
+            query_results={"result": {"0": '{"k": "v"}'}},
+            schema={"name": "StoredGraph"},
+        )
+
+
+def test_convert_graph_params_ignores_request_overrides_inline(monkeypatch):
+    monkeypatch.setattr(graph_server, "_widget_contexts", OrderedDict())
+    widget_id = graph_server.register_widget_context(
+        args={"project": "p", "bigquery_api_endpoint": None, "location": "US"},
+        destination_table={"projectId": "p", "datasetId": "d", "tableId": "t"},
+        schema=json.dumps({"name": "StoredGraph"}),
+        query_result={"result": {"0": '{"k": "stored"}'}},
+    )
+
+    with (
+        mock.patch("bigquery_magics.core.create_bq_client") as mock_create,
+        mock.patch.object(
+            graph_server, "_convert_graph_data", return_value={"response": {}}
+        ) as mock_convert,
+    ):
+        result = graph_server.convert_graph_params(
+            {
+                "widget_id": widget_id,
+                "args": {
+                    "project": "other-project",
+                    "bigquery_api_endpoint": "https://other.example.com",
+                    "location": "EU",
+                },
+                "destination_table": {
+                    "projectId": "other-project",
+                    "datasetId": "other_ds",
+                    "tableId": "other_tbl",
+                },
+                "schema": json.dumps({"name": "OtherGraph"}),
+                "query_result": {"result": {"0": '{"k": "override"}'}},
+            }
+        )
+
+        assert result == {"response": {}}
+        mock_create.assert_not_called()
+        mock_convert.assert_called_once_with(
+            query_results={"result": {"0": '{"k": "stored"}'}},
+            schema={"name": "StoredGraph"},
+        )
 
 
 def test_convert_schema():

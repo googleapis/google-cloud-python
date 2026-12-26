@@ -936,6 +936,8 @@ class TestImpersonatedCredentials(object):
         assert id_creds.token == ID_TOKEN_DATA
         assert id_creds._include_email is True
         assert id_creds._target_credentials is target_credentials
+        assert id_creds.universe_domain == target_credentials.universe_domain
+        assert id_creds._universe_domain == target_credentials.universe_domain
 
     def test_id_token_with_target_audience(
         self, mock_donor_credentials, mock_authorizedsession_idtoken
@@ -1036,6 +1038,69 @@ class TestImpersonatedCredentials(object):
         id_creds.refresh(request)
 
         assert id_creds.quota_project_id == "project-foo"
+
+    @pytest.mark.parametrize(
+        "universe_domain",
+        [auth_credentials.DEFAULT_UNIVERSE_DOMAIN, "example.com"],
+    )
+    def test_id_token_universe_domain_propagation(self, universe_domain):
+        source_credentials = service_account.Credentials(
+            SIGNER,
+            "some@email.com",
+            TOKEN_URI,
+            universe_domain=universe_domain,
+        )
+        target_creds = self.make_credentials(
+            lifetime=None, source_credentials=source_credentials
+        )
+
+        id_creds = impersonated_credentials.IDTokenCredentials(
+            target_creds, target_audience="https://example.com"
+        )
+        assert id_creds.universe_domain == universe_domain
+        assert id_creds._universe_domain == universe_domain
+
+        for cloned in (
+            id_creds.with_target_audience("https://other.example.com"),
+            id_creds.with_include_email(True),
+            id_creds.with_quota_project("project-foo"),
+        ):
+            assert cloned.universe_domain == universe_domain
+            assert cloned._universe_domain == universe_domain
+
+        other_source = service_account.Credentials(
+            SIGNER,
+            "some@email.com",
+            TOKEN_URI,
+            universe_domain="other.example.com",
+        )
+        other_target = self.make_credentials(
+            lifetime=None, source_credentials=other_source
+        )
+        rebound = id_creds.from_credentials(other_target)
+        assert rebound.universe_domain == "other.example.com"
+        assert rebound._universe_domain == "other.example.com"
+
+    def test_id_token_universe_domain_unpickled_legacy_instance(self):
+        source_credentials = service_account.Credentials(
+            SIGNER,
+            "some@email.com",
+            TOKEN_URI,
+            universe_domain="example.com",
+        )
+        target_creds = self.make_credentials(
+            lifetime=None, source_credentials=source_credentials
+        )
+        id_creds = impersonated_credentials.IDTokenCredentials(
+            target_creds, target_audience="https://example.com"
+        )
+
+        # Simulate an older pickled instance where _universe_domain was stored as default.
+        id_creds._universe_domain = auth_credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert id_creds.universe_domain == "example.com"
+
+        del id_creds._universe_domain
+        assert id_creds.universe_domain == "example.com"
 
     def test_sign_jwt_request_success(self):
         principal = "foo@example.com"
