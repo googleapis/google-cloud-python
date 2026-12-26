@@ -962,7 +962,7 @@ libraries:
       metadata_name_override: metastore
       default_version: v1
   - name: google-cloud-datastore
-    version: 2.27.2
+    version: 2.27.3
     apis:
       - path: google/datastore/v1
       - path: google/datastore/admin/v1

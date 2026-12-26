@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/google-cloud-datastore/#history
 
+## [2.27.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.27.2...google-cloud-datastore-v2.27.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **datastore:** support universe_domain and validate credentials ([#19568](https://github.com/googleapis/google-cloud-python/issues/19568)) ([0f95b92](https://github.com/googleapis/google-cloud-python/commit/0f95b92b4132ae3f4c20e10a40fb60e23743bce2))
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from generated READMEs ([#19658](https://github.com/googleapis/google-cloud-python/issues/19658)) ([f097684](https://github.com/googleapis/google-cloud-python/commit/f09768472b8e17ba917c4f1d8f6e1ea7da36e07d))
+
 ## [2.27.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-datastore-v2.27.1...google-cloud-datastore-v2.27.2) (2026-12-04)
 
 
