@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/google-api-core/#history
 
+## [2.46.3](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.46.2...google-api-core-v2.46.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **google-api-core:** encode spaces as %20 in routing headers ([#19474](https://github.com/googleapis/google-cloud-python/issues/19474)) ([6a6059d](https://github.com/googleapis/google-cloud-python/commit/6a6059da099fde6f9be5ec1a1e485ef67f56117a))
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from handwritten READMEs ([#19632](https://github.com/googleapis/google-cloud-python/issues/19632)) ([49c4495](https://github.com/googleapis/google-cloud-python/commit/49c4495e13479050452b1d4df649951a5bdc986c))
+
 ## [2.46.2](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.46.1...google-api-core-v2.46.2) (2026-12-15)
 
 

@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-apps-card/#history
 
+## [0.7.2](https://github.com/googleapis/google-cloud-python/compare/google-apps-card-v0.7.1...google-apps-card-v0.7.2) (2026-12-26)
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from generated READMEs ([#19658](https://github.com/googleapis/google-cloud-python/issues/19658)) ([f097684](https://github.com/googleapis/google-cloud-python/commit/f09768472b8e17ba917c4f1d8f6e1ea7da36e07d))
+
 ## [0.7.1](https://github.com/googleapis/google-cloud-python/compare/google-apps-card-v0.7.0...google-apps-card-v0.7.1) (2026-10-01)
 
 
