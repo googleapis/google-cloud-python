@@ -3879,9 +3879,13 @@ class Bucket(_PropertyMixin):
         ``https`` works only if using a ``CDN``.
 
         :type expiration: Union[Integer, datetime.datetime, datetime.timedelta]
-        :param expiration: Point in time when the signed URL should expire. If
-                           a ``datetime`` instance is passed without an explicit
-                           ``tzinfo`` set,  it will be assumed to be ``UTC``.
+        :param expiration:
+            Point in time when the signed URL should expire. If a ``datetime``
+            instance is passed without an explicit ``tzinfo`` set, it will be
+            assumed to be ``UTC``. For ``'v4'`` signing (the default), an
+            integer is interpreted as the number of seconds from now, and the
+            maximum allowed expiration interval is seven days. For ``'v2'``
+            signing, an integer is interpreted as a Unix timestamp in seconds.
 
         :type api_access_endpoint: str
         :param api_access_endpoint: (Optional) URI base, for instance
@@ -3918,11 +3922,11 @@ class Bucket(_PropertyMixin):
                             the credentials from the environment.
 
         :type version: str
-        :param version: (Optional) The version of signed credential to create.
-                        Must be one of ``'v2'`` | ``'v4'``.
-                        Defaults to ``'v2'`` (the legacy V2 signing process,
-                        which isn't considered secure; see the warning above
-                        and use ``'v4'`` instead).
+        :param version:
+            (Optional) The version of signed credential to create.  Must be one
+            of ``'v2'`` | ``'v4'``. Defaults to ``'v4'``. Note that ``'v2'``
+            uses the legacy V2 signing process, which isn't considered secure;
+            see the warning above and use ``'v4'`` instead.
 
         :type virtual_hosted_style: bool
         :param virtual_hosted_style:
@@ -3943,7 +3947,9 @@ class Bucket(_PropertyMixin):
             this value as the scheme.  ``https`` will work only when using a CDN.
             Defaults to ``"http"``.
 
-        :raises: :exc:`ValueError` when version is invalid or mutually exclusive arguments are used.
+        :raises: :exc:`ValueError` when ``version`` is invalid, mutually
+                exclusive arguments are used, or ``expiration`` exceeds seven
+                days for ``'v4'`` signing.
         :raises: :exc:`ValueError` when ``credentials`` sign the URL, report a
                 non-default universe domain that differs from the universe
                 domain of the client, and the URL uses the default endpoint of
@@ -3957,7 +3963,7 @@ class Bucket(_PropertyMixin):
                   until expiration.
         """
         if version is None:
-            version = "v2"
+            version = "v4"
         elif version not in ("v2", "v4"):
             raise ValueError("'version' must be either 'v2' or 'v4'")
 
