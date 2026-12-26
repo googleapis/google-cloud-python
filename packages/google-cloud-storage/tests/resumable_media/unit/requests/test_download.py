@@ -1445,6 +1445,29 @@ def test_consume_transcoded_object_twice_into_one_stream():
     assert stream.getvalue() == _CONTENT
 
 
+def test_consume_range_into_stream_without_seek():
+    stored = gzip.compress(_CONTENT)
+    transport, _ = _make_transport(
+        (http.client.PARTIAL_CONTENT, _GZIP_HEADERS, _BrokenBody(stored[:90_000])),
+        (http.client.OK, _UNPACKED_HEADERS, io.BytesIO(_CONTENT)),
+    )
+    stream = mock.Mock(spec=["write"])  # Can't seek.
+    download = download_mod.Download(
+        EXAMPLE_URL,
+        stream=stream,
+        start=0,
+        end=99_999,
+        checksum=None,
+        retry=_FAST_RETRY,
+    )
+    # The retry gets the whole object, unpacked, instead of the range.
+    with pytest.raises(Exception, match="Incomplete download"):
+        download.consume(transport)
+
+    writes = [call.args[0] for call in stream.write.call_args_list]
+    assert len(b"".join(writes)) <= 90_000
+
+
 def test_consume_transcoded_range_after_broken_connection():
     headers = {**_UNPACKED_HEADERS, "content-range": "bytes 1000-99999/200000"}
     transport, requested = _make_transport(

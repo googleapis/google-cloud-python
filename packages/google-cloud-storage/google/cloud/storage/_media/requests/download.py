@@ -309,6 +309,8 @@ class Download(_request_helpers.RequestsMixin, _download.Download):
             if self._stream is not None:
                 if _helpers._is_decompressive_transcoding(result, self._get_headers):
                     try:
+                        # A retry stays where it is. The seek is still needed: a stream
+                        # that can't seek would get the whole object instead of a range.
                         position = self._stream.tell() if self._bytes_downloaded else 0
                         self._stream.seek(position)
                     except Exception as exc:
