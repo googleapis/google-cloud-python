@@ -28,7 +28,7 @@ import threading
 import time
 import uuid
 from collections.abc import Sequence
-from typing import Any, List, Optional, Tuple
+from typing import Any, Callable, Generic, List, Optional, Tuple, TypeVar, overload
 
 import proto
 from google.api_core import datetime_helpers
@@ -1141,8 +1141,12 @@ def _validate_default_retry_delay(
     return float(default_retry_delay)
 
 
-def _extract_validated_retry_info_delay(retry_info: RetryInfo) -> Optional[float]:
-    """Return a non-negative delay in seconds from ``RetryInfo``, or ``None``."""
+def _extract_validated_retry_info_delay(
+    retry_info: RetryInfo,
+    *,
+    require_positive: bool = False,
+) -> Optional[float]:
+    """Return a validated delay in seconds from ``RetryInfo``, or ``None``."""
     if not retry_info.HasField("retry_delay"):
         return None
     seconds = retry_info.retry_delay.seconds
@@ -1154,10 +1158,17 @@ def _extract_validated_retry_info_delay(retry_info: RetryInfo) -> Optional[float
         or nanos >= _NANOS_PER_SECOND
     ):
         return None
-    return seconds + nanos / _NANOS_PER_SECOND
+    delay = seconds + nanos / _NANOS_PER_SECOND
+    if require_positive and delay <= 0.0:
+        return None
+    return delay
 
 
-def _extract_server_retry_delay(exception: Any) -> Optional[float]:
+def _extract_server_retry_delay(
+    exception: Any,
+    *,
+    require_positive: bool = False,
+) -> Optional[float]:
     """Extract a valid server-supplied retry delay in seconds, if present.
 
     Checks structured ``exception.details`` (populated from
@@ -1168,7 +1179,9 @@ def _extract_server_retry_delay(exception: Any) -> Optional[float]:
     if isinstance(details, Sequence) and not isinstance(details, (str, bytes)):
         for detail in details:
             if isinstance(detail, RetryInfo):
-                delay = _extract_validated_retry_info_delay(detail)
+                delay = _extract_validated_retry_info_delay(
+                    detail, require_positive=require_positive
+                )
                 if delay is not None:
                     return delay
             elif isinstance(detail, any_pb2.Any):
@@ -1178,7 +1191,9 @@ def _extract_server_retry_delay(exception: Any) -> Optional[float]:
                 except DecodeError:
                     continue
                 if unpacked:
-                    delay = _extract_validated_retry_info_delay(retry_info)
+                    delay = _extract_validated_retry_info_delay(
+                        retry_info, require_positive=require_positive
+                    )
                     if delay is not None:
                         return delay
 
@@ -1195,7 +1210,9 @@ def _extract_server_retry_delay(exception: Any) -> Optional[float]:
                 retry_info.ParseFromString(value)
             except DecodeError:
                 continue
-            delay = _extract_validated_retry_info_delay(retry_info)
+            delay = _extract_validated_retry_info_delay(
+                retry_info, require_positive=require_positive
+            )
             if delay is not None:
                 return delay
     return None
@@ -1334,6 +1351,75 @@ class AtomicCounter:
     def reset(self):
         with self.__lock:
             self.__value = 0
+
+
+# Shared process-wide client ID counter across both sync and async Spanner databases.
+_CLIENT_ID_COUNTER = AtomicCounter()
+
+_LazyValueT = TypeVar("_LazyValueT")
+
+
+class _ThreadSafeLazyProperty(property, Generic[_LazyValueT]):
+    """Thread-safe lazy property backed by a private instance attribute.
+
+    Subclasses :class:`property` so introspection, docs, and read-only
+    descriptor semantics match ``@property``. Reads use a lock-free fast path
+    once ``attribute_name`` is non-``None``, and synchronize cold-start
+    initialization per instance with double-checked locking.
+    """
+
+    def __init__(self, fget: Callable[[Any], _LazyValueT], attribute_name: str) -> None:
+        super().__init__(fget)
+        self._fget = fget
+        self._attribute_name = attribute_name
+        self._lock_attribute_name = f"{attribute_name}_lock"
+
+    @overload
+    def __get__(
+        self, instance: None, owner: Any = None
+    ) -> "_ThreadSafeLazyProperty[_LazyValueT]":
+        pass  # pragma: NO COVER
+
+    @overload
+    def __get__(self, instance: Any, owner: Any = None) -> _LazyValueT:
+        pass  # pragma: NO COVER
+
+    def __get__(self, instance: Any, owner: Any = None) -> Any:
+        if instance is None:
+            return self
+        value = getattr(instance, self._attribute_name, None)
+        if value is not None:
+            return value
+        lock = instance.__dict__.get(self._lock_attribute_name)
+        if lock is None:
+            lock = instance.__dict__.setdefault(
+                self._lock_attribute_name, threading.Lock()
+            )
+        with lock:
+            value = getattr(instance, self._attribute_name, None)
+            if value is not None:
+                return value
+            value = self._fget(instance)
+            setattr(instance, self._attribute_name, value)
+            return value
+
+
+def _lazy_property(
+    attribute_name: str,
+) -> Callable[[Callable[[Any], _LazyValueT]], _ThreadSafeLazyProperty[_LazyValueT]]:
+    """Decorate a method as a thread-safe lazy property backed by ``attribute_name``.
+
+    Intended only for read-only properties (no ``setter``/``deleter``) whose
+    getter returns a non-``None`` value, since ``None`` marks the attribute as
+    uninitialized.
+    """
+
+    def decorator(
+        fget: Callable[[Any], _LazyValueT],
+    ) -> _ThreadSafeLazyProperty[_LazyValueT]:
+        return _ThreadSafeLazyProperty(fget, attribute_name)
+
+    return decorator
 
 
 def _metadata_with_request_id(

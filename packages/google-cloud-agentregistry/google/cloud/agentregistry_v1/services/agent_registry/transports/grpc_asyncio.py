@@ -13,16 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import inspect
 import json
 import logging as std_logging
 import pickle
 import warnings
-from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, grpc_helpers_async, operations_v1
 from google.api_core import retry_async as retries
@@ -33,6 +42,13 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
+from google.cloud.agentregistry_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.agentregistry_v1._compat import (
+    _observability,
+    apply_async_channel_interceptors,
+)
 from google.cloud.agentregistry_v1.types import (
     agent,
     agentregistry_service,
@@ -201,6 +217,10 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        interceptors: Optional[
+            Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]
+        ] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
     ) -> None:
         """Instantiate the transport.
 
@@ -252,6 +272,12 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            interceptors (Optional[Sequence[Union[aio.ClientInterceptor, Callable[..., aio.ClientInterceptor]]]]):
+                Additional interceptors (or callables that apply interceptors) to apply to the
+                gRPC channel.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
 
         Raises:
             google.auth.exceptions.MutualTlsChannelError: If mutual TLS transport
@@ -275,6 +301,7 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
             self._ignore_credentials = True
             # If a channel was explicitly provided, set it.
             self._grpc_channel = channel
+            self._user_provided_channel = True
             self._ssl_channel_credentials = None
         else:
             if api_mtls_endpoint:
@@ -307,6 +334,7 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
             client_info=client_info,
             always_use_jwt_access=always_use_jwt_access,
             api_audience=api_audience,
+            client_options=client_options,
         )
 
         if not self._grpc_channel:
@@ -328,12 +356,29 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ],
             )
 
+        # Wrap channel with user-specified and logging interceptors.
+        channel_interceptors = list(interceptors) if interceptors else []
         self._interceptor = _LoggingClientAIOInterceptor()
-        self._grpc_channel._unary_unary_interceptors.append(self._interceptor)
-        self._logged_channel = self._grpc_channel
-        self._wrap_with_kind = (
-            "kind" in inspect.signature(gapic_v1.method_async.wrap_method).parameters
+        channel_interceptors.append(self._interceptor)
+        self._grpc_channel = apply_async_channel_interceptors(
+            self._grpc_channel, channel_interceptors
         )
+
+        # Configure OpenTelemetry tracing and span suppression on the channel.
+        if _observability is not None and hasattr(
+            _observability, "apply_otel_async_channel_interceptors"
+        ):
+            # NOTE: Coverage tool ignores async interceptors in environments running
+            # legacy google-api-core (< 2.36.0) where OpenTelemetry is unavailable.
+            # TODO (Issue #18657): Remove once lowest constraints require google-api-core >= v2.43.0.
+            _otel_interceptor_kwargs = (
+                {"default_host": self._default_host} if _SUPPORTS_DEFAULT_HOST else {}
+            )  # pragma: NO COVER
+            self._grpc_channel = _observability.apply_otel_async_channel_interceptors(
+                self._grpc_channel, self._client_options, **_otel_interceptor_kwargs
+            )  # pragma: NO COVER
+
+        self._logged_channel = self._grpc_channel
         # Wrap messages. This must be done after self._logged_channel exists
         self._prep_wrapped_messages(client_info)
 
@@ -1634,9 +1679,12 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
         return self._stubs["update_skill_encryption_spec"]
 
     def _prep_wrapped_messages(self, client_info):
-        """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
+        """Precompute and cache wrapped methods for async RPC dispatch.
+
+        Overrides the base class method to use asynchronous wrappers and retries.
+        """
         self._wrapped_methods = {
-            self.list_agents: self._wrap_method(
+            self.list_agents: self._wrap_async_method(
                 self.list_agents,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1649,8 +1697,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListAgents",
             ),
-            self.search_agents: self._wrap_method(
+            self.search_agents: self._wrap_async_method(
                 self.search_agents,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1663,8 +1712,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/SearchAgents",
             ),
-            self.get_agent: self._wrap_method(
+            self.get_agent: self._wrap_async_method(
                 self.get_agent,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1677,8 +1727,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetAgent",
             ),
-            self.list_endpoints: self._wrap_method(
+            self.list_endpoints: self._wrap_async_method(
                 self.list_endpoints,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1691,8 +1742,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListEndpoints",
             ),
-            self.get_endpoint: self._wrap_method(
+            self.get_endpoint: self._wrap_async_method(
                 self.get_endpoint,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1705,8 +1757,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetEndpoint",
             ),
-            self.list_mcp_servers: self._wrap_method(
+            self.list_mcp_servers: self._wrap_async_method(
                 self.list_mcp_servers,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1719,8 +1772,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListMcpServers",
             ),
-            self.search_mcp_servers: self._wrap_method(
+            self.search_mcp_servers: self._wrap_async_method(
                 self.search_mcp_servers,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1733,8 +1787,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/SearchMcpServers",
             ),
-            self.get_mcp_server: self._wrap_method(
+            self.get_mcp_server: self._wrap_async_method(
                 self.get_mcp_server,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1747,8 +1802,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetMcpServer",
             ),
-            self.list_services: self._wrap_method(
+            self.list_services: self._wrap_async_method(
                 self.list_services,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1761,8 +1817,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListServices",
             ),
-            self.get_service: self._wrap_method(
+            self.get_service: self._wrap_async_method(
                 self.get_service,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1775,23 +1832,27 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetService",
             ),
-            self.create_service: self._wrap_method(
+            self.create_service: self._wrap_async_method(
                 self.create_service,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/CreateService",
             ),
-            self.update_service: self._wrap_method(
+            self.update_service: self._wrap_async_method(
                 self.update_service,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/UpdateService",
             ),
-            self.delete_service: self._wrap_method(
+            self.delete_service: self._wrap_async_method(
                 self.delete_service,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/DeleteService",
             ),
-            self.list_bindings: self._wrap_method(
+            self.list_bindings: self._wrap_async_method(
                 self.list_bindings,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1804,8 +1865,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListBindings",
             ),
-            self.get_binding: self._wrap_method(
+            self.get_binding: self._wrap_async_method(
                 self.get_binding,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1818,23 +1880,27 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetBinding",
             ),
-            self.create_binding: self._wrap_method(
+            self.create_binding: self._wrap_async_method(
                 self.create_binding,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/CreateBinding",
             ),
-            self.update_binding: self._wrap_method(
+            self.update_binding: self._wrap_async_method(
                 self.update_binding,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/UpdateBinding",
             ),
-            self.delete_binding: self._wrap_method(
+            self.delete_binding: self._wrap_async_method(
                 self.delete_binding,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/DeleteBinding",
             ),
-            self.fetch_available_bindings: self._wrap_method(
+            self.fetch_available_bindings: self._wrap_async_method(
                 self.fetch_available_bindings,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1847,13 +1913,15 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/FetchAvailableBindings",
             ),
-            self.create_skill: self._wrap_method(
+            self.create_skill: self._wrap_async_method(
                 self.create_skill,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/CreateSkill",
             ),
-            self.get_skill: self._wrap_method(
+            self.get_skill: self._wrap_async_method(
                 self.get_skill,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1866,18 +1934,21 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetSkill",
             ),
-            self.update_skill: self._wrap_method(
+            self.update_skill: self._wrap_async_method(
                 self.update_skill,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/UpdateSkill",
             ),
-            self.delete_skill: self._wrap_method(
+            self.delete_skill: self._wrap_async_method(
                 self.delete_skill,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/DeleteSkill",
             ),
-            self.list_skills: self._wrap_method(
+            self.list_skills: self._wrap_async_method(
                 self.list_skills,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1890,8 +1961,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListSkills",
             ),
-            self.search_skills: self._wrap_method(
+            self.search_skills: self._wrap_async_method(
                 self.search_skills,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1904,13 +1976,15 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/SearchSkills",
             ),
-            self.create_skill_revision: self._wrap_method(
+            self.create_skill_revision: self._wrap_async_method(
                 self.create_skill_revision,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/CreateSkillRevision",
             ),
-            self.get_skill_revision: self._wrap_method(
+            self.get_skill_revision: self._wrap_async_method(
                 self.get_skill_revision,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1923,13 +1997,15 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetSkillRevision",
             ),
-            self.delete_skill_revision: self._wrap_method(
+            self.delete_skill_revision: self._wrap_async_method(
                 self.delete_skill_revision,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/DeleteSkillRevision",
             ),
-            self.list_skill_revisions: self._wrap_method(
+            self.list_skill_revisions: self._wrap_async_method(
                 self.list_skill_revisions,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1942,8 +2018,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListSkillRevisions",
             ),
-            self.get_publisher: self._wrap_method(
+            self.get_publisher: self._wrap_async_method(
                 self.get_publisher,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1956,8 +2033,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetPublisher",
             ),
-            self.list_publishers: self._wrap_method(
+            self.list_publishers: self._wrap_async_method(
                 self.list_publishers,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1970,8 +2048,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListPublishers",
             ),
-            self.get_ai_application: self._wrap_method(
+            self.get_ai_application: self._wrap_async_method(
                 self.get_ai_application,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1984,8 +2063,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetAiApplication",
             ),
-            self.list_ai_applications: self._wrap_method(
+            self.list_ai_applications: self._wrap_async_method(
                 self.list_ai_applications,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -1998,8 +2078,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListAiApplications",
             ),
-            self.get_ai_application_agent: self._wrap_method(
+            self.get_ai_application_agent: self._wrap_async_method(
                 self.get_ai_application_agent,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2012,8 +2093,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetAiApplicationAgent",
             ),
-            self.list_ai_application_agents: self._wrap_method(
+            self.list_ai_application_agents: self._wrap_async_method(
                 self.list_ai_application_agents,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2026,8 +2108,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListAiApplicationAgents",
             ),
-            self.get_ai_application_mcp_server: self._wrap_method(
+            self.get_ai_application_mcp_server: self._wrap_async_method(
                 self.get_ai_application_mcp_server,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2040,8 +2123,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetAiApplicationMcpServer",
             ),
-            self.list_ai_application_mcp_servers: self._wrap_method(
+            self.list_ai_application_mcp_servers: self._wrap_async_method(
                 self.list_ai_application_mcp_servers,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2054,8 +2138,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListAiApplicationMcpServers",
             ),
-            self.get_finding: self._wrap_method(
+            self.get_finding: self._wrap_async_method(
                 self.get_finding,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2068,8 +2153,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetFinding",
             ),
-            self.list_findings: self._wrap_method(
+            self.list_findings: self._wrap_async_method(
                 self.list_findings,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2082,8 +2168,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListFindings",
             ),
-            self.get_ai_application_endpoint: self._wrap_method(
+            self.get_ai_application_endpoint: self._wrap_async_method(
                 self.get_ai_application_endpoint,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2096,8 +2183,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetAiApplicationEndpoint",
             ),
-            self.list_ai_application_endpoints: self._wrap_method(
+            self.list_ai_application_endpoints: self._wrap_async_method(
                 self.list_ai_application_endpoints,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2110,8 +2198,9 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/ListAiApplicationEndpoints",
             ),
-            self.get_skill_encryption_spec: self._wrap_method(
+            self.get_skill_encryption_spec: self._wrap_async_method(
                 self.get_skill_encryption_spec,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
@@ -2124,48 +2213,51 @@ class AgentRegistryGrpcAsyncIOTransport(AgentRegistryTransport):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/GetSkillEncryptionSpec",
             ),
-            self.update_skill_encryption_spec: self._wrap_method(
+            self.update_skill_encryption_spec: self._wrap_async_method(
                 self.update_skill_encryption_spec,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.agentregistry.v1.AgentRegistry/UpdateSkillEncryptionSpec",
             ),
-            self.get_location: self._wrap_method(
+            self.get_location: self._wrap_async_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: self._wrap_method(
+            self.list_locations: self._wrap_async_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.cancel_operation: self._wrap_method(
+            self.cancel_operation: self._wrap_async_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: self._wrap_method(
+            self.delete_operation: self._wrap_async_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: self._wrap_method(
+            self.get_operation: self._wrap_async_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: self._wrap_method(
+            self.list_operations: self._wrap_async_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
-
-    def _wrap_method(self, func, *args, **kwargs):
-        if self._wrap_with_kind:  # pragma: NO COVER
-            kwargs["kind"] = self.kind
-        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
 
     def close(self):
         return self._logged_channel.close()

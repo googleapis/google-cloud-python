@@ -16,12 +16,14 @@
 
 from __future__ import annotations
 
+import gc
 import inspect
 import logging
 import os
 import threading
 import unittest
 import warnings
+import weakref
 from types import SimpleNamespace
 from unittest import mock
 
@@ -29,15 +31,25 @@ from google.api_core.client_options import ClientOptions
 from google.api_core.gapic_v1.client_info import ClientInfo
 from google.auth.credentials import AnonymousCredentials
 
-from google.cloud.spanner_dbapi import _client_cache, close_client_cache, connect
+from google.cloud.spanner_dbapi import (
+    _client_cache,
+    close_client_cache,
+    connect,
+)
+from google.cloud.spanner_dbapi import (
+    connection as connection_module,
+)
 from google.cloud.spanner_dbapi._client_cache import (
+    _DEFAULT_CLIENT_CACHE,
     _build_client_key,
     _CacheEntry,
     _ClientCache,
     _close_entry,
+    _DatabaseEntry,
     _extract_simple_client_options,
     _SimpleClientOptions,
 )
+from google.cloud.spanner_dbapi.connection import Connection
 from google.cloud.spanner_v1.client import Client as SpannerClient
 from tests._builders import build_scoped_credentials
 
@@ -62,18 +74,6 @@ class _FakeApiClient:
             self._transport = transport
 
 
-class _FakeSessionPool:
-    def __init__(self, events, name, *, fail_on_clear=False):
-        self._events = events
-        self._name = name
-        self._fail_on_clear = fail_on_clear
-
-    def clear(self):
-        self._events.append(f"{self._name}.clear")
-        if self._fail_on_clear:
-            raise RuntimeError(f"{self._name} clear failed")
-
-
 class _FakeDatabase:
     def __init__(
         self,
@@ -84,18 +84,12 @@ class _FakeDatabase:
         database_role=None,
         fail_on_close=False,
         with_spanner_api=True,
-        with_pool=True,
     ):
         self.database_id = database_id
         self._instance = instance
         self._events = events
         self._database_role = database_role
         self._fail_on_close = fail_on_close
-        self._pool = (
-            _FakeSessionPool(events, f"{database_id}.pool", fail_on_clear=fail_on_close)
-            if with_pool
-            else None
-        )
         self._spanner_api = (
             _FakeApiClient(_FakeTransport(events, f"{database_id}.spanner_transport"))
             if with_spanner_api
@@ -175,6 +169,12 @@ class _FakeClient:
         self._events.append(f"{self._name}.close")
         if self._fail_on_close:
             raise RuntimeError(f"{self._name} close failed")
+
+
+class _InterruptingCloseClient(_FakeClient):
+    def close(self):
+        super().close()
+        raise KeyboardInterrupt("eviction interrupted")
 
 
 class _CustomAnonymousCredentials(AnonymousCredentials):
@@ -688,6 +688,35 @@ class TestClientCacheLifecycle(unittest.TestCase):
     def tearDown(self):
         close_client_cache()
 
+    def _acquire(
+        self,
+        cache,
+        client_key,
+        *,
+        database_id="database_1",
+        client_creator=None,
+        events=None,
+        client_name="client",
+    ):
+        if client_creator is None:
+            if events is None:
+
+                def client_creator():
+                    self.fail(f"expected cache hit for {client_key}")
+
+            else:
+
+                def client_creator():
+                    return _FakeClient(events, name=client_name)
+
+        return cache.acquire(
+            client_key=client_key,
+            client_creator=client_creator,
+            instance_id="instance",
+            database_id=database_id,
+            database_kwargs=_make_database_kwargs(),
+        )
+
     def test_teardown_order_lazy_properties_and_error_resilience(self):
         events = []
         client_without_admin = _FakeClient(events, with_admin_apis=False)
@@ -696,13 +725,14 @@ class TestClientCacheLifecycle(unittest.TestCase):
             None,
             events,
             with_spanner_api=False,
-            with_pool=False,
         )
         _close_entry(
             _CacheEntry(
                 client=client_without_admin,
                 databases={
-                    ("instance", "database_0", None): (None, database_without_api)
+                    ("instance", "database_0", None): _DatabaseEntry(
+                        instance=None, database=database_without_api
+                    )
                 },
             )
         )
@@ -724,13 +754,16 @@ class TestClientCacheLifecycle(unittest.TestCase):
         _close_entry(
             _CacheEntry(
                 client=client,
-                databases={("instance", "database_1", None): (None, database)},
+                databases={
+                    ("instance", "database_1", None): _DatabaseEntry(
+                        instance=None, database=database
+                    )
+                },
             )
         )
         self.assertEqual(
             events,
             [
-                "database_1.pool.clear",
                 "database_1.close",
                 "database_1.spanner_transport.close",
                 "client_1.database_admin.close",
@@ -743,9 +776,9 @@ class TestClientCacheLifecycle(unittest.TestCase):
             _CacheEntry(
                 client=SimpleNamespace(),
                 databases={
-                    ("instance", "database", None): (
-                        None,
-                        SimpleNamespace(_spanner_api=SimpleNamespace()),
+                    ("instance", "database", None): _DatabaseEntry(
+                        instance=None,
+                        database=SimpleNamespace(_spanner_api=SimpleNamespace()),
                     )
                 },
             )
@@ -780,21 +813,21 @@ class TestClientCacheLifecycle(unittest.TestCase):
             created_clients.append(client)
             return client
 
-        instance_1, database_1 = cache.acquire(
+        lease_1 = cache.acquire(
             client_key=("key_1",),
             client_creator=create_client,
             instance_id="instance",
             database_id="database_1",
             database_kwargs=_make_database_kwargs(),
         )
-        instance_2, database_2 = cache.acquire(
+        lease_2 = cache.acquire(
             client_key=("key_1",),
             client_creator=create_client,
             instance_id="instance",
             database_id="database_2",
             database_kwargs=_make_database_kwargs(database_role="reader"),
         )
-        instance_only, database_none = cache.acquire(
+        lease_instance_only = cache.acquire(
             client_key=("key_1",),
             client_creator=create_client,
             instance_id="instance",
@@ -802,19 +835,19 @@ class TestClientCacheLifecycle(unittest.TestCase):
             database_kwargs=_make_database_kwargs(),
         )
         self.assertEqual(len(created_clients), 1)
-        self.assertIs(instance_1._client, instance_2._client)
-        self.assertIs(instance_1._client, instance_only._client)
-        self.assertIsNot(database_1, database_2)
-        self.assertIsNone(database_none)
+        self.assertIs(lease_1.instance._client, lease_2.instance._client)
+        self.assertIs(lease_1.instance._client, lease_instance_only.instance._client)
+        self.assertIsNot(lease_1.database, lease_2.database)
+        self.assertIsNone(lease_instance_only.database)
 
-        _, database_1_again = cache.acquire(
+        lease_1_again = cache.acquire(
             client_key=("key_1",),
             client_creator=create_client,
             instance_id="instance",
             database_id="database_1",
             database_kwargs=_make_database_kwargs(),
         )
-        self.assertIs(database_1, database_1_again)
+        self.assertIs(lease_1.database, lease_1_again.database)
 
         def failing_second_database(_instance, _database_id, **_kwargs):
             raise ValueError("second database failed")
@@ -837,7 +870,7 @@ class TestClientCacheLifecycle(unittest.TestCase):
         self.assertIn("client_1.close", events)
         self.assertEqual(cache._entries, {})
 
-        _, database_1_fresh = cache.acquire(
+        lease_fresh = cache.acquire(
             client_key=("key_1",),
             client_creator=create_client,
             instance_id="instance",
@@ -845,13 +878,145 @@ class TestClientCacheLifecycle(unittest.TestCase):
             database_kwargs=_make_database_kwargs(),
         )
         self.assertEqual(len(created_clients), 2)
-        self.assertIsNot(database_1_fresh, database_1)
+        self.assertIsNot(lease_fresh.database, lease_1.database)
 
         events.clear()
         cache._reset_after_fork()
         self.assertEqual(events, [])
         self.assertEqual(cache._entries, {})
         self.assertEqual(cache._in_flight, {})
+
+    def test_lease_release_is_idempotent(self):
+        events = []
+        cache = _ClientCache()
+        self.addCleanup(cache.close)
+
+        lease_1 = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: _FakeClient(events, name="client_1"),
+            instance_id="instance",
+            database_id="database_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+        lease_2 = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: self.fail("should reuse client_1"),
+            instance_id="instance",
+            database_id="database_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+
+        # Repeated release (and direct locked double-release guard) is idempotent.
+        lease_1.release()
+        lease_1.release()
+        cache._release_lease(lease_1)
+        entry = cache._entries[("key_1",)]
+        self.assertEqual(entry.active_connections, 1)
+        self.assertEqual(
+            entry.databases[("instance", "database_1", None)].active_connections, 1
+        )
+        lease_2.release()
+
+    def test_lease_release_marks_entry_idle_only_when_last_connection_closes(self):
+        events = []
+        cache = _ClientCache()
+        self.addCleanup(cache.close)
+
+        lease_database = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: _FakeClient(events, name="client_1"),
+            instance_id="instance",
+            database_id="database_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+        lease_instance_only = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: self.fail("should reuse client_1"),
+            instance_id="instance",
+            database_id=None,
+            database_kwargs=_make_database_kwargs(),
+        )
+        entry = cache._entries[("key_1",)]
+
+        lease_database.release()
+        self.assertEqual(entry.active_connections, 1)
+        self.assertIsNone(entry.idle_since)
+        self.assertIsNotNone(
+            entry.databases[("instance", "database_1", None)].idle_since
+        )
+
+        lease_instance_only.release()
+        self.assertEqual(entry.active_connections, 0)
+        self.assertIsNotNone(entry.idle_since)
+
+    def test_stale_lease_release_after_close_does_not_affect_replacement(self):
+        events = []
+        cache = _ClientCache()
+        self.addCleanup(cache.close)
+
+        stale_lease = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: _FakeClient(events, name="client_1"),
+            instance_id="instance",
+            database_id="database_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+        cache.close()
+        replacement_lease = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: _FakeClient(events, name="client_2"),
+            instance_id="instance",
+            database_id="database_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+        stale_lease.release()
+        self.assertEqual(cache._entries[("key_1",)].active_connections, 1)
+        replacement_lease.release()
+
+    def test_lease_release_after_fork_reset_is_noop(self):
+        events = []
+        cache = _ClientCache()
+        self.addCleanup(cache.close)
+
+        lease = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: _FakeClient(events, name="client_1"),
+            instance_id="instance",
+            database_id="database_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+        events.clear()
+        cache._reset_after_fork()
+        lease.release()
+        self.assertEqual(events, [])
+        self.assertEqual(cache._entries, {})
+
+    def test_reset_after_fork_preserves_reentrant_lock(self):
+        events = []
+        cache = _ClientCache()
+        self.addCleanup(cache.close)
+
+        cache._reset_after_fork()
+        lease = self._acquire(
+            cache,
+            ("key_post_fork",),
+            database_id="database_post_fork",
+            events=events,
+            client_name="client_post_fork",
+        )
+        # Releasing a lease while the same thread holds cache._lock (e.g. from
+        # cyclic GC during a checkout) must not deadlock after fork.
+        with cache._lock:
+            self.assertTrue(
+                cache._lock.acquire(blocking=False),
+                "post-fork cache lock must be reentrant",
+            )
+            cache._lock.release()
+            lease.release()
+
+        entry = cache._entries[("key_post_fork",)]
+        self.assertEqual(entry.active_connections, 0)
+        self.assertIsNotNone(entry.idle_since)
 
     def test_isolated_process_hook_registration_posix_and_non_posix(self):
         events = []
@@ -921,6 +1086,1147 @@ class TestClientCacheLifecycle(unittest.TestCase):
                 connection_1.close()
                 connection_2.close()
 
+    def test_same_key_reuses_warm_client_past_idle_timeout(self):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=16,
+            max_databases=64,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_1 = self._acquire(
+            cache, ("key_1",), events=events, client_name="client_1"
+        )
+        lease_1.release()
+
+        # Checking out the same key reuses the warm entry even past idle_timeout.
+        now["value"] = 1000.0
+        lease_reused = self._acquire(cache, ("key_1",))
+        self.assertIs(lease_reused.database, lease_1.database)
+        self.assertEqual(events, [])
+        lease_reused.release()
+
+    def test_instance_only_reconnect_keeps_expired_client_and_evicts_expired_databases(
+        self,
+    ):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=16,
+            max_databases=64,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_database = self._acquire(
+            cache, ("key_1",), events=events, client_name="client_1"
+        )
+        lease_database.release()
+
+        now["value"] = 350.0
+        lease_instance = self._acquire(cache, ("key_1",), database_id=None)
+        self.assertIs(lease_instance.instance._client, lease_database.instance._client)
+        self.assertIsNone(lease_instance.database)
+        self.assertEqual(cache._entries[("key_1",)].databases, {})
+        self.assertIn("database_1.close", events)
+        self.assertNotIn("client_1.close", events)
+        lease_instance.release()
+
+    def test_checkout_evicts_expired_idle_clients_at_timeout_boundary(self):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=16,
+            max_databases=64,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_old = self._acquire(
+            cache,
+            ("key_old",),
+            database_id="database_old",
+            events=events,
+            client_name="client_old",
+        )
+        lease_old.release()  # idle since 10.0
+
+        now["value"] = 100.0
+        lease_mid = self._acquire(
+            cache,
+            ("key_mid",),
+            database_id="database_mid",
+            events=events,
+            client_name="client_mid",
+        )
+        lease_mid.release()  # idle since 100.0
+
+        now["value"] = 200.0
+        lease_recent = self._acquire(
+            cache,
+            ("key_recent",),
+            database_id="database_recent",
+            events=events,
+            client_name="client_recent",
+        )
+        lease_recent.release()  # idle since 200.0
+
+        lease_active = self._acquire(
+            cache,
+            ("key_active",),
+            database_id="database_active",
+            events=events,
+            client_name="client_active",
+        )
+
+        # Just before 300s has elapsed for key_old (309.9 - 10.0 < 300.0), nothing evicts.
+        now["value"] = 309.9
+        lease_active_hit = self._acquire(
+            cache, ("key_active",), database_id="database_active"
+        )
+        self.assertIn(("key_old",), cache._entries)
+        self.assertEqual(events, [])
+
+        # At 310.0 (exact 300s boundary), key_old is evicted while active and
+        # non-expired idle entries survive.
+        now["value"] = 310.0
+        lease_active_hit_2 = self._acquire(
+            cache, ("key_active",), database_id="database_active"
+        )
+        self.assertNotIn(("key_old",), cache._entries)
+        self.assertIn(("key_mid",), cache._entries)
+        self.assertIn(("key_recent",), cache._entries)
+        self.assertIn(("key_active",), cache._entries)
+        self.assertIn("database_old.close", events)
+        self.assertIn("client_old.close", events)
+        self.assertNotIn("client_mid.close", events)
+        self.assertNotIn("client_active.close", events)
+
+        lease_active.release()
+        lease_active_hit.release()
+        lease_active_hit_2.release()
+
+    def test_multi_connection_idle_timer_starts_when_last_closes_and_resets_on_reopen(
+        self,
+    ):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=16,
+            max_databases=64,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_1 = self._acquire(
+            cache, ("key_1",), database_id="db_1", events=events, client_name="client_1"
+        )
+        lease_2 = self._acquire(cache, ("key_1",), database_id="db_1")
+
+        # Closing the first connection at t=10 does not start the idle timer.
+        lease_1.release()
+        entry = cache._entries[("key_1",)]
+        self.assertEqual(entry.active_connections, 1)
+        self.assertIsNone(entry.idle_since)
+
+        # Closing the second connection at t=50 starts the timer at 50.0.
+        now["value"] = 50.0
+        lease_2.release()
+        self.assertEqual(entry.idle_since, 50.0)
+
+        # At t=349.9 (only 299.9s after t=50), key_1 is still alive.
+        now["value"] = 349.9
+        lease_other = self._acquire(
+            cache,
+            ("key_other",),
+            database_id="db_other",
+            events=events,
+            client_name="client_other",
+        )
+        self.assertIn(("key_1",), cache._entries)
+
+        # Reopening at t=349.9 and closing at t=360.0 resets idle_since to 360.0.
+        lease_reopen = self._acquire(cache, ("key_1",), database_id="db_1")
+        self.assertIsNone(entry.idle_since)
+        now["value"] = 360.0
+        lease_reopen.release()
+        self.assertEqual(entry.idle_since, 360.0)
+
+        # At t=659.9 it is still cached; at t=660.0 it is evicted.
+        now["value"] = 659.9
+        lease_other_2 = self._acquire(cache, ("key_other",), database_id="db_other")
+        self.assertIn(("key_1",), cache._entries)
+
+        now["value"] = 660.0
+        lease_other_3 = self._acquire(cache, ("key_other",), database_id="db_other")
+        self.assertNotIn(("key_1",), cache._entries)
+        self.assertIn("client_1.close", events)
+
+        lease_other.release()
+        lease_other_2.release()
+        lease_other_3.release()
+
+    def test_checkout_evicts_expired_idle_databases_on_active_client(self):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=16,
+            max_databases=64,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_active = self._acquire(
+            cache,
+            ("shared",),
+            database_id="db_active",
+            events=events,
+            client_name="shared_client",
+        )
+        lease_old = self._acquire(cache, ("shared",), database_id="db_old")
+        lease_old.release()  # idle since 10.0
+
+        now["value"] = 100.0
+        lease_mid = self._acquire(cache, ("shared",), database_id="db_mid")
+        lease_mid.release()  # idle since 100.0
+
+        now["value"] = 200.0
+        lease_recent = self._acquire(cache, ("shared",), database_id="db_recent")
+        lease_recent.release()  # idle since 200.0
+
+        now["value"] = 315.0
+        lease_active_2 = self._acquire(cache, ("shared",), database_id="db_active")
+
+        shared_entry = cache._entries[("shared",)]
+        self.assertIn(("instance", "db_active", None), shared_entry.databases)
+        self.assertIn(("instance", "db_mid", None), shared_entry.databases)
+        self.assertIn(("instance", "db_recent", None), shared_entry.databases)
+        self.assertNotIn(("instance", "db_old", None), shared_entry.databases)
+        self.assertIn("db_old.close", events)
+        self.assertIn("db_old.spanner_transport.close", events)
+        self.assertNotIn("db_mid.close", events)
+        self.assertNotIn("db_recent.close", events)
+        self.assertNotIn("shared_client.close", events)
+
+        # Re-acquiring db_old creates a fresh database on the existing client.
+        lease_old_fresh = self._acquire(cache, ("shared",), database_id="db_old")
+        self.assertIs(lease_old_fresh.instance._client, lease_active.instance._client)
+        self.assertIsNot(lease_old_fresh.database, lease_old.database)
+
+        lease_active.release()
+        lease_active_2.release()
+        lease_old_fresh.release()
+
+    def test_same_database_key_on_different_client_still_evicts(self):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=4,
+            max_databases=4,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_client_1_keep = self._acquire(
+            cache,
+            ("client_1",),
+            database_id="database_keep",
+            events=events,
+            client_name="client_1",
+        )
+        lease_client_1_shared = self._acquire(
+            cache, ("client_1",), database_id="database_shared"
+        )
+        lease_client_2_shared = self._acquire(
+            cache,
+            ("client_2",),
+            database_id="database_shared",
+            events=events,
+            client_name="client_2",
+        )
+        lease_client_1_shared.release()
+        lease_client_2_shared.release()
+
+        now["value"] = 350.0
+        lease_client_2_reconnect = self._acquire(
+            cache, ("client_2",), database_id="database_shared"
+        )
+        self.assertIs(lease_client_2_reconnect.database, lease_client_2_shared.database)
+        self.assertNotIn(
+            ("instance", "database_shared", None),
+            cache._entries[("client_1",)].databases,
+        )
+        self.assertIn("database_shared.close", events)
+        self.assertNotIn("client_1.close", events)
+
+        lease_client_1_keep.release()
+        lease_client_2_reconnect.release()
+
+    def test_client_hard_cap_evicts_expired_or_skips_caching(self):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=2,
+            max_databases=64,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_key_1 = self._acquire(
+            cache,
+            ("key_1",),
+            database_id="db_key_1",
+            events=events,
+            client_name="client_key_1",
+        )
+        lease_key_1.release()
+        lease_key_2 = self._acquire(
+            cache,
+            ("key_2",),
+            database_id="db_key_2",
+            events=events,
+            client_name="client_key_2",
+        )
+
+        # Before key_1 expires, acquiring key_3 sees client cap full and skips caching.
+        self.assertIsNone(self._acquire(cache, ("key_3",), database_id="db_key_3"))
+        self.assertEqual(set(cache._entries.keys()), {("key_1",), ("key_2",)})
+
+        # Once key_1 expires, acquiring key_3 evicts key_1 and caches key_3.
+        now["value"] = 310.0
+        lease_key_3 = self._acquire(
+            cache,
+            ("key_3",),
+            database_id="db_key_3",
+            events=events,
+            client_name="client_key_3",
+        )
+        self.assertIsNotNone(lease_key_3)
+        self.assertEqual(set(cache._entries.keys()), {("key_2",), ("key_3",)})
+        self.assertIn("client_key_1.close", events)
+
+        lease_key_2.release()
+        lease_key_3.release()
+
+    def test_global_database_cap_skips_caching_new_databases(self):
+        events = []
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=4,
+            max_databases=2,
+            clock=lambda: 0.0,
+        )
+        self.addCleanup(cache.close)
+
+        lease_key_1 = self._acquire(
+            cache,
+            ("key_1",),
+            database_id="db_1",
+            events=events,
+            client_name="client_key_1",
+        )
+        lease_key_2 = self._acquire(
+            cache,
+            ("key_2",),
+            database_id="db_2",
+            events=events,
+            client_name="client_key_2",
+        )
+        lease_key_2.release()
+
+        self.assertIsNone(self._acquire(cache, ("key_1",), database_id="db_3"))
+        self.assertIsNone(self._acquire(cache, ("key_3",), database_id="db_3"))
+        lease_key_1.release()
+
+    def test_global_database_cap_allows_existing_database_and_instance_only_hits(self):
+        events = []
+        cache = _ClientCache(idle_timeout=300.0, max_clients=4, max_databases=1)
+        self.addCleanup(cache.close)
+
+        lease_key_1 = self._acquire(
+            cache,
+            ("key_1",),
+            database_id="db_1",
+            events=events,
+            client_name="client_key_1",
+        )
+        lease_hit = self._acquire(cache, ("key_1",), database_id="db_1")
+        self.assertIs(lease_hit.database, lease_key_1.database)
+
+        lease_instance_only = self._acquire(cache, ("key_1",), database_id=None)
+        self.assertIsNotNone(lease_instance_only)
+        self.assertIsNone(lease_instance_only.database)
+
+        lease_key_1.release()
+        lease_hit.release()
+        lease_instance_only.release()
+
+    def test_global_database_cap_evicts_expired_and_protects_existing_client(self):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=4,
+            max_databases=2,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_key_1 = self._acquire(
+            cache,
+            ("key_1",),
+            database_id="db_1",
+            events=events,
+            client_name="client_key_1",
+        )
+        lease_key_2 = self._acquire(
+            cache,
+            ("key_2",),
+            database_id="db_2",
+            events=events,
+            client_name="client_key_2",
+        )
+        lease_key_1.release()
+        lease_key_2.release()
+
+        # Requesting a new DB on expired key_1 protects key_1 itself, evicts
+        # expired key_2 and db_1, and caches db_3.
+        now["value"] = 320.0
+        lease_key_1_db_3 = self._acquire(cache, ("key_1",), database_id="db_3")
+        self.assertIsNotNone(lease_key_1_db_3)
+        self.assertIs(lease_key_1_db_3.instance._client, lease_key_1.instance._client)
+        self.assertEqual(set(cache._entries.keys()), {("key_1",)})
+        self.assertEqual(
+            set(cache._entries[("key_1",)].databases.keys()),
+            {("instance", "db_3", None)},
+        )
+        self.assertIn("db_1.close", events)
+        self.assertIn("client_key_2.close", events)
+        self.assertNotIn("client_key_1.close", events)
+        lease_key_1_db_3.release()
+
+    def test_global_database_cap_full_of_active_databases_leaves_idle_client_evictable(
+        self,
+    ):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=4,
+            max_databases=1,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_idle_client = self._acquire(
+            cache,
+            ("key_idle",),
+            database_id=None,
+            events=events,
+            client_name="client_idle",
+        )
+        lease_idle_client.release()
+
+        lease_active_db = self._acquire(
+            cache,
+            ("key_active",),
+            database_id="db_active",
+            events=events,
+            client_name="client_active",
+        )
+
+        # At t=320, adding a DB to expired key_idle hits the active DB cap,
+        # returns None, and keeps key_idle evictable for later checkouts.
+        now["value"] = 320.0
+        self.assertIsNone(self._acquire(cache, ("key_idle",), database_id="db_new"))
+        self.assertIn(("key_idle",), cache._entries)
+
+        # A subsequent checkout on key_active evicts the expired key_idle client.
+        lease_active_hit = self._acquire(
+            cache, ("key_active",), database_id="db_active"
+        )
+        self.assertNotIn(("key_idle",), cache._entries)
+        self.assertIn("client_idle.close", events)
+        lease_active_db.release()
+        lease_active_hit.release()
+
+    def test_database_creation_error_after_cap_eviction_still_closes_evicted_entries(
+        self,
+    ):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=4,
+            max_databases=1,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        failing_client = _FakeClient(events, name="client_keep")
+        lease_keep = self._acquire(
+            cache,
+            ("key_keep",),
+            database_id=None,
+            client_creator=lambda: failing_client,
+        )
+        lease_expired = self._acquire(
+            cache,
+            ("key_expired",),
+            database_id="db_expired",
+            events=events,
+            client_name="client_expired",
+        )
+        lease_expired.release()
+
+        def failing_database(_instance, _database_id, **_kwargs):
+            raise ValueError("database creation failed")
+
+        failing_client._database_creator = failing_database
+        now["value"] = 320.0
+        with self.assertRaisesRegex(ValueError, "database creation failed"):
+            self._acquire(cache, ("key_keep",), database_id="db_broken")
+
+        # Evicted entry popped to make room was still closed via finally.
+        self.assertIn("db_expired.close", events)
+        self.assertIn("client_expired.close", events)
+        lease_keep.release()
+
+    def test_connect_falls_back_to_uncached_when_cache_full(self):
+        with (
+            mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}),
+            mock.patch.object(_DEFAULT_CLIENT_CACHE, "_max_clients", 1),
+        ):
+            cached_connection = connect(
+                "test-instance", "test-database", project="project-1"
+            )
+            overflow_connection_1 = connect(
+                "test-instance", "test-database", project="project-2"
+            )
+            overflow_connection_2 = connect(
+                "test-instance", "test-database", project="project-2"
+            )
+            try:
+                self.assertFalse(cached_connection._own_pool)
+                self.assertTrue(overflow_connection_1._own_pool)
+                self.assertTrue(overflow_connection_2._own_pool)
+                self.assertIsNot(
+                    overflow_connection_1.spanner_client,
+                    overflow_connection_2.spanner_client,
+                )
+            finally:
+                cached_connection.close()
+                overflow_connection_1.close()
+                overflow_connection_2.close()
+
+    def test_publish_entry_eviction_error_does_not_poison_cache(self):
+        events = []
+        now = {"value": 0.0}
+        fail_clock = {"enabled": False}
+
+        def flaky_clock():
+            if fail_clock["enabled"]:
+                raise RuntimeError("clock boom")
+            return now["value"]
+
+        cache = _ClientCache(
+            idle_timeout=10.0,
+            max_clients=2,
+            max_databases=4,
+            clock=flaky_clock,
+        )
+        self.addCleanup(cache.close)
+
+        lease_1 = cache.acquire(
+            client_key=("key_1",),
+            client_creator=lambda: _FakeClient(events, name="client_1"),
+            instance_id="instance",
+            database_id="db_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+        lease_1.release()
+
+        def creator_that_arms_clock_failure():
+            fail_clock["enabled"] = True
+            return _FakeClient(events, name="aborted_client")
+
+        with self.assertRaisesRegex(RuntimeError, "clock boom"):
+            cache.acquire(
+                client_key=("key_2",),
+                client_creator=creator_that_arms_clock_failure,
+                instance_id="instance",
+                database_id="db_2",
+                database_kwargs=_make_database_kwargs(),
+            )
+        fail_clock["enabled"] = False
+        self.assertNotIn(("key_2",), cache._entries)
+        self.assertEqual(cache._in_flight, {})
+        self.assertIn("aborted_client.close", events)
+
+    def test_publish_entry_database_error_still_closes_evicted_entries(self):
+        events = []
+        now = {"value": 10.0}
+        cache = _ClientCache(
+            idle_timeout=300.0,
+            max_clients=4,
+            max_databases=4,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_expired = self._acquire(
+            cache,
+            ("key_expired",),
+            database_id="database_expired",
+            events=events,
+            client_name="client_expired",
+        )
+        lease_expired.release()
+
+        def failing_database(_instance, _database_id, **_kwargs):
+            raise ValueError("new client database failed")
+
+        now["value"] = 350.0
+        with self.assertRaisesRegex(ValueError, "new client database failed"):
+            self._acquire(
+                cache,
+                ("key_new",),
+                database_id="database_broken",
+                client_creator=lambda: _FakeClient(
+                    events, name="client_new", database_creator=failing_database
+                ),
+            )
+
+        self.assertEqual(cache._entries, {})
+        self.assertEqual(cache._in_flight, {})
+        self.assertIn("client_new.close", events)
+        self.assertIn("database_expired.close", events)
+        self.assertIn("client_expired.close", events)
+
+    def test_lookup_hit_eviction_interrupt_releases_lease(self):
+        events = []
+        now = {"value": 0.0}
+        cache = _ClientCache(
+            idle_timeout=10.0,
+            max_clients=4,
+            max_databases=4,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_expired = self._acquire(
+            cache,
+            ("expired",),
+            database_id="db_expired",
+            client_creator=lambda: _InterruptingCloseClient(events, name="expired"),
+        )
+        lease_expired.release()
+        lease_stay = self._acquire(
+            cache,
+            ("stay",),
+            database_id="db_stay",
+            events=events,
+            client_name="stay_client",
+        )
+
+        now["value"] = 20.0
+        with self.assertRaisesRegex(KeyboardInterrupt, "eviction interrupted"):
+            self._acquire(cache, ("stay",), database_id="db_stay")
+        self.assertEqual(cache._entries[("stay",)].active_connections, 1)
+        lease_stay.release()
+
+    def test_publish_entry_eviction_interrupt_releases_lease(self):
+        events = []
+        now = {"value": 0.0}
+        cache = _ClientCache(
+            idle_timeout=10.0,
+            max_clients=4,
+            max_databases=4,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_expired = self._acquire(
+            cache,
+            ("expired",),
+            database_id="db_expired",
+            client_creator=lambda: _InterruptingCloseClient(events, name="expired"),
+        )
+        lease_expired.release()
+
+        def creator_advancing_clock():
+            now["value"] = 50.0
+            return _FakeClient(events, name="published_client")
+
+        with self.assertRaisesRegex(KeyboardInterrupt, "eviction interrupted"):
+            self._acquire(
+                cache,
+                ("new_key",),
+                database_id="db_new",
+                client_creator=creator_advancing_clock,
+            )
+        self.assertEqual(cache._entries[("new_key",)].active_connections, 0)
+
+    def test_lookup_cap_full_eviction_interrupt_propagates_cleanly(self):
+        events = []
+        now = {"value": 0.0}
+        cache = _ClientCache(
+            idle_timeout=10.0,
+            max_clients=2,
+            max_databases=1,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_stay = self._acquire(
+            cache,
+            ("stay",),
+            database_id="db_stay",
+            events=events,
+            client_name="stay_client",
+        )
+        # Cache an instance-only client that expires, leaving max_databases=1
+        # still full after it is evicted.
+        lease_expired = self._acquire(
+            cache,
+            ("expired",),
+            database_id=None,
+            client_creator=lambda: _InterruptingCloseClient(events, name="expired"),
+        )
+        lease_expired.release()
+
+        now["value"] = 20.0
+        with self.assertRaisesRegex(KeyboardInterrupt, "eviction interrupted"):
+            self._acquire(cache, ("blocked_key",), database_id="db_blocked")
+        self.assertEqual(cache._in_flight, {})
+        lease_stay.release()
+
+    def test_lookup_slot_claim_eviction_interrupt_releases_in_flight_slot(self):
+        events = []
+        now = {"value": 0.0}
+        cache = _ClientCache(
+            idle_timeout=10.0,
+            max_clients=1,
+            max_databases=4,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        lease_expired = self._acquire(
+            cache,
+            ("expired",),
+            database_id="db_expired",
+            client_creator=lambda: _InterruptingCloseClient(events, name="expired"),
+        )
+        lease_expired.release()
+
+        # At cap=1, claiming new_key evicts expired and stores created_event in
+        # _in_flight; an interrupt while closing expired must clear _in_flight.
+        now["value"] = 20.0
+        with self.assertRaisesRegex(KeyboardInterrupt, "eviction interrupted"):
+            self._acquire(cache, ("new_key",), database_id="db_new")
+        self.assertEqual(cache._in_flight, {})
+
+        # A follow-up acquire for the same key succeeds instead of deadlocking.
+        lease_recovered = self._acquire(
+            cache,
+            ("new_key",),
+            database_id="db_new",
+            events=events,
+            client_name="recovered_client",
+        )
+        self.assertIsNotNone(lease_recovered)
+        lease_recovered.release()
+
+    def test_connection_context_manager_normal_exit_releases_lease(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            with connect(
+                "test-instance",
+                "test-database",
+                project="test-project",
+                ignore_transaction_warnings=True,
+            ) as connection:
+                connection.autocommit = True
+                entry = next(iter(_DEFAULT_CLIENT_CACHE._entries.values()))
+                self.assertEqual(entry.active_connections, 1)
+            self.assertTrue(connection.is_closed)
+            self.assertEqual(entry.active_connections, 0)
+
+    def test_connection_context_manager_exception_releases_lease(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            with self.assertRaisesRegex(ValueError, "boom"):
+                with connect(
+                    "test-instance",
+                    "test-database",
+                    project="test-project",
+                    ignore_transaction_warnings=True,
+                ) as connection:
+                    connection.autocommit = True
+                    entry = next(iter(_DEFAULT_CLIENT_CACHE._entries.values()))
+                    self.assertEqual(entry.active_connections, 1)
+                    raise ValueError("boom")
+            self.assertTrue(connection.is_closed)
+            self.assertEqual(entry.active_connections, 0)
+
+    def test_connection_rollback_failure_still_releases_lease(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            connection = connect(
+                "test-instance", "test-database", project="test-project"
+            )
+            entry = next(iter(_DEFAULT_CLIENT_CACHE._entries.values()))
+            connection._spanner_transaction_started = True
+            connection._transaction = mock.MagicMock()
+            connection._transaction.rollback.side_effect = RuntimeError(
+                "rollback failed"
+            )
+            self.assertEqual(entry.active_connections, 1)
+            with self.assertRaisesRegex(RuntimeError, "rollback failed"):
+                connection.close()
+            self.assertTrue(connection.is_closed)
+            self.assertEqual(entry.active_connections, 0)
+            self.assertIsNotNone(entry.idle_since)
+
+    def test_connection_close_twice_is_idempotent(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            connection_1 = connect(
+                "test-instance", "test-database", project="test-project"
+            )
+            connection_2 = connect(
+                "test-instance", "test-database", project="test-project"
+            )
+            entry = next(iter(_DEFAULT_CLIENT_CACHE._entries.values()))
+            self.assertEqual(entry.active_connections, 2)
+            connection_1.close()
+            connection_1.close()
+            self.assertEqual(entry.active_connections, 1)
+            connection_2.close()
+            self.assertEqual(entry.active_connections, 0)
+
+    def test_unclosed_connection_gc_releases_lease_and_avoids_rlock_deadlock(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            connection = connect(
+                "test-instance",
+                "test-database",
+                project="test-project",
+            )
+            connection_ref = weakref.ref(connection)
+            self.assertEqual(len(_DEFAULT_CLIENT_CACHE._entries), 1)
+            entry = next(iter(_DEFAULT_CLIENT_CACHE._entries.values()))
+            self.assertEqual(entry.active_connections, 1)
+            self.assertIsNone(entry.idle_since)
+
+            # Triggering GC while the same thread holds _DEFAULT_CLIENT_CACHE._lock
+            # must release the lease cleanly without self-deadlocking.
+            with _DEFAULT_CLIENT_CACHE._lock:
+                del connection
+                gc.collect()
+
+            self.assertIsNone(connection_ref())
+            self.assertEqual(entry.active_connections, 0)
+            self.assertIsNotNone(entry.idle_since)
+
+    def test_connection_init_failure_releases_cache_lease(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            with mock.patch.object(
+                Connection,
+                "__init__",
+                side_effect=RuntimeError("connection init boom"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "connection init boom"):
+                    connect(
+                        "test-instance",
+                        "test-database",
+                        project="test-project",
+                    )
+
+            self.assertEqual(len(_DEFAULT_CLIENT_CACHE._entries), 1)
+            entry = next(iter(_DEFAULT_CLIENT_CACHE._entries.values()))
+            self.assertEqual(entry.active_connections, 0)
+            self.assertIsNotNone(entry.idle_since)
+
+    def test_uncached_connection_close_closes_owned_client_and_is_idempotent(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            connection = connect(
+                "test-instance",
+                "test-database",
+                project="test-project",
+                logger=logging.getLogger("test.owned.uncached"),
+            )
+            self.assertTrue(connection._own_pool)
+            self.assertTrue(connection._own_client)
+            with (
+                mock.patch.object(
+                    connection.database._sessions_manager._pool,
+                    "clear",
+                    wraps=connection.database._sessions_manager._pool.clear,
+                ) as pool_clear_spy,
+                mock.patch.object(
+                    connection.database, "close", wraps=connection.database.close
+                ) as database_close_spy,
+                mock.patch.object(
+                    connection.spanner_client,
+                    "close",
+                    wraps=connection.spanner_client.close,
+                ) as client_close_spy,
+            ):
+                connection.close()
+                connection.close()
+
+            pool_clear_spy.assert_called_once_with()
+            database_close_spy.assert_called_once_with()
+            client_close_spy.assert_called_once_with()
+            self.assertTrue(connection.is_closed)
+
+    def test_custom_client_connection_close_does_not_close_caller_client(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            custom_client = SpannerClient(project="test-project")
+            connection = connect(
+                "test-instance",
+                "test-database",
+                client=custom_client,
+            )
+            self.assertFalse(connection._own_client)
+            with (
+                mock.patch.object(
+                    connection.database, "close", wraps=connection.database.close
+                ) as database_close_spy,
+                mock.patch.object(
+                    custom_client, "close", wraps=custom_client.close
+                ) as client_close_spy,
+            ):
+                connection.close()
+
+            database_close_spy.assert_not_called()
+            client_close_spy.assert_not_called()
+            custom_client.close()
+
+    def test_uncached_connection_init_failure_closes_owned_client(self):
+        events = []
+        created_client = _FakeClient(events, name="uncached_client")
+        with (
+            mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}),
+            mock.patch.object(
+                connection_module, "_create_client", return_value=created_client
+            ),
+            mock.patch.object(
+                Connection,
+                "__init__",
+                side_effect=RuntimeError("uncached init boom"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "uncached init boom"):
+                connect(
+                    "test-instance",
+                    "test-database",
+                    project="test-project",
+                    logger=logging.getLogger("test.init.failure"),
+                )
+
+        self.assertIn("test-database.close", events)
+        self.assertIn("uncached_client.close", events)
+
+    def test_custom_client_connection_init_failure_does_not_close_caller_client(self):
+        events = []
+        custom_client = _FakeClient(events, name="caller_client")
+        custom_client.project = "test-project"
+        with mock.patch.object(
+            Connection,
+            "__init__",
+            side_effect=RuntimeError("custom init boom"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "custom init boom"):
+                connect(
+                    "test-instance",
+                    "test-database",
+                    client=custom_client,
+                )
+
+        self.assertEqual(events, [])
+
+    def test_uncached_connection_pool_clear_failure_still_closes_owned_client(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            connection = connect(
+                "test-instance",
+                "test-database",
+                project="test-project",
+                logger=logging.getLogger("test.pool.clear.failure"),
+            )
+            self.assertTrue(connection._own_pool)
+            self.assertTrue(connection._own_client)
+            with (
+                mock.patch.object(
+                    connection.database._sessions_manager._pool,
+                    "clear",
+                    side_effect=RuntimeError("pool clear failed"),
+                ) as pool_clear_mock,
+                mock.patch.object(
+                    connection.database, "close", wraps=connection.database.close
+                ) as database_close_spy,
+                mock.patch.object(
+                    connection.spanner_client,
+                    "close",
+                    wraps=connection.spanner_client.close,
+                ) as client_close_spy,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "pool clear failed"):
+                    connection.close()
+                connection.close()
+
+            self.assertTrue(connection.is_closed)
+            pool_clear_mock.assert_called_once_with()
+            database_close_spy.assert_called_once_with()
+            client_close_spy.assert_called_once_with()
+
+    def test_uncached_connection_rollback_failure_still_closes_owned_client(self):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            connection = connect(
+                "test-instance",
+                "test-database",
+                project="test-project",
+                logger=logging.getLogger("test.uncached.rollback.failure"),
+            )
+            self.assertTrue(connection._own_client)
+            connection._spanner_transaction_started = True
+            connection._transaction = mock.MagicMock()
+            connection._transaction.rollback.side_effect = RuntimeError(
+                "rollback failed"
+            )
+            with (
+                mock.patch.object(
+                    connection.database, "close", wraps=connection.database.close
+                ) as database_close_spy,
+                mock.patch.object(
+                    connection.spanner_client,
+                    "close",
+                    wraps=connection.spanner_client.close,
+                ) as client_close_spy,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "rollback failed"):
+                    connection.close()
+
+            self.assertTrue(connection.is_closed)
+            self.assertFalse(connection._spanner_transaction_started)
+            self.assertIsNone(connection._transaction)
+            database_close_spy.assert_called_once_with()
+            client_close_spy.assert_called_once_with()
+
+    def test_uncached_connection_double_close_after_active_transaction_rolls_back_once(
+        self,
+    ):
+        with mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}):
+            connection = connect(
+                "test-instance",
+                "test-database",
+                project="test-project",
+                logger=logging.getLogger("test.double.close.tx"),
+            )
+            mock_transaction = mock.MagicMock()
+            connection._transaction = mock_transaction
+            connection._spanner_transaction_started = True
+
+            connection.close()
+            connection.close()
+
+            mock_transaction.rollback.assert_called_once_with()
+            self.assertFalse(connection._spanner_transaction_started)
+            self.assertIsNone(connection._transaction)
+
+    def test_custom_pool_connection_close_does_not_close_client(self):
+        events = []
+        created_client = _FakeClient(events, name="pooled_client")
+        custom_pool = SimpleNamespace(bind=lambda _database: None, clear=lambda: None)
+        with (
+            mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}),
+            mock.patch.object(
+                connection_module, "_create_client", return_value=created_client
+            ),
+        ):
+            connection = connect(
+                "test-instance",
+                "test-database",
+                project="test-project",
+                pool=custom_pool,
+            )
+            self.assertFalse(connection._own_pool)
+            self.assertFalse(connection._own_client)
+            connection.close()
+            self.assertEqual(events, [])
+
+    def test_custom_pool_connection_init_failure_does_not_close_client(self):
+        events = []
+        created_client = _FakeClient(events, name="pooled_client")
+        custom_pool = SimpleNamespace(bind=lambda _database: None, clear=lambda: None)
+        with (
+            mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}),
+            mock.patch.object(
+                connection_module, "_create_client", return_value=created_client
+            ),
+            mock.patch.object(
+                Connection,
+                "__init__",
+                side_effect=RuntimeError("pooled init boom"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "pooled init boom"):
+                connect(
+                    "test-instance",
+                    "test-database",
+                    project="test-project",
+                    pool=custom_pool,
+                )
+        self.assertEqual(events, [])
+
+    def test_instance_only_uncached_connection_close_closes_owned_client(self):
+        events = []
+        created_client = _FakeClient(events, name="instance_only_client")
+        with (
+            mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}),
+            mock.patch.object(
+                connection_module, "_create_client", return_value=created_client
+            ),
+        ):
+            connection = connect(
+                "test-instance",
+                project="test-project",
+                logger=logging.getLogger("test.instance.only.uncached"),
+            )
+            self.assertIsNone(connection.database)
+            self.assertTrue(connection._own_client)
+            connection.close()
+            self.assertIn("instance_only_client.close", events)
+            self.assertTrue(connection.is_closed)
+
+    def test_instance_only_uncached_connection_init_failure_closes_owned_client(self):
+        events = []
+        created_client = _FakeClient(events, name="instance_only_client")
+        with (
+            mock.patch.dict(os.environ, {"SPANNER_EMULATOR_HOST": "localhost:9010"}),
+            mock.patch.object(
+                connection_module, "_create_client", return_value=created_client
+            ),
+            mock.patch.object(
+                Connection,
+                "__init__",
+                side_effect=RuntimeError("instance only init boom"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "instance only init boom"):
+                connect(
+                    "test-instance",
+                    project="test-project",
+                    logger=logging.getLogger("test.instance.only.uncached"),
+                )
+        self.assertIn("instance_only_client.close", events)
+
 
 class TestClientCacheConcurrency(unittest.TestCase):
     def _instrument_in_flight_wait(self, cache, client_key):
@@ -942,7 +2248,7 @@ class TestClientCacheConcurrency(unittest.TestCase):
         cache = _ClientCache()
         self.addCleanup(cache.close)
 
-        _, database_b = cache.acquire(
+        lease_b = cache.acquire(
             client_key=("key_b",),
             client_creator=lambda: _FakeClient(events, name="client_b"),
             instance_id="instance",
@@ -984,14 +2290,14 @@ class TestClientCacheConcurrency(unittest.TestCase):
         )
 
         # Cache hit on key_b returns immediately while key_a is in flight.
-        _, database_b_hit = cache.acquire(
+        lease_b_hit = cache.acquire(
             client_key=("key_b",),
             client_creator=lambda: self.fail("key_b should hit cache"),
             instance_id="instance",
             database_id="database_b",
             database_kwargs=_make_database_kwargs(),
         )
-        self.assertIs(database_b, database_b_hit)
+        self.assertIs(lease_b.database, lease_b_hit.database)
 
         waiter_entered = self._instrument_in_flight_wait(cache, ("key_a",))
         thread_2 = threading.Thread(target=worker, args=("worker_2",))
@@ -1008,7 +2314,11 @@ class TestClientCacheConcurrency(unittest.TestCase):
         self.assertFalse(thread_2.is_alive())
         self.assertEqual(errors, [])
         self.assertEqual(len(created_clients), 1)
-        self.assertIs(results["worker_1"][1], results["worker_2"][1])
+        self.assertIs(results["worker_1"].database, results["worker_2"].database)
+        lease_b.release()
+        lease_b_hit.release()
+        results["worker_1"].release()
+        results["worker_2"].release()
 
     def test_single_flight_creator_failure_unblocks_waiter_to_retry(self):
         events = []
@@ -1067,7 +2377,8 @@ class TestClientCacheConcurrency(unittest.TestCase):
         self.assertIsInstance(errors[0][1], RuntimeError)
         self.assertEqual(str(errors[0][1]), "transient auth failure")
         self.assertEqual(list(results.keys()), ["second"])
-        self.assertEqual(results["second"][0]._client._name, "client_recovered")
+        self.assertEqual(results["second"].instance._client._name, "client_recovered")
+        results["second"].release()
 
     def test_close_racing_with_in_flight_creation_and_failure(self):
         events = []
@@ -1115,8 +2426,9 @@ class TestClientCacheConcurrency(unittest.TestCase):
         self.assertEqual(race_calls["count"], 2)
         self.assertIn("stale_pre_close_client.close", events)
         self.assertEqual(
-            race_result["value"][0]._client._name, "fresh_post_close_client"
+            race_result["value"].instance._client._name, "fresh_post_close_client"
         )
+        race_result["value"].release()
 
         fail_race_started = threading.Event()
         release_fail_race = threading.Event()
@@ -1157,3 +2469,289 @@ class TestClientCacheConcurrency(unittest.TestCase):
         self.assertEqual(str(fail_race_errors[0]), "failed after close")
         self.assertEqual(cache._entries, {})
         self.assertEqual(cache._in_flight, {})
+
+    def test_eviction_closes_handles_outside_cache_lock(self):
+        events = []
+        now = {"value": 0.0}
+        close_entered = threading.Event()
+        release_close = threading.Event()
+        cache = _ClientCache(
+            idle_timeout=10.0,
+            max_clients=8,
+            max_databases=32,
+            clock=lambda: now["value"],
+        )
+        self.addCleanup(cache.close)
+
+        class _BlockingCloseClient(_FakeClient):
+            def close(self):
+                close_entered.set()
+                if not release_close.wait(timeout=5.0):
+                    raise TimeoutError("Timed out waiting to release eviction close")
+                super().close()
+
+        lease_old = cache.acquire(
+            client_key=("old",),
+            client_creator=lambda: _BlockingCloseClient(events, name="old_client"),
+            instance_id="instance",
+            database_id="old_db",
+            database_kwargs=_make_database_kwargs(),
+        )
+        lease_old.release()
+
+        now["value"] = 20.0
+        errors = []
+        evicting_leases = []
+
+        def trigger_eviction():
+            try:
+                evicting_leases.append(
+                    cache.acquire(
+                        client_key=("new",),
+                        client_creator=lambda: _FakeClient(events, name="new_client"),
+                        instance_id="instance",
+                        database_id="new_db",
+                        database_kwargs=_make_database_kwargs(),
+                    )
+                )
+            except BaseException as error:
+                errors.append(error)
+
+        evictor_thread = threading.Thread(target=trigger_eviction)
+        evictor_thread.start()
+        self.assertTrue(
+            close_entered.wait(timeout=5.0),
+            "Timed out waiting for evicted client close to start",
+        )
+
+        # While the evicted client's close() is blocked, another thread can
+        # still hit the newly published entry without blocking on cache._lock.
+        concurrent_lease = cache.acquire(
+            client_key=("new",),
+            client_creator=lambda: self.fail("new should already be published"),
+            instance_id="instance",
+            database_id="new_db",
+            database_kwargs=_make_database_kwargs(),
+        )
+        release_close.set()
+        evictor_thread.join(timeout=5.0)
+        self.assertFalse(evictor_thread.is_alive(), "Evictor thread timed out")
+        self.assertEqual(errors, [])
+        self.assertEqual(len(evicting_leases), 1)
+        self.assertIs(concurrent_lease.database, evicting_leases[0].database)
+        self.assertIn("old_client.close", events)
+
+        concurrent_lease.release()
+        evicting_leases[0].release()
+
+    def test_in_flight_creation_counts_toward_client_cap(self):
+        events = []
+        creator_started = threading.Event()
+        release_creator = threading.Event()
+        cache = _ClientCache(idle_timeout=300.0, max_clients=1, max_databases=4)
+        self.addCleanup(cache.close)
+
+        results = {}
+        errors = []
+
+        def slow_creator():
+            creator_started.set()
+            if not release_creator.wait(timeout=5.0):
+                raise TimeoutError("Timed out waiting to release slow_creator")
+            return _FakeClient(events, name="client_1")
+
+        def worker(name, client_key, creator):
+            try:
+                results[name] = cache.acquire(
+                    client_key=client_key,
+                    client_creator=creator,
+                    instance_id="instance",
+                    database_id="db_1",
+                    database_kwargs=_make_database_kwargs(),
+                )
+            except BaseException as error:
+                errors.append((name, error))
+
+        thread_owner = threading.Thread(
+            target=worker, args=("owner", ("key_1",), slow_creator)
+        )
+        thread_owner.start()
+        self.assertTrue(
+            creator_started.wait(timeout=5.0),
+            "Timed out waiting for owner to enter slow_creator",
+        )
+
+        # A different key sees the in-flight slot filling max_clients=1 and
+        # immediately returns None without starting creation.
+        overflow_lease = cache.acquire(
+            client_key=("key_2",),
+            client_creator=lambda: self.fail("in-flight slot should fill max_clients"),
+            instance_id="instance",
+            database_id="db_2",
+            database_kwargs=_make_database_kwargs(),
+        )
+        self.assertIsNone(overflow_lease)
+
+        # A waiter for the SAME key_1 joins the in-flight creation instead of
+        # being rejected as cache-full.
+        waiter_entered = self._instrument_in_flight_wait(cache, ("key_1",))
+        thread_waiter = threading.Thread(
+            target=worker,
+            args=(
+                "waiter",
+                ("key_1",),
+                lambda: self.fail("waiter should share in-flight client"),
+            ),
+        )
+        thread_waiter.start()
+        self.assertTrue(
+            waiter_entered.wait(timeout=5.0),
+            "Timed out waiting for waiter to enter single-flight wait",
+        )
+        release_creator.set()
+
+        thread_owner.join(timeout=5.0)
+        thread_waiter.join(timeout=5.0)
+        self.assertFalse(thread_owner.is_alive(), "Owner thread timed out")
+        self.assertFalse(thread_waiter.is_alive(), "Waiter thread timed out")
+        self.assertEqual(errors, [])
+        self.assertIs(results["owner"].database, results["waiter"].database)
+        results["owner"].release()
+        results["waiter"].release()
+
+    def test_in_flight_creation_counts_toward_database_cap(self):
+        events = []
+        creator_started = threading.Event()
+        release_creator = threading.Event()
+        cache = _ClientCache(idle_timeout=300.0, max_clients=4, max_databases=2)
+        self.addCleanup(cache.close)
+
+        lease_existing = cache.acquire(
+            client_key=("key_existing",),
+            client_creator=lambda: _FakeClient(events, name="client_existing"),
+            instance_id="instance",
+            database_id="db_1",
+            database_kwargs=_make_database_kwargs(),
+        )
+
+        results = {}
+        errors = []
+
+        def slow_creator():
+            creator_started.set()
+            if not release_creator.wait(timeout=5.0):
+                raise TimeoutError("Timed out waiting to release slow_creator")
+            return _FakeClient(events, name="client_in_flight")
+
+        def worker():
+            try:
+                results["owner"] = cache.acquire(
+                    client_key=("key_in_flight",),
+                    client_creator=slow_creator,
+                    instance_id="instance",
+                    database_id="db_2",
+                    database_kwargs=_make_database_kwargs(),
+                )
+            except BaseException as error:
+                errors.append(error)
+
+        thread_owner = threading.Thread(target=worker)
+        thread_owner.start()
+        self.assertTrue(
+            creator_started.wait(timeout=5.0),
+            "Timed out waiting for owner to enter slow_creator",
+        )
+
+        # With 1 cached DB + 1 in-flight client creation == max_databases(2),
+        # neither a new client nor adding a new DB to key_existing is cached.
+        self.assertIsNone(
+            cache.acquire(
+                client_key=("key_other",),
+                client_creator=lambda: self.fail(
+                    "in-flight slot should fill max_databases"
+                ),
+                instance_id="instance",
+                database_id="db_3",
+                database_kwargs=_make_database_kwargs(),
+            )
+        )
+        self.assertIsNone(
+            cache.acquire(
+                client_key=("key_existing",),
+                client_creator=lambda: self.fail("should reuse client_existing"),
+                instance_id="instance",
+                database_id="db_3",
+                database_kwargs=_make_database_kwargs(),
+            )
+        )
+
+        release_creator.set()
+        thread_owner.join(timeout=5.0)
+        self.assertFalse(thread_owner.is_alive(), "Owner thread timed out")
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(results["owner"])
+        results["owner"].release()
+        lease_existing.release()
+
+    def test_concurrent_checkout_release_eviction_and_hard_cap(self):
+        events = []
+        clock_lock = threading.Lock()
+        clock_state = {"value": 0.0}
+
+        def advancing_clock():
+            with clock_lock:
+                clock_state["value"] += 1.0
+                return clock_state["value"]
+
+        cache = _ClientCache(
+            idle_timeout=5.0,
+            max_clients=2,
+            max_databases=2,
+            clock=advancing_clock,
+        )
+        self.addCleanup(cache.close)
+
+        barrier = threading.Barrier(4)
+        errors = []
+
+        def worker(worker_index):
+            try:
+                barrier.wait(timeout=5.0)
+                for iteration in range(25):
+                    key_name = f"key_{(worker_index + iteration) % 5}"
+                    db_name = f"db_{iteration % 4}"
+                    lease = cache.acquire(
+                        client_key=(key_name,),
+                        client_creator=lambda name=key_name: _FakeClient(
+                            events, name=f"client_{name}"
+                        ),
+                        instance_id="instance",
+                        database_id=db_name,
+                        database_kwargs=_make_database_kwargs(),
+                    )
+                    if lease is not None:
+                        lease.release()
+            except BaseException as error:
+                errors.append(error)
+
+        threads = [threading.Thread(target=worker, args=(index,)) for index in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10.0)
+            self.assertFalse(thread.is_alive(), "Concurrent worker thread timed out")
+
+        self.assertEqual(errors, [])
+        self.assertTrue(
+            any(event.endswith(".close") for event in events),
+            "Expected advancing clock to trigger concurrent eviction closes",
+        )
+        with cache._lock:
+            self.assertLessEqual(len(cache._entries), 2)
+            self.assertLessEqual(cache._total_databases_locked(), 2)
+            for entry in cache._entries.values():
+                self.assertEqual(entry.active_connections, 0)
+                self.assertIsNotNone(entry.idle_since)
+                for database_entry in entry.databases.values():
+                    self.assertEqual(database_entry.active_connections, 0)
+                    self.assertIsNotNone(database_entry.idle_since)

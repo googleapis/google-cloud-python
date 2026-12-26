@@ -14,6 +14,16 @@ pandas-gbq `authenticates with the Google BigQuery service
 the ``credentials`` argument to explicitly pass in Google
 :class:`~google.auth.credentials.Credentials`.
 
+If ``pandas_gbq.context.credentials`` is empty, pandas-gbq saves the credentials
+you pass with ``credentials=`` in memory. A later call that reuses them without
+``credentials=`` emits a ``FutureWarning``. A future version of pandas-gbq will
+no longer cache credentials passed this way.
+
+Pass ``credentials=`` on each call, especially when a process serves multiple
+users. To share credentials and a project within a single-user session, set
+``pandas_gbq.context.credentials`` and ``pandas_gbq.context.project`` as shown
+below.
+
 .. _authentication:
 
 Default Authentication Methods

@@ -35,7 +35,7 @@ replacements:
 
     count: 1
   - paths: [
-      packages/google-cloud-asset/testing/constraints-3.10.txt
+      packages/google-cloud-asset/testing/constraints-3.11.txt
     ]
     before: |
       google-api-core==2.28.0

@@ -15,9 +15,11 @@
 """DB-API Connection for the Google Cloud Spanner."""
 
 import copy
+import functools
 import logging
 import warnings
-from typing import Any, Dict, Optional, Tuple, Union
+import weakref
+from typing import Any, Callable, Dict, Optional, Tuple, TypeVar, Union
 
 from google.api_core.client_options import ClientOptions
 from google.api_core.exceptions import Aborted
@@ -26,9 +28,19 @@ from google.auth.credentials import AnonymousCredentials, Credentials
 
 from google.cloud import spanner_v1 as spanner
 from google.cloud.spanner_dbapi import partition_helper
+from google.cloud.spanner_dbapi._batch_ddl_executor import _BatchDdlExecutor
 from google.cloud.spanner_dbapi._client_cache import (
     _DEFAULT_CLIENT_CACHE,
     _build_client_key,
+    _close_client_resources,
+)
+from google.cloud.spanner_dbapi._connection_state import (
+    ConnectionProperty,
+    ConnectionState,
+    ConnectionStateType,
+)
+from google.cloud.spanner_dbapi._connection_state.connection_properties import (
+    create_initial_connection_state,
 )
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchDmlExecutor, BatchMode
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
@@ -52,6 +64,7 @@ from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from google.cloud.spanner_v1.snapshot import Snapshot
 
 _LOGGER = logging.getLogger(__name__)
+_PropertyValueT = TypeVar("_PropertyValueT")
 
 CLIENT_TRANSACTION_NOT_STARTED_WARNING = (
     "This method is non-operational as a transaction has not been started."
@@ -60,6 +73,22 @@ _ABORTED_TRANSACTION_ERROR = (
     "This transaction has already been aborted. "
     "Rollback this transaction to start a new one."
 )
+
+
+def _check_not_in_ddl_batch(
+    operation: str,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """``Connection`` method decorator that rejects calls during a DDL batch."""
+
+    def decorator(function: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(function)
+        def wrapper(connection, *args, **kwargs):
+            connection._ensure_not_in_ddl_batch(operation)
+            return function(connection, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def check_not_closed(function):
@@ -148,6 +177,8 @@ class Connection:
         # this connection should be cleared on the
         # connection close
         self._own_pool = True
+        self._own_client = False
+        self._cache_finalizer: Optional[weakref.finalize] = None
         self._read_only = read_only
         self._data_boost_enabled = bool(data_boost_enabled)
         self._auto_partition_mode = bool(auto_partition_mode)
@@ -161,10 +192,14 @@ class Connection:
         self._spanner_transaction_started = False
         self._aborted_transaction_error: Optional[Exception] = None
         self._batch_mode = BatchMode.NONE
-        self._batch_dml_executor: BatchDmlExecutor = None
+        self._batch_dml_executor: Optional[BatchDmlExecutor] = None
+        self._batch_ddl_executor: Optional[_BatchDdlExecutor] = None
         self._transaction_helper = TransactionRetryHelper(self)
         self._autocommit_dml_mode: AutocommitDmlMode = AutocommitDmlMode.TRANSACTIONAL
         self._connection_variables = kwargs
+        self._connection_state: ConnectionState = create_initial_connection_state(
+            default_type=ConnectionStateType.NON_TRANSACTIONAL
+        )
 
     @property
     def data_boost_enabled(self):
@@ -226,6 +261,29 @@ class Connection:
             raise ValueError("database property not set on the connection")
         return self.database.default_schema_name
 
+    def _ensure_not_in_ddl_batch(self, operation: str) -> None:
+        """Raise ``ProgrammingError`` if an explicit DDL batch is active."""
+        if self._batch_mode is BatchMode.DDL:
+            raise ProgrammingError(
+                f"{operation} is not allowed while a DDL batch is active."
+            )
+
+    def _clear_batch_state(self) -> None:
+        """Reset active batch mode and release any batch executor."""
+        self._batch_mode = BatchMode.NONE
+        self._batch_dml_executor = None
+        self._batch_ddl_executor = None
+
+    @property
+    def is_ddl_batch_active(self) -> bool:
+        """Whether an explicit DDL batch is currently active on this connection."""
+        return self._batch_mode is BatchMode.DDL
+
+    @property
+    def is_dml_batch_active(self) -> bool:
+        """Whether an explicit DML batch is currently active on this connection."""
+        return self._batch_mode is BatchMode.DML
+
     @property
     def autocommit(self):
         """Autocommit mode flag for this connection.
@@ -236,6 +294,7 @@ class Connection:
         return self._autocommit
 
     @autocommit.setter
+    @_check_not_in_ddl_batch("Setting autocommit")
     def autocommit(self, value):
         """Change this connection autocommit mode. Setting this value to True
         while a transaction is active will commit the current transaction.
@@ -250,6 +309,10 @@ class Connection:
                 self._spanner_transaction_started
                 or self._ddl_statements
                 or self._aborted_transaction_error is not None
+                or (
+                    not self._transaction_begin_marked
+                    and self._connection_state.has_transactional_changes()
+                )
             )
         ):
             self.commit()
@@ -301,7 +364,32 @@ class Connection:
         Returns:
             bool: True if transaction started, False otherwise.
         """
-        return (not self._autocommit) or self._transaction_begin_marked
+        return (
+            (not self._autocommit) or self._transaction_begin_marked
+        ) and self._batch_mode is not BatchMode.DDL
+
+    @property
+    def _is_in_transaction(self) -> bool:
+        """Whether a client transaction is active for ConnectionState scoping."""
+        return self._client_transaction_started
+
+    def _get_property(
+        self, connection_property: ConnectionProperty[_PropertyValueT]
+    ) -> _PropertyValueT:
+        """Read the active value of ``connection_property`` from ConnectionState."""
+        return self._connection_state.get_value(connection_property)
+
+    def _set_property(
+        self,
+        connection_property: ConnectionProperty[_PropertyValueT],
+        value: _PropertyValueT,
+    ) -> None:
+        """Write ``value`` for ``connection_property`` using the active transaction scope."""
+        self._connection_state.set_value(
+            connection_property,
+            value,
+            in_transaction=self._is_in_transaction,
+        )
 
     @property
     def _ignore_transaction_warnings(self):
@@ -327,6 +415,7 @@ class Connection:
         return self._read_only
 
     @read_only.setter
+    @_check_not_in_ddl_batch("Setting read_only")
     def read_only(self, value):
         """`read_only` flag setter.
 
@@ -478,6 +567,7 @@ class Connection:
         self.database._sessions_manager.put_session(self._session)
         self._session = None
 
+    @_check_not_in_ddl_batch("Transaction checkout")
     def transaction_checkout(self):
         """Get a Cloud Spanner transaction.
 
@@ -531,6 +621,7 @@ class Connection:
 
             return self._transaction
 
+    @_check_not_in_ddl_batch("Snapshot checkout")
     def snapshot_checkout(self):
         """Get a Cloud Spanner snapshot.
 
@@ -551,24 +642,42 @@ class Connection:
 
             return self._snapshot
 
+    def _release_cache_lease(self) -> None:
+        finalizer = self._cache_finalizer
+        if finalizer is not None:
+            self._cache_finalizer = None
+            finalizer()
+
     def close(self):
         """Closes this connection.
 
         The connection will be unusable from this point forward. If the
         connection has an active transaction, it will be rolled back.
         """
-        if self._spanner_transaction_started and not self._read_only:
-            self._transaction.rollback()
-
-        self._ddl_statements = []
-        self._aborted_transaction_error = None
-
-        if self._own_pool and self.database:
-            self.database._sessions_manager._pool.clear()
-
-        self.is_closed = True
+        if self.is_closed:
+            return
+        try:
+            if self._spanner_transaction_started and not self._read_only:
+                self._transaction.rollback()
+        finally:
+            self.is_closed = True
+            self._transaction_helper.reset()
+            self._ddl_statements = []
+            self._clear_batch_state()
+            self._aborted_transaction_error = None
+            self._spanner_transaction_started = False
+            self._transaction = None
+            self._connection_state.rollback()
+            try:
+                if self._own_pool and self.database:
+                    self.database._sessions_manager._pool.clear()
+            finally:
+                self._release_cache_lease()
+                if self._own_client:
+                    _close_client_resources(self.spanner_client, self.database)
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Beginning a new transaction")
     def begin(self, isolation_level=None):
         """
         Marks the transaction as started.
@@ -587,6 +696,7 @@ class Connection:
         self._transaction_begin_marked = True
         self._transaction_isolation_level = isolation_level
 
+    @_check_not_in_ddl_batch("Commit")
     def commit(self) -> None:
         """Commits any pending transaction to the database.
         This is a no-op if there is no active client transaction.
@@ -601,6 +711,7 @@ class Connection:
             return
         self._raise_if_transaction_aborted()
 
+        committed = False
         try:
             # Flush buffered DDL statements once outside the transaction retry
             # loop. Spanner DDL executes outside read-write transactions and
@@ -608,7 +719,8 @@ class Connection:
             # failure (including an unexpected Aborted) must propagate directly
             # rather than entering transaction retry after DDL is cleared.
             try:
-                self.run_prior_DDL_statements()
+                with self._connection_state.statement_scope(inherit=False):
+                    self.run_prior_DDL_statements()
             except Exception:
                 self._rollback_uncommitted_transaction()
                 raise
@@ -618,7 +730,12 @@ class Connection:
                 and self._transaction is not None
             ):
                 self._commit_with_retry()
+            committed = True
         finally:
+            if committed:
+                self._connection_state.commit()
+            else:
+                self._connection_state.rollback()
             self._reset_post_commit_or_rollback()
 
     def _commit_with_retry(self) -> None:
@@ -657,9 +774,12 @@ class Connection:
         else:
             self._spanner_transaction_started = False
             self._transaction = None
-        self._batch_mode = BatchMode.NONE
+        self._clear_batch_state()
         if self._client_transaction_started and not self._read_only:
             self._aborted_transaction_error = exception
+            aborted_error = OperationalError(_ABORTED_TRANSACTION_ERROR)
+            aborted_error.__cause__ = exception
+            self._transaction_helper.mark_aborted(aborted_error)
 
     def _rollback_uncommitted_transaction(self) -> None:
         """Best-effort rollback of an active uncommitted backend transaction."""
@@ -677,6 +797,7 @@ class Connection:
             self._spanner_transaction_started = False
             self._transaction = None
 
+    @_check_not_in_ddl_batch("Rollback")
     def rollback(self):
         """Rolls back any pending transaction.
         This is a no-op if there is no active client transaction.
@@ -691,6 +812,7 @@ class Connection:
             if self._spanner_transaction_started and not self._read_only:
                 self._transaction.rollback()
         finally:
+            self._connection_state.rollback()
             self._reset_post_commit_or_rollback()
 
     def _reset_for_retry(self) -> Optional[bytes]:
@@ -720,7 +842,7 @@ class Connection:
                 or None
             )
         self._spanner_transaction_started = False
-        self._batch_mode = BatchMode.NONE
+        self._clear_batch_state()
         self._transaction = None
         return previous_transaction_id
 
@@ -746,7 +868,8 @@ class Connection:
             ddl_statements = self._ddl_statements
             self._ddl_statements = []
 
-            return self.database.update_ddl(ddl_statements).result()
+            with self._connection_state.statement_scope():
+                return self.database.update_ddl(ddl_statements).result()
 
     def run_statement(
         self,
@@ -782,20 +905,21 @@ class Connection:
         :returns: Streamed result set of the statement and a
                   checksum of this statement results.
         """
-        transaction = self.transaction_checkout()
-        kwargs = {
-            "param_types": statement.param_types,
-            "request_options": request_options or self.request_options,
-        }
-        effective_timeout = timeout if timeout is not None else self.timeout
-        if effective_timeout is not None:
-            kwargs["timeout"] = effective_timeout
+        with self._connection_state.statement_scope():
+            transaction = self.transaction_checkout()
+            kwargs = {
+                "param_types": statement.param_types,
+                "request_options": request_options or self.request_options,
+            }
+            effective_timeout = timeout if timeout is not None else self.timeout
+            if effective_timeout is not None:
+                kwargs["timeout"] = effective_timeout
 
-        return transaction.execute_sql(
-            statement.sql,
-            statement.params,
-            **kwargs,
-        )
+            return transaction.execute_sql(
+                statement.sql,
+                statement.params,
+                **kwargs,
+            )
 
     @check_not_closed
     def validate(self):
@@ -814,16 +938,17 @@ class Connection:
         """
         if self.database is None:
             raise ValueError("Database needs to be passed for this operation")
-        kwargs = {}
-        if self.timeout is not None:
-            kwargs["timeout"] = self.timeout
-        with self.database.snapshot() as snapshot:
-            result = list(snapshot.execute_sql("SELECT 1", **kwargs))
-            if result != [[1]]:
-                raise OperationalError(
-                    "The checking query (SELECT 1) returned an unexpected result: %s. "
-                    "Expected: [[1]]" % result
-                )
+        with self._connection_state.statement_scope(inherit=False):
+            kwargs = {}
+            if self.timeout is not None:
+                kwargs["timeout"] = self.timeout
+            with self.database.snapshot() as snapshot:
+                result = list(snapshot.execute_sql("SELECT 1", **kwargs))
+                if result != [[1]]:
+                    raise OperationalError(
+                        "The checking query (SELECT 1) returned an unexpected result: %s. "
+                        "Expected: [[1]]" % result
+                    )
 
     @check_not_closed
     def start_batch_dml(self, cursor):
@@ -847,26 +972,100 @@ class Connection:
         self._batch_dml_executor.execute_statement(parsed_statement)
 
     @check_not_closed
+    def start_batch_ddl(self) -> None:
+        """Start an explicit DDL batch on this connection.
+
+        Subsequent DDL statements executed on cursors of this connection are
+        buffered locally until :meth:`run_batch` submits them together in a
+        single ``UpdateDatabaseDdl`` request or :meth:`abort_batch` discards
+        them. Any previously buffered non-autocommit DDL statements are flushed
+        immediately via :meth:`run_prior_DDL_statements` before the new DDL
+        batch starts, so they are executed in order and are not discarded if
+        this batch is later aborted.
+
+        While the DDL batch is active (until :meth:`run_batch`,
+        :meth:`abort_batch`, or :meth:`close` is called), statements other than
+        DDL and simple ``SET``/``SHOW`` statements are rejected with
+        :class:`ProgrammingError`, as are query parameters, transaction
+        operations, partitioned queries, nested batches, and changes to
+        ``autocommit`` or ``read_only``. Rejected operations do not discard the
+        active batch.
+
+        :raises: :class:`InterfaceError` if the connection is closed.
+        :raises: :class:`ValueError` if no database is configured on the
+            connection.
+        :raises: :class:`ProgrammingError` if a batch is already active, the
+            connection is read-only, or a transaction is active or begun.
+        """
+        if self.database is None:
+            raise ValueError("Database needs to be passed for this operation")
+        if self._batch_mode is not BatchMode.NONE:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when a batch is already active"
+            )
+        if self.read_only:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when the connection is in read-only mode"
+            )
+        if self._transaction_begin_marked:
+            raise ProgrammingError(
+                "Cannot start a DDL batch when a transaction has begun"
+            )
+        if (
+            self._spanner_transaction_started
+            or self._aborted_transaction_error is not None
+            or self._connection_state.has_transactional_changes()
+        ):
+            raise ProgrammingError(
+                "Cannot start a DDL batch while a transaction is active"
+            )
+        # Flush any previously queued non-autocommit DDL statements in order
+        # before opening a separate explicit DDL batch.
+        with self._connection_state.statement_scope(inherit=False):
+            self.run_prior_DDL_statements()
+        self._batch_mode = BatchMode.DDL
+        self._batch_ddl_executor = _BatchDdlExecutor(self)
+
+    @check_not_closed
+    def _execute_batch_ddl_statement(self, sql: str) -> None:
+        """Validate and buffer one or more DDL statements into the active DDL batch.
+
+        :type sql: str
+        :param sql: One or more semicolon-separated DDL statements.
+
+        :raises: :class:`InterfaceError` if the connection is closed.
+        :raises: :class:`ProgrammingError` if no DDL batch is active or any
+            statement in ``sql`` is not a DDL statement.
+        """
+        if self._batch_mode is not BatchMode.DDL:
+            raise ProgrammingError(
+                "Cannot execute statement when the BatchMode is not DDL"
+            )
+        self._batch_ddl_executor.execute_statement(sql)
+
+    @check_not_closed
     def run_batch(self):
         if self._batch_mode is BatchMode.NONE:
             raise ProgrammingError("Cannot run a batch when the BatchMode is not set")
-        try:
-            if self._batch_mode is BatchMode.DML:
-                many_result_set = self._batch_dml_executor.run_batch_dml()
-        finally:
-            self._batch_mode = BatchMode.NONE
-            self._batch_dml_executor = None
-        return many_result_set
+        with self._connection_state.statement_scope():
+            result = None
+            try:
+                if self._batch_mode is BatchMode.DML:
+                    result = self._batch_dml_executor.run_batch_dml()
+                else:
+                    self._batch_ddl_executor.run_batch_ddl()
+            finally:
+                self._clear_batch_state()
+            return result
 
     @check_not_closed
     def abort_batch(self):
         if self._batch_mode is BatchMode.NONE:
             raise ProgrammingError("Cannot abort a batch when the BatchMode is not set")
-        if self._batch_mode is BatchMode.DML:
-            self._batch_dml_executor = None
-        self._batch_mode = BatchMode.NONE
+        self._clear_batch_state()
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Partitioned query")
     def partition_query(
         self,
         parsed_statement: ParsedStatement,
@@ -909,29 +1108,31 @@ class Connection:
         partitioned_query = parsed_statement.client_side_statement_params[0]
         self._partitioned_query_validation(partitioned_query, statement)
 
-        if data_boost_enabled is None:
-            data_boost_enabled = self.data_boost_enabled
+        with self._connection_state.statement_scope():
+            if data_boost_enabled is None:
+                data_boost_enabled = self.data_boost_enabled
 
-        batch_snapshot = self._database.batch_snapshot()
-        partition_ids = []
-        partitions = list(
-            batch_snapshot.generate_query_batches(
-                partitioned_query,
-                statement.params,
-                statement.param_types,
-                query_options=query_options,
-                data_boost_enabled=data_boost_enabled,
+            batch_snapshot = self._database.batch_snapshot()
+            partition_ids = []
+            partitions = list(
+                batch_snapshot.generate_query_batches(
+                    partitioned_query,
+                    statement.params,
+                    statement.param_types,
+                    query_options=query_options,
+                    data_boost_enabled=data_boost_enabled,
+                )
             )
-        )
 
-        batch_transaction_id = batch_snapshot.get_batch_transaction_id()
-        for partition in partitions:
-            partition_ids.append(
-                partition_helper.encode_to_string(batch_transaction_id, partition)
-            )
-        return partition_ids
+            batch_transaction_id = batch_snapshot.get_batch_transaction_id()
+            for partition in partitions:
+                partition_ids.append(
+                    partition_helper.encode_to_string(batch_transaction_id, partition)
+                )
+            return partition_ids
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Running a partition")
     def run_partition(self, encoded_partition_id):
         """Execute a single partition produced by :meth:`partition_query`.
 
@@ -956,14 +1157,16 @@ class Connection:
             encoded_partition_id
         )
         batch_transaction_id = partition_id.batch_transaction_id
-        batch_snapshot = self._database.batch_snapshot(
-            read_timestamp=batch_transaction_id.read_timestamp,
-            session_id=batch_transaction_id.session_id,
-            transaction_id=batch_transaction_id.transaction_id,
-        )
-        return batch_snapshot.process(partition_id.partition_result)
+        with self._connection_state.statement_scope():
+            batch_snapshot = self._database.batch_snapshot(
+                read_timestamp=batch_transaction_id.read_timestamp,
+                session_id=batch_transaction_id.session_id,
+                transaction_id=batch_transaction_id.transaction_id,
+            )
+            return batch_snapshot.process(partition_id.partition_result)
 
     @check_not_closed
+    @_check_not_in_ddl_batch("Partitioned query")
     def run_partitioned_query(
         self,
         parsed_statement: ParsedStatement,
@@ -971,13 +1174,14 @@ class Connection:
         statement = parsed_statement.statement
         partitioned_query = parsed_statement.client_side_statement_params[0]
         self._partitioned_query_validation(partitioned_query, statement)
-        batch_snapshot = self._database.batch_snapshot()
-        return batch_snapshot.run_partitioned_query(
-            partitioned_query,
-            statement.params,
-            statement.param_types,
-            data_boost_enabled=self.data_boost_enabled,
-        )
+        with self._connection_state.statement_scope():
+            batch_snapshot = self._database.batch_snapshot()
+            return batch_snapshot.run_partitioned_query(
+                partitioned_query,
+                statement.params,
+                statement.param_types,
+                data_boost_enabled=self.data_boost_enabled,
+            )
 
     @check_not_closed
     def _set_autocommit_dml_mode(
@@ -1022,13 +1226,16 @@ class Connection:
     def __exit__(self, etype, value, traceback):
         try:
             if etype is not None:
-                try:
-                    self.rollback()
-                except Exception as exception:
-                    _LOGGER.warning(
-                        "Failed to roll back transaction on context exit: %s",
-                        exception,
-                    )
+                if self.is_ddl_batch_active:
+                    self.abort_batch()
+                else:
+                    try:
+                        self.rollback()
+                    except Exception as exception:
+                        _LOGGER.warning(
+                            "Failed to roll back transaction on context exit: %s",
+                            exception,
+                        )
             else:
                 self.commit()
         finally:
@@ -1364,8 +1571,7 @@ def connect(
 
         Connections using multiplexed sessions share cached
         :class:`~google.cloud.spanner_v1.client.Client` and
-        :class:`~google.cloud.spanner_v1.database.Database` handles for the
-        lifetime of the process when:
+        :class:`~google.cloud.spanner_v1.database.Database` handles when:
 
         - ``client``, ``pool``, and ``logger`` are not specified.
         - ``credentials`` is ``None`` (ADC), a service-account JSON file path,
@@ -1375,13 +1581,24 @@ def connect(
           ``universe_domain``, or ``quota_project_id``.
 
         Other options bypass the cache; future versions may cache additional
-        options.
+        options. Cached clients and databases stay warm while in use and are
+        reused when you reconnect with the same configuration. Idle handles
+        (those with no open connections) are closed after 5 minutes of
+        inactivity during subsequent cached ``connect()`` calls, unless you
+        reconnect to that same handle first. If the cache is full (up to 16
+        clients or 64 databases by default), new connections are created
+        without caching and close their client and database when closed. Any
+        remaining cached handles are closed when the process exits.
 
         **When using cached connections:**
 
         - Do not mutate or close ``connection.spanner_client``,
           ``connection.instance``, or ``connection.database`` on cached
-          connections. Pass a custom ``client`` if you need a private handle.
+          connections. Do not continue using those handles after closing a
+          connection: cached handles may be evicted and closed when idle, and
+          uncached connections created without a custom ``client`` or ``pool``
+          close them on ``close()``. Pass a custom ``client`` if you need a
+          private handle.
         - Call :func:`~google.cloud.spanner_dbapi.close_client_cache` (after
           closing open connections) if you overwrite a credentials file
           in-place, drop and recreate a database with the same name, restart
@@ -1392,7 +1609,8 @@ def connect(
         - Cached handles are dropped automatically in forked child processes
           so subsequent ``connect()`` calls create fresh clients.
         - Avoid passing a unique ``user_agent`` per request, since each
-          distinct value creates a separate cached client.
+          distinct value creates a separate cached client and can fill the
+          cache.
 
     :rtype: :class:`google.cloud.spanner_dbapi.connection.Connection`
     :returns: Connection object associated with the given Google Cloud Spanner
@@ -1408,9 +1626,13 @@ def connect(
     database_kwargs = {
         "pool": pool,
         "database_role": database_role,
-        "logger": kwargs.get("logger"),
+        "logger": kwargs.pop("logger", None),
     }
     own_pool = pool is None
+    # Keep handles open when a caller-provided pool is bound so callers can
+    # still call pool.clear() after closing the connection.
+    own_client = client is None and pool is None
+    cache_lease = None
     instance = None
     database = None
 
@@ -1451,14 +1673,19 @@ def connect(
                     }
                 return _create_client(kwargs_for_client, service_account_json_path)
 
-            instance, database = _DEFAULT_CLIENT_CACHE.acquire(
+            cache_lease = _DEFAULT_CLIENT_CACHE.acquire(
                 client_key=client_cache_key,
                 client_creator=_create_cached_client,
                 instance_id=instance_id,
                 database_id=database_id,
                 database_kwargs=database_kwargs,
             )
+
+        if cache_lease is not None:
+            instance = cache_lease.instance
+            database = cache_lease.database
             own_pool = False
+            own_client = False
         else:
             client = _create_client(client_kwargs, service_account_json_path)
     else:
@@ -1471,20 +1698,33 @@ def connect(
                 "client_options cannot be specified when a custom client is provided"
             )
 
-    if instance is None:
-        instance = client.instance(instance_id)
-        if database_id:
-            database = instance.database(database_id, **database_kwargs)
+    try:
+        if instance is None:
+            instance = client.instance(instance_id)
+            if database_id:
+                database = instance.database(database_id, **database_kwargs)
 
-    conn = Connection(
-        instance,
-        database,
-        data_boost_enabled=data_boost_enabled,
-        auto_partition_mode=auto_partition_mode,
-        timeout=timeout,
-        **kwargs,
-    )
-    if not own_pool:
-        conn._own_pool = False
+        conn = Connection(
+            instance,
+            database,
+            data_boost_enabled=data_boost_enabled,
+            auto_partition_mode=auto_partition_mode,
+            timeout=timeout,
+            **kwargs,
+        )
+        if not own_pool:
+            conn._own_pool = False
+        if cache_lease is not None:
+            finalizer = weakref.finalize(conn, cache_lease.release)
+            finalizer.atexit = False
+            conn._cache_finalizer = finalizer
+        elif own_client:
+            conn._own_client = True
+    except BaseException:
+        if cache_lease is not None:
+            cache_lease.release()
+        elif own_client:
+            _close_client_resources(client, database)
+        raise
 
     return conn

@@ -56,27 +56,6 @@ Code samples and snippets live in the `samples/`_ folder.
 
 .. _samples/: https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-spanner/samples
 
-
-Supported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^
-Our client libraries are compatible with all current `active`_ and `maintenance`_ versions of
-Python.
-
-Python >= 3.10, including 3.14
-
-.. _active: https://devguide.python.org/devcycle/#in-development-main-branch
-.. _maintenance: https://devguide.python.org/devcycle/#maintenance-branches
-
-Unsupported Python Versions
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Python <= 3.9
-
-
-If you are using an `end-of-life`_
-version of Python, we recommend that you update as soon as possible to an actively supported version.
-
-.. _end-of-life: https://devguide.python.org/devcycle/#end-of-life-branches
-
 Mac/Linux
 ^^^^^^^^^
 
@@ -256,7 +235,7 @@ Connection API represents a wrap-around for Python Spanner API, written in accor
    connection = connect("instance-id", "database-id")
    connection.autocommit = True
 
-   cursor = connection.cursor()   
+   cursor = connection.cursor()
    cursor.execute("SELECT * FROM table_name")
 
    result = cursor.fetchall()

@@ -31,10 +31,9 @@ import nox
 RUFF_VERSION = "ruff==0.14.14"
 LINT_PATHS = ["docs", "pandas_gbq", "tests", "noxfile.py", "setup.py"]
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = "3.15"
 
 ALL_PYTHON = [
-    "3.10",
     "3.11",
     "3.12",
     "3.13",
@@ -491,7 +490,7 @@ def cover(session):
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.11")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
 def docs(session):
     """Build the docs for this library."""
@@ -507,7 +506,7 @@ def docs(session):
         "sphinxcontrib-htmlhelp==2.0.1",
         "sphinxcontrib-qthelp==1.0.3",
         "sphinxcontrib-serializinghtml==1.1.5",
-        "sphinx==4.5.0",
+        "sphinx==7.2.2",
         "alabaster",
         "recommonmark",
     )
@@ -527,7 +526,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.11")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
 def docfx(session):
     """Build the docfx yaml files for this library."""

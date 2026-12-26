@@ -16,10 +16,25 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.cloud.managedkafka_v1 import gapic_version as package_version
+from google.cloud.managedkafka_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.cloud.managedkafka_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.managedkafka_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1
 from google.api_core import retry as retries
@@ -28,7 +43,6 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.cloud.managedkafka_v1 import gapic_version as package_version
 from google.cloud.managedkafka_v1.types import managed_kafka_connect, resources
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
@@ -55,6 +69,7 @@ class ManagedKafkaConnectTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -85,12 +100,17 @@ class ManagedKafkaConnectTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -134,16 +154,105 @@ class ManagedKafkaConnectTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.list_connect_clusters: gapic_v1.method.wrap_method(
+            self.list_connect_clusters: self._wrap_method(
                 self.list_connect_clusters,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -156,8 +265,9 @@ class ManagedKafkaConnectTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectClusters",
             ),
-            self.get_connect_cluster: gapic_v1.method.wrap_method(
+            self.get_connect_cluster: self._wrap_method(
                 self.get_connect_cluster,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -170,23 +280,27 @@ class ManagedKafkaConnectTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnectCluster",
             ),
-            self.create_connect_cluster: gapic_v1.method.wrap_method(
+            self.create_connect_cluster: self._wrap_method(
                 self.create_connect_cluster,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster",
             ),
-            self.update_connect_cluster: gapic_v1.method.wrap_method(
+            self.update_connect_cluster: self._wrap_method(
                 self.update_connect_cluster,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnectCluster",
             ),
-            self.delete_connect_cluster: gapic_v1.method.wrap_method(
+            self.delete_connect_cluster: self._wrap_method(
                 self.delete_connect_cluster,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnectCluster",
             ),
-            self.list_connectors: gapic_v1.method.wrap_method(
+            self.list_connectors: self._wrap_method(
                 self.list_connectors,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -199,8 +313,9 @@ class ManagedKafkaConnectTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectors",
             ),
-            self.get_connector: gapic_v1.method.wrap_method(
+            self.get_connector: self._wrap_method(
                 self.get_connector,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -213,71 +328,85 @@ class ManagedKafkaConnectTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector",
             ),
-            self.create_connector: gapic_v1.method.wrap_method(
+            self.create_connector: self._wrap_method(
                 self.create_connector,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector",
             ),
-            self.update_connector: gapic_v1.method.wrap_method(
+            self.update_connector: self._wrap_method(
                 self.update_connector,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnector",
             ),
-            self.delete_connector: gapic_v1.method.wrap_method(
+            self.delete_connector: self._wrap_method(
                 self.delete_connector,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnector",
             ),
-            self.pause_connector: gapic_v1.method.wrap_method(
+            self.pause_connector: self._wrap_method(
                 self.pause_connector,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/PauseConnector",
             ),
-            self.resume_connector: gapic_v1.method.wrap_method(
+            self.resume_connector: self._wrap_method(
                 self.resume_connector,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/ResumeConnector",
             ),
-            self.restart_connector: gapic_v1.method.wrap_method(
+            self.restart_connector: self._wrap_method(
                 self.restart_connector,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/RestartConnector",
             ),
-            self.stop_connector: gapic_v1.method.wrap_method(
+            self.stop_connector: self._wrap_method(
                 self.stop_connector,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.managedkafka.v1.ManagedKafkaConnect/StopConnector",
             ),
-            self.get_location: gapic_v1.method.wrap_method(
+            self.get_location: self._wrap_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: gapic_v1.method.wrap_method(
+            self.list_locations: self._wrap_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: gapic_v1.method.wrap_method(
+            self.delete_operation: self._wrap_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: gapic_v1.method.wrap_method(
+            self.list_operations: self._wrap_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
 

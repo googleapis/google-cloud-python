@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, fields
 from enum import Enum
 from typing import Optional, Sequence
 
@@ -327,3 +328,222 @@ class UnnestOptions:
 
     def __repr__(self):
         return f"{self.__class__.__name__}(index_field={self.index_field.path!r})"
+
+
+class WindowBound(str, Enum):
+    """Enumeration of symbolic window frame boundary keywords."""
+
+    CURRENT = "current"
+    UNBOUNDED = "unbounded"
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}.{self.name}"
+
+
+@dataclass
+class _WindowFrame:
+    """Base class for window frame specifications."""
+
+    def _to_pb(self) -> Value:
+        pb_fields = {
+            f.name: pipeline_expressions.Expression._cast_to_expr_or_convert_to_constant(
+                getattr(self, f.name)
+            )._to_pb()
+            for f in fields(self)
+            if getattr(self, f.name) is not None
+        }
+        return Value(map_value={"fields": pb_fields})
+
+
+@dataclass
+class DocumentWindowFrame(_WindowFrame):
+    """Defines a document-count based window frame relative to the current document.
+
+    Bounds count documents, not values. `WindowBound.CURRENT` refers only to the
+    current document's position, so documents with the same sort value are not
+    automatically included in the frame.
+
+    `sort` on the enclosing `WindowSpec` is optional for a document frame. If it
+    is omitted, documents are processed in the order they reach the stage.
+
+    Example:
+        >>> from google.cloud.firestore_v1.pipeline_expressions import Field
+        >>> from google.cloud.firestore_v1.pipeline_types import (
+        ...     DocumentWindowFrame,
+        ...     WindowBound,
+        ...     WindowSpec,
+        ... )
+        >>> window = WindowSpec(
+        ...     sort=Field.of("published").ascending(),
+        ...     frame=DocumentWindowFrame(
+        ...         preceding=WindowBound.UNBOUNDED,
+        ...         following=WindowBound.CURRENT,
+        ...     ),
+        ... )
+
+    Args:
+        preceding: The lower bound of the frame (an integer offset, `WindowBound`, or `Expression`).
+            A positive integer includes up to that many documents before the current document.
+            A negative integer indicates a boundary following the current document.
+        following: The upper bound of the frame (an integer offset, `WindowBound`, or `Expression`).
+            A positive integer includes up to that many documents after the current document.
+            A negative integer indicates a boundary preceding the current document.
+    """
+
+    preceding: WindowBound | str | int | pipeline_expressions.Expression
+    following: WindowBound | str | int | pipeline_expressions.Expression
+
+    def _to_dict(self) -> dict[str, Value]:
+        return {"documents": self._to_pb()}
+
+
+@dataclass
+class RangeWindowFrame(_WindowFrame):
+    """Defines a value-based or time-range window frame relative to the current document's sort value.
+
+    Bounds are value or time offsets relative to the current document's sort
+    value, not document counts. `WindowBound.CURRENT` is peer-inclusive and
+    includes every document with the same sort value as the current document
+    (equivalent to an offset of `0` in value semantics, unlike
+    `DocumentWindowFrame`, which refers to the current position only).
+
+    At least one `sort` ordering is required on the enclosing `WindowSpec`.
+    Range frames with numeric or time offsets require a single `sort` ordering
+    on a numeric or timestamp field; setting `unit` requires timestamp sort
+    values even when bounds are `WindowBound.CURRENT` or
+    `WindowBound.UNBOUNDED`. Unitless frames bounded only by
+    `WindowBound.CURRENT` and `WindowBound.UNBOUNDED` support multiple sort
+    orderings and non-numeric sort values.
+
+    Example:
+        >>> from google.cloud.firestore_v1.pipeline_expressions import Field
+        >>> from google.cloud.firestore_v1.pipeline_types import (
+        ...     RangeWindowFrame,
+        ...     TimeUnit,
+        ...     WindowBound,
+        ...     WindowSpec,
+        ... )
+        >>> window = WindowSpec(
+        ...     sort=Field.of("time").ascending(),
+        ...     frame=RangeWindowFrame(
+        ...         preceding=12,
+        ...         following=WindowBound.CURRENT,
+        ...         unit=TimeUnit.HOUR,
+        ...     ),
+        ... )
+
+    Args:
+        preceding: The lower bound of the frame (a numeric offset, `WindowBound`,
+            or `Expression`). A positive offset looks backward relative to the
+            sort direction (subtracting from the current value for ascending
+            sorts, adding for descending sorts); a negative offset shifts the
+            lower bound past the current value. Numeric offsets must be finite,
+            and `preceding + following` must be at least `0`.
+        following: The upper bound of the frame (a numeric offset, `WindowBound`,
+            or `Expression`). A positive offset looks forward relative to the
+            sort direction (adding to the current value for ascending sorts,
+            subtracting for descending sorts); a negative offset shifts the
+            upper bound before the current value. Numeric offsets must be finite.
+        unit: Optional duration unit for time-range frames over timestamp sort
+            fields (`TimeUnit`, `TimeGranularity`, or lowercase `str`).
+            Supported units are `"microsecond"`, `"millisecond"`, `"second"`,
+            `"minute"`, `"hour"`, `"day"`, `"week"`, `"month"`, `"quarter"`,
+            and `"year"`. Calendar-aligned `TimeGranularity` values
+            (`WEEK_MONDAY` through `WEEK_SUNDAY`, `ISOWEEK`, and `ISOYEAR`) are
+            rejected by the backend. When `unit` is specified, offsets must be
+            whole numbers (exact 64-bit integers).
+    """
+
+    preceding: WindowBound | str | int | float | pipeline_expressions.Expression
+    following: WindowBound | str | int | float | pipeline_expressions.Expression
+    unit: Optional[TimeUnit | TimeGranularity | str] = None
+
+    def _to_dict(self) -> dict[str, Value]:
+        return {"range": self._to_pb()}
+
+
+class WindowSpec:
+    """Configuration for a window in an `AddWindowFields` pipeline stage.
+
+    Args:
+        partition: Optional field paths or expressions used to partition documents into
+            independent windows. If `None`, all input documents are treated as a single
+            global partition.
+        sort: Optional orderings specifying how documents are sorted within each
+            partition. If `None`, documents are unordered and aggregates evaluate across
+            all documents in the partition. When specified without an explicit frame,
+            aggregates default to a running window from the start of the partition
+            through the current sort value.
+        frame: Optional `DocumentWindowFrame` or `RangeWindowFrame` defining a sliding
+            window frame. If `None`, the backend applies its default frame: all documents
+            in the partition when `sort` is omitted, or a range frame from unbounded
+            preceding through the current sort value when `sort` is specified.
+    """
+
+    def __init__(
+        self,
+        *,
+        partition: Optional[
+            Sequence[pipeline_expressions.Expression | str]
+            | pipeline_expressions.Expression
+            | str
+        ] = None,
+        sort: Optional[Sequence[Ordering] | Ordering] = None,
+        frame: Optional[DocumentWindowFrame | RangeWindowFrame] = None,
+    ):
+        if partition is None:
+            partition_list = []
+        elif isinstance(partition, (str, pipeline_expressions.Expression)):
+            partition_list = [partition]
+        else:
+            partition_list = list(partition)
+        self.partition: list[pipeline_expressions.Expression] = [
+            pipeline_expressions.Field.of(p) if isinstance(p, str) else p
+            for p in partition_list
+        ]
+
+        if sort is None:
+            self.sort: list[Ordering] = []
+        elif isinstance(sort, Ordering):
+            self.sort = [sort]
+        elif (
+            isinstance(sort, (str, bytes))
+            or not isinstance(sort, Sequence)
+            or not all(isinstance(o, Ordering) for o in sort)
+        ):
+            raise TypeError(
+                "sort must be an Ordering or a sequence of Ordering objects"
+            )
+        else:
+            self.sort = list(sort)
+
+        self.frame: Optional[DocumentWindowFrame | RangeWindowFrame] = frame
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, WindowSpec):
+            return NotImplemented
+        return self._to_pb() == other._to_pb()
+
+    def __repr__(self):
+        args = []
+        if self.partition:
+            args.append(f"partition={self.partition!r}")
+        if self.sort:
+            args.append(f"sort={self.sort!r}")
+        if self.frame is not None:
+            args.append(f"frame={self.frame!r}")
+        return f"{self.__class__.__name__}({', '.join(args)})"
+
+    def _to_pb(self) -> Value:
+        fields: dict[str, Value] = {}
+        if self.partition:
+            fields["partition"] = Value(
+                array_value={"values": [p._to_pb() for p in self.partition]}
+            )
+        if self.sort:
+            fields["sort"] = Value(
+                array_value={"values": [s._to_pb() for s in self.sort]}
+            )
+        if self.frame is not None:
+            fields.update(self.frame._to_dict())
+        return Value(map_value={"fields": fields})

@@ -364,9 +364,10 @@ class Table(proto.Message):
 
         Attributes:
             retention_period (google.protobuf.duration_pb2.Duration):
-                Required. How long the automated backups
+                Optional. How long the automated backups
                 should be retained. Values must be at least 3
-                days and at most 90 days.
+                days and at most 90 days. Required unless
+                automated backups are disabled.
             frequency (google.protobuf.duration_pb2.Duration):
                 How frequently automated backups should
                 occur. The only supported value at this time is

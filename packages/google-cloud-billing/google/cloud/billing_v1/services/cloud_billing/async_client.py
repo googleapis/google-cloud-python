@@ -520,6 +520,12 @@ class CloudBillingAsyncClient:
             self._client._transport.list_billing_accounts
         ]
 
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
         # Validate the universe domain.
         self._client._validate_universe_domain()
 
@@ -797,6 +803,12 @@ class CloudBillingAsyncClient:
         rpc = self._client._transport._wrapped_methods[
             self._client._transport.create_billing_account
         ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
 
         # Validate the universe domain.
         self._client._validate_universe_domain()
@@ -1708,7 +1720,12 @@ class CloudBillingAsyncClient:
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    ("name", request.name),
+                    ("destination_parent", request.destination_parent),
+                )
+            ),
         )
 
         # Validate the universe domain.

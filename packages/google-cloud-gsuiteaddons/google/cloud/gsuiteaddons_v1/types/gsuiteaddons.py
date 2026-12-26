@@ -58,6 +58,7 @@ __protobuf__ = proto.module(
         "DialogflowEndpointConfig",
         "AppCommand",
         "UrlPattern",
+        "AgenticConfig",
     },
 )
 
@@ -690,6 +691,9 @@ class InteractiveFeatureConfig(proto.Message):
             Optional. The email addresses of users and
             groups in your Google Workspace domain who can
             find and use the app.
+        agentic_config (google.cloud.gsuiteaddons_v1.types.AgenticConfig):
+            Optional. Configuration for agentic features
+            of the Chat app.
     """
 
     supports_multiuser_spaces: bool = proto.Field(
@@ -715,6 +719,11 @@ class InteractiveFeatureConfig(proto.Message):
     allowlisted_testing_principals: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
         number=5,
+    )
+    agentic_config: "AgenticConfig" = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message="AgenticConfig",
     )
 
 
@@ -1110,6 +1119,21 @@ class UrlPattern(proto.Message):
     path_prefix: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+
+
+class AgenticConfig(proto.Message):
+    r"""Configuration for agentic features of the Chat app.
+
+    Attributes:
+        is_agentic (bool):
+            Optional. Whether the app is declared as an agentic app.
+            Defaults to ``false`` if not specified.
+    """
+
+    is_agentic: bool = proto.Field(
+        proto.BOOL,
+        number=1,
     )
 
 

@@ -30,6 +30,16 @@ from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.spanner_admin_database_v1 import DatabaseDialect
 from google.cloud.spanner_dbapi import Connection
+from google.cloud.spanner_dbapi._connection_state import (
+    ConnectionState,
+    ConnectionStateType,
+)
+from google.cloud.spanner_dbapi._connection_state.connection_properties import (
+    AUTO_PARTITION_MODE,
+    DATA_BOOST_ENABLED,
+    STATEMENT_TAG,
+    create_initial_connection_state,
+)
 from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.connection import CLIENT_TRANSACTION_NOT_STARTED_WARNING
@@ -626,16 +636,39 @@ class TestConnection(unittest.TestCase):
         with self.assertRaisesRegex(InterfaceError, "Connection is already closed"):
             connection.cursor()
 
+        # Closing an already-closed connection is a no-op.
+        connection.close()
+
+        transaction_connection = connect(
+            "test-instance",
+            "test-database",
+            project="test-project",
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": "none"},
+        )
         mock_transaction = mock.MagicMock()
-        connection._transaction = mock_transaction
-        connection._spanner_transaction_started = True
+        transaction_connection._transaction = mock_transaction
+        transaction_connection._spanner_transaction_started = True
+
+        from google.cloud.spanner_dbapi.checksum import ChecksumIterator
 
         mock_rollback = mock.MagicMock()
         mock_transaction.rollback = mock_rollback
 
-        connection.close()
+        checksum_iterator = ChecksumIterator(iter([(1,)]), retry_callback=mock.Mock())
+        transaction_connection._transaction_helper.add_checksum_iterator_for_retry(
+            mock.Mock(), checksum_iterator
+        )
+
+        transaction_connection.close()
 
         mock_rollback.assert_called_once_with()
+        self.assertEqual(
+            transaction_connection._transaction_helper._statement_result_details_list,
+            [],
+        )
+        self.assertIsNone(checksum_iterator._retry_callback)
+        self.assertTrue(transaction_connection.is_closed)
 
         uncached_connection = connect(
             "test-instance",
@@ -649,6 +682,34 @@ class TestConnection(unittest.TestCase):
             uncached_connection.close()
         mock_uncached_clear.assert_called_once_with()
         self.assertTrue(uncached_connection.is_closed)
+
+    def test_mark_transaction_aborted_marks_registered_checksum_iterators(self):
+        from google.cloud.spanner_dbapi.checksum import ChecksumIterator
+
+        closed = False
+
+        def row_stream():
+            nonlocal closed
+            try:
+                yield (1,)
+                yield (2,)
+            finally:
+                closed = True
+
+        stream = row_stream()
+        checksum_iterator = ChecksumIterator(stream, retry_callback=mock.Mock())
+        self.assertEqual(next(checksum_iterator), (1,))
+
+        self._under_test._transaction_helper.add_checksum_iterator_for_retry(
+            mock.Mock(), checksum_iterator
+        )
+        cause = RetryAborted("concurrent modification")
+        self._under_test._mark_transaction_aborted(cause)
+
+        self.assertTrue(closed)
+        with self.assertRaises(OperationalError) as raised:
+            next(checksum_iterator)
+        self.assertIs(raised.exception.__cause__, cause)
 
     @mock.patch.object(warnings, "warn")
     def test_commit_with_spanner_transaction_not_started(self, mock_warn):
@@ -1228,6 +1289,281 @@ class TestConnection(unittest.TestCase):
 
         self.assertEqual(self._under_test._batch_mode, BatchMode.NONE)
         self.assertEqual(self._under_test._batch_dml_executor, None)
+
+    def test_start_batch_ddl_rejects_closed_connection(self):
+        connection = self._make_connection()
+        connection.close()
+        with self.assertRaisesRegex(InterfaceError, "Connection is already closed"):
+            connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_missing_database(self):
+        no_database_connection = Connection(mock.MagicMock(), database=None)
+        with self.assertRaisesRegex(
+            ValueError, "Database needs to be passed for this operation"
+        ):
+            no_database_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_when_batch_already_active(self):
+        ddl_connection = self._make_connection()
+        ddl_connection.start_batch_ddl()
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a batch is already active",
+        ):
+            ddl_connection.start_batch_ddl()
+
+        dml_connection = self._make_connection()
+        dml_connection.start_batch_dml(dml_connection.cursor())
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a batch is already active",
+        ):
+            dml_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_read_only_connection(self):
+        read_only_connection = self._make_connection()
+        read_only_connection.read_only = True
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when the connection is in read-only mode",
+        ):
+            read_only_connection.start_batch_ddl()
+
+    def test_start_batch_ddl_rejects_begun_or_active_transaction(self):
+        begun_connection = self._make_connection()
+        begun_connection.begin()
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch when a transaction has begun",
+        ):
+            begun_connection.start_batch_ddl()
+
+        started_transaction_connection = self._make_connection()
+        started_transaction_connection._spanner_transaction_started = True
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch while a transaction is active",
+        ):
+            started_transaction_connection.start_batch_ddl()
+
+        aborted_transaction_connection = self._make_connection()
+        aborted_transaction_connection._mark_transaction_aborted(
+            RuntimeError("aborted")
+        )
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Cannot start a DDL batch while a transaction is active",
+        ):
+            aborted_transaction_connection.start_batch_ddl()
+
+    def test_execute_batch_ddl_statement_requires_ddl_batch(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(
+            ProgrammingError, "Cannot execute statement when the BatchMode is not DDL"
+        ):
+            connection._execute_batch_ddl_statement(
+                "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+            )
+
+    def test_ddl_batch_run_and_abort_lifecycle(self):
+        connection = self._make_connection()
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertFalse(connection.is_dml_batch_active)
+
+        connection.start_batch_ddl()
+        self.assertTrue(connection.is_ddl_batch_active)
+        self.assertFalse(connection.is_dml_batch_active)
+
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+        )
+
+        with mock.patch.object(connection.database, "update_ddl") as mock_update_ddl:
+            connection.abort_batch()
+            self.assertFalse(connection.is_ddl_batch_active)
+            self.assertIsNone(connection._batch_ddl_executor)
+            mock_update_ddl.assert_not_called()
+
+            connection.start_batch_ddl()
+            connection._execute_batch_ddl_statement(
+                "CREATE TABLE t2 (id INT64) PRIMARY KEY (id)"
+            )
+            self.assertIsNone(connection.run_batch())
+            self.assertFalse(connection.is_ddl_batch_active)
+            self.assertIsNone(connection._batch_ddl_executor)
+            mock_update_ddl.assert_called_once_with(
+                ["CREATE TABLE t2 (id INT64) PRIMARY KEY (id)"]
+            )
+            mock_update_ddl.return_value.result.assert_called_once_with()
+
+    def test_close_clears_active_ddl_batch(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t3 (id INT64) PRIMARY KEY (id)"
+        )
+        connection.close()
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
+    def test_is_dml_batch_active_property(self):
+        dml_connection = self._make_connection()
+        dml_connection.start_batch_dml(dml_connection.cursor())
+        self.assertTrue(dml_connection.is_dml_batch_active)
+        self.assertFalse(dml_connection.is_ddl_batch_active)
+        dml_connection.abort_batch()
+        self.assertFalse(dml_connection.is_dml_batch_active)
+
+    def test_ddl_batch_blocks_autocommit_and_read_only_setters(self):
+        connection = self._make_connection()
+        connection.autocommit = True
+        connection.start_batch_ddl()
+
+        for target in (True, False):
+            with self.assertRaisesRegex(
+                ProgrammingError,
+                "Setting autocommit is not allowed while a DDL batch is active",
+            ):
+                connection.autocommit = target
+            with self.assertRaisesRegex(
+                ProgrammingError,
+                "Setting read_only is not allowed while a DDL batch is active",
+            ):
+                connection.read_only = target
+        self.assertTrue(connection.autocommit)
+        self.assertFalse(connection.read_only)
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_ddl_batch_blocks_transaction_operations(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+
+        self.assertFalse(connection._client_transaction_started)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Beginning a new transaction is not allowed while a DDL batch is active",
+        ):
+            connection.begin()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Transaction checkout is not allowed while a DDL batch is active",
+        ):
+            connection.transaction_checkout()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Snapshot checkout is not allowed while a DDL batch is active",
+        ):
+            connection.snapshot_checkout()
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Transaction checkout is not allowed while a DDL batch is active",
+        ):
+            connection.run_statement(Statement("SELECT 1"))
+
+        with self.assertRaisesRegex(
+            ProgrammingError, "Commit is not allowed while a DDL batch is active"
+        ):
+            connection.commit()
+
+        with self.assertRaisesRegex(
+            ProgrammingError, "Rollback is not allowed while a DDL batch is active"
+        ):
+            connection.rollback()
+
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_ddl_batch_blocks_partition_operations(self):
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+
+        partition_parsed = ParsedStatement(
+            StatementType.CLIENT_SIDE,
+            Statement("PARTITION SELECT 1"),
+            client_side_statement_params=["SELECT 1"],
+        )
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Partitioned query is not allowed while a DDL batch is active",
+        ):
+            connection.partition_query(partition_parsed)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Partitioned query is not allowed while a DDL batch is active",
+        ):
+            connection.run_partitioned_query(partition_parsed)
+
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            "Running a partition is not allowed while a DDL batch is active",
+        ):
+            connection.run_partition("encoded-partition-id")
+
+        self.assertTrue(connection.is_ddl_batch_active)
+
+    def test_context_exit_aborts_active_ddl_batch_on_exception(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            with connection:
+                connection.start_batch_ddl()
+                connection._execute_batch_ddl_statement(
+                    "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+                )
+                raise RuntimeError("boom")
+
+        self.assertTrue(connection.is_closed)
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
+
+    def test_context_exit_rejects_active_ddl_batch_without_exception(self):
+        connection = self._make_connection()
+        with self.assertRaisesRegex(
+            ProgrammingError, "Commit is not allowed while a DDL batch is active"
+        ):
+            with connection:
+                connection.start_batch_ddl()
+
+        self.assertTrue(connection.is_closed)
+        self.assertFalse(connection.is_ddl_batch_active)
+
+    def test_mark_transaction_aborted_and_reset_for_retry_clear_batch_executors(self):
+        aborted_dml_connection = self._make_connection()
+        aborted_dml_connection.start_batch_dml(aborted_dml_connection.cursor())
+        aborted_dml_connection._mark_transaction_aborted(RuntimeError("aborted"))
+        self.assertFalse(aborted_dml_connection.is_dml_batch_active)
+        self.assertIsNone(aborted_dml_connection._batch_dml_executor)
+        self.assertIsNone(aborted_dml_connection._batch_ddl_executor)
+
+        retried_dml_connection = self._make_connection()
+        retried_dml_connection.start_batch_dml(retried_dml_connection.cursor())
+        retried_dml_connection._reset_for_retry()
+        self.assertFalse(retried_dml_connection.is_dml_batch_active)
+        self.assertIsNone(retried_dml_connection._batch_dml_executor)
+        self.assertIsNone(retried_dml_connection._batch_ddl_executor)
+
+    def test_run_batch_ddl_failure_clears_batch_state(self):
+        from google.api_core.exceptions import InvalidArgument
+
+        connection = self._make_connection()
+        connection.start_batch_ddl()
+        connection._execute_batch_ddl_statement(
+            "CREATE TABLE t1 (id INT64) PRIMARY KEY (id)"
+        )
+
+        with mock.patch.object(
+            connection.database,
+            "update_ddl",
+            side_effect=InvalidArgument("Bad DDL syntax"),
+        ):
+            with self.assertRaisesRegex(ProgrammingError, "Bad DDL syntax"):
+                connection.run_batch()
+
+        self.assertFalse(connection.is_ddl_batch_active)
+        self.assertIsNone(connection._batch_ddl_executor)
 
     def test_set_autocommit_dml_mode_with_autocommit_false(self) -> None:
         self.assertEqual(
@@ -1852,6 +2188,158 @@ class TestConnection(unittest.TestCase):
             None,
             data_boost_enabled=True,
         )
+
+
+class TestConnectionStateLifecycle(unittest.TestCase):
+    """Focused unit tests for internal ConnectionState wiring on Connection."""
+
+    @staticmethod
+    def _make_stub_connection(*, with_database: bool = True) -> Connection:
+        instance = _Client().instance(INSTANCE)
+        database = instance.database(DATABASE) if with_database else None
+        return Connection(instance, database)
+
+    @staticmethod
+    def _make_transactional_connection() -> Connection:
+        connection = TestConnectionStateLifecycle._make_stub_connection()
+        connection._connection_state = create_initial_connection_state(
+            default_type=ConnectionStateType.TRANSACTIONAL
+        )
+        return connection
+
+    def test_initializes_internal_non_transactional_connection_state(self):
+        for with_database in (True, False):
+            with self.subTest(with_database=with_database):
+                connection = self._make_stub_connection(with_database=with_database)
+                self.assertIsInstance(connection._connection_state, ConnectionState)
+                self.assertIs(
+                    connection._connection_state.state_type,
+                    ConnectionStateType.NON_TRANSACTIONAL,
+                )
+
+    def test_is_in_transaction_tracks_autocommit_begin_and_batch_mode(self):
+        cases = (
+            ("implicit_transaction", False, False, BatchMode.NONE, True),
+            ("autocommit_idle", True, False, BatchMode.NONE, False),
+            ("autocommit_explicit_begin", True, True, BatchMode.NONE, True),
+            ("implicit_tx_dml_batch", False, False, BatchMode.DML, True),
+            ("autocommit_dml_batch", True, False, BatchMode.DML, False),
+            ("implicit_tx_ddl_batch", False, False, BatchMode.DDL, False),
+            ("explicit_begin_ddl_batch", True, True, BatchMode.DDL, False),
+        )
+        for label, autocommit, explicit_begin, batch_mode, expected in cases:
+            with self.subTest(case=label):
+                connection = self._make_stub_connection()
+                connection.autocommit = autocommit
+                if explicit_begin:
+                    connection.begin()
+                connection._batch_mode = batch_mode
+                self.assertIs(connection._is_in_transaction, expected)
+
+    def test_set_property_stages_transactional_changes_when_in_transaction(self):
+        connection = self._make_transactional_connection()
+
+        connection._set_property(DATA_BOOST_ENABLED, True)
+
+        self.assertTrue(connection._get_property(DATA_BOOST_ENABLED))
+        self.assertTrue(connection._connection_state.has_transactional_changes())
+        committed_values = connection._connection_state.get_all_values(
+            include_uncommitted=False
+        )
+        self.assertFalse(committed_values[DATA_BOOST_ENABLED.key].value)
+
+    def test_set_property_writes_committed_state_when_autocommit_enabled(self):
+        connection = self._make_transactional_connection()
+        connection.autocommit = True
+
+        connection._set_property(AUTO_PARTITION_MODE, True)
+
+        self.assertTrue(connection._get_property(AUTO_PARTITION_MODE))
+        self.assertFalse(connection._connection_state.has_transactional_changes())
+        committed_values = connection._connection_state.get_all_values(
+            include_uncommitted=False
+        )
+        self.assertTrue(committed_values[AUTO_PARTITION_MODE.key].value)
+
+    def test_set_property_writes_committed_state_when_in_ddl_batch(self):
+        connection = self._make_transactional_connection()
+        connection._batch_mode = BatchMode.DDL
+
+        connection._set_property(DATA_BOOST_ENABLED, True)
+
+        self.assertTrue(connection._get_property(DATA_BOOST_ENABLED))
+        self.assertFalse(connection._connection_state.has_transactional_changes())
+        committed_values = connection._connection_state.get_all_values(
+            include_uncommitted=False
+        )
+        self.assertTrue(committed_values[DATA_BOOST_ENABLED.key].value)
+
+    def test_autocommit_true_commits_staged_and_local_properties(self):
+        connection = self._make_transactional_connection()
+        connection._set_property(DATA_BOOST_ENABLED, True)
+        connection._connection_state.set_local_value(
+            AUTO_PARTITION_MODE, True, in_transaction=True
+        )
+
+        connection.autocommit = True
+
+        self.assertTrue(connection.autocommit)
+        self.assertFalse(connection._connection_state.has_transactional_changes())
+        self.assertTrue(connection._get_property(DATA_BOOST_ENABLED))
+        self.assertFalse(connection._get_property(AUTO_PARTITION_MODE))
+
+    def test_autocommit_true_skips_commit_when_explicit_begin_is_active(self):
+        connection = self._make_transactional_connection()
+        connection.begin()
+        connection._set_property(DATA_BOOST_ENABLED, True)
+
+        connection.autocommit = True
+
+        self.assertTrue(connection.autocommit)
+        self.assertTrue(connection._is_in_transaction)
+        self.assertTrue(connection._connection_state.has_transactional_changes())
+
+    def test_run_statement_preserves_enclosing_statement_scope(self):
+        connection = self._make_stub_connection()
+        observed_tags = []
+        transaction = mock.Mock()
+        transaction.execute_sql.side_effect = lambda *args, **kwargs: (
+            observed_tags.append(connection._get_property(STATEMENT_TAG))
+        )
+        connection._transaction = transaction
+        connection._spanner_transaction_started = True
+
+        with connection._connection_state.statement_scope({STATEMENT_TAG: "outer-tag"}):
+            connection.run_statement(Statement("SELECT 1"))
+            self.assertEqual(connection._get_property(STATEMENT_TAG), "outer-tag")
+
+        self.assertEqual(observed_tags, ["outer-tag"])
+        self.assertIsNone(connection._get_property(STATEMENT_TAG))
+
+    def test_run_partition_adopts_and_clears_statement_scope(self):
+        from google.cloud.spanner_dbapi import partition_helper
+        from google.cloud.spanner_v1 import BatchTransactionId
+
+        connection = self._make_stub_connection()
+        observed_tags = []
+        batch_snapshot = mock.MagicMock()
+        batch_snapshot.process.side_effect = lambda _partition: (
+            observed_tags.append(connection._get_property(STATEMENT_TAG)) or "rows"
+        )
+        connection._database.batch_snapshot = mock.Mock(return_value=batch_snapshot)
+        encoded_partition = partition_helper.encode_to_string(
+            BatchTransactionId(
+                transaction_id=b"tx", session_id="session", read_timestamp=None
+            ),
+            {"partition": b"token"},
+        )
+        connection._connection_state.set_statement_scoped_value(
+            STATEMENT_TAG, "run-partition-tag"
+        )
+
+        self.assertEqual(connection.run_partition(encoded_partition), "rows")
+        self.assertEqual(observed_tags, ["run-partition-tag"])
+        self.assertIsNone(connection._get_property(STATEMENT_TAG))
 
 
 def exit_ctx_func(self, exc_type, exc_value, traceback):

@@ -17,8 +17,8 @@ import pathlib
 
 import nox
 
-DEFAULT_PYTHON_VERSION = "3.14"
-UNIT_TEST_PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+DEFAULT_PYTHON_VERSION = "3.15"
+UNIT_TEST_PYTHON_VERSIONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
 # Path to the centralized mypy configuration file at the repository root.
 # Search upwards to support running nox from both monorepo packages and integration test goldens.
@@ -190,7 +190,7 @@ def unit(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docs(session):
     """Build documentation (POSTPONED)."""
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16177):
@@ -201,7 +201,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.15")
+@nox.session(python=DEFAULT_PYTHON_VERSION)
 def docfx(session):
     """Build documentation (POSTPONED)."""
     # TODO(https://github.com/googleapis/google-cloud-python/issues/16178):

@@ -100,10 +100,16 @@ class SearchAdReviewCenterAdsRequest(proto.Message):
             returned from a previous Search request, or
             empty.
         ad_review_center_ad_id (MutableSequence[str]):
+            Optional. Deprecated: Use ``ad_review_center_ads`` instead.
+            Only return ads with the given AdReviewCenterAd IDs. If
+            provided, no other filter can be set (other than page size
+            and page token).
+        ad_review_center_ads (MutableSequence[str]):
             Optional. Only return ads with the given
-            AdReviewCenterAd IDs. If provided, no other
-            filter can be set (other than page size and page
-            token).
+            [AdReviewCenterAd][google.ads.admanager.v1.AdReviewCenterAd]
+            instances. If provided, no other filter can be set (other
+            than page size and page token). Format:
+            ``networks/{network_code}/webProperties/{web_property_code}/adReviewCenterAds/{ad_review_center_ad_id}``
         date_time_range (google.type.interval_pb2.Interval):
             Optional. If provided, only return ads that
             served within the given date range (inclusive).
@@ -119,10 +125,17 @@ class SearchAdReviewCenterAdsRequest(proto.Message):
             contain both "car" and "blue", but not an ad that only
             contains "car".
         buyer_account_id (MutableSequence[int]):
+            Optional. Deprecated: Use ``programmatic_buyers`` instead.
+            If provided, restrict the search to creatives belonging to
+            one of the given Adx buyer account IDs. Only applicable to
+            RTB creatives. Adx buyer account IDs can be found using the
+            ``ProgrammaticBuyerService``.
+        programmatic_buyers (MutableSequence[str]):
             Optional. If provided, restrict the search to creatives
-            belonging to one of the given Adx buyer account IDs. Only
-            applicable to RTB creatives. Adx buyer account IDs can be
-            found using the ``ProgrammaticBuyerService``.
+            belonging to one of the given
+            [ProgrammaticBuyer][google.ads.admanager.v1.ProgrammaticBuyer]
+            instances. Only applicable to RTB creatives. Format:
+            ``networks/{network_code}/programmaticBuyers/{programmatic_buyer_id}``
         ad_response_id (MutableSequence[str]):
             Optional. If provided, only return ads with
             the given ad response IDs. This filter is
@@ -188,6 +201,10 @@ class SearchAdReviewCenterAdsRequest(proto.Message):
         proto.STRING,
         number=5,
     )
+    ad_review_center_ads: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=19,
+    )
     date_time_range: interval_pb2.Interval = proto.Field(
         proto.MESSAGE,
         number=6,
@@ -200,6 +217,10 @@ class SearchAdReviewCenterAdsRequest(proto.Message):
     buyer_account_id: MutableSequence[int] = proto.RepeatedField(
         proto.INT64,
         number=8,
+    )
+    programmatic_buyers: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=20,
     )
     ad_response_id: MutableSequence[str] = proto.RepeatedField(
         proto.STRING,
