@@ -18,6 +18,7 @@ from google.cloud import bigquery
 from google.cloud.bigquery.dataset import DatasetListItem
 from google.cloud.bigquery.table import TableListItem
 from google.oauth2 import service_account
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine.url import make_url
 
 import sqlalchemy_bigquery
@@ -213,12 +214,35 @@ def test_follow_dialect_attribute_convention():
     ],
 )
 def test_unnest_function_errors(args, kw, error):
-    # Make sure the unnest function is registered with SQLAlchemy, which
-    # happens when sqlalchemy_bigquery is imported.
-    import sqlalchemy_bigquery  # noqa
-
+    expression = sqlalchemy.func.unnest(*args, **kw)
     with pytest.raises(TypeError, match=error):
-        sqlalchemy.func.unnest(*args, **kw)
+        expression.compile(dialect=sqlalchemy_bigquery.BigQueryDialect())
+
+
+def test_unnest_checks_replaced_argument():
+    items = sqlalchemy.column("items", sqlalchemy.ARRAY(sqlalchemy.Integer))
+    scalar = sqlalchemy.column("item", sqlalchemy.Integer)
+    expression = sqlalchemy.sql.visitors.replacement_traverse(
+        sqlalchemy.func.unnest(items),
+        {},
+        lambda node: scalar if node is items else None,
+    )
+
+    with pytest.raises(TypeError, match="must have an ARRAY type"):
+        expression.compile(dialect=sqlalchemy_bigquery.BigQueryDialect())
+
+
+def test_postgresql_unnest_after_importing_bigquery():
+    values = sqlalchemy.column("items")
+    keys = sqlalchemy.column("ids", sqlalchemy.ARRAY(sqlalchemy.Integer))
+    names = sqlalchemy.column("names", sqlalchemy.ARRAY(sqlalchemy.String))
+    dialect = postgresql.dialect()
+
+    items = sqlalchemy.func.unnest(values)
+    assert str(items.compile(dialect=dialect)) == "unnest(items)"
+    pairs = sqlalchemy.func.unnest(keys, names).table_valued("id", "name")
+    statement = sqlalchemy.select(pairs).compile(dialect=dialect)
+    assert "FROM unnest(ids, names)" in str(statement)
 
 
 @pytest.mark.parametrize(
