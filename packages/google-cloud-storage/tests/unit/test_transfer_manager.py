@@ -12,13 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import concurrent.futures
+import gc
 import os
 import pickle
 import tempfile
+import threading
+import time
+import uuid
+import warnings
 
 import mock
 import pytest
 from google.api_core import exceptions
+from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.storage import Blob, Client, transfer_manager
 from google.cloud.storage.exceptions import DataCorruption
@@ -1345,10 +1352,9 @@ def test__LazyClient():
 
 def test__pickle_client():
     # This test nominally has coverage, but doesn't assert that the essential
-    # copyreg behavior in _pickle_client works. Unfortunately there doesn't seem
-    # to be a good way to check that without actually creating a Client, which
-    # will spin up HTTP connections undesirably. This is more fully checked in
-    # the system tests.
+    # copyreg behavior in _pickle_client works. That behavior is checked with
+    # Client objects in test__pickle_client_w_clients_that_share_an_id, and more
+    # fully in the system tests.
     pkl = transfer_manager._pickle_client(FAKE_RESULT)
     assert pickle.loads(pkl) == FAKE_RESULT
 
@@ -1444,6 +1450,139 @@ def test__reduce_client():
             *args[1:6],
             extra_headers=custom_headers,
         )
+
+
+_CLIENT_ENVIRON = {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
+
+
+def _cache_key_of_collected_client():
+    """Returns the cache key of a Client that is collected before the return."""
+    client = Client(project="project", credentials=AnonymousCredentials())
+    key = transfer_manager._reduce_client(client)[1][0]
+    # A Client is part of a reference cycle, so only gc.collect() frees it.
+    del client
+    gc.collect()
+    return key
+
+
+def test__reduce_client_w_clients_created_after_collected_clients():
+    # A new Client often gets the address of a Client that was just collected.
+    with mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True):
+        keys = [_cache_key_of_collected_client() for _ in range(20)]
+
+    assert len(set(keys)) == len(keys)
+
+
+def test__get_client_cache_key_is_dropped_with_the_client():
+    with mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True):
+        client = Client(project="project", credentials=AnonymousCredentials())
+    transfer_manager._get_client_cache_key(client)
+    (key_ref,) = [
+        ref for ref in transfer_manager._client_cache_keys.keyrefs() if ref() is client
+    ]
+
+    del client
+    gc.collect()
+
+    assert key_ref() is None
+    assert key_ref not in transfer_manager._client_cache_keys.keyrefs()
+
+
+def test__get_client_cache_key_w_concurrent_threads():
+    with mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True):
+        client = Client(project="project", credentials=AnonymousCredentials())
+
+    def slow_uuid4():
+        # Keeps the first thread busy while the other threads ask for the key.
+        time.sleep(0.05)
+        return uuid.uuid4()
+
+    with (
+        mock.patch.object(transfer_manager, "uuid") as patched_uuid,
+        concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor,
+    ):
+        patched_uuid.uuid4.side_effect = slow_uuid4
+        keys = set(executor.map(transfer_manager._get_client_cache_key, [client] * 8))
+
+    # One key is made for the Client, and every thread gets that key.
+    patched_uuid.uuid4.assert_called_once_with()
+    assert len(keys) == 1
+
+
+def test__client_cache_keys_lock_is_reentrant():
+    lock = transfer_manager._client_cache_keys_lock
+
+    with lock:
+        # A fork made by the thread that holds the lock takes it again.
+        assert lock.acquire(blocking=False)
+        lock.release()
+
+
+def _another_thread_can_take(lock):
+    """Returns whether a thread other than the calling one can take the lock."""
+
+    def take_and_release():
+        with lock:
+            pass
+
+    thread = threading.Thread(target=take_and_release, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    return not thread.is_alive()
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires os.fork")
+def test__client_cache_keys_lock_is_free_after_a_fork():
+    lock = transfer_manager._client_cache_keys_lock
+    lock_is_held = threading.Event()
+
+    def hold_lock():
+        with lock:
+            lock_is_held.set()
+            # The fork below waits until this thread releases the lock.
+            time.sleep(0.2)
+
+    holder = threading.Thread(target=hold_lock)
+    holder.start()
+    lock_is_held.wait()
+    with warnings.catch_warnings():
+        # Python 3.12+ warns about forking a process that has threads.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:  # pragma: NO COVER - the child exits without saving coverage
+        # The thread that held the lock does not exist in the child.
+        try:
+            os._exit(0 if _another_thread_can_take(lock) else 1)
+        finally:
+            os._exit(2)
+    holder.join()
+    _, status = os.waitpid(pid, 0)
+
+    assert os.waitstatus_to_exitcode(status) == 0
+    assert _another_thread_can_take(lock)
+
+
+def test__pickle_client_w_clients_that_share_an_id():
+    # `id` is patched in the module, so that `id(client)`, which was the cache
+    # key before, is the same for both clients. They also share one credentials
+    # object.
+    credentials = AnonymousCredentials()
+    with (
+        mock.patch.dict("os.environ", _CLIENT_ENVIRON, clear=True),
+        mock.patch.object(transfer_manager, "_cached_clients", new={}),
+        mock.patch.object(transfer_manager, "id", create=True, return_value=1234),
+    ):
+        client_a = Client(project="project-a", credentials=credentials)
+        client_b = Client(project="project-b", credentials=credentials)
+
+        copy_of_a = pickle.loads(transfer_manager._pickle_client(client_a))
+        copy_of_b = pickle.loads(transfer_manager._pickle_client(client_b))
+        second_copy_of_a = pickle.loads(transfer_manager._pickle_client(client_a))
+
+    # Each Client gets its own copy, and the copy of a Client is reused.
+    assert copy_of_a.project == "project-a"
+    assert copy_of_b.project == "project-b"
+    assert second_copy_of_a is copy_of_a
 
 
 def test__call_method_on_maybe_pickled_blob():
