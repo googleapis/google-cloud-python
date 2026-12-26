@@ -680,6 +680,13 @@ class TestLoadJobConfig(_Base):
             config._properties["load"]["skipLeadingRows"], str(skip_leading_rows)
         )
 
+    def test_skip_leading_rows_setter_w_none(self):
+        config = self._get_target_class()()
+        config.skip_leading_rows = 1
+        config.skip_leading_rows = None
+        self.assertIsNone(config.skip_leading_rows)
+        self.assertIsNone(config._properties["load"]["skipLeadingRows"])
+
     def test_source_format_missing(self):
         config = self._get_target_class()()
         self.assertIsNone(config.source_format)

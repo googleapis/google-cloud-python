@@ -555,7 +555,9 @@ class LoadJobConfig(_JobConfig):
 
     @skip_leading_rows.setter
     def skip_leading_rows(self, value):
-        self._set_sub_prop("skipLeadingRows", str(value))
+        if value is not None:
+            value = str(value)
+        self._set_sub_prop("skipLeadingRows", value)
 
     @property
     def source_format(self):
