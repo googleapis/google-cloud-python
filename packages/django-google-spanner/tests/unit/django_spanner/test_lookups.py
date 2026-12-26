@@ -27,8 +27,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_number.decimal_num AS decimal_num FROM tests_number WHERE "
-            + "tests_number.decimal_num <= %s",
+            "SELECT `tests_number`.`decimal_num` AS `decimal_num` FROM `tests_number` WHERE "
+            + "`tests_number`.`decimal_num` <= %s",
         )
         self.assertEqual(params, (Decimal("1.1"),))
 
@@ -39,8 +39,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_number.num AS num FROM tests_number WHERE "
-            + "tests_number.num <= %s",
+            "SELECT `tests_number`.`num` AS `num` FROM `tests_number` WHERE "
+            + "`tests_number`.`num` <= %s",
         )
         self.assertEqual(params, (1,))
 
@@ -50,8 +50,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_number.num AS num FROM tests_number WHERE "
-            + "tests_number.item_id = %s",
+            "SELECT `tests_number`.`num` AS `num` FROM `tests_number` WHERE "
+            + "`tests_number`.`item_id` = %s",
         )
         self.assertEqual(params, (10,))
 
@@ -60,8 +60,8 @@ class TestLookups(SpannerSimpleTestClass):
         compiler = SQLCompiler(qs1.query, self.connection, "default")
         sql_compiled, params = compiler.as_sql()
         expected_sql = (
-            "SELECT tests_number.num AS num FROM tests_number WHERE "
-            + "tests_number.item_id = (tests_number.num)"
+            "SELECT `tests_number`.`num` AS `num` FROM `tests_number` WHERE "
+            + "`tests_number`.`item_id` = (`tests_number`.`num`)"
         )
         self.assertEqual(sql_compiled, expected_sql)
         self.assertEqual(params, ())
@@ -72,8 +72,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "STARTS_WITH(CAST(tests_author.name AS STRING), CAST(%s AS STRING))",
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "STARTS_WITH(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING))",
         )
         self.assertEqual(params, ("abc",))
 
@@ -83,8 +83,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "ENDS_WITH(CAST(tests_author.name AS STRING), CAST(%s AS STRING))",
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "ENDS_WITH(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING))",
         )
         self.assertEqual(params, ("abc",))
 
@@ -94,8 +94,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "STARTS_WITH(UPPER(CAST(tests_author.name AS STRING)), "
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "STARTS_WITH(UPPER(CAST(`tests_author`.`name` AS STRING)), "
             "UPPER(CAST(%s AS STRING)))",
         )
         self.assertEqual(params, ("abc",))
@@ -106,8 +106,8 @@ class TestLookups(SpannerSimpleTestClass):
         compiler = SQLCompiler(qs1.query, self.connection, "default")
         sql_compiled, params = compiler.as_sql()
         expected_sql = (
-            "SELECT tests_author.name AS name FROM tests_author WHERE "
-            "STARTS_WITH(CAST(UPPER(tests_author.name) AS STRING), "
+            "SELECT `tests_author`.`name` AS `name` FROM `tests_author` WHERE "
+            "STARTS_WITH(CAST(UPPER(`tests_author`.`name`) AS STRING), "
             "CAST((UPPER(%s)) AS STRING))"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -119,8 +119,8 @@ class TestLookups(SpannerSimpleTestClass):
         compiler = SQLCompiler(qs1.query, self.connection, "default")
         sql_compiled, params = compiler.as_sql()
         expected_sql = (
-            "SELECT tests_author.name AS name FROM tests_author WHERE "
-            "STARTS_WITH(UPPER(CAST(UPPER(tests_author.name) AS STRING)), "
+            "SELECT `tests_author`.`name` AS `name` FROM `tests_author` WHERE "
+            "STARTS_WITH(UPPER(CAST(UPPER(`tests_author`.`name`) AS STRING)), "
             "UPPER(CAST((UPPER(%s)) AS STRING)))"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -133,8 +133,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
 
         expected_sql = (
-            "SELECT tests_author.name AS name FROM tests_author WHERE "
-            "ENDS_WITH(CAST(UPPER(tests_author.name) AS STRING), "
+            "SELECT `tests_author`.`name` AS `name` FROM `tests_author` WHERE "
+            "ENDS_WITH(CAST(UPPER(`tests_author`.`name`) AS STRING), "
             "CAST((UPPER(%s)) AS STRING))"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -146,8 +146,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "REGEXP_CONTAINS(CAST(tests_author.name AS STRING), %s)",
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "REGEXP_CONTAINS(CAST(`tests_author`.`name` AS STRING), %s)",
         )
         self.assertEqual(params, ("abc",))
 
@@ -157,8 +157,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "REGEXP_CONTAINS(CAST(tests_author.name AS STRING), %s)",
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "REGEXP_CONTAINS(CAST(`tests_author`.`name` AS STRING), %s)",
         )
         self.assertEqual(params, ("(?i)abc",))
 
@@ -168,8 +168,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
 
         expected_sql = (
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            + "REGEXP_CONTAINS(CAST(UPPER(tests_author.name) AS STRING), "
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            + "REGEXP_CONTAINS(CAST(UPPER(`tests_author`.`name`) AS STRING), "
             + "(UPPER(%s)))"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -181,8 +181,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
 
         expected_sql = (
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            + "REGEXP_CONTAINS(CAST(UPPER(tests_author.name) AS STRING), "
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            + "REGEXP_CONTAINS(CAST(UPPER(`tests_author`.`name`) AS STRING), "
             + "CONCAT('(?i)', (UPPER(%s))))"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -194,8 +194,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "STRPOS(UPPER(CAST(tests_author.name AS STRING)), "
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "STRPOS(UPPER(CAST(`tests_author`.`name` AS STRING)), "
             "UPPER(CAST(%s AS STRING))) > 0",
         )
         self.assertEqual(params, ("abc",))
@@ -206,8 +206,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "STRPOS(CAST(tests_author.name AS STRING), CAST(%s AS STRING)) > 0",
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "STRPOS(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING)) > 0",
         )
         self.assertEqual(params, ("abc",))
 
@@ -216,8 +216,8 @@ class TestLookups(SpannerSimpleTestClass):
         compiler = SQLCompiler(qs1.query, self.connection, "default")
         sql_compiled, params = compiler.as_sql()
         expected_sql = (
-            "SELECT tests_author.name AS name FROM tests_author WHERE "
-            "STRPOS(UPPER(CAST(UPPER(tests_author.name) AS STRING)), "
+            "SELECT `tests_author`.`name` AS `name` FROM `tests_author` WHERE "
+            "STRPOS(UPPER(CAST(UPPER(`tests_author`.`name`) AS STRING)), "
             "UPPER(CAST((UPPER(%s)) AS STRING))) > 0"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -228,8 +228,8 @@ class TestLookups(SpannerSimpleTestClass):
         compiler = SQLCompiler(qs1.query, self.connection, "default")
         sql_compiled, params = compiler.as_sql()
         expected_sql = (
-            "SELECT tests_author.name AS name FROM tests_author WHERE "
-            "STRPOS(CAST(UPPER(tests_author.name) AS STRING), "
+            "SELECT `tests_author`.`name` AS `name` FROM `tests_author` WHERE "
+            "STRPOS(CAST(UPPER(`tests_author`.`name`) AS STRING), "
             "CAST((UPPER(%s)) AS STRING)) > 0"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -242,8 +242,8 @@ class TestLookups(SpannerSimpleTestClass):
 
         self.assertEqual(
             sql_compiled,
-            "SELECT tests_author.num AS num FROM tests_author WHERE "
-            "UPPER(CAST(tests_author.name AS STRING)) = UPPER(CAST(%s AS STRING))",
+            "SELECT `tests_author`.`num` AS `num` FROM `tests_author` WHERE "
+            "UPPER(CAST(`tests_author`.`name` AS STRING)) = UPPER(CAST(%s AS STRING))",
         )
         self.assertEqual(params, ("abc",))
 
@@ -253,9 +253,9 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
 
         expected_sql = (
-            "SELECT tests_author.name AS name FROM tests_author WHERE "
-            "UPPER(CAST(UPPER(tests_author.name) AS STRING)) = "
-            "UPPER(CAST((UPPER(tests_author.last_name)) AS STRING))"
+            "SELECT `tests_author`.`name` AS `name` FROM `tests_author` WHERE "
+            "UPPER(CAST(UPPER(`tests_author`.`name`) AS STRING)) = "
+            "UPPER(CAST((UPPER(`tests_author`.`last_name`)) AS STRING))"
         )
         self.assertEqual(sql_compiled, expected_sql)
         self.assertEqual(params, ())
@@ -266,8 +266,8 @@ class TestLookups(SpannerSimpleTestClass):
         sql_compiled, params = compiler.as_sql()
 
         expected_sql = (
-            "SELECT tests_author.name AS name FROM tests_author WHERE "
-            "UPPER(CAST(UPPER(tests_author.name) AS STRING)) = "
+            "SELECT `tests_author`.`name` AS `name` FROM `tests_author` WHERE "
+            "UPPER(CAST(UPPER(`tests_author`.`name`) AS STRING)) = "
             "UPPER(CAST((UPPER(%s)) AS STRING))"
         )
         self.assertEqual(sql_compiled, expected_sql)
@@ -336,7 +336,7 @@ class TestLookups(SpannerSimpleTestClass):
                 sql_compiled, params = compiler.as_sql()
                 self.assertEqual(
                     sql_compiled,
-                    f"SELECT {table}.{column} AS {column} FROM {table} "
+                    f"SELECT `{table}`.`{column}` AS `{column}` FROM `{table}` "
                     f"WHERE {expected_where}",
                 )
                 self.assertEqual(params, expected_params)
@@ -347,87 +347,87 @@ class TestLookups(SpannerSimpleTestClass):
             [
                 (
                     Author.objects.filter(name__contains=Value(metacharacters)),
-                    "STRPOS(CAST(tests_author.name AS STRING), CAST(%s AS STRING)) > 0",
+                    "STRPOS(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING)) > 0",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__icontains=Value(metacharacters)),
-                    "STRPOS(UPPER(CAST(tests_author.name AS STRING)), "
+                    "STRPOS(UPPER(CAST(`tests_author`.`name` AS STRING)), "
                     "UPPER(CAST(%s AS STRING))) > 0",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__startswith=Value(metacharacters)),
-                    "STARTS_WITH(CAST(tests_author.name AS STRING), "
+                    "STARTS_WITH(CAST(`tests_author`.`name` AS STRING), "
                     "CAST(%s AS STRING))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__istartswith=Value(metacharacters)),
-                    "STARTS_WITH(UPPER(CAST(tests_author.name AS STRING)), "
+                    "STARTS_WITH(UPPER(CAST(`tests_author`.`name` AS STRING)), "
                     "UPPER(CAST(%s AS STRING)))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__endswith=Value(metacharacters)),
-                    "ENDS_WITH(CAST(tests_author.name AS STRING), CAST(%s AS STRING))",
+                    "ENDS_WITH(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__iendswith=Value(metacharacters)),
-                    "ENDS_WITH(UPPER(CAST(tests_author.name AS STRING)), "
+                    "ENDS_WITH(UPPER(CAST(`tests_author`.`name` AS STRING)), "
                     "UPPER(CAST(%s AS STRING)))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__contains=F("last_name")),
-                    "STRPOS(CAST(tests_author.name AS STRING), "
-                    "CAST((tests_author.last_name) AS STRING)) > 0",
+                    "STRPOS(CAST(`tests_author`.`name` AS STRING), "
+                    "CAST((`tests_author`.`last_name`) AS STRING)) > 0",
                     (),
                 ),
                 (
                     Author.objects.filter(name__startswith=F("num")),
-                    "STARTS_WITH(CAST(tests_author.name AS STRING), "
-                    "CAST((tests_author.num) AS STRING))",
+                    "STARTS_WITH(CAST(`tests_author`.`name` AS STRING), "
+                    "CAST((`tests_author`.`num`) AS STRING))",
                     (),
                 ),
                 (
                     Author.objects.filter(name__upper__contains=metacharacters),
-                    "STRPOS(CAST(UPPER(tests_author.name) AS STRING), "
+                    "STRPOS(CAST(UPPER(`tests_author`.`name`) AS STRING), "
                     "CAST((UPPER(%s)) AS STRING)) > 0",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__upper__iendswith=metacharacters),
-                    "ENDS_WITH(UPPER(CAST(UPPER(tests_author.name) AS STRING)), "
+                    "ENDS_WITH(UPPER(CAST(UPPER(`tests_author`.`name`) AS STRING)), "
                     "UPPER(CAST((UPPER(%s)) AS STRING)))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__contains=""),
-                    "STRPOS(CAST(tests_author.name AS STRING), CAST(%s AS STRING)) > 0",
+                    "STRPOS(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING)) > 0",
                     ("",),
                 ),
                 (
                     Author.objects.filter(name__startswith="%"),
-                    "STARTS_WITH(CAST(tests_author.name AS STRING), "
+                    "STARTS_WITH(CAST(`tests_author`.`name` AS STRING), "
                     "CAST(%s AS STRING))",
                     ("%",),
                 ),
                 (
                     Author.objects.filter(name__endswith="%"),
-                    "ENDS_WITH(CAST(tests_author.name AS STRING), CAST(%s AS STRING))",
+                    "ENDS_WITH(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING))",
                     ("%",),
                 ),
                 (
                     Author.objects.filter(name__contains=Value(None)),
-                    "STRPOS(CAST(tests_author.name AS STRING), "
+                    "STRPOS(CAST(`tests_author`.`name` AS STRING), "
                     "CAST(NULL AS STRING)) > 0",
                     (),
                 ),
                 (
                     Author.objects.filter(name__contains=4),
-                    "STRPOS(CAST(tests_author.name AS STRING), CAST(%s AS STRING)) > 0",
+                    "STRPOS(CAST(`tests_author`.`name` AS STRING), CAST(%s AS STRING)) > 0",
                     ("4",),
                 ),
             ]
@@ -439,55 +439,55 @@ class TestLookups(SpannerSimpleTestClass):
             [
                 (
                     Author.objects.filter(name__iexact=metacharacters),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
                     "UPPER(CAST(%s AS STRING))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__iexact=Value(metacharacters)),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
                     "UPPER(CAST(%s AS STRING))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__iexact=F("last_name")),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
-                    "UPPER(CAST((tests_author.last_name) AS STRING))",
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
+                    "UPPER(CAST((`tests_author`.`last_name`) AS STRING))",
                     (),
                 ),
                 (
                     Author.objects.filter(name__upper__iexact=metacharacters),
-                    "UPPER(CAST(UPPER(tests_author.name) AS STRING)) = "
+                    "UPPER(CAST(UPPER(`tests_author`.`name`) AS STRING)) = "
                     "UPPER(CAST((UPPER(%s)) AS STRING))",
                     (metacharacters,),
                 ),
                 (
                     Author.objects.filter(name__iexact=Value(None)),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
                     "UPPER(CAST(NULL AS STRING))",
                     (),
                 ),
                 (
                     Author.objects.filter(name__iexact=4),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
                     "UPPER(CAST(%s AS STRING))",
                     ("4",),
                 ),
                 (
                     Author.objects.filter(name__iexact=1.5),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
                     "UPPER(CAST(%s AS STRING))",
                     ("1.5",),
                 ),
                 (
                     Author.objects.filter(name__iexact=Decimal("1.50")),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
                     "UPPER(CAST(%s AS STRING))",
                     ("1.50",),
                 ),
                 (
                     Author.objects.filter(name__iexact=Value(1.5)),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
                     "UPPER(CAST(CAST(%s AS FLOAT64) AS STRING))",
                     (1.5,),
                 ),
@@ -499,9 +499,9 @@ class TestLookups(SpannerSimpleTestClass):
                             ]
                         )
                     ),
-                    "UPPER(CAST(tests_author.name AS STRING)) = "
-                    "UPPER(CAST((SELECT U0.last_name AS last_name "
-                    "FROM tests_author U0 WHERE U0.last_name = %s LIMIT 1) AS STRING))",
+                    "UPPER(CAST(`tests_author`.`name` AS STRING)) = "
+                    "UPPER(CAST((SELECT U0.`last_name` AS `last_name` "
+                    "FROM `tests_author` U0 WHERE U0.`last_name` = %s LIMIT 1) AS STRING))",
                     (".*",),
                 ),
             ]
@@ -521,31 +521,31 @@ class TestLookups(SpannerSimpleTestClass):
             [
                 (
                     UuidLookupModel.objects.filter(token__iexact=uuid_value),
-                    "UPPER(CAST(tests_uuidlookupmodel.token AS STRING)) = "
+                    "UPPER(CAST(`tests_uuidlookupmodel`.`token` AS STRING)) = "
                     "UPPER(CAST((REPLACE(%s, %s, %s)) AS STRING))",
                     ("12345678123456781234567812345678", "-", ""),
                 ),
                 (
                     UuidLookupModel.objects.filter(token__iexact=uuid_string),
-                    "UPPER(CAST(tests_uuidlookupmodel.token AS STRING)) = "
+                    "UPPER(CAST(`tests_uuidlookupmodel`.`token` AS STRING)) = "
                     "UPPER(CAST((REPLACE(%s, %s, %s)) AS STRING))",
                     (uuid_string, "-", ""),
                 ),
                 (
                     UuidLookupModel.objects.filter(token__iexact=Value(None)),
-                    "UPPER(CAST(tests_uuidlookupmodel.token AS STRING)) = "
+                    "UPPER(CAST(`tests_uuidlookupmodel`.`token` AS STRING)) = "
                     "UPPER(CAST((REPLACE(NULL, %s, %s)) AS STRING))",
                     ("-", ""),
                 ),
                 (
                     UuidLookupModel.objects.filter(token__contains=".*"),
-                    "STRPOS(CAST(tests_uuidlookupmodel.token AS STRING), "
+                    "STRPOS(CAST(`tests_uuidlookupmodel`.`token` AS STRING), "
                     "CAST((REPLACE(%s, %s, %s)) AS STRING)) > 0",
                     (".*", "-", ""),
                 ),
                 (
                     UuidLookupModel.objects.filter(token__istartswith="1234-56"),
-                    "STARTS_WITH(UPPER(CAST(tests_uuidlookupmodel.token AS STRING)), "
+                    "STARTS_WITH(UPPER(CAST(`tests_uuidlookupmodel`.`token` AS STRING)), "
                     "UPPER(CAST((REPLACE(%s, %s, %s)) AS STRING)))",
                     ("1234-56", "-", ""),
                 ),
@@ -567,7 +567,7 @@ class TestLookups(SpannerSimpleTestClass):
             [
                 (
                     JsonLookupModel.objects.filter(data__foo__iexact="Bar.*"),
-                    "UPPER(CAST(JSON_VALUE(tests_jsonlookupmodel.data, '$.\"foo\"') AS STRING)) = "
+                    "UPPER(CAST(JSON_VALUE(`tests_jsonlookupmodel`.`data`, '$.\"foo\"') AS STRING)) = "
                     "UPPER(CAST(%s AS STRING))",
                     ("Bar.*",),
                 ),
@@ -577,26 +577,26 @@ class TestLookups(SpannerSimpleTestClass):
                             JsonLookupModel.objects.filter(name=".*").values("name")[:1]
                         )
                     ),
-                    "UPPER(CAST(JSON_VALUE(tests_jsonlookupmodel.data, '$.\"foo\"') AS STRING)) = "
-                    "UPPER(CAST((SELECT U0.name AS name FROM tests_jsonlookupmodel U0 "
-                    "WHERE U0.name = %s LIMIT 1) AS STRING))",
+                    "UPPER(CAST(JSON_VALUE(`tests_jsonlookupmodel`.`data`, '$.\"foo\"') AS STRING)) = "
+                    "UPPER(CAST((SELECT U0.`name` AS `name` FROM `tests_jsonlookupmodel` U0 "
+                    "WHERE U0.`name` = %s LIMIT 1) AS STRING))",
                     (".*",),
                 ),
                 (
                     JsonLookupModel.objects.filter(data__foo__icontains="Bar.*"),
-                    "STRPOS(UPPER(CAST(JSON_VALUE(tests_jsonlookupmodel.data, '$.\"foo\"') AS STRING)), "
+                    "STRPOS(UPPER(CAST(JSON_VALUE(`tests_jsonlookupmodel`.`data`, '$.\"foo\"') AS STRING)), "
                     "UPPER(CAST(%s AS STRING))) > 0",
                     ("Bar.*",),
                 ),
                 (
                     JsonLookupModel.objects.filter(data__foo__startswith="Bar.*"),
-                    "STARTS_WITH(CAST(JSON_VALUE(tests_jsonlookupmodel.data, '$.\"foo\"') AS STRING), "
+                    "STARTS_WITH(CAST(JSON_VALUE(`tests_jsonlookupmodel`.`data`, '$.\"foo\"') AS STRING), "
                     "CAST(%s AS STRING))",
                     ("Bar.*",),
                 ),
                 (
                     JsonLookupModel.objects.filter(data__foo__endswith="Bar.*"),
-                    "ENDS_WITH(CAST(JSON_VALUE(tests_jsonlookupmodel.data, '$.\"foo\"') AS STRING), "
+                    "ENDS_WITH(CAST(JSON_VALUE(`tests_jsonlookupmodel`.`data`, '$.\"foo\"') AS STRING), "
                     "CAST(%s AS STRING))",
                     ("Bar.*",),
                 ),
