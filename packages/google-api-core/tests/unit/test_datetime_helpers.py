@@ -13,7 +13,9 @@
 # limitations under the License.
 
 import calendar
+import copy
 import datetime
+import pickle
 
 import pytest
 from google.protobuf import timestamp_pb2
@@ -393,3 +395,34 @@ def _to_seconds(value):
     """
     assert value.tzinfo is datetime.timezone.utc
     return calendar.timegm(value.timetuple())
+
+
+def test_nanoseconds_survive_copy_and_pickle():
+    stamp = datetime_helpers.DatetimeWithNanoseconds(
+        2020, 1, 1, nanosecond=123456789, tzinfo=datetime.timezone.utc
+    )
+    copies = [copy.copy(stamp), copy.deepcopy(stamp)]
+    copies += [
+        pickle.loads(pickle.dumps(stamp, protocol))
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1)
+    ]
+    for other in copies:
+        assert other.nanosecond == 123456789
+        assert other.tzinfo == datetime.timezone.utc
+
+
+class _Labelled(datetime_helpers.DatetimeWithNanoseconds):
+    pass
+
+
+def test_subclass_attributes_survive_copy_and_pickle():
+    stamp = _Labelled(2020, 1, 1, nanosecond=123456789)
+    stamp.label = "a"
+    for other in (
+        copy.copy(stamp),
+        copy.deepcopy(stamp),
+        pickle.loads(pickle.dumps(stamp)),
+    ):
+        assert type(other) is _Labelled
+        assert other.label == "a"
+        assert other.nanosecond == 123456789
