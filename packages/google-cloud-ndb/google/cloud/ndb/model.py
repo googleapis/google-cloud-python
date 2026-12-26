@@ -3249,12 +3249,12 @@ class JsonProperty(BlobProperty):
             value (Union[bytes, str]): The value to be converted.
 
         Returns:
-            Any: The ``value`` (ASCII bytes or string) loaded as JSON.
+            Any: The ``value`` (UTF-8 bytes or string) loaded as JSON.
         """
         # We write and retrieve `bytes` normally, but for some reason get back
         # `str` from a projection query.
         if not isinstance(value, str):
-            value = value.decode("ascii")
+            value = value.decode("utf-8")
         return json.loads(value)
 
 
