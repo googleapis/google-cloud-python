@@ -4,6 +4,21 @@
 
 [1]: https://pypi.org/project/db-dtypes/#history
 
+## [1.9.1](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.9.0...db-dtypes-v1.9.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **db-dtypes:** normalize non-1970 Timestamp and datetime64 in TimeArray._datetime ([#19647](https://github.com/googleapis/google-cloud-python/issues/19647)) ([f0dfd0e](https://github.com/googleapis/google-cloud-python/commit/f0dfd0e6aeeb9f4200bbacc742236a2cdf673251))
+* **db-dtypes:** raise TypeError in _from_sequence, simplify pandas_backports, and fix python intersphinx URL ([#19671](https://github.com/googleapis/google-cloud-python/issues/19671)) ([ed401f5](https://github.com/googleapis/google-cloud-python/commit/ed401f5d1c615a09db6fd48a89617fe01c0d6d89))
+* **db-dtypes:** replace _NP_DTYPE with &lt;m8[ns] in TimeArray.__return_deltas ([#19190](https://github.com/googleapis/google-cloud-python/issues/19190)) ([#19255](https://github.com/googleapis/google-cloud-python/issues/19255)) ([d4ee57a](https://github.com/googleapis/google-cloud-python/commit/d4ee57a2fc0b03073f9463ae11672ac8b8ba0d6c))
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from handwritten READMEs ([#19632](https://github.com/googleapis/google-cloud-python/issues/19632)) ([49c4495](https://github.com/googleapis/google-cloud-python/commit/49c4495e13479050452b1d4df649951a5bdc986c))
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [1.9.0](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.8.0...db-dtypes-v1.9.0) (2026-10-22)
 
 
