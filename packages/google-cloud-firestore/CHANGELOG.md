@@ -4,6 +4,27 @@
 
 [1]: https://pypi.org/project/google-cloud-firestore/#history
 
+## [2.35.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.34.3...google-cloud-firestore-v2.35.0) (2026-12-26)
+
+
+### Features
+
+* **firestore:** add AddWindowFields stage, WindowSpec, and Rank ([#19116](https://github.com/googleapis/google-cloud-python/issues/19116)) ([f4be3dc](https://github.com/googleapis/google-cloud-python/commit/f4be3dca588e5fce51a6047e8935b47e94ee8795))
+* **firestore:** add DocumentWindowFrame and WindowBound for pipeline windows ([#19117](https://github.com/googleapis/google-cloud-python/issues/19117)) ([d5145f6](https://github.com/googleapis/google-cloud-python/commit/d5145f6bc5c9ab27357be10258b842169a29766a))
+* **firestore:** add over() window frame on AggregateFunction ([#19148](https://github.com/googleapis/google-cloud-python/issues/19148)) ([2885ace](https://github.com/googleapis/google-cloud-python/commit/2885ace8ee556829038036c020bc16e32e52cbac))
+* **firestore:** add RangeWindowFrame for pipeline windows ([#19119](https://github.com/googleapis/google-cloud-python/issues/19119)) ([dca3398](https://github.com/googleapis/google-cloud-python/commit/dca339836401f6bdb3692f423014d5131972ba50))
+
+
+### Bug Fixes
+
+* **firestore:** enforce 10 MiB payload byte budget in BulkWriter ([#19432](https://github.com/googleapis/google-cloud-python/issues/19432)) ([a89fd34](https://github.com/googleapis/google-cloud-python/commit/a89fd346bdd43e2992d8ac169737877284383372))
+* **google-cloud-firestore:** drop aiounittest and handle missing event loop in FirestoreBundle ([#19636](https://github.com/googleapis/google-cloud-python/issues/19636)) ([11f74ad](https://github.com/googleapis/google-cloud-python/commit/11f74adc9c8ce3b99af52dfb8cb6d462c0d42963))
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from generated READMEs ([#19658](https://github.com/googleapis/google-cloud-python/issues/19658)) ([f097684](https://github.com/googleapis/google-cloud-python/commit/f09768472b8e17ba917c4f1d8f6e1ea7da36e07d))
+
 ## [2.34.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.34.2...google-cloud-firestore-v2.34.3) (2026-12-10)
 
 
