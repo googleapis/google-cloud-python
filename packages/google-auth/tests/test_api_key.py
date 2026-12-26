@@ -14,7 +14,7 @@
 
 import pytest  # type: ignore
 
-from google.auth import api_key
+from google.auth import api_key, credentials, exceptions
 
 
 def test_credentials_constructor():
@@ -25,21 +25,64 @@ def test_credentials_constructor():
 
 
 def test_expired_and_valid():
-    credentials = api_key.Credentials("api-key")
+    creds = api_key.Credentials("api-key")
 
-    assert credentials.valid
-    assert credentials.token == "api-key"
-    assert not credentials.expired
+    assert isinstance(creds, credentials.CredentialsWithUniverseDomain)
+    assert creds.valid
+    assert creds.token == "api-key"
+    assert not creds.expired
+    assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert creds._universe_domain is None
+    assert credentials._get_explicit_universe_domain(creds) is None
 
-    credentials.refresh(None)
-    assert credentials.valid
-    assert credentials.token == "api-key"
-    assert not credentials.expired
+    creds.refresh(None)
+    assert creds.valid
+    assert creds.token == "api-key"
+    assert not creds.expired
+
+
+def test_universe_domain():
+    creds = api_key.Credentials("api-key", universe_domain="custom.example")
+    assert creds.universe_domain == "custom.example"
+    assert creds._universe_domain == "custom.example"
+    assert credentials._get_explicit_universe_domain(creds) == "custom.example"
+
+    explicit_default = api_key.Credentials(
+        "api-key", universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN
+    )
+    assert explicit_default.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert (
+        credentials._get_explicit_universe_domain(explicit_default)
+        == credentials.DEFAULT_UNIVERSE_DOMAIN
+    )
+
+    updated = creds.with_universe_domain("other.example")
+    assert updated is not creds
+    assert updated.token == "api-key"
+    assert updated.universe_domain == "other.example"
+    assert updated._universe_domain == "other.example"
+    assert creds.universe_domain == "custom.example"
+
+
+@pytest.mark.parametrize("invalid_universe", ["", "bad domain", 123])
+def test_invalid_universe_domain(invalid_universe):
+    with pytest.raises(exceptions.InvalidValue):
+        api_key.Credentials("api-key", universe_domain=invalid_universe)
+
+    creds = api_key.Credentials("api-key")
+    with pytest.raises(exceptions.InvalidValue):
+        creds.with_universe_domain(invalid_universe)
+
+
+def test_with_universe_domain_rejects_none():
+    creds = api_key.Credentials("api-key")
+    with pytest.raises(exceptions.InvalidValue):
+        creds.with_universe_domain(None)
 
 
 def test_before_request():
-    credentials = api_key.Credentials("api-key")
+    creds = api_key.Credentials("api-key")
     headers = {}
 
-    credentials.before_request(None, "http://example.com", "GET", headers)
+    creds.before_request(None, "http://example.com", "GET", headers)
     assert headers["x-goog-api-key"] == "api-key"

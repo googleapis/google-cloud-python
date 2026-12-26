@@ -737,10 +737,27 @@ def test__get_gdch_service_account_credentials_invalid_format_version():
     assert excinfo.match("Failed to load GDCH service account credentials")
 
 
+def test__get_gdch_service_account_credentials_invalid_universe_domain():
+    with open(GDCH_SERVICE_ACCOUNT_FILE, "r", encoding="utf-8") as fh:
+        info = json.load(fh)
+    info["universe_domain"] = "bad domain"
+    with pytest.raises(exceptions.DefaultCredentialsError) as excinfo:
+        _default._get_gdch_service_account_credentials("file_name", info)
+    assert excinfo.match("Failed to load GDCH service account credentials")
+
+
 def test_get_api_key_credentials():
     creds = _default.get_api_key_credentials("api_key")
     assert isinstance(creds, api_key.Credentials)
     assert creds.token == "api_key"
+    assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+
+    custom_creds = _default.get_api_key_credentials(
+        "api_key", universe_domain="custom.example"
+    )
+    assert isinstance(custom_creds, api_key.Credentials)
+    assert custom_creds.token == "api_key"
+    assert custom_creds.universe_domain == "custom.example"
 
 
 class _AppIdentityModule(object):
@@ -1406,6 +1423,28 @@ def test_default_gdch_service_account_credentials(get_adc_path):
     assert creds._audience is None
     assert creds._token_uri == "https://service-identity.<Domain>/authenticate"
     assert creds._ca_cert_path == "/path/to/ca/cert"
+    assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert project == "project_foo"
+
+
+@mock.patch(
+    "google.auth._cloud_sdk.get_application_default_credentials_path", autospec=True
+)
+def test_default_gdch_service_account_credentials_universe_domain(
+    get_adc_path, tmp_path
+):
+    with open(GDCH_SERVICE_ACCOUNT_FILE, "r", encoding="utf-8") as fh:
+        info = json.load(fh)
+    info["universe_domain"] = "custom.example"
+    cred_file = tmp_path / "gdch_custom.json"
+    cred_file.write_text(json.dumps(info), encoding="utf-8")
+    get_adc_path.return_value = str(cred_file)
+
+    creds, project = _default.default()
+
+    assert isinstance(creds, gdch_credentials.ServiceAccountCredentials)
+    assert creds.universe_domain == "custom.example"
+    assert creds._universe_domain == "custom.example"
     assert project == "project_foo"
 
 
