@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import concurrent.futures
+import itertools
 import queue
 import threading
 import time
@@ -28,6 +30,30 @@ from google.cloud.bigquery_storage_v1 import types as gapic_types
 from google.cloud.bigquery_storage_v1.services import big_query_write
 
 REQUEST_TEMPLATE = gapic_types.AppendRowsRequest()
+
+
+class _FakeAppendRowsCall(object):
+    """An AppendRows call that answers the initial request, then waits until
+    it is cancelled."""
+
+    def __init__(self):
+        self._responses = queue.Queue()
+        self._responses.put(gapic_types.AppendRowsResponse())
+
+    def __next__(self):
+        response = self._responses.get()
+        if response is None:
+            raise exceptions.Cancelled("The call was cancelled.")
+        return response
+
+    def is_active(self):
+        return True
+
+    def add_done_callback(self, callback):
+        pass
+
+    def cancel(self):
+        self._responses.put(None)
 
 
 class TestAppendRowsStream(unittest.TestCase):
@@ -149,6 +175,50 @@ class TestAppendRowsStream(unittest.TestCase):
         mock_lock.__enter__.assert_called_once()
         mock_lock.__exit__.assert_called_once()
 
+    def test_close_while_open_retries(self):
+        mock_client = self._make_mock_client()
+        error = exceptions.ServiceUnavailable("try again")
+        mock_client.append_rows.side_effect = error
+        stream = self._make_one(mock_client, REQUEST_TEMPLATE)
+        connection = stream._connection
+        waiting = threading.Event()
+        real_wait = connection._closing.wait
+
+        def wait(timeout):
+            waiting.set()
+            return real_wait(timeout)
+
+        request = gapic_types.AppendRowsRequest(
+            write_stream="this-is-a-stream-resource-path"
+        )
+        with (
+            mock.patch.object(connection._closing, "wait", side_effect=wait),
+            mock.patch.object(stream, "_on_rpc_done") as on_rpc_done,
+            mock.patch(
+                "google.api_core.retry.exponential_sleep_generator",
+                return_value=itertools.repeat(60.0),
+            ),
+            concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor,
+        ):
+            sent = executor.submit(stream.send, request)
+            assert waiting.wait(timeout=10)
+            # Between attempts to open it, the stream is still active.
+            assert stream.is_active is True
+
+            stream.close()
+
+            with pytest.raises(exceptions.ServiceUnavailable) as exc_info:
+                sent.result(timeout=10)
+
+        # close() stopped the retry, and the closed stream stays closed.
+        assert exc_info.value is error
+        mock_client.append_rows.assert_called_once()
+        on_rpc_done.assert_not_called()
+        assert stream._connection is connection
+        assert connection._closed is True
+        with pytest.raises(bqstorage_exceptions.StreamClosedError):
+            stream.send(request)
+
     def test__renew_connection(self):
         from google.cloud.bigquery_storage_v1.writer import _Connection
 
@@ -231,6 +301,10 @@ class Test_Connection(unittest.TestCase):
         assert connection._consumer is None
         assert connection._stream_name == ""
         assert isinstance(connection._queue, queue.Queue)
+        assert connection._opening is False
+        assert not connection._closing.is_set()
+        assert connection._waiting_for_start is False
+        assert connection._start_error is None
 
         assert connection._closed is False
 
@@ -245,6 +319,15 @@ class Test_Connection(unittest.TestCase):
             MockConsumer.return_value.is_active = True
             connection._consumer = MockConsumer()
             assert connection.is_active is True
+
+    def test_is_active_while_opening(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+
+        connection._opening = True
+
+        assert connection.is_active is True
 
     @mock.patch("google.api_core.bidi.BidiRpc", autospec=True)
     @mock.patch("google.api_core.bidi.BackgroundConsumer", autospec=True)
@@ -299,7 +382,7 @@ class Test_Connection(unittest.TestCase):
             trace_id=f"python-writer:{package_version.__version__}",
         )
         bidi_rpc.assert_called_once_with(
-            start_rpc=mock_client.append_rows,
+            start_rpc=connection._start_rpc,
             initial_request=expected_request,
             # Extra header is required to route requests to the correct location.
             metadata=(
@@ -344,6 +427,189 @@ class Test_Connection(unittest.TestCase):
             pytest.raises(exceptions.Unknown),
         ):
             connection.send(initial_request)
+
+    def test_open_retries_service_unavailable(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        first_requests = []
+
+        # Like a server that answers the first AppendRows call with
+        # UNAVAILABLE and accepts the next one.
+        def append_rows(requests, retry=None, metadata=()):
+            first_requests.append(next(requests))
+            if len(first_requests) == 1:
+                raise exceptions.ServiceUnavailable("try again")
+            return _FakeAppendRowsCall()
+
+        mock_client.append_rows.side_effect = append_rows
+        initial_request = gapic_types.AppendRowsRequest(
+            write_stream="this-is-a-stream-resource-path"
+        )
+
+        future = connection.open(initial_request)
+        try:
+            assert future.result(timeout=10) == gapic_types.AppendRowsResponse()
+            mock_stream._on_rpc_done.assert_not_called()
+        finally:
+            connection.close()
+
+        assert mock_client.append_rows.call_count == 2
+        for call in mock_client.append_rows.call_args_list:
+            assert call.kwargs["retry"] is None
+        # Each attempt read a new request iterator, which started with the
+        # initial request.
+        assert len(first_requests) == 2
+        assert first_requests[0].write_stream == "this-is-a-stream-resource-path"
+        assert first_requests[1] == first_requests[0]
+
+    @mock.patch("google.api_core.bidi.BidiRpc", autospec=True)
+    @mock.patch("google.api_core.bidi.BackgroundConsumer", autospec=True)
+    def test_open_retry_stops_at_timeout(self, background_consumer, bidi_rpc):
+        from google.cloud.bigquery_storage_v1 import writer
+
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        error = exceptions.ServiceUnavailable("try again")
+        mock_client.append_rows.side_effect = error
+
+        # Starting the consumer starts the RPC, which fails.
+        def start():
+            with pytest.raises(exceptions.ServiceUnavailable):
+                connection._start_rpc(iter(()), metadata=())
+
+        background_consumer.return_value.start.side_effect = start
+        type(bidi_rpc.return_value).is_active = mock.PropertyMock(return_value=False)
+        type(background_consumer.return_value).is_active = mock.PropertyMock(
+            return_value=False
+        )
+        initial_request = gapic_types.AppendRowsRequest(
+            write_stream="this-is-a-stream-resource-path"
+        )
+        now = time.monotonic()
+        # The first retry starts before the timeout, the second one would not.
+        times = (now, now, now + writer._DEFAULT_TIMEOUT + 1)
+        with (
+            mock.patch.object(connection._closing, "wait", return_value=False) as wait,
+            mock.patch.object(
+                writer.time, "monotonic", mock.MagicMock(side_effect=times)
+            ),
+            pytest.raises(exceptions.ServiceUnavailable) as exc_info,
+        ):
+            connection.open(initial_request)
+
+        assert exc_info.value is error
+        assert mock_client.append_rows.call_count == 2
+        assert bidi_rpc.call_count == 2
+        wait.assert_called_once()
+        # close() closes the second attempt's RPC.
+        bidi_rpc.return_value.close.assert_called_once()
+        assert connection._closed is True
+        mock_stream._on_rpc_done.assert_called_once_with(reason=error)
+
+    def test_open_reports_start_error_after_timeout(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        release = threading.Event()
+        reported = threading.Event()
+
+        # Like a server that answers the AppendRows call with UNAVAILABLE
+        # after the open timeout ran out.
+        def append_rows(requests, retry=None, metadata=()):
+            release.wait(timeout=10)
+            raise exceptions.ServiceUnavailable("try again")
+
+        mock_client.append_rows.side_effect = append_rows
+        mock_stream._on_rpc_done.side_effect = lambda reason: reported.set()
+        initial_request = gapic_types.AppendRowsRequest(
+            write_stream="this-is-a-stream-resource-path"
+        )
+
+        connection.open(initial_request, timeout=0.1)
+        try:
+            release.set()
+            # The writer hears of the error, so that it can replace the
+            # connection.
+            assert reported.wait(timeout=10)
+        finally:
+            connection.close()
+
+        mock_client.append_rows.assert_called_once()
+        mock_stream._on_rpc_done.assert_called_once()
+
+    def test__shutdown_while_open_retries(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        error = exceptions.ServiceUnavailable("try again")
+        mock_client.append_rows.side_effect = error
+        waiting = threading.Event()
+        real_wait = connection._closing.wait
+
+        def wait(timeout):
+            waiting.set()
+            return real_wait(timeout)
+
+        initial_request = gapic_types.AppendRowsRequest(
+            write_stream="this-is-a-stream-resource-path"
+        )
+        with (
+            mock.patch.object(connection._closing, "wait", side_effect=wait),
+            mock.patch(
+                "google.api_core.retry.exponential_sleep_generator",
+                return_value=itertools.repeat(60.0),
+            ),
+            concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor,
+        ):
+            opened = executor.submit(connection.open, initial_request)
+            assert waiting.wait(timeout=10)
+
+            # As AppendRowsStream._renew_connection() does after it replaced
+            # the connection.
+            connection._shutdown(reason=Exception("replaced"))
+
+            with pytest.raises(exceptions.ServiceUnavailable) as exc_info:
+                opened.result(timeout=10)
+
+        assert exc_info.value is error
+        mock_client.append_rows.assert_called_once()
+        assert connection._closed is True
+        # The writer already uses another connection.
+        mock_stream._on_rpc_done.assert_not_called()
+
+    @mock.patch("google.api_core.bidi.BidiRpc", autospec=True)
+    @mock.patch("google.api_core.bidi.BackgroundConsumer", autospec=True)
+    def test_open_does_not_retry_other_errors(self, background_consumer, bidi_rpc):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        error = exceptions.InvalidArgument("bad request")
+        mock_client.append_rows.side_effect = error
+
+        # Starting the consumer starts the RPC, which fails.
+        def start():
+            with pytest.raises(exceptions.InvalidArgument):
+                connection._start_rpc(iter(()), metadata=())
+
+        background_consumer.return_value.start.side_effect = start
+        type(bidi_rpc.return_value).is_active = mock.PropertyMock(return_value=False)
+        type(background_consumer.return_value).is_active = mock.PropertyMock(
+            return_value=False
+        )
+        initial_request = gapic_types.AppendRowsRequest(
+            write_stream="this-is-a-stream-resource-path"
+        )
+
+        with pytest.raises(exceptions.InvalidArgument) as exc_info:
+            connection.open(initial_request)
+
+        assert exc_info.value is error
+        mock_client.append_rows.assert_called_once()
+        bidi_rpc.assert_called_once()
+        assert connection._closed is True
+        mock_stream._on_rpc_done.assert_called_once_with(reason=error)
 
     @mock.patch("google.api_core.bidi.BidiRpc", autospec=True)
     @mock.patch("google.api_core.bidi.BackgroundConsumer", autospec=True)
@@ -471,6 +737,82 @@ class Test_Connection(unittest.TestCase):
         reason = call_args["reason"]
         assert isinstance(reason, Exception)
         assert reason.args[0] is future
+
+    def test__on_rpc_done_after_start_error(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        connection._start_error = exceptions.ServiceUnavailable("try again")
+
+        connection._on_rpc_done(None)
+
+        # _open() handles the error.
+        mock_stream._on_rpc_done.assert_not_called()
+
+    def test__start_rpc(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        first = gapic_types.AppendRowsRequest(write_stream="first")
+        second = gapic_types.AppendRowsRequest(write_stream="second")
+        metadata = (("x-goog-request-params", "write_stream=stream-name"),)
+
+        call = connection._start_rpc(iter([first, second]), metadata=metadata)
+
+        assert call is mock_client.append_rows.return_value
+        # The client's default retry would call append_rows again with the
+        # same request iterator.
+        mock_client.append_rows.assert_called_once_with(
+            mock.ANY, retry=None, metadata=metadata
+        )
+        assert connection._start_error is None
+        # Once the RPC has started, gRPC gets all the requests.
+        requests = mock_client.append_rows.call_args.args[0]
+        assert list(requests) == [first, second]
+
+    def test__start_rpc_error(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        error = exceptions.ServiceUnavailable("try again")
+        first = gapic_types.AppendRowsRequest(write_stream="first")
+        second = gapic_types.AppendRowsRequest(write_stream="second")
+        sent = []
+
+        # Like gRPC, which sends the initial request before the RPC fails.
+        def append_rows(requests, retry=None, metadata=()):
+            sent.append(next(requests))
+            raise error
+
+        mock_client.append_rows.side_effect = append_rows
+        connection._waiting_for_start = True
+
+        with pytest.raises(exceptions.ServiceUnavailable) as exc_info:
+            connection._start_rpc(iter([first, second]), metadata=())
+
+        assert exc_info.value is error
+        # _open() handles the error.
+        assert connection._start_error is error
+        # The requests that gRPC reads end after the initial request, so that
+        # gRPC's request thread for the failed call exits.
+        assert sent == [first]
+        requests = mock_client.append_rows.call_args.args[0]
+        assert list(requests) == []
+
+    def test__start_rpc_error_after_open_stopped_waiting(self):
+        mock_client = self._make_mock_client()
+        mock_stream = self._make_mock_stream()
+        connection = self._make_one(mock_client, mock_stream)
+        error = exceptions.ServiceUnavailable("try again")
+        mock_client.append_rows.side_effect = error
+        connection._waiting_for_start = False
+
+        with pytest.raises(exceptions.ServiceUnavailable) as exc_info:
+            connection._start_rpc(iter(()), metadata=())
+
+        assert exc_info.value is error
+        # _on_rpc_done() reports the error.
+        assert connection._start_error is None
 
     def test__process_request_template(self):
         from google.cloud.bigquery_storage_v1.writer import _process_request_template
