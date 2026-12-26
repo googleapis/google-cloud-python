@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-core/#history
 
+## [2.9.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.9.2...google-cloud-core-v2.9.3) (2026-12-26)
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from handwritten READMEs ([#19632](https://github.com/googleapis/google-cloud-python/issues/19632)) ([49c4495](https://github.com/googleapis/google-cloud-python/commit/49c4495e13479050452b1d4df649951a5bdc986c))
+
 ## [2.9.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-core-v2.9.1...google-cloud-core-v2.9.2) (2026-12-15)
 
 
