@@ -1463,6 +1463,22 @@ class Test_Blob(unittest.TestCase):
             "blob-name",
         )
 
+    def test__do_download_w_chunks_sets_content_encoding(self):
+        blob = self._make_one("blob-name", bucket=_Bucket(self._make_client()))
+        blob.chunk_size = 262144
+
+        with mock.patch("google.cloud.storage.blob.RawChunkedDownload") as patched:
+            download = patched.return_value
+            type(download).finished = mock.PropertyMock(side_effect=[False, True])
+            download.consume_next_chunk.return_value = mock.Mock(
+                headers={"Content-Encoding": "gzip"}
+            )
+            blob._do_download(
+                object(), io.BytesIO(), "http://test.invalid", {}, raw_download=True
+            )
+
+        self.assertEqual(blob.content_encoding, "gzip")
+
     @mock.patch("google.cloud.storage.blob._logger")
     def test__do_download_log_extra_bytes_positive_start(self, mock_logger):
         blob_name = "blob-name"
