@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/pandas-gbq/#history
 
+## [0.35.9](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.8...pandas-gbq-v0.35.9) (2026-12-26)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** preserve legacy domain prefix in parse_table_id ([#19543](https://github.com/googleapis/google-cloud-python/issues/19543)) ([aceb9a3](https://github.com/googleapis/google-cloud-python/commit/aceb9a3fdc06a16952232592c650df1855b02057))
+* **pandas-gbq:** replace cached credentials after reauth ([#19566](https://github.com/googleapis/google-cloud-python/issues/19566)) ([a428611](https://github.com/googleapis/google-cloud-python/commit/a428611ebeb0750118b5300cc649f41a2492e9af))
+* **pandas-gbq:** warn when reusing credentials from an earlier call ([#19675](https://github.com/googleapis/google-cloud-python/issues/19675)) ([c0ec256](https://github.com/googleapis/google-cloud-python/commit/c0ec2569a3a55c204e5c90c5c614695d5fbdc9de))
+
+
+### Documentation
+
+* **pandas-gbq:** harden hosted OAuth page and clarify client_secret docs ([#19698](https://github.com/googleapis/google-cloud-python/issues/19698)) ([9556f62](https://github.com/googleapis/google-cloud-python/commit/9556f62653c17b3780395e5fc3b57126b2543007))
+
 ## [0.35.8](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.7...pandas-gbq-v0.35.8) (2026-12-16)
 
 
