@@ -14,7 +14,6 @@
 
 """An async client for interacting with Google Cloud Storage using the gRPC API."""
 
-import google.auth
 import grpc
 from google.auth import credentials as auth_credentials
 
@@ -30,6 +29,7 @@ from google.cloud.storage.grpc_client import (
     _resolve_direct_path_interconnect,
     _resolve_grpc_config,
     _resolve_universe_domain,
+    _rewrite_host_for_interconnect,
     _validate_universe_domain,
 )
 
@@ -50,6 +50,19 @@ _KEEPALIVE_CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ("grpc.keepalive_timeout_ms", 20000),
     ("grpc.http2.ping_timeout_ms", 20000),
 )
+
+
+def _is_mtls_endpoint(host: str) -> bool:
+    """Returns whether ``host`` targets the default Storage mTLS endpoint."""
+    target = host.strip().lower()
+    for prefix in ("google-c2p:///", "dns:///", "https://", "http://"):
+        if target.startswith(prefix):
+            target = target.removeprefix(prefix)
+            break
+    return (
+        target.partition("/")[0].partition("?")[0].partition(":")[0]
+        == storage_v2.StorageClient.DEFAULT_MTLS_ENDPOINT
+    )
 
 
 def _validate_metadata(metadata):
@@ -90,7 +103,10 @@ class AsyncGrpcClient:
         (Optional) Whether to attempt to use DirectPath for gRPC connections.
         Defaults to ``True``. When DirectPath over Interconnect is enabled,
         by its argument or by the environment variable,
-        ``attempt_direct_path`` is treated as ``True``.
+        ``attempt_direct_path`` is treated as ``True``. When the channel uses
+        mutual TLS (a client certificate or the mTLS endpoint), DirectPath and
+        DirectPath over Interconnect are not attempted and the endpoint is not
+        rewritten.
 
     :type attempt_direct_path_xds_over_interconnect: bool or None
     :param attempt_direct_path_xds_over_interconnect:
@@ -109,8 +125,10 @@ class AsyncGrpcClient:
         ignored with a ``UserWarning``. With ``AnonymousCredentials`` the
         client uses an insecure channel and never attempts DirectPath over
         Interconnect. The variable is still validated when this argument is
-        ``None``. Defaults to ``None``, which is off unless the variable
-        turns it on.
+        ``None``. When the channel uses mutual TLS (a client certificate or
+        the mTLS endpoint), DirectPath and DirectPath over Interconnect are
+        not attempted and the endpoint is not rewritten. Defaults to ``None``,
+        which is off unless the variable turns it on.
 
     :type enable_metrics: bool or None
     :param enable_metrics:
@@ -220,13 +238,9 @@ class AsyncGrpcClient:
         attempt_direct_path=True,
         attempt_direct_path_xds_over_interconnect=None,
     ):
-        (
-            universe_domain,
-            host,
-            quota_project_id,
-            attempt_direct_path,
-            use_dp_interconnect,
-        ) = _resolve_grpc_config(
+        # Host and quota project are resolved by the generated client; only the
+        # DirectPath flags are used here.
+        _, _, _, direct_path, dp_interconnect_kwarg = _resolve_grpc_config(
             client_options,
             attempt_direct_path,
             attempt_direct_path_xds_over_interconnect,
@@ -234,36 +248,49 @@ class AsyncGrpcClient:
         transport_cls = storage_v2.StorageAsyncClient.get_transport_class(
             "grpc_asyncio"
         )
-        if credentials is None:
-            credentials, _ = google.auth.default(
-                default_scopes=transport_cls.AUTH_SCOPES
-            )
-        _validate_universe_domain(universe_domain, credentials)
+        _validate_universe_domain(self._universe_domain, credentials)
 
         primary_user_agent = client_info.to_user_agent()
-
-        channel_options = (
+        async_channel_options = (
             ("grpc.primary_user_agent", primary_user_agent),
         ) + _KEEPALIVE_CHANNEL_OPTIONS
 
-        channel_kwargs = {
-            "host": host,
-            "quota_project_id": quota_project_id,
-            "attempt_direct_path": attempt_direct_path,
-            "credentials": credentials,
-            "options": channel_options,
-        }
-
-        if use_dp_interconnect is not None:
-            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
-                use_dp_interconnect
+        def channel_factory(host, **channel_kwargs):
+            _validate_universe_domain(
+                self._universe_domain, channel_kwargs.get("credentials")
             )
+            is_mtls_active = channel_kwargs.get(
+                "ssl_credentials"
+            ) is not None or _is_mtls_endpoint(host)
+            if is_mtls_active:
+                channel_kwargs["attempt_direct_path"] = False
+                if dp_interconnect_kwarg is not None:
+                    channel_kwargs["attempt_direct_path_xds_over_interconnect"] = False
+            else:
+                channel_kwargs["attempt_direct_path"] = direct_path
+                if dp_interconnect_kwarg is not None:
+                    channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
+                        dp_interconnect_kwarg
+                    )
+                if dp_interconnect_kwarg:
+                    host = _rewrite_host_for_interconnect(host)
+            channel_kwargs["options"] = [
+                *(channel_kwargs.get("options") or ()),
+                *async_channel_options,
+            ]
+            return transport_cls.create_channel(host, **channel_kwargs)
 
-        channel = transport_cls.create_channel(**channel_kwargs)
-        transport = transport_cls(host=host, channel=channel)
+        def transport_factory(**transport_kwargs):
+            # StorageGrpcAsyncIOTransport expects a gapic_v1 ClientInfo with
+            # to_grpc_metadata(), whereas AsyncGrpcClient accepts
+            # google.api_core.client_info.ClientInfo and sends it via
+            # grpc.primary_user_agent.
+            transport_kwargs.pop("client_info", None)
+            return transport_cls(channel=channel_factory, **transport_kwargs)
 
         return storage_v2.StorageAsyncClient(
-            transport=transport,
+            transport=transport_factory,
+            credentials=credentials,
             client_info=client_info,
             client_options=client_options,
         )
