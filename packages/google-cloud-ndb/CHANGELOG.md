@@ -4,6 +4,18 @@
 
 [1]: https://pypi.org/project/google-cloud-ndb/#history
 
+## [2.7.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ndb-v2.7.2...google-cloud-ndb-v2.7.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ndb:** use resolved universe_domain in Client.__init__ ([#19408](https://github.com/googleapis/google-cloud-python/issues/19408)) ([80a8920](https://github.com/googleapis/google-cloud-python/commit/80a89202a724a8c78d732453a2c4522a0fec2e1c))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [2.7.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ndb-v2.7.1...google-cloud-ndb-v2.7.2) (2026-12-03)
 
 
