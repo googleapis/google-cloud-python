@@ -12,16 +12,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import base64
+import gzip
+import hashlib
 import http.client
 import io
+import random
+import zlib
 from unittest import mock
 
+import brotli
 import pytest  # type: ignore
+import requests
+import urllib3
 
 from google.cloud.storage._media import _helpers
 from google.cloud.storage._media.requests import _request_helpers
 from google.cloud.storage._media.requests import download as download_mod
 from google.cloud.storage.exceptions import DataCorruption
+from google.cloud.storage.retry import DEFAULT_RETRY
 
 URL_PREFIX = "https://www.googleapis.com/download/storage/v1/b/{BUCKET}/o/"
 EXAMPLE_URL = URL_PREFIX + "{OBJECT}?alt=media"
@@ -528,21 +537,22 @@ class TestDownload(object):
         range_bytes = "bytes={:d}-{:d}".format(offset + start, end)
         assert download._headers["range"] == range_bytes
 
-    def test_consume_gzip_reset_stream_w_bytes_downloaded(self):
+    def test_consume_gzip_skips_bytes_downloaded(self):
         stream = io.BytesIO()
+        stream.write(b"up down ch")
         chunks = (b"up down ", b"charlie ", b"brown")
-        end = 65536
 
         download = download_mod.Download(
-            EXAMPLE_URL, stream=stream, end=end, headers=None, checksum="md5"
+            EXAMPLE_URL, stream=stream, headers=None, checksum="md5"
         )
         transport = mock.Mock(spec=["request"])
 
         # Mock a decompressive transcoding retry operation with bytes already downloaded in the stream
         headers = {_helpers._STORED_CONTENT_ENCODING_HEADER: "gzip"}
         transport.request.return_value = _mock_response(chunks=chunks, headers=headers)
-        offset = 16
+        offset = 10
         download._bytes_downloaded = offset
+        download._unpacked_crc = zlib.crc32(b"up down ch")
         download.consume(transport)
 
         assert stream.getvalue() == b"".join(chunks)
@@ -1282,6 +1292,390 @@ class TestRawChunkedDownload(object):
         assert not download.finished
         assert download.bytes_downloaded == chunk_size
         assert download.total_bytes == total_bytes
+
+
+class _BrokenBody(io.BytesIO):
+    """A response body whose connection breaks after the last byte."""
+
+    def read(self, amt=None):
+        data = super().read(amt)
+        if amt is None or not data:
+            raise ConnectionResetError()
+        return data
+
+
+def _make_transport(*responses):
+    """A transport that sends the responses, and the headers and URL it was asked with.
+
+    Each response is a tuple of status code, headers and body.
+    """
+    requested = []
+
+    def request(method, url, headers=None, **kwargs):
+        status_code, response_headers, body = responses[len(requested)]
+        requested.append({**headers, "url": url})
+        response = requests.Response()
+        response.status_code = int(status_code)
+        response.headers.update(response_headers)
+        response.raw = urllib3.HTTPResponse(
+            body, headers=response_headers, preload_content=False
+        )
+        return response
+
+    return mock.Mock(request=request, spec=["request"]), requested
+
+
+_CONTENT = random.Random(1).randbytes(200_000)
+_FAST_RETRY = DEFAULT_RETRY.with_delay(initial=0.001).with_timeout(5)
+_UNPACKED_HEADERS = {_helpers._STORED_CONTENT_ENCODING_HEADER: "gzip"}
+_GZIP_HEADERS = {"content-encoding": "gzip", **_UNPACKED_HEADERS}
+
+
+def _md5_header(data):
+    return "md5=" + base64.b64encode(hashlib.md5(data).digest()).decode()
+
+
+@pytest.mark.parametrize("single_shot_download", [False, True])
+@pytest.mark.parametrize("received", [5000, 150_000])
+@pytest.mark.parametrize(
+    "encoding,compress", [("gzip", gzip.compress), ("br", brotli.compress)]
+)
+def test_consume_compressed_object_after_broken_connection(
+    encoding, compress, received, single_shot_download
+):
+    stored = compress(_CONTENT)
+    headers = {
+        "content-encoding": encoding,
+        _helpers._STORED_CONTENT_ENCODING_HEADER: encoding,
+        _helpers._HASH_HEADER: _md5_header(stored),
+    }
+    transport, requested = _make_transport(
+        (http.client.OK, headers, _BrokenBody(stored[:received])),
+        (http.client.OK, headers, io.BytesIO(stored)),
+    )
+    stream = mock.Mock(spec=["write"])  # Can't seek.
+    download = download_mod.Download(
+        EXAMPLE_URL,
+        stream=stream,
+        checksum="md5",
+        retry=_FAST_RETRY,
+        single_shot_download=single_shot_download,
+    )
+    download.consume(transport)
+
+    writes = [call.args[0] for call in stream.write.call_args_list]
+    assert b"".join(writes) == _CONTENT
+    assert len(requested) == 2
+    assert "range" not in requested[1]
+
+
+class _SimpleStream(io.BytesIO):
+    """A stream like many wrappers: seek() only takes a position."""
+
+    def seek(self, position):
+        return super().seek(position)
+
+
+def test_consume_transcoded_object_after_broken_connection():
+    transport, requested = _make_transport(
+        (http.client.OK, _UNPACKED_HEADERS, _BrokenBody(_CONTENT[:50_000])),
+        (http.client.OK, _UNPACKED_HEADERS, io.BytesIO(_CONTENT)),
+    )
+    stream = _SimpleStream()
+    download = download_mod.Download(
+        EXAMPLE_URL, stream=stream, checksum=None, retry=_FAST_RETRY
+    )
+    download.consume(transport)
+
+    assert stream.getvalue() == _CONTENT
+    assert len(requested) == 2
+    assert "range" not in requested[1]
+
+
+@pytest.mark.parametrize(
+    "download_class", [download_mod.Download, download_mod.RawDownload]
+)
+def test_consume_resumes_generation_of_first_bytes(download_class):
+    # The object is overwritten between a drop before the first byte and the next.
+    first = {_helpers._GENERATION_HEADER: "1"}
+    second = {_helpers._GENERATION_HEADER: "2"}
+    transport, requested = _make_transport(
+        (http.client.OK, first, _BrokenBody()),
+        (http.client.OK, second, _BrokenBody(_CONTENT[:131_072])),
+        (http.client.PARTIAL_CONTENT, second, io.BytesIO(_CONTENT[131_072:])),
+    )
+    stream = io.BytesIO()
+    download = download_class(EXAMPLE_URL, stream=stream, retry=_FAST_RETRY)
+    download.consume(transport)
+
+    assert stream.getvalue() == _CONTENT
+    urls = [headers["url"] for headers in requested]
+    assert "generation" not in urls[1]
+    assert urls[2].endswith("&generation=2")
+
+
+def test_consume_resumes_generation_of_later_response():
+    # Only the first response has no generation header.
+    second = {_helpers._GENERATION_HEADER: "2"}
+    transport, requested = _make_transport(
+        (http.client.OK, {}, _BrokenBody(_CONTENT[:65_536])),
+        (http.client.PARTIAL_CONTENT, second, _BrokenBody(_CONTENT[65_536:131_072])),
+        (http.client.PARTIAL_CONTENT, second, io.BytesIO(_CONTENT[131_072:])),
+    )
+    stream = io.BytesIO()
+    download = download_mod.Download(EXAMPLE_URL, stream=stream, retry=_FAST_RETRY)
+    download.consume(transport)
+
+    assert stream.getvalue() == _CONTENT
+    assert requested[2]["url"].endswith("&generation=2")
+
+
+def test_consume_transcoded_object_twice_into_one_stream():
+    transport, _ = _make_transport(
+        (http.client.OK, _UNPACKED_HEADERS, _BrokenBody(_CONTENT[:50_000])),
+        (http.client.OK, _UNPACKED_HEADERS, io.BytesIO(_CONTENT)),
+    )
+    stream = io.BytesIO()
+    first = download_mod.Download(EXAMPLE_URL, stream=stream, retry=None)
+    with pytest.raises(requests.exceptions.ChunkedEncodingError):
+        first.consume(transport)
+    second = download_mod.Download(EXAMPLE_URL, stream=stream, retry=None)
+    second.consume(transport)
+
+    assert stream.getvalue() == _CONTENT
+
+
+def test_consume_transcoded_range_after_broken_connection():
+    headers = {**_UNPACKED_HEADERS, "content-range": "bytes 1000-99999/200000"}
+    transport, requested = _make_transport(
+        (http.client.PARTIAL_CONTENT, headers, _BrokenBody(_CONTENT[1000:90_000])),
+        (http.client.PARTIAL_CONTENT, headers, io.BytesIO(_CONTENT[1000:100_000])),
+    )
+    stream = io.BytesIO()
+    download = download_mod.Download(
+        EXAMPLE_URL, stream=stream, start=1000, end=99_999, retry=_FAST_RETRY
+    )
+    download.consume(transport)
+
+    assert stream.getvalue() == _CONTENT[1000:100_000]
+    assert [headers["range"] for headers in requested] == ["bytes=1000-99999"] * 2
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        (http.client.PARTIAL_CONTENT, http.client.OK),
+        (http.client.OK, http.client.PARTIAL_CONTENT),
+    ],
+)
+def test_consume_rejects_other_range_after_broken_connection(first, second):
+    bodies = {
+        http.client.PARTIAL_CONTENT: _CONTENT[1000:100_000],
+        http.client.OK: _CONTENT,  # The range is ignored.
+    }
+    transport, requested = _make_transport(
+        (first, _UNPACKED_HEADERS, _BrokenBody(bodies[first][:90_000])),
+        (second, _UNPACKED_HEADERS, io.BytesIO(bodies[second])),
+    )
+    stream = io.BytesIO()
+    download = download_mod.Download(
+        EXAMPLE_URL,
+        stream=stream,
+        start=1000,
+        end=99_999,
+        checksum=None,
+        retry=_FAST_RETRY,
+    )
+    with pytest.raises(DataCorruption, match="other bytes"):
+        download.consume(transport)
+
+    assert bodies[first].startswith(stream.getvalue())
+    assert len(requested) == 2
+
+
+@pytest.mark.parametrize("checksum", ["md5", None])
+@pytest.mark.parametrize(
+    "stored,headers",
+    [
+        (gzip.compress(_CONTENT[::-1]), _GZIP_HEADERS),  # Overwritten.
+        (gzip.compress(_CONTENT[:1000]), _GZIP_HEADERS),  # Shorter than before.
+        (gzip.compress(_CONTENT), {}),  # The encoding was removed.
+    ],
+)
+def test_consume_rejects_other_bytes_after_broken_connection(stored, headers, checksum):
+    # Without a generation header, the retry can get another object.
+    first = gzip.compress(_CONTENT)
+    transport, _ = _make_transport(
+        (http.client.OK, _GZIP_HEADERS, _BrokenBody(first[:150_000])),
+        (
+            http.client.OK,
+            {**headers, _helpers._HASH_HEADER: _md5_header(stored)},
+            io.BytesIO(stored),
+        ),
+    )
+    stream = io.BytesIO()
+    download = download_mod.Download(
+        EXAMPLE_URL, stream=stream, checksum=checksum, retry=_FAST_RETRY
+    )
+    with pytest.raises(DataCorruption, match="other bytes"):
+        download.consume(transport)
+
+    assert _CONTENT.startswith(stream.getvalue())
+
+
+def test_consume_twice_compressed_object_after_broken_connection():
+    stored = brotli.compress(gzip.compress(_CONTENT))
+    headers = {"content-encoding": "GZIP , BR"}
+    transport, requested = _make_transport(
+        (http.client.OK, headers, _BrokenBody(stored[:150_000])),
+        (http.client.OK, headers, io.BytesIO(stored)),
+    )
+    stream = io.BytesIO()
+    download = download_mod.Download(EXAMPLE_URL, stream=stream, retry=_FAST_RETRY)
+    download.consume(transport)
+
+    assert stream.getvalue() == _CONTENT
+    assert "range" not in requested[1]
+
+
+def test_consume_unpacked_checksum_mismatch_is_not_retried():
+    stored = zlib.compress(_CONTENT)  # Larger than the content.
+    headers = {
+        "content-encoding": "deflate",
+        "x-goog-stored-content-length": str(len(stored)),
+        _helpers._HASH_HEADER: _md5_header(b"other"),
+    }
+    transport, requested = _make_transport(
+        (http.client.OK, headers, io.BytesIO(stored))
+    )
+    download = download_mod.Download(
+        EXAMPLE_URL, stream=io.BytesIO(), checksum="md5", retry=_FAST_RETRY
+    )
+    with pytest.raises(DataCorruption):
+        download.consume(transport)
+
+    assert len(requested) == 1
+
+
+@pytest.mark.parametrize(
+    "status_code,start", [(http.client.OK, None), (http.client.PARTIAL_CONTENT, 1000)]
+)
+def test_raw_consume_continues_unpacked_object(status_code, start):
+    content = _CONTENT[start:]
+    transport, requested = _make_transport(
+        (status_code, _UNPACKED_HEADERS, _BrokenBody(content[:50_000])),
+        (http.client.PARTIAL_CONTENT, _UNPACKED_HEADERS, io.BytesIO(content[50_000:])),
+    )
+    stream = io.BytesIO()
+    download = download_mod.RawDownload(
+        EXAMPLE_URL, stream=stream, start=start, retry=_FAST_RETRY
+    )
+    download.consume(transport)
+
+    assert stream.getvalue() == content
+    assert requested[1]["range"] == "bytes={}-".format((start or 0) + 50_000)
+
+
+@pytest.mark.parametrize("headers", [_GZIP_HEADERS, _UNPACKED_HEADERS])
+def test_raw_consume_broken_after_last_byte(headers):
+    transport, requested = _make_transport(
+        (http.client.PARTIAL_CONTENT, headers, _BrokenBody(_CONTENT)),
+        (http.client.REQUESTED_RANGE_NOT_SATISFIABLE, {}, io.BytesIO()),
+    )
+    download = download_mod.RawDownload(
+        EXAMPLE_URL, stream=io.BytesIO(), start=0, retry=_FAST_RETRY
+    )
+    # Blob.open() would take the 416 for the end of the file.
+    with pytest.raises(DataCorruption, match="other bytes"):
+        download.consume(transport)
+
+    assert requested[1]["range"] == "bytes=200000-"
+
+
+_UNPACKED_HASH_HEADERS = {
+    **_UNPACKED_HEADERS,
+    _helpers._HASH_HEADER: _md5_header(gzip.compress(_CONTENT)),
+}
+
+
+@pytest.mark.parametrize(
+    "first,status_code,second,start,end",
+    [
+        (_GZIP_HEADERS, http.client.PARTIAL_CONTENT, _UNPACKED_HEADERS, None, None),
+        (_UNPACKED_HEADERS, http.client.PARTIAL_CONTENT, _GZIP_HEADERS, None, None),
+        (_UNPACKED_HEADERS, http.client.OK, _GZIP_HEADERS, None, None),
+        # The checksum is for the stored bytes.
+        (
+            _UNPACKED_HASH_HEADERS,
+            http.client.PARTIAL_CONTENT,
+            _UNPACKED_HEADERS,
+            None,
+            None,
+        ),
+        # The first response ignored the range.
+        (_UNPACKED_HEADERS, http.client.PARTIAL_CONTENT, _UNPACKED_HEADERS, 1000, None),
+        (_UNPACKED_HEADERS, http.client.PARTIAL_CONTENT, _UNPACKED_HEADERS, None, 4000),
+    ],
+)
+def test_raw_consume_rejects_other_bytes_after_broken_connection(
+    first, status_code, second, start, end
+):
+    transport, requested = _make_transport(
+        (http.client.OK, first, _BrokenBody(_CONTENT[:50_000])),
+        (status_code, second, io.BytesIO(_CONTENT[50_000:])),
+    )
+    stream = io.BytesIO()
+    download = download_mod.RawDownload(
+        EXAMPLE_URL,
+        stream=stream,
+        start=start,
+        end=end,
+        checksum="md5",
+        retry=_FAST_RETRY,
+    )
+    with pytest.raises(DataCorruption, match="other bytes"):
+        download.consume(transport)
+
+    assert stream.getvalue() == _CONTENT[:50_000]
+    assert len(requested) == 2
+
+
+@pytest.mark.parametrize(
+    "start,end,ranges",
+    [
+        (None, None, [None, "bytes=50000-", None]),
+        (1000, 99_999, ["bytes=1000-99999", "bytes=51000-99999", "bytes=1000-99999"]),
+    ],
+)
+def test_raw_consume_asks_for_everything_after_restart(start, end, ranges):
+    # The server ignores the range, and the second response breaks right away.
+    transport, requested = _make_transport(
+        (http.client.OK, _UNPACKED_HEADERS, _BrokenBody(_CONTENT[:50_000])),
+        (http.client.OK, _UNPACKED_HEADERS, _BrokenBody()),
+        (http.client.OK, _UNPACKED_HEADERS, io.BytesIO(_CONTENT)),
+    )
+    stream = io.BytesIO()
+    download = download_mod.RawDownload(
+        EXAMPLE_URL, stream=stream, start=start, end=end, retry=_FAST_RETRY
+    )
+    download.consume(transport)
+
+    assert stream.getvalue() == _CONTENT
+    assert [headers.get("range") for headers in requested] == ranges
+
+
+def test_raw_consume_accepts_requested_range_of_transcoded_object():
+    transport = mock.Mock(spec=["request"])
+    transport.request.return_value = _mock_raw_response(
+        status_code=http.client.PARTIAL_CONTENT,
+        chunks=[b"abc"],
+        headers=_UNPACKED_HEADERS,
+    )
+    stream = io.BytesIO()
+    download = download_mod.RawDownload(EXAMPLE_URL, stream=stream, start=1, end=3)
+    download.consume(transport)
+
+    assert stream.getvalue() == b"abc"
 
 
 class Test__add_decoder(object):

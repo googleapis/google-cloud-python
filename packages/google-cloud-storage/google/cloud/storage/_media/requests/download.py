@@ -15,6 +15,7 @@
 """Support for downloading media from Google APIs."""
 
 import http
+import zlib
 
 import urllib3.response  # type: ignore
 
@@ -40,6 +41,13 @@ _STREAM_SEEK_ERROR = """\
 Incomplete download for:
 {}
 Error writing to stream while handling a gzip-compressed file download.
+Please restart the download.
+"""
+
+_OTHER_BYTES_ERROR = """\
+Incomplete download for:
+{}
+The retry was answered with other bytes, so the download can't continue.
 Please restart the download.
 """
 
@@ -109,6 +117,23 @@ class Download(_request_helpers.RequestsMixin, _download.Download):
                 checksum doesn't agree with server-computed checksum.
         """
 
+        # A retry gets an unpacked object from the start again, because the number
+        # of unpacked bytes is not a position in it. Skip what is already written,
+        # but only if the retry has the same bytes there.
+        encoding = self._get_headers(response).get("content-encoding", "").lower()
+        self._is_unpacked = (
+            self._is_unpacked
+            or _helpers._is_decompressive_transcoding(response, self._get_headers)
+            or any(
+                name.strip() in urllib3.HTTPResponse.CONTENT_DECODERS
+                for name in encoding.split(",")
+            )
+        )
+        skip = self._bytes_downloaded if self._is_unpacked else 0
+        skipped_crc = 0
+        if self._is_unpacked:
+            self._expected_checksum = self._checksum_object = None
+
         # Retrieve the expected checksum only once for the download request,
         # then compute and validate the checksum when the full download completes.
         # Retried requests are range requests, and there's no way to detect
@@ -136,20 +161,33 @@ class Download(_request_helpers.RequestsMixin, _download.Download):
             # This is useful for smaller files, or when the user wants to
             # download the entire file in one go.
             if self.single_shot_download:
-                content = response.raw.read(decode_content=True)
-                self._stream.write(content)
-                self._bytes_downloaded += len(content)
-                local_checksum_object.update(content)
+                body_iter = [response.raw.read(decode_content=True)]
                 response._content_consumed = True
             else:
                 body_iter = response.iter_content(
                     chunk_size=_request_helpers._SINGLE_GET_CHUNK_SIZE,
                     decode_unicode=False,
                 )
-                for chunk in body_iter:
-                    self._stream.write(chunk)
-                    self._bytes_downloaded += len(chunk)
-                    local_checksum_object.update(chunk)
+            for chunk in body_iter:
+                local_checksum_object.update(chunk)
+                if skip:
+                    old, chunk = chunk[:skip], chunk[skip:]
+                    skipped_crc = zlib.crc32(old, skipped_crc)
+                    skip -= len(old)
+                    if not skip and skipped_crc != self._unpacked_crc:
+                        raise DataCorruption(
+                            response, _OTHER_BYTES_ERROR.format(self.media_url)
+                        )
+                    if not chunk:
+                        continue
+                self._stream.write(chunk)
+                self._bytes_downloaded += len(chunk)
+                if self._is_unpacked:
+                    self._unpacked_crc = zlib.crc32(chunk, self._unpacked_crc)
+            if skip:  # The retry sent less than what is already written.
+                raise DataCorruption(
+                    response, _OTHER_BYTES_ERROR.format(self.media_url)
+                )
 
         # Don't validate the checksum for partial responses.
         if (
@@ -167,11 +205,11 @@ class Download(_request_helpers.RequestsMixin, _download.Download):
                 if (
                     x_goog_length
                     and self._bytes_downloaded < int(x_goog_length)
-                    and x_goog_encoding != "gzip"
+                    and not self._is_unpacked
                 ):
                     # The library will attempt to trigger a retry by raising a ConnectionError, if
                     # (a) bytes_downloaded is less than response header x-goog-stored-content-length, and
-                    # (b) the object is not gzip-compressed when stored in Cloud Storage.
+                    # (b) the object was not unpacked, so that both count the same bytes.
                     raise ConnectionError(content_length_msg)
                 else:
                     msg = _CHECKSUM_MISMATCH.format(
@@ -226,20 +264,24 @@ class Download(_request_helpers.RequestsMixin, _download.Download):
         if self._stream is not None:
             request_kwargs["stream"] = True
 
-        # Assign object generation if generation is specified in the media url.
-        if self._object_generation is None:
-            self._object_generation = _helpers._get_generation_from_url(self.media_url)
-
         # Wrap the request business logic in a function to be retried.
         def retriable_request():
             url = self.media_url
 
+            # Assign object generation if generation is specified in the media url. An earlier
+            # response doesn't count until its first bytes are written.
+            if self._bytes_downloaded == 0:
+                self._object_generation = _helpers._get_generation_from_url(url)
+
             # To restart an interrupted download, read from the offset of last byte
             # received using a range request, and set object generation query param.
             if self._bytes_downloaded > 0:
-                _download.add_bytes_range(
-                    (self.start or 0) + self._bytes_downloaded, self.end, self._headers
-                )
+                if not self._is_unpacked:
+                    _download.add_bytes_range(
+                        (self.start or 0) + self._bytes_downloaded,
+                        self.end,
+                        self._headers,
+                    )
                 request_kwargs["headers"] = self._headers
 
                 # Set object generation query param to ensure the same object content is requested.
@@ -262,16 +304,16 @@ class Download(_request_helpers.RequestsMixin, _download.Download):
             self._process_response(result)
 
             # With decompressive transcoding, GCS serves back the whole file regardless of the range request,
-            # thus we reset the stream position to the start of the stream.
+            # thus we set the stream position to the start of the stream, or leave it where a retry continues.
             # See: https://cloud.google.com/storage/docs/transcoding#range
             if self._stream is not None:
                 if _helpers._is_decompressive_transcoding(result, self._get_headers):
                     try:
-                        self._stream.seek(0)
+                        position = self._stream.tell() if self._bytes_downloaded else 0
+                        self._stream.seek(position)
                     except Exception as exc:
                         msg = _STREAM_SEEK_ERROR.format(url)
                         raise Exception(msg) from exc
-                    self._bytes_downloaded = 0
 
                 self._write_to_stream(result)
 
@@ -448,13 +490,14 @@ class RawDownload(_request_helpers.RawRequestsMixin, _download.Download):
             "stream": True,
         }
 
-        # Assign object generation if generation is specified in the media url.
-        if self._object_generation is None:
-            self._object_generation = _helpers._get_generation_from_url(self.media_url)
-
         # Wrap the request business logic in a function to be retried.
         def retriable_request():
             url = self.media_url
+
+            # Assign object generation if generation is specified in the media url. An earlier
+            # response doesn't count until its first bytes are written.
+            if self._bytes_downloaded == 0:
+                self._object_generation = _helpers._get_generation_from_url(url)
 
             # To restart an interrupted download, read from the offset of last byte
             # received using a range request, and set object generation query param.
@@ -481,19 +524,52 @@ class RawDownload(_request_helpers.RawRequestsMixin, _download.Download):
                     result, self._get_headers
                 )
 
+            # The retry asked past the end. Blob.open() would take the 416 for the end of
+            # the file and drop the bytes that are already written.
+            if (
+                self._bytes_downloaded > 0
+                and result.status_code == http.client.REQUESTED_RANGE_NOT_SATISFIABLE
+            ):
+                raise DataCorruption(result, _OTHER_BYTES_ERROR.format(url))
+
             self._process_response(result)
+
+            # A copy from a cache can be unpacked and still honor the range. It only
+            # continues other unpacked bytes of that range, and the checksum of the
+            # stored bytes doesn't fit it. Without a range, the download restarts.
+            was_unpacked = self._is_unpacked
+            self._is_unpacked = _helpers._is_decompressive_transcoding(
+                result, self._get_headers
+            )
+            continues = self._bytes_downloaded > 0 and (
+                not self._is_unpacked
+                or result.status_code == http.client.PARTIAL_CONTENT
+            )
+            if continues and (
+                self._is_unpacked != was_unpacked
+                or self._is_unpacked
+                and (self._range_ignored or self._expected_checksum is not None)
+            ):
+                raise DataCorruption(result, _OTHER_BYTES_ERROR.format(url))
 
             # With decompressive transcoding, GCS serves back the whole file regardless of the range request,
             # thus we reset the stream position to the start of the stream.
             # See: https://cloud.google.com/storage/docs/transcoding#range
             if self._stream is not None:
-                if _helpers._is_decompressive_transcoding(result, self._get_headers):
+                if self._is_unpacked and not continues:
+                    self._range_ignored = (
+                        result.status_code != http.client.PARTIAL_CONTENT
+                        and (bool(self.start) or self.end is not None)
+                    )
                     try:
                         self._stream.seek(0)
                     except Exception as exc:
                         msg = _STREAM_SEEK_ERROR.format(url)
                         raise Exception(msg) from exc
                     self._bytes_downloaded = 0
+                    # Another retry must not ask for the range of this one.
+                    self._headers.pop(_helpers.RANGE_HEADER, None)
+                    _download.add_bytes_range(self.start, self.end, self._headers)
 
                 self._write_to_stream(result)
 

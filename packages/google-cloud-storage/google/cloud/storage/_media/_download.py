@@ -184,6 +184,9 @@ class Download(DownloadBase):
         self._bytes_downloaded = 0
         self._expected_checksum = None
         self._checksum_object = None
+        self._is_unpacked = False
+        self._range_ignored = False
+        self._unpacked_crc = 0
         self._object_generation = None
 
     def _prepare_request(self):
