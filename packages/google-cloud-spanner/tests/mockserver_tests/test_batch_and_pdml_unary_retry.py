@@ -240,10 +240,10 @@ class TestBatchAndPdmlUnaryRetry(_BatchAndPdmlAssertionsMixin, MockServerTestBas
         segments = self._assert_same_request_incrementing_attempts(
             self.database, "/Commit", expected_attempts=2
         )
-        self.assertIsInstance(raised_context.exception.__cause__, InternalServerError)
-        self.assertIn("RST_STREAM", str(raised_context.exception.__cause__))
+        self.assertIsInstance(raised_context.exception.cause, InternalServerError)
+        self.assertIn("RST_STREAM", str(raised_context.exception.cause))
         self.assertEqual(
-            raised_context.exception.__cause__.request_id,
+            raised_context.exception.cause.request_id,
             self._format_segment(segments[1]),
         )
 
@@ -334,10 +334,10 @@ class TestBatchAndPdmlUnaryRetry(_BatchAndPdmlAssertionsMixin, MockServerTestBas
         segments = self._assert_same_request_incrementing_attempts(
             self.database, "/BeginTransaction", expected_attempts=2
         )
-        self.assertIsInstance(raised_context.exception.__cause__, ServiceUnavailable)
-        self.assertIn("Service unavailable.", str(raised_context.exception.__cause__))
+        self.assertIsInstance(raised_context.exception.cause, ServiceUnavailable)
+        self.assertIn("Service unavailable.", str(raised_context.exception.cause))
         self.assertEqual(
-            raised_context.exception.__cause__.request_id,
+            raised_context.exception.cause.request_id,
             self._format_segment(segments[1]),
         )
 
@@ -525,10 +525,10 @@ class TestBatchAndPdmlUnaryRetryAsync(
         segments = self._assert_same_request_incrementing_attempts(
             database, "/Commit", expected_attempts=2
         )
-        self.assertIsInstance(raised_context.exception.__cause__, InternalServerError)
-        self.assertIn("RST_STREAM", str(raised_context.exception.__cause__))
+        self.assertIsInstance(raised_context.exception.cause, InternalServerError)
+        self.assertIn("RST_STREAM", str(raised_context.exception.cause))
         self.assertEqual(
-            raised_context.exception.__cause__.request_id,
+            raised_context.exception.cause.request_id,
             self._format_segment(segments[1]),
         )
 
@@ -627,10 +627,10 @@ class TestBatchAndPdmlUnaryRetryAsync(
         segments = self._assert_same_request_incrementing_attempts(
             database, "/BeginTransaction", expected_attempts=2
         )
-        self.assertIsInstance(raised_context.exception.__cause__, ServiceUnavailable)
-        self.assertIn("Service unavailable.", str(raised_context.exception.__cause__))
+        self.assertIsInstance(raised_context.exception.cause, ServiceUnavailable)
+        self.assertIn("Service unavailable.", str(raised_context.exception.cause))
         self.assertEqual(
-            raised_context.exception.__cause__.request_id,
+            raised_context.exception.cause.request_id,
             self._format_segment(segments[1]),
         )
 
