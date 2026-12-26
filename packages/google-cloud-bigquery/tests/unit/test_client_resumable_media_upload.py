@@ -421,7 +421,27 @@ def test_schema_from_json_with_file_path():
 
     with open_patch as _mock_file:
         actual = client.schema_from_json(mock_file_path)
-        _mock_file.assert_called_once_with(mock_file_path)
+        _mock_file.assert_called_once_with(mock_file_path, encoding="utf-8-sig")
         _mock_file.return_value.read.assert_called_once()
 
     assert expected == actual
+
+
+def test_schema_from_json_with_non_ascii_file(tmp_path):
+    from google.cloud.bigquery.schema import SchemaField
+
+    field = {
+        "description": "Größe in m² (数量)",
+        "mode": "NULLABLE",
+        "name": "größe",
+        "type": "FLOAT",
+    }
+    schema_path = tmp_path / "schema.json"
+    schema_path.write_bytes(json.dumps([field], ensure_ascii=False).encode("utf-8"))
+
+    client = _make_client()
+    actual = client.schema_from_json(schema_path)
+
+    assert actual == [
+        SchemaField("größe", "FLOAT", "NULLABLE", description="Größe in m² (数量)")
+    ]
