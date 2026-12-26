@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-discoveryengine/#history
 
+## [0.20.10](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.9...google-cloud-discoveryengine-v0.20.10) (2026-12-26)
+
+
+### Documentation
+
+* drop redundant Supported Python Versions section from generated READMEs ([#19658](https://github.com/googleapis/google-cloud-python/issues/19658)) ([f097684](https://github.com/googleapis/google-cloud-python/commit/f09768472b8e17ba917c4f1d8f6e1ea7da36e07d))
+
 ## [0.20.9](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.8...google-cloud-discoveryengine-v0.20.9) (2026-12-07)
 
 
