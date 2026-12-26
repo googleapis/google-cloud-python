@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from unittest import mock
+
 from google.api_core import exceptions
 
 from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -19,6 +21,7 @@ from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import (
     BeginTransactionRequest,
+    CommitRequest,
     ExecuteBatchDmlRequest,
     ExecuteSqlRequest,
     KeySet,
@@ -75,6 +78,12 @@ _RETRYABLE_INTERNAL_ERROR_MESSAGES = (
 
 
 class TestBasics(MockServerTestBase):
+    def setUp(self):
+        super().setUp()
+        sleep_patcher = mock.patch("google.cloud.spanner_v1._retry._sleep")
+        sleep_patcher.start()
+        self.addCleanup(sleep_patcher.stop)
+
     def test_select1(self):
         add_select1_result()
         with self.database.snapshot() as snapshot:
@@ -251,6 +260,54 @@ class TestBasics(MockServerTestBase):
         self.assertEqual(len(batch_requests[0].statements), 2)
         self.assertEqual(batch_requests[0].statements[0].sql, expected_sql)
         self.assertEqual(batch_requests[0].statements[1].sql, expected_sql)
+
+    def test_dbapi_batch_dml_multiple_batches_across_transactions(self):
+        sql = "INSERT INTO singers (id, name) VALUES (1, 'Some Singer')"
+        add_update_count(sql, 1)
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(sql)
+
+                cursor.execute("start batch dml")
+                cursor.execute(sql)
+                cursor.execute(sql)
+                cursor.execute("run batch")
+
+                cursor.execute(sql)
+
+                cursor.execute("start batch dml")
+                cursor.execute(sql)
+                cursor.execute(sql)
+                cursor.execute("run batch")
+
+                connection.commit()
+
+                cursor.execute("start batch dml")
+                cursor.execute(sql)
+                cursor.execute(sql)
+                cursor.execute("run batch")
+
+                cursor.execute(sql)
+
+                connection.commit()
+        finally:
+            connection.close()
+
+        requests = self.spanner_service.requests
+        batch_requests = [
+            request
+            for request in requests
+            if isinstance(request, ExecuteBatchDmlRequest)
+        ]
+        commit_requests = [
+            request for request in requests if isinstance(request, CommitRequest)
+        ]
+        self.assertEqual(len(batch_requests), 3)
+        for batch_request in batch_requests:
+            self.assertEqual(len(batch_request.statements), 2)
+        self.assertEqual(len(commit_requests), 2)
 
     def test_batch_create_sessions_unavailable(self):
         add_select1_result()
@@ -1119,7 +1176,7 @@ class TestBasics(MockServerTestBase):
         api = self.database.spanner_api
 
         # Unknown resume_token must raise InvalidArgument instead of returning empty OK.
-        request_metadata = [("x-goog-spanner-request-id", "1.1.1.1.1.1")]
+        request_metadata = [("x-goog-spanner-request-id", "1.0123456789abcdef.1.1.1.1")]
         with self.assertRaisesRegex(exceptions.InvalidArgument, "Invalid resume_token"):
             list(
                 api.execute_streaming_sql(
@@ -1235,6 +1292,15 @@ class TestBasics(MockServerTestBase):
 
 
 class TestBasicsAsync(AsyncMockServerTestBase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        sleep_patcher = mock.patch(
+            "google.cloud.spanner_v1._async._retry._sleep",
+            new_callable=mock.AsyncMock,
+        )
+        sleep_patcher.start()
+        self.addCleanup(sleep_patcher.stop)
+
     async def test_async_select1(self):
         add_select1_result()
         database = await self.get_database()

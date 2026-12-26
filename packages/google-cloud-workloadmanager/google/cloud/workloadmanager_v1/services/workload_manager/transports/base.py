@@ -16,9 +16,24 @@
 import abc
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
+from google.cloud.workloadmanager_v1 import gapic_version as package_version
+from google.cloud.workloadmanager_v1._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+)
+from google.cloud.workloadmanager_v1._compat import (
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+)
+from google.cloud.workloadmanager_v1._compat import (
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+)
+
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
+
 import google.api_core
 import google.auth  # type: ignore
 import google.protobuf
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1
 from google.api_core import retry as retries
@@ -27,7 +42,6 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
-from google.cloud.workloadmanager_v1 import gapic_version as package_version
 from google.cloud.workloadmanager_v1.types import service
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
@@ -54,6 +68,7 @@ class WorkloadManagerTransport(abc.ABC):
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
         always_use_jwt_access: Optional[bool] = False,
         api_audience: Optional[str] = None,
+        client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
         **kwargs,
     ) -> None:
         """Instantiate the transport.
@@ -84,12 +99,17 @@ class WorkloadManagerTransport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
 
         # Save the scopes.
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -133,16 +153,105 @@ class WorkloadManagerTransport(abc.ABC):
             host += ":443"
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
-            self.list_evaluations: gapic_v1.method.wrap_method(
+            self.list_evaluations: self._wrap_method(
                 self.list_evaluations,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -155,8 +264,9 @@ class WorkloadManagerTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/ListEvaluations",
             ),
-            self.get_evaluation: gapic_v1.method.wrap_method(
+            self.get_evaluation: self._wrap_method(
                 self.get_evaluation,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -169,23 +279,27 @@ class WorkloadManagerTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/GetEvaluation",
             ),
-            self.create_evaluation: gapic_v1.method.wrap_method(
+            self.create_evaluation: self._wrap_method(
                 self.create_evaluation,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/CreateEvaluation",
             ),
-            self.update_evaluation: gapic_v1.method.wrap_method(
+            self.update_evaluation: self._wrap_method(
                 self.update_evaluation,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/UpdateEvaluation",
             ),
-            self.delete_evaluation: gapic_v1.method.wrap_method(
+            self.delete_evaluation: self._wrap_method(
                 self.delete_evaluation,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/DeleteEvaluation",
             ),
-            self.list_executions: gapic_v1.method.wrap_method(
+            self.list_executions: self._wrap_method(
                 self.list_executions,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -198,8 +312,9 @@ class WorkloadManagerTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/ListExecutions",
             ),
-            self.get_execution: gapic_v1.method.wrap_method(
+            self.get_execution: self._wrap_method(
                 self.get_execution,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -212,18 +327,21 @@ class WorkloadManagerTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/GetExecution",
             ),
-            self.run_evaluation: gapic_v1.method.wrap_method(
+            self.run_evaluation: self._wrap_method(
                 self.run_evaluation,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/RunEvaluation",
             ),
-            self.delete_execution: gapic_v1.method.wrap_method(
+            self.delete_execution: self._wrap_method(
                 self.delete_execution,
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/DeleteExecution",
             ),
-            self.list_execution_results: gapic_v1.method.wrap_method(
+            self.list_execution_results: self._wrap_method(
                 self.list_execution_results,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -236,8 +354,9 @@ class WorkloadManagerTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/ListExecutionResults",
             ),
-            self.list_rules: gapic_v1.method.wrap_method(
+            self.list_rules: self._wrap_method(
                 self.list_rules,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -250,8 +369,9 @@ class WorkloadManagerTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/ListRules",
             ),
-            self.list_scanned_resources: gapic_v1.method.wrap_method(
+            self.list_scanned_resources: self._wrap_method(
                 self.list_scanned_resources,
                 default_retry=retries.Retry(
                     initial=1.0,
@@ -264,36 +384,43 @@ class WorkloadManagerTransport(abc.ABC):
                 ),
                 default_timeout=60.0,
                 client_info=client_info,
+                method_name="google.cloud.workloadmanager.v1.WorkloadManager/ListScannedResources",
             ),
-            self.get_location: gapic_v1.method.wrap_method(
+            self.get_location: self._wrap_method(
                 self.get_location,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/GetLocation",
             ),
-            self.list_locations: gapic_v1.method.wrap_method(
+            self.list_locations: self._wrap_method(
                 self.list_locations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.cloud.location.Locations/ListLocations",
             ),
-            self.cancel_operation: gapic_v1.method.wrap_method(
+            self.cancel_operation: self._wrap_method(
                 self.cancel_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/CancelOperation",
             ),
-            self.delete_operation: gapic_v1.method.wrap_method(
+            self.delete_operation: self._wrap_method(
                 self.delete_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/DeleteOperation",
             ),
-            self.get_operation: gapic_v1.method.wrap_method(
+            self.get_operation: self._wrap_method(
                 self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/GetOperation",
             ),
-            self.list_operations: gapic_v1.method.wrap_method(
+            self.list_operations: self._wrap_method(
                 self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
+                method_name="google.longrunning.Operations/ListOperations",
             ),
         }
 

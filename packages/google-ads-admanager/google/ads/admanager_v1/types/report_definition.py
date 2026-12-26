@@ -2301,7 +2301,7 @@ class ReportDefinition(proto.Message):
                 (when showing API fields).
 
                 Compatible with the following report types:
-                ``ADS_TRAFFIC_NAVIGATOR``
+                ``ADS_TRAFFIC_NAVIGATOR``, ``HISTORICAL``
 
                 Data format: ``ENUM``
             DEMAND_SOURCE_ALL (782):
@@ -2319,7 +2319,7 @@ class ReportDefinition(proto.Message):
                 Corresponds to "Demand source" in the Ad Manager UI.
 
                 Compatible with the following report types:
-                ``ADS_TRAFFIC_NAVIGATOR``
+                ``ADS_TRAFFIC_NAVIGATOR``, ``HISTORICAL``
 
                 Data format: ``STRING``
             DEMAND_SUBCHANNEL (22):
@@ -2361,7 +2361,7 @@ class ReportDefinition(proto.Message):
                 Compatible with the following report types: ``HISTORICAL``,
                 ``PRIVACY_AND_MESSAGING``, ``AD_SPEED``,
                 ``REAL_TIME_VIDEO``, ``OFF_PROPERTY_CAMPAIGNS``,
-                ``ON_PLATFORM_MULTICALL``
+                ``ON_PLATFORM_MULTICALL``, ``YOUTUBE_CONSOLIDATED``
 
                 Data format: ``ENUM``
             DEVICE_CATEGORY_NAME (16):
@@ -2373,7 +2373,7 @@ class ReportDefinition(proto.Message):
                 Compatible with the following report types: ``HISTORICAL``,
                 ``PRIVACY_AND_MESSAGING``, ``AD_SPEED``,
                 ``REAL_TIME_VIDEO``, ``OFF_PROPERTY_CAMPAIGNS``,
-                ``ON_PLATFORM_MULTICALL``
+                ``ON_PLATFORM_MULTICALL``, ``YOUTUBE_CONSOLIDATED``
 
                 Data format: ``STRING``
             DEVICE_MANUFACTURER_ID (525):
@@ -2662,7 +2662,8 @@ class ReportDefinition(proto.Message):
 
                 Data format: ``INTEGER``
             IMPRESSION_COUNTING_METHOD (577):
-                Impression Counting Method ENUM.
+                Deprecated: No longer supported. Impression Counting Method
+                ENUM.
 
                 Corresponds to "Impression counting method value" in the Ad
                 Manager UI (when showing API fields).
@@ -2671,7 +2672,8 @@ class ReportDefinition(proto.Message):
 
                 Data format: ``ENUM``
             IMPRESSION_COUNTING_METHOD_NAME (578):
-                Localized impression counting method name.
+                Deprecated: No longer supported. Localized impression
+                counting method name.
 
                 Corresponds to "Impression counting method" in the Ad
                 Manager UI.
@@ -3812,7 +3814,11 @@ class ReportDefinition(proto.Message):
 
                 Data format: ``STRING``
             MONTH_YEAR (6):
-                Breaks down reporting data by month and year.
+                Breaks down reporting data by month and year. In
+                [FetchReportResultRows][google.ads.admanager.v1.ReportService.FetchReportResultRows],
+                this is a 0-indexed integer counting the number of months
+                since January 1900. For example, 1200 represents January
+                2000 and 1520 represents September 2026.
 
                 Corresponds to "Month and year" in the Ad Manager UI.
 
@@ -4443,6 +4449,99 @@ class ReportDefinition(proto.Message):
                 ``FUTURE_SELL_THROUGH``
 
                 Data format: ``STRING_LIST``
+            POD_PREFETCH_STAGE (879):
+                The prefetch stage of a pod request.
+
+                Corresponds to "Pod prefetch stage value" in the Ad Manager
+                UI (when showing API fields).
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``ENUM``
+            POD_PREFETCH_STAGE_NAME (880):
+                The localized name of the prefetch stage of a pod request.
+
+                Corresponds to "Pod prefetch stage" in the Ad Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``STRING``
+            POD_REQUESTED_DURATION_BUCKET (881):
+                The requested duration bucket of a pod in seconds.
+
+                Corresponds to "Pod requested duration bucket value" in the
+                Ad Manager UI (when showing API fields).
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``ENUM``
+            POD_REQUESTED_DURATION_BUCKET_NAME (882):
+                The localized name of the requested duration bucket of a pod
+                in seconds.
+
+                Corresponds to "Pod requested duration bucket" in the Ad
+                Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``STRING``
+            POD_SERVED_DURATION_BUCKET (883):
+                The served duration bucket of a pod in seconds.
+
+                Corresponds to "Pod served duration bucket value" in the Ad
+                Manager UI (when showing API fields).
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``ENUM``
+            POD_SERVED_DURATION_BUCKET_NAME (884):
+                The localized name of the served duration bucket of a pod in
+                seconds.
+
+                Corresponds to "Pod served duration bucket" in the Ad
+                Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``STRING``
+            POD_SERVED_DURATION_FILL_RATE (885):
+                The fill rate of the served duration of a pod.
+
+                Corresponds to "Pod served duration fill rate value" in the
+                Ad Manager UI (when showing API fields).
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``ENUM``
+            POD_SERVED_DURATION_FILL_RATE_NAME (886):
+                The localized name of the fill rate of the served duration
+                of a pod.
+
+                Corresponds to "Pod served duration fill rate" in the Ad
+                Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``STRING``
+            POD_UNFILLED_DURATION_BUCKET (887):
+                The unfilled duration bucket of a pod in seconds.
+
+                Corresponds to "Pod unfilled duration bucket value" in the
+                Ad Manager UI (when showing API fields).
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``ENUM``
+            POD_UNFILLED_DURATION_BUCKET_NAME (888):
+                The localized name of the unfilled duration bucket of a pod
+                in seconds.
+
+                Corresponds to "Pod unfilled duration bucket" in the Ad
+                Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``STRING``
             POSTAL_CODE_ID (455):
                 The criteria ID of the postal code in which the ad served.
 
@@ -5069,25 +5168,6 @@ class ReportDefinition(proto.Message):
                 Compatible with the following report types: ``HISTORICAL``
 
                 Data format: ``STRING``
-            TOPICS_STATUS (504):
-                Deprecated: No longer supported. Reports the status of
-                Topics in the ad request.
-
-                Corresponds to "Topics status value" in the Ad Manager UI
-                (when showing API fields).
-
-                Compatible with the following report types: ``HISTORICAL``
-
-                Data format: ``ENUM``
-            TOPICS_STATUS_NAME (505):
-                Deprecated: No longer supported. The localized name of the
-                status of Topics in the ad request.
-
-                Corresponds to "Topics status" in the Ad Manager UI.
-
-                Compatible with the following report types: ``HISTORICAL``
-
-                Data format: ``STRING``
             TOP_PRIVATE_DOMAIN (444):
                 Inventory top private domain dimension
 
@@ -5441,7 +5521,8 @@ class ReportDefinition(proto.Message):
 
                 Corresponds to "Position in pod" in the Ad Manager UI.
 
-                Compatible with the following report types: ``HISTORICAL``
+                Compatible with the following report types: ``HISTORICAL``,
+                ``YOUTUBE_CONSOLIDATED``
 
                 Data format: ``STRING``
             VIDEO_POSITION_OF_POD (539):
@@ -5599,9 +5680,38 @@ class ReportDefinition(proto.Message):
                 ``YOUTUBE_CONSOLIDATED``
 
                 Data format: ``STRING``
-            ADVERTISER_DOMAIN_NAME (242):
-                Deprecated: Use ``LANDING_PAGE_DOMAIN`` instead. The domain
-                name of the advertiser.
+            YOUTUBE_INVENTORY_TYPE (900):
+                The YouTube inventory type for the ad request or impression.
+
+                Corresponds to "YouTube inventory type value" in the Ad
+                Manager UI (when showing API fields).
+
+                Compatible with the following report types:
+                ``YOUTUBE_CONSOLIDATED``
+
+                Data format: ``ENUM``
+            YOUTUBE_INVENTORY_TYPE_NAME (901):
+                The localized name of the YouTube inventory type for the ad
+                request or impression.
+
+                Corresponds to "YouTube inventory type" in the Ad Manager
+                UI.
+
+                Compatible with the following report types:
+                ``YOUTUBE_CONSOLIDATED``
+
+                Data format: ``STRING``
+            YOUTUBE_POSITION_OF_POD (902):
+                The position of the pod in the video stream. For example
+                pre-roll, mid-roll, post-roll.
+
+                Corresponds to "Position of pod (YouTube)" in the Ad Manager
+                UI.
+
+                Compatible with the following report types:
+                ``YOUTUBE_CONSOLIDATED``
+
+                Data format: ``STRING``
             LINE_ITEM_CUSTOM_FIELD_0_OPTION_ID (10000):
                 Custom field option ID for Line Item with custom field ID
                 equal to the ID in index 0 of
@@ -6834,7 +6944,6 @@ class ReportDefinition(proto.Message):
                 ``ReportDefinition.ekv_dimension_key_ids``.
         """
 
-        _pb_options = {"allow_alias": True}
         DIMENSION_UNSPECIFIED = 0
         ACTIVE_VIEW_MEASUREMENT_SOURCE = 575
         ACTIVE_VIEW_MEASUREMENT_SOURCE_NAME = 576
@@ -7273,6 +7382,16 @@ class ReportDefinition(proto.Message):
         PLACEMENT_STATUS = 362
         PLACEMENT_STATUS_NAME = 364
         PLACEMENT_STATUS_NAME_ALL = 365
+        POD_PREFETCH_STAGE = 879
+        POD_PREFETCH_STAGE_NAME = 880
+        POD_REQUESTED_DURATION_BUCKET = 881
+        POD_REQUESTED_DURATION_BUCKET_NAME = 882
+        POD_SERVED_DURATION_BUCKET = 883
+        POD_SERVED_DURATION_BUCKET_NAME = 884
+        POD_SERVED_DURATION_FILL_RATE = 885
+        POD_SERVED_DURATION_FILL_RATE_NAME = 886
+        POD_UNFILLED_DURATION_BUCKET = 887
+        POD_UNFILLED_DURATION_BUCKET_NAME = 888
         POSTAL_CODE_ID = 455
         POSTAL_CODE_NAME = 456
         PPID_STATUS = 406
@@ -7340,8 +7459,6 @@ class ReportDefinition(proto.Message):
         TARGETS_CUSTOMER_MATCHING_LIST = 789
         THIRD_PARTY_ID_STATUS = 402
         THIRD_PARTY_ID_STATUS_NAME = 403
-        TOPICS_STATUS = 504
-        TOPICS_STATUS_NAME = 505
         TOP_PRIVATE_DOMAIN = 444
         TRAFFIC_SOURCE = 388
         TRAFFIC_SOURCE_NAME = 389
@@ -7398,7 +7515,9 @@ class ReportDefinition(proto.Message):
         YOUTUBE_AD_DURATION_BUCKET_NAME = 431
         YOUTUBE_AD_TYPE = 399
         YOUTUBE_AD_TYPE_NAME = 400
-        ADVERTISER_DOMAIN_NAME = 242
+        YOUTUBE_INVENTORY_TYPE = 900
+        YOUTUBE_INVENTORY_TYPE_NAME = 901
+        YOUTUBE_POSITION_OF_POD = 902
         LINE_ITEM_CUSTOM_FIELD_0_OPTION_ID = 10000
         LINE_ITEM_CUSTOM_FIELD_1_OPTION_ID = 10001
         LINE_ITEM_CUSTOM_FIELD_2_OPTION_ID = 10002
@@ -8958,7 +9077,9 @@ class ReportDefinition(proto.Message):
 
                 Data format: ``INTEGER``
             AD_SERVER_TRACKED_ADS (264):
-                The number of tracked ads delivered by the ad server.
+                Deprecated: Use ``AD_SERVER_IMPRESSIONS`` instead. The
+                number of tracked ads delivered by the ad server. This value
+                will be removed on or after January 1, 2027.
 
                 Corresponds to "Ad server tracked ads" in the Ad Manager UI.
 
@@ -8996,15 +9117,12 @@ class ReportDefinition(proto.Message):
                 Compatible with the following report types: ``HISTORICAL``
 
                 Data format: ``INTEGER``
-            AD_SERVER_UNFILTERED_IMPRESSIONS (260):
-                Deprecated: This metric has been renamed to
-                ``AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS``. The server
-                will normalize any requests using this value to
-                ``AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS``. This value
-                will be removed on or after October 1, 2025.
             AD_SERVER_UNFILTERED_TRACKED_ADS (263):
-                The number of tracked ads delivered by the ad server before
-                invalid traffic filtrations.
+                Deprecated: Use
+                ``AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS`` instead. The
+                number of tracked ads delivered by the ad server before
+                invalid traffic filtrations. This value will be removed on
+                or after January 1, 2027.
 
                 Corresponds to "Ad server unfiltered tracked ads" in the Ad
                 Manager UI.
@@ -10948,6 +11066,50 @@ class ReportDefinition(proto.Message):
                 Compatible with the following report types: ``HISTORICAL``
 
                 Data format: ``MONEY``
+            POD_REQUESTED_DURATION_SECONDS (768):
+                Total pod requested duration in seconds.
+
+                Corresponds to "Total pod requested duration (seconds)" in
+                the Ad Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``INTEGER``
+            POD_REQUESTS (769):
+                Total pod requests.
+
+                Corresponds to "Total pod requests" in the Ad Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``INTEGER``
+            POD_SERVED_COUNT (770):
+                Total pod served count.
+
+                Corresponds to "Total pod served count" in the Ad Manager
+                UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``INTEGER``
+            POD_SERVED_DURATION_SECONDS (771):
+                Total pod served duration in seconds.
+
+                Corresponds to "Total pod served duration (seconds)" in the
+                Ad Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``INTEGER``
+            POD_UNFILLED_DURATION_SECONDS (772):
+                Total pod unfilled duration in seconds.
+
+                Corresponds to "Total pod unfilled duration (seconds)" in
+                the Ad Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``INTEGER``
             POD_VIEWS (740):
                 Total pod views.
 
@@ -11480,56 +11642,71 @@ class ReportDefinition(proto.Message):
                 Compatible with the following report types: ``HISTORICAL``
 
                 Data format: ``INTEGER``
-            SPONSORED_PLACEMENT_MATCHED_AD_REQUESTS (725):
-                The number of successfully matched ad requests for sponsored
-                placement.
+            SPONSORED_PRODUCT_AD_REQUEST_MATCH_RATE (726):
+                Percentage of multi-slot ad requests sent for sponsored
+                product ads that returned at least one ad. Each sponsored
+                product ad request can have multiple slots (or product
+                tiles). The ad request is considered matched if at least one
+                of the slots in the request is filled.
 
-                Corresponds to "Sponsored placement matched ad requests" in
+                Corresponds to "Sponsored product ad request match rate" in
                 the Ad Manager UI.
-
-                Compatible with the following report types: ``HISTORICAL``
-
-                Data format: ``INTEGER``
-            SPONSORED_PLACEMENT_SLOT_FILL_RATE (726):
-                The number of successfully matched requests for sponsored
-                placement divided by the total number of requests for
-                sponsored placement.
-
-                Corresponds to "Sponsored placement slot fill rate" in the
-                Ad Manager UI.
 
                 Compatible with the following report types: ``HISTORICAL``
 
                 Data format: ``PERCENT``
-            SPONSORED_PLACEMENT_TOTAL_AD_REQUESTS (727):
-                The total number of ad requests for sponsored placement.
+            SPONSORED_PRODUCT_MATCHED_AD_REQUESTS (725):
+                Number of multi-slot ad requests sent for sponsored product
+                ads that returned at least one ad. Each sponsored product ad
+                request can have multiple slots (or product tiles). The ad
+                request is considered matched if at least one of the slots
+                in the request is filled.
 
-                Corresponds to "Sponsored placement total ad requests" in
+                Corresponds to "Sponsored product matched ad requests" in
                 the Ad Manager UI.
 
                 Compatible with the following report types: ``HISTORICAL``
 
                 Data format: ``INTEGER``
-            SPONSORED_PLACEMENT_UNMATCHED_AD_REQUESTS (728):
-                The number of unmatched ad requests for sponsored placement.
+            SPONSORED_PRODUCT_SLOT_MATCH_RATE (729):
+                Percentage of requested sponsored product slots that
+                returned an ad. Each sponsored product ad request can have
+                multiple slots (or product tiles). This value counts each
+                slot within each request. Example: If 6 ads were returned
+                out of 10 total slots over 2 ad requests, this value is 60%.
 
-                Corresponds to "Sponsored placement unmatched ad requests"
-                in the Ad Manager UI.
-
-                Compatible with the following report types: ``HISTORICAL``
-
-                Data format: ``INTEGER``
-            SPONSORED_PRODUCT_MATCH_RATE (729):
-                The number of successfully matched requests for sponsored
-                product divided by the total number of requests for
-                sponsored product.
-
-                Corresponds to "Sponsored product match rate" in the Ad
+                Corresponds to "Sponsored product slot match rate" in the Ad
                 Manager UI.
 
                 Compatible with the following report types: ``HISTORICAL``
 
                 Data format: ``PERCENT``
+            SPONSORED_PRODUCT_TOTAL_AD_REQUESTS (727):
+                Total number of multi-slot ad requests sent for sponsored
+                product ads. Each sponsored product ad request can have
+                multiple slots (or product tiles). This value counts the
+                total number of ad requests, not the total number of slots
+                in all requests.
+
+                Corresponds to "Sponsored product total ad requests" in the
+                Ad Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``INTEGER``
+            SPONSORED_PRODUCT_UNMATCHED_AD_REQUESTS (728):
+                Number of multi-slot ad requests sent for sponsored products
+                that returned no ads. Each sponsored product ad request can
+                have multiple slots (or product tiles). The ad request is
+                considered unmatched if none of the slots in the request are
+                filled.
+
+                Corresponds to "Sponsored product unmatched ad requests" in
+                the Ad Manager UI.
+
+                Compatible with the following report types: ``HISTORICAL``
+
+                Data format: ``INTEGER``
             TAG_LOAD_TO_FIRST_AD_REQUEST_0_500_PERCENT (455):
                 Percent of tag load time to 1st ad request in [0, 500ms)
                 range.
@@ -13077,7 +13254,6 @@ class ReportDefinition(proto.Message):
                 Data format: ``INTEGER``
         """
 
-        _pb_options = {"allow_alias": True}
         METRIC_UNSPECIFIED = 0
         ACTIVE_USERS = 223
         ACTIVE_VIEW_AUDIBLE_AT_START_PERCENT = 445
@@ -13214,7 +13390,6 @@ class ReportDefinition(proto.Message):
         AD_SERVER_UNFILTERED_BEGIN_TO_RENDER_IMPRESSIONS = 261
         AD_SERVER_UNFILTERED_CLICKS = 259
         AD_SERVER_UNFILTERED_DOWNLOADED_IMPRESSIONS = 260
-        AD_SERVER_UNFILTERED_IMPRESSIONS = 260
         AD_SERVER_UNFILTERED_TRACKED_ADS = 263
         AD_UNIT_EXPOSURE_SECONDS = 242
         AD_VIEWERS = 425
@@ -13409,6 +13584,11 @@ class ReportDefinition(proto.Message):
         PARTNER_SOLD_IMPRESSIONS = 123
         POD_ECPM = 738
         POD_ECPM_WITHOUT_CPD = 739
+        POD_REQUESTED_DURATION_SECONDS = 768
+        POD_REQUESTS = 769
+        POD_SERVED_COUNT = 770
+        POD_SERVED_DURATION_SECONDS = 771
+        POD_UNFILLED_DURATION_SECONDS = 772
         POD_VIEWS = 740
         PROGRAMMATIC_ELIGIBLE_AD_REQUESTS = 177
         PROGRAMMATIC_MATCH_RATE = 178
@@ -13463,11 +13643,11 @@ class ReportDefinition(proto.Message):
         SERVER_SIDE_UNWRAPPING_SUCCESSFUL_RESPONSES = 438
         SERVER_SIDE_UNWRAPPING_TIMEOUTS = 439
         SESSIONS = 239
-        SPONSORED_PLACEMENT_MATCHED_AD_REQUESTS = 725
-        SPONSORED_PLACEMENT_SLOT_FILL_RATE = 726
-        SPONSORED_PLACEMENT_TOTAL_AD_REQUESTS = 727
-        SPONSORED_PLACEMENT_UNMATCHED_AD_REQUESTS = 728
-        SPONSORED_PRODUCT_MATCH_RATE = 729
+        SPONSORED_PRODUCT_AD_REQUEST_MATCH_RATE = 726
+        SPONSORED_PRODUCT_MATCHED_AD_REQUESTS = 725
+        SPONSORED_PRODUCT_SLOT_MATCH_RATE = 729
+        SPONSORED_PRODUCT_TOTAL_AD_REQUESTS = 727
+        SPONSORED_PRODUCT_UNMATCHED_AD_REQUESTS = 728
         TAG_LOAD_TO_FIRST_AD_REQUEST_0_500_PERCENT = 455
         TAG_LOAD_TO_FIRST_AD_REQUEST_1000_2000_PERCENT = 457
         TAG_LOAD_TO_FIRST_AD_REQUEST_2000_4000_PERCENT = 458

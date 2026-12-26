@@ -556,8 +556,8 @@ class TestTransaction(OpenTelemetryBase):
 
         api.execute_sql.assert_called_once_with(
             request=self._execute_update_expected_request(database=database),
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -585,8 +585,7 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            timeout=TIMEOUT,
-            retry=RETRY,
+            retry=None,
         )
 
     def test_transaction_should_include_begin_with_first_read(self):
@@ -606,8 +605,7 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
         )
 
     def test_transaction_should_include_begin_with_first_batch_update(self):
@@ -626,8 +624,8 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
         )
 
     def test_transaction_should_include_begin_w_exclude_txn_from_change_streams_with_first_update(
@@ -645,8 +643,8 @@ class TestTransaction(OpenTelemetryBase):
             request=self._execute_update_expected_request(
                 database=database, exclude_txn_from_change_streams=True
             ),
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -675,8 +673,8 @@ class TestTransaction(OpenTelemetryBase):
                 database=database,
                 isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ,
             ),
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -705,8 +703,8 @@ class TestTransaction(OpenTelemetryBase):
                 database=database,
                 read_lock_mode=TransactionOptions.ReadWrite.ReadLockMode.OPTIMISTIC,
             ),
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -737,8 +735,8 @@ class TestTransaction(OpenTelemetryBase):
                 isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ,
                 read_lock_mode=TransactionOptions.ReadWrite.ReadLockMode.PESSIMISTIC,
             ),
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -769,16 +767,16 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
         )
         self._execute_update_helper(transaction=transaction, api=api)
         api.execute_sql.assert_called_once_with(
             request=self._execute_update_expected_request(
                 database=database, begin=False
             ),
-            retry=gapic_v1.method.DEFAULT,
-            timeout=gapic_v1.method.DEFAULT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -797,8 +795,7 @@ class TestTransaction(OpenTelemetryBase):
         self._execute_sql_helper(transaction=transaction, api=api)
         api.execute_streaming_sql.assert_called_once_with(
             request=self._execute_sql_expected_request(database=database),
-            retry=gapic_v1.method.DEFAULT,
-            timeout=gapic_v1.method.DEFAULT,
+            retry=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -814,8 +811,8 @@ class TestTransaction(OpenTelemetryBase):
             request=self._execute_update_expected_request(
                 database=database, begin=False
             ),
-            retry=gapic_v1.method.DEFAULT,
-            timeout=gapic_v1.method.DEFAULT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -834,8 +831,8 @@ class TestTransaction(OpenTelemetryBase):
         self._execute_update_helper(transaction=transaction, api=api)
         api.execute_sql.assert_called_once_with(
             request=self._execute_update_expected_request(database=database),
-            retry=gapic_v1.method.DEFAULT,
-            timeout=gapic_v1.method.DEFAULT,
+            retry=None,
+            timeout=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -851,8 +848,7 @@ class TestTransaction(OpenTelemetryBase):
             request=self._execute_sql_expected_request(
                 database=database, begin=False, transaction_tag=True
             ),
-            retry=gapic_v1.method.DEFAULT,
-            timeout=gapic_v1.method.DEFAULT,
+            retry=None,
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
                 ("x-goog-spanner-route-to-leader", "true"),
@@ -886,8 +882,7 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            retry=gapic_v1.method.DEFAULT,
-            timeout=gapic_v1.method.DEFAULT,
+            retry=None,
         )
 
     def test_transaction_streaming_read_w_directed_read_options(self):
@@ -913,8 +908,7 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
         )
 
     def test_transaction_should_use_transaction_id_returned_by_first_read(self):
@@ -933,8 +927,7 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
         )
 
         self._batch_update_helper(transaction=transaction, database=database, api=api)
@@ -948,8 +941,8 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
         )
 
     def test_transaction_should_use_transaction_id_returned_by_first_batch_update(self):
@@ -968,8 +961,8 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
+            timeout=None,
         )
         self._read_helper(transaction=transaction, api=api)
         api.streaming_read.assert_called_once_with(
@@ -984,8 +977,7 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.2.1",
                 ),
             ],
-            retry=RETRY,
-            timeout=TIMEOUT,
+            retry=None,
         )
 
     def test_transaction_for_concurrent_statement_should_begin_one_transaction_with_execute_update(
@@ -1138,8 +1130,7 @@ class TestTransaction(OpenTelemetryBase):
                     f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1",
                 ),
             ],
-            timeout=TIMEOUT,
-            retry=RETRY,
+            retry=None,
         )
 
 

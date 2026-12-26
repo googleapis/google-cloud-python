@@ -39,10 +39,6 @@ class CustomTargetingKey(proto.Message):
             Identifier. The resource name of the ``CustomTargetingKey``.
             Format:
             ``networks/{network_code}/customTargetingKeys/{custom_targeting_key_id}``
-        custom_targeting_key_id (int):
-            Output only. Deprecated: ``CustomTargetingKey`` ID.
-
-            This field is a member of `oneof`_ ``_custom_targeting_key_id``.
         ad_tag_name (str):
             Immutable. Name of the key. Keys can contain up to 10
             characters each. You can use alphanumeric characters and
@@ -74,11 +70,6 @@ class CustomTargetingKey(proto.Message):
     name: str = proto.Field(
         proto.STRING,
         number=1,
-    )
-    custom_targeting_key_id: int = proto.Field(
-        proto.INT64,
-        number=2,
-        optional=True,
     )
     ad_tag_name: str = proto.Field(
         proto.STRING,

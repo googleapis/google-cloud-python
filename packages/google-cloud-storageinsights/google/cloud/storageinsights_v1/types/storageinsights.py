@@ -67,19 +67,18 @@ class ListReportConfigsRequest(proto.Message):
 
     Attributes:
         parent (str):
-            Required. Parent value for
-            ListReportConfigsRequest
+            Required. Parent value for ``ListReportConfigsRequest``
         page_size (int):
-            Requested page size. Server may return fewer
-            items than requested. If unspecified, server
-            will pick an appropriate default.
+            Optional. Requested page size. Server may
+            return fewer items than requested. If
+            unspecified, the server picks the default value.
         page_token (str):
-            A token identifying a page of results the
-            server should return.
+            Optional. A token identifying a page of
+            results the server should return.
         filter (str):
-            Filtering results
+            Optional. Filtering results
         order_by (str):
-            Hint for how to order the results
+            Optional. Hint for how to order the results
     """
 
     parent: str = proto.Field(
@@ -105,11 +104,12 @@ class ListReportConfigsRequest(proto.Message):
 
 
 class ListReportConfigsResponse(proto.Message):
-    r"""Message for response to listing ReportConfigs
+    r"""Response message for
+    [``ListReportConfigs``][google.cloud.storageinsights.v1.StorageInsights.ListReportConfigs]
 
     Attributes:
         report_configs (MutableSequence[google.cloud.storageinsights_v1.types.ReportConfig]):
-            The list of ReportConfig
+            The list of ``ReportConfig``
         next_page_token (str):
             A token identifying a page of results the
             server should return.
@@ -137,7 +137,8 @@ class ListReportConfigsResponse(proto.Message):
 
 
 class GetReportConfigRequest(proto.Message):
-    r"""Message for getting a ReportConfig
+    r"""Request message for
+    [``GetReportConfig``][google.cloud.storageinsights.v1.StorageInsights.GetReportConfig]
 
     Attributes:
         name (str):
@@ -151,7 +152,8 @@ class GetReportConfigRequest(proto.Message):
 
 
 class CreateReportConfigRequest(proto.Message):
-    r"""Message for creating a ReportConfig
+    r"""Request message for
+    [``CreateReportConfig``][google.cloud.storageinsights.v1.StorageInsights.CreateReportConfig]
 
     Attributes:
         parent (str):
@@ -159,24 +161,20 @@ class CreateReportConfigRequest(proto.Message):
         report_config (google.cloud.storageinsights_v1.types.ReportConfig):
             Required. The resource being created
         request_id (str):
-            Optional. An optional request ID to identify
-            requests. Specify a unique request ID so that if
-            you must retry your request, the server will
-            know to ignore the request if it has already
-            been completed. The server will guarantee that
-            for at least 60 minutes since the first request.
+            Optional. A unique identifier for your
+            request. Specify the request ID if you need to
+            retry the request. If you retry the request with
+            the same ID within 60 minutes, the server
+            ignores the request if it has already completed
+            the original request.
 
-            For example, consider a situation where you make
-            an initial request and the request times out. If
-            you make the request again with the same request
-            ID, the server can check if original operation
-            with the same request ID was received, and if
-            so, will ignore the second request. This
-            prevents clients from accidentally creating
-            duplicate commitments.
+            For example, if your initial request times out
+            and you retry the request using the same request
+            ID, the server recognizes the original request
+            and does not process the new request.
 
-            The request ID must be a valid UUID with the
-            exception that zero UUID is not supported
+            The request ID must be a valid UUID and cannot
+            be a zero UUID
             (00000000-0000-0000-0000-000000000000).
     """
 
@@ -196,37 +194,35 @@ class CreateReportConfigRequest(proto.Message):
 
 
 class UpdateReportConfigRequest(proto.Message):
-    r"""Message for updating a ReportConfig
+    r"""Request message for
+    [``UpdateReportConfig``][google.cloud.storageinsights.v1.StorageInsights.UpdateReportConfig]
 
     Attributes:
         update_mask (google.protobuf.field_mask_pb2.FieldMask):
-            Required. Field mask is used to specify the fields to be
-            overwritten in the ReportConfig resource by the update. The
-            fields specified in the update_mask are relative to the
-            resource, not the full request. A field will be overwritten
-            if it is in the mask. If the user does not provide a mask
-            then all fields will be overwritten.
+            Required. A mask specifying a list of fields to be updated
+            in the
+            [``ReportConfig``][StorageInsights.UpdateReportConfigRequest.ReportConfig]
+            resource. The fields specified in the ``update_mask`` are
+            relative to the resource, not the full request. A field is
+            overwritten if it is in the mask. The ``update_mask`` is
+            required.
         report_config (google.cloud.storageinsights_v1.types.ReportConfig):
             Required. The resource being updated
         request_id (str):
-            Optional. An optional request ID to identify
-            requests. Specify a unique request ID so that if
-            you must retry your request, the server will
-            know to ignore the request if it has already
-            been completed. The server will guarantee that
-            for at least 60 minutes since the first request.
+            Optional. A unique identifier for your
+            request. Specify the request ID if you need to
+            retry the request. If you retry the request with
+            the same ID within 60 minutes, the server
+            ignores the request if it has already completed
+            the original request.
 
-            For example, consider a situation where you make
-            an initial request and the request times out. If
-            you make the request again with the same request
-            ID, the server can check if original operation
-            with the same request ID was received, and if
-            so, will ignore the second request. This
-            prevents clients from accidentally creating
-            duplicate commitments.
+            For example, if your initial request times out
+            and you retry the request using the same request
+            ID, the server recognizes the original request
+            and does not process the new request.
 
-            The request ID must be a valid UUID with the
-            exception that zero UUID is not supported
+            The request ID must be a valid UUID and cannot
+            be a zero UUID
             (00000000-0000-0000-0000-000000000000).
     """
 
@@ -247,33 +243,31 @@ class UpdateReportConfigRequest(proto.Message):
 
 
 class DeleteReportConfigRequest(proto.Message):
-    r"""Message for deleting a ReportConfig
+    r"""Request message for
+    [``DeleteReportConfig``][google.cloud.storageinsights.v1.StorageInsights.DeleteReportConfig]
 
     Attributes:
         name (str):
             Required. Name of the resource
         force (bool):
-            Optional. If set, all ReportDetails for this
-            ReportConfig will be deleted.
+            Optional. If set, all the inventory report
+            details associated with this report
+            configuration are deleted.
         request_id (str):
-            Optional. An optional request ID to identify
-            requests. Specify a unique request ID so that if
-            you must retry your request, the server will
-            know to ignore the request if it has already
-            been completed. The server will guarantee that
-            for at least 60 minutes after the first request.
+            Optional. A unique identifier for your
+            request. Specify the request ID if you need to
+            retry the request. If you retry the request with
+            the same ID within 60 minutes, the server
+            ignores the request if it has already completed
+            the original request.
 
-            For example, consider a situation where you make
-            an initial request and the request times out. If
-            you make the request again with the same request
-            ID, the server can check if original operation
-            with the same request ID was received, and if
-            so, will ignore the second request. This
-            prevents clients from accidentally creating
-            duplicate commitments.
+            For example, if your initial request times out
+            and you retry the request using the same request
+            ID, the server recognizes the original request
+            and does not process the new request.
 
-            The request ID must be a valid UUID with the
-            exception that zero UUID is not supported
+            The request ID must be a valid UUID and cannot
+            be a zero UUID
             (00000000-0000-0000-0000-000000000000).
     """
 
@@ -292,48 +286,49 @@ class DeleteReportConfigRequest(proto.Message):
 
 
 class ReportDetail(proto.Message):
-    r"""Message describing ReportDetail object. ReportDetail
-    represents metadata of generated reports for a ReportConfig.
-    Next ID: 10
+    r"""Message describing the ``ReportDetail`` object. ``ReportDetail``
+    represents the metadata of the generated inventory report for a
+    report configuration.
 
     Attributes:
         name (str):
-            Name of resource. It will be of form
-            projects/<project>/locations/<location>/reportConfigs/<report-config-id>/reportDetails/<report-detail-id>.
+            Identifier. Name of resource. Format:
+            ``projects/{project_number}/locations/{location}/reportConfigs/{report-config-id}/reportDetails/{report-detail-id}``.
         snapshot_time (google.protobuf.timestamp_pb2.Timestamp):
-            The snapshot time.
-            All the report data is referenced at this point
-            of time.
+            Output only. The snapshot time.
+            All the inventory report data is referenced at
+            this point of time.
         report_path_prefix (str):
-            Prefix of the object name of each report's shard. This will
-            have full prefix except the "extension" and "shard_id". For
-            example, if the ``destination_path`` is
-            ``{{report-config-id}}/dt={{datetime}}``, the shard object
-            name would be
+            Output only. Prefix of the object name of each report's
+            shard. This has the full prefix except the ``extension`` and
+            ``shard_id``. For example, if the ``destination_path`` is
+            ``{report-config-id}/dt={datetime}``, then the shard object
+            name is
             ``gs://my-insights/1A34-F2E456-12B456-1C3D/dt=2022-05-20T06:35/1A34-F2E456-12B456-1C3D_2022-05-20T06:35_5.csv``
-            and the value of ``report_path_prefix`` field would be
+            and the value of ``reportPathPrefix`` field is
             ``gs://my-insights/1A34-F2E456-12B456-1C3D/dt=2022-05-20T06:35/1A34-F2E456-12B456-1C3D_2022-05-20T06:35_``.
         shards_count (int):
-            Total shards generated for the report.
+            Output only. Total shards generated for the
+            inventory report.
         status (google.rpc.status_pb2.Status):
-            Status of the ReportDetail.
+            Output only. Status of the inventory report.
         labels (MutableMapping[str, str]):
-            Labels as key value pairs
+            Output only. Labels as key value pairs
         target_datetime (google.type.datetime_pb2.DateTime):
-            The date for which report is generated. The time part of
-            target_datetime will be zero till we support multiple
-            reports per day.
+            Output only. The date and time of the inventory report
+            generation. This field is auto-populated. The time part of
+            ``target_datetime`` is always ``0``.
         report_metrics (google.cloud.storageinsights_v1.types.ReportDetail.Metrics):
-            Metrics of the report.
+            Output only. Metrics of the inventory report.
     """
 
     class Metrics(proto.Message):
-        r"""Different metrics associated with the generated report.
+        r"""Metrics associated with the generated report.
 
         Attributes:
             processed_records_count (int):
-                Count of Cloud Storage objects which are part
-                of the report.
+                Output only. Count of Cloud Storage objects
+                that are part of the inventory report.
         """
 
         processed_records_count: int = proto.Field(
@@ -381,23 +376,23 @@ class ReportDetail(proto.Message):
 
 
 class ListReportDetailsRequest(proto.Message):
-    r"""Message for requesting list of ReportDetails
+    r"""Request message for
+    [``ListReportDetails``][google.cloud.storageinsights.v1.StorageInsights.ListReportDetails].
 
     Attributes:
         parent (str):
-            Required. Parent value for
-            ListReportDetailsRequest
+            Required. Parent value for ``ListReportDetailsRequest``
         page_size (int):
-            Requested page size. Server may return fewer
-            items than requested. If unspecified, server
-            will pick an appropriate default.
+            Optional. Requested page size. The server
+            might return fewer items than requested. If
+            unspecified, the server picks the default value.
         page_token (str):
-            A token identifying a page of results the
-            server should return.
+            Optional. A token identifying a page of
+            results the server should return.
         filter (str):
-            Filtering results
+            Optional. Filtering results
         order_by (str):
-            Hint for how to order the results
+            Optional. Hint for how to order the results
     """
 
     parent: str = proto.Field(
@@ -423,11 +418,12 @@ class ListReportDetailsRequest(proto.Message):
 
 
 class ListReportDetailsResponse(proto.Message):
-    r"""Message for response to listing ReportDetails
+    r"""Response message for
+    [``ListReportDetails``][google.cloud.storageinsights.v1.StorageInsights.ListReportDetails].
 
     Attributes:
         report_details (MutableSequence[google.cloud.storageinsights_v1.types.ReportDetail]):
-            The list of ReportDetail
+            The list of ``ReportDetail``
         next_page_token (str):
             A token identifying a page of results the
             server should return.
@@ -455,7 +451,8 @@ class ListReportDetailsResponse(proto.Message):
 
 
 class GetReportDetailRequest(proto.Message):
-    r"""Message for getting a ReportDetail
+    r"""Request message for
+    [``GetReportDetail``][google.cloud.storageinsights.v1.StorageInsights.GetReportDetail].
 
     Attributes:
         name (str):
@@ -473,11 +470,9 @@ class OperationMetadata(proto.Message):
 
     Attributes:
         create_time (google.protobuf.timestamp_pb2.Timestamp):
-            Output only. The time the operation was
-            created.
+            Output only. Operation create time.
         end_time (google.protobuf.timestamp_pb2.Timestamp):
-            Output only. The time the operation finished
-            running.
+            Output only. Operation end time.
         target (str):
             Output only. Server-defined resource path for
             the target of the operation.
@@ -490,9 +485,9 @@ class OperationMetadata(proto.Message):
         requested_cancellation (bool):
             Output only. Identifies whether the user has requested
             cancellation of the operation. Operations that have been
-            cancelled successfully have [Operation.error][] value with a
-            [google.rpc.Status.code][google.rpc.Status.code] of 1,
-            corresponding to ``Code.CANCELLED``.
+            cancelled successfully have an [Operation.error][] value
+            with a [google.rpc.Status.code][google.rpc.Status.code] of
+            1, corresponding to ``Code.CANCELLED``.
         api_version (str):
             Output only. API version used to start the
             operation.
@@ -531,32 +526,34 @@ class OperationMetadata(proto.Message):
 
 
 class FrequencyOptions(proto.Message):
-    r"""ReportConfig Resource:
+    r"""``FrequencyOptions`` resource
 
-    Options to setup frequency of report generation.
+    Frequency configuration for inventory report generation.
 
     Attributes:
         frequency (google.cloud.storageinsights_v1.types.FrequencyOptions.Frequency):
-            Frequency of report generation.
+            Optional. Frequency of inventory report
+            generation.
         start_date (google.type.date_pb2.Date):
-            The date from which report generation should
-            start. UTC time zone.
+            Optional. The UTC date to start generating inventory
+            reports. For
+            example,\ ``{"day": 15, "month": 8, "year": 2022}``.
         end_date (google.type.date_pb2.Date):
-            The date on which report generation should
-            stop (Inclusive). UTC time zone.
+            Optional. The UTC date to stop generating inventory reports.
+            For example,\ ``{"day": 15, "month": 8, "year": 2022}``.
     """
 
     class Frequency(proto.Enum):
-        r"""This ENUM specifies possible frequencies of report
-        generation.
+        r"""The frequency at which the inventory reports are generated. Values
+        are ``FREQUENCY_UNSPECIFIED``, ``DAILY`` or ``WEEKLY``.
 
         Values:
             FREQUENCY_UNSPECIFIED (0):
                 Unspecified.
             DAILY (1):
-                Report will be generated daily.
+                Inventory report is generated daily.
             WEEKLY (2):
-                Report will be generated weekly.
+                Inventory report is generated weekly.
         """
 
         FREQUENCY_UNSPECIFIED = 0
@@ -581,16 +578,16 @@ class FrequencyOptions(proto.Message):
 
 
 class CSVOptions(proto.Message):
-    r"""Options to configure CSV formatted reports.
+    r"""Options to configure inventory reports in CSV format.
 
     Attributes:
         record_separator (str):
-            Record separator characters in CSV.
+            Optional. Record separator characters in CSV.
         delimiter (str):
-            Delimiter characters in CSV.
+            Optional. Delimiter characters in CSV.
         header_required (bool):
-            If set, will include a header row in the CSV
-            report.
+            Optional. If set, includes a header row in
+            the CSV report.
     """
 
     record_separator: str = proto.Field(
@@ -608,17 +605,17 @@ class CSVOptions(proto.Message):
 
 
 class ParquetOptions(proto.Message):
-    r"""Options to configure Parquet formatted reports."""
+    r"""Options to configure inventory reports in Parquet format."""
 
 
 class CloudStorageFilters(proto.Message):
-    r"""Options to filter data on storage systems.
-    Next ID: 2
+    r"""Filters buckets to generate inventory reports for Cloud
+    Storage.
 
     Attributes:
         bucket (str):
-            Bucket for which the report will be
-            generated.
+            Optional. Bucket for which the inventory
+            report is generated.
     """
 
     bucket: str = proto.Field(
@@ -628,15 +625,15 @@ class CloudStorageFilters(proto.Message):
 
 
 class CloudStorageDestinationOptions(proto.Message):
-    r"""Options to store reports in storage systems.
-    Next ID: 3
+    r"""Options to store inventory reports in Cloud Storage.
 
     Attributes:
         bucket (str):
-            Destination bucket.
+            Optional. The destination bucket for the
+            inventory reports.
         destination_path (str):
-            Destination path is the path in the bucket
-            where the report should be generated.
+            Optional. The destination path within the
+            bucket where the inventory reports are stored.
     """
 
     bucket: str = proto.Field(
@@ -650,21 +647,21 @@ class CloudStorageDestinationOptions(proto.Message):
 
 
 class ObjectMetadataReportOptions(proto.Message):
-    r"""Report specification for exporting object metadata.
-    Next ID: 4
-
+    r"""Options for including metadata in an inventory report.
 
     .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
     Attributes:
         metadata_fields (MutableSequence[str]):
-            Metadata fields to be included in the report.
+            Optional. The metadata fields included in an
+            inventory report.
         storage_filters (google.cloud.storageinsights_v1.types.CloudStorageFilters):
-            Cloud Storage as the storage system.
+            Filters buckets to generate inventory reports
+            for Cloud Storage.
 
             This field is a member of `oneof`_ ``filter``.
         storage_destination_options (google.cloud.storageinsights_v1.types.CloudStorageDestinationOptions):
-            Cloud Storage as the storage system.
+            Options to store reports in Cloud Storage.
 
             This field is a member of `oneof`_ ``destination_options``.
     """
@@ -688,12 +685,11 @@ class ObjectMetadataReportOptions(proto.Message):
 
 
 class ReportConfig(proto.Message):
-    r"""Message describing ReportConfig object. ReportConfig is the
-    configuration to generate reports.
-    See
-    https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-config-rest
-    for more details on how to set various fields.
-    Next ID: 12
+    r"""Message describing the ``ReportConfig`` object. ``ReportConfig`` is
+    the configuration used to generate inventory reports. For
+    information about how to set various fields, see `Create an
+    inventory report
+    configuration <https://cloud.google.com/storage/docs/insights/using-inventory-reports#create-report-config>`__.
 
     This message has `oneof`_ fields (mutually exclusive fields).
     For each oneof, at most one member field can be set at the same time.
@@ -704,14 +700,21 @@ class ReportConfig(proto.Message):
 
     Attributes:
         name (str):
-            name of resource. It will be of form
-            projects/<project>/locations/<location>/reportConfigs/<report-config-id>.
+            Identifier. Name of resource.
+
+            Format:
+            ``projects/{project_id}/locations/{location}/reportConfigs/{report-config-id}``.
         create_time (google.protobuf.timestamp_pb2.Timestamp):
-            Output only. [Output only] Create time stamp
+            Output only. The UTC time at which the
+            inventory report configuration was created. This
+            is auto-populated.
         update_time (google.protobuf.timestamp_pb2.Timestamp):
-            Output only. [Output only] Update time stamp
+            Output only. The UTC time at which the
+            inventory report configuration was updated. This
+            is auto-populated.
         frequency_options (google.cloud.storageinsights_v1.types.FrequencyOptions):
-            The frequency of report generation.
+            Optional. The frequency of the inventory
+            report generation.
         csv_options (google.cloud.storageinsights_v1.types.CSVOptions):
             Options for CSV formatted reports.
 
@@ -721,14 +724,16 @@ class ReportConfig(proto.Message):
 
             This field is a member of `oneof`_ ``report_format``.
         object_metadata_report_options (google.cloud.storageinsights_v1.types.ObjectMetadataReportOptions):
-            Report for exporting object metadata.
+            Options for including object metadata in an
+            inventory report.
 
             This field is a member of `oneof`_ ``report_kind``.
         labels (MutableMapping[str, str]):
-            Labels as key value pairs
+            Optional. Labels as key value pairs
         display_name (str):
-            User provided display name which can be empty
-            and limited to 256 characters that is editable.
+            Optional. User provided display name that can
+            be empty and limited to 256 characters that is
+            editable..
     """
 
     name: str = proto.Field(
@@ -788,7 +793,7 @@ class Identity(proto.Message):
         name (str):
             Output only. Name of the identity.
         type_ (google.cloud.storageinsights_v1.types.Identity.IdentityType):
-            Type of identity to use for the
+            Optional. Type of identity to use for the
             datasetConfig.
     """
 
@@ -844,7 +849,7 @@ class DatasetConfig(proto.Message):
             dataset configuration was last updated. This is
             auto-populated.
         labels (MutableMapping[str, str]):
-            Labels as key value pairs
+            Optional. Labels as key value pairs
         uid (str):
             Output only. System generated unique
             identifier for the resource.
@@ -886,21 +891,29 @@ class DatasetConfig(proto.Message):
 
             This field is a member of `oneof`_ ``source_options``.
         include_cloud_storage_locations (google.cloud.storageinsights_v1.types.DatasetConfig.CloudStorageLocations):
+            Cloud Storage locations to include in the
+            dataset.
 
             This field is a member of `oneof`_ ``cloud_storage_locations``.
         exclude_cloud_storage_locations (google.cloud.storageinsights_v1.types.DatasetConfig.CloudStorageLocations):
+            Cloud Storage locations to exclude from the
+            dataset.
 
             This field is a member of `oneof`_ ``cloud_storage_locations``.
         include_cloud_storage_buckets (google.cloud.storageinsights_v1.types.DatasetConfig.CloudStorageBuckets):
+            Cloud Storage buckets to include in the
+            dataset.
 
             This field is a member of `oneof`_ ``cloud_storage_buckets``.
         exclude_cloud_storage_buckets (google.cloud.storageinsights_v1.types.DatasetConfig.CloudStorageBuckets):
+            Cloud Storage buckets to exclude from the
+            dataset.
 
             This field is a member of `oneof`_ ``cloud_storage_buckets``.
         include_newly_created_buckets (bool):
-            If set to ``true``, the request includes all the newly
-            created buckets in the dataset that meet the inclusion and
-            exclusion rules.
+            Optional. If set to ``true``, the request includes all the
+            newly created buckets in the dataset that meet the inclusion
+            and exclusion rules.
         skip_verification_and_ingest (bool):
             Optional. If set to ``false``, then all the permission
             checks must be successful before the system can start
@@ -909,12 +922,18 @@ class DatasetConfig(proto.Message):
             modify the field after data ingestion starts results in an
             error.
         retention_period_days (int):
-            Number of days of history that must be
-            retained.
+            Optional. Number of days of history that must
+            be retained.
+        activity_data_retention_period_days (int):
+            Optional. When set, overrides the retention period for
+            activity data. Otherwise, the ``retention_period_days``
+            value is used for activity data as well.
+
+            This field is a member of `oneof`_ ``_activity_data_retention_period_days``.
         link (google.cloud.storageinsights_v1.types.DatasetConfig.Link):
-            Details of the linked dataset.
+            Output only. Details of the linked dataset.
         identity (google.cloud.storageinsights_v1.types.Identity):
-            Identity used by this ``datasetConfig``.
+            Optional. Identity used by this ``datasetConfig``.
         status (google.rpc.status_pb2.Status):
             Output only. Status of the ``datasetConfig``.
         dataset_config_state (google.cloud.storageinsights_v1.types.DatasetConfig.ConfigState):
@@ -955,7 +974,8 @@ class DatasetConfig(proto.Message):
 
         Attributes:
             project_numbers (MutableSequence[int]):
-
+                Optional. The list of project numbers to
+                include in the dataset.
         """
 
         project_numbers: MutableSequence[int] = proto.RepeatedField(
@@ -982,7 +1002,8 @@ class DatasetConfig(proto.Message):
 
         Attributes:
             locations (MutableSequence[str]):
-
+                Optional. The list of Cloud Storage
+                locations.
         """
 
         locations: MutableSequence[str] = proto.RepeatedField(
@@ -995,7 +1016,7 @@ class DatasetConfig(proto.Message):
 
         Attributes:
             cloud_storage_buckets (MutableSequence[google.cloud.storageinsights_v1.types.DatasetConfig.CloudStorageBuckets.CloudStorageBucket]):
-
+                Optional. The list of Cloud Storage buckets.
         """
 
         class CloudStorageBucket(proto.Message):
@@ -1341,6 +1362,11 @@ class DatasetConfig(proto.Message):
         proto.INT32,
         number=14,
     )
+    activity_data_retention_period_days: int = proto.Field(
+        proto.INT32,
+        number=27,
+        optional=True,
+    )
     link: Link = proto.Field(
         proto.MESSAGE,
         number=15,
@@ -1376,16 +1402,17 @@ class ListDatasetConfigsRequest(proto.Message):
             Required. Parent value for
             ListDatasetConfigsRequest
         page_size (int):
-            Requested page size. Server might return
-            fewer items than requested. If unspecified,
-            server picks an appropriate default.
+            Optional. Requested page size. Server might
+            return fewer items than requested. If
+            unspecified, server picks an appropriate
+            default.
         page_token (str):
-            A token identifying a page of results the
-            server should return.
+            Optional. A token identifying a page of
+            results the server should return.
         filter (str):
-            Filtering results
+            Optional. Filtering results
         order_by (str):
-            Hint for how to order the results
+            Optional. Hint for how to order the results
     """
 
     parent: str = proto.Field(

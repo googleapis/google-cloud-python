@@ -25,20 +25,14 @@ from google.ads.admanager_v1.types import order_messages
 __protobuf__ = proto.module(
     package="google.ads.admanager.v1",
     manifest={
-        "BatchApproveAndOverbookOrdersRequest",
-        "BatchApproveAndOverbookOrdersResponse",
         "BatchApproveOrdersRequest",
         "BatchApproveOrdersResponse",
         "BatchSubmitOrdersForApprovalRequest",
         "BatchSubmitOrdersForApprovalResponse",
-        "BatchSubmitOrdersForApprovalAndOverbookRequest",
-        "BatchSubmitOrdersForApprovalAndOverbookResponse",
         "BatchPauseOrdersRequest",
         "BatchPauseOrdersResponse",
         "BatchResumeOrdersRequest",
         "BatchResumeOrdersResponse",
-        "BatchResumeAndOverbookOrdersRequest",
-        "BatchResumeAndOverbookOrdersResponse",
         "BatchApproveOrdersWithoutReservationRequest",
         "BatchApproveOrdersWithoutReservationResponse",
         "BatchArchiveOrdersRequest",
@@ -70,41 +64,6 @@ __protobuf__ = proto.module(
 )
 
 
-class BatchApproveAndOverbookOrdersRequest(proto.Message):
-    r"""Request message for ``BatchApproveAndOverbookOrders`` method.
-
-    Attributes:
-        parent (str):
-            Required. The parent, which owns this collection of Orders.
-            Format: ``networks/{network_code}``
-        names (MutableSequence[str]):
-            Required. The resource names of the orders to approve and
-            overbook. Format:
-            ``networks/{network_code}/orders/{order_id}``
-        skip_inventory_check (bool):
-            Optional. Indicates whether the inventory
-            check should be skipped when performing this
-            action.
-    """
-
-    parent: str = proto.Field(
-        proto.STRING,
-        number=1,
-    )
-    names: MutableSequence[str] = proto.RepeatedField(
-        proto.STRING,
-        number=2,
-    )
-    skip_inventory_check: bool = proto.Field(
-        proto.BOOL,
-        number=3,
-    )
-
-
-class BatchApproveAndOverbookOrdersResponse(proto.Message):
-    r"""Response object for ``BatchApproveAndOverbookOrders`` method."""
-
-
 class BatchApproveOrdersRequest(proto.Message):
     r"""Request message for ``BatchApproveOrders`` method.
 
@@ -119,6 +78,11 @@ class BatchApproveOrdersRequest(proto.Message):
             Optional. Indicates whether the inventory
             check should be skipped when performing this
             action.
+        allow_overbook (bool):
+            Optional. Indicates whether to allow overbooking when
+            performing this action. Cannot be set to true if
+            [skipInventoryCheck][google.ads.admanager.v1.BatchApproveOrdersRequest.skip_inventory_check]
+            is also true.
     """
 
     parent: str = proto.Field(
@@ -132,6 +96,10 @@ class BatchApproveOrdersRequest(proto.Message):
     skip_inventory_check: bool = proto.Field(
         proto.BOOL,
         number=3,
+    )
+    allow_overbook: bool = proto.Field(
+        proto.BOOL,
+        number=4,
     )
 
 
@@ -154,6 +122,11 @@ class BatchSubmitOrdersForApprovalRequest(proto.Message):
             Optional. Indicates whether the inventory
             check should be skipped when performing this
             action.
+        allow_overbook (bool):
+            Optional. Indicates whether to allow overbooking when
+            performing this action. Cannot be set to true if
+            [skipInventoryCheck][google.ads.admanager.v1.BatchSubmitOrdersForApprovalRequest.skip_inventory_check]
+            is also true.
     """
 
     parent: str = proto.Field(
@@ -168,40 +141,14 @@ class BatchSubmitOrdersForApprovalRequest(proto.Message):
         proto.BOOL,
         number=3,
     )
+    allow_overbook: bool = proto.Field(
+        proto.BOOL,
+        number=4,
+    )
 
 
 class BatchSubmitOrdersForApprovalResponse(proto.Message):
     r"""Response object for ``BatchSubmitOrdersForApproval`` method."""
-
-
-class BatchSubmitOrdersForApprovalAndOverbookRequest(proto.Message):
-    r"""Request message for ``BatchSubmitOrdersForApprovalAndOverbook``
-    method.
-
-    Attributes:
-        parent (str):
-            Required. Format: ``networks/{network_code}``
-        names (MutableSequence[str]):
-            Required. The resource names of the orders to submit for
-            approval and overbook. Format:
-            ``networks/{network_code}/orders/{order_id}``
-    """
-
-    parent: str = proto.Field(
-        proto.STRING,
-        number=1,
-    )
-    names: MutableSequence[str] = proto.RepeatedField(
-        proto.STRING,
-        number=2,
-    )
-
-
-class BatchSubmitOrdersForApprovalAndOverbookResponse(proto.Message):
-    r"""Response object for ``BatchSubmitOrdersForApprovalAndOverbook``
-    method.
-
-    """
 
 
 class BatchPauseOrdersRequest(proto.Message):
@@ -244,6 +191,11 @@ class BatchResumeOrdersRequest(proto.Message):
             Optional. Indicates whether the inventory
             check should be skipped when performing this
             action.
+        allow_overbook (bool):
+            Optional. Indicates whether to allow overbooking when
+            performing this action. Cannot be set to true if
+            [skipInventoryCheck][google.ads.admanager.v1.BatchResumeOrdersRequest.skip_inventory_check]
+            is also true.
     """
 
     parent: str = proto.Field(
@@ -258,37 +210,14 @@ class BatchResumeOrdersRequest(proto.Message):
         proto.BOOL,
         number=3,
     )
+    allow_overbook: bool = proto.Field(
+        proto.BOOL,
+        number=4,
+    )
 
 
 class BatchResumeOrdersResponse(proto.Message):
     r"""Response object for ``BatchResumeOrders`` method."""
-
-
-class BatchResumeAndOverbookOrdersRequest(proto.Message):
-    r"""Request message for ``BatchResumeAndOverbookOrders`` method.
-
-    Attributes:
-        parent (str):
-            Required. The parent, which owns this collection of Orders.
-            Format: ``networks/{network_code}``
-        names (MutableSequence[str]):
-            Required. The resource names of the orders to resume and
-            overbook. Format:
-            ``networks/{network_code}/orders/{order_id}``
-    """
-
-    parent: str = proto.Field(
-        proto.STRING,
-        number=1,
-    )
-    names: MutableSequence[str] = proto.RepeatedField(
-        proto.STRING,
-        number=2,
-    )
-
-
-class BatchResumeAndOverbookOrdersResponse(proto.Message):
-    r"""Response object for ``BatchResumeAndOverbookOrders`` method."""
 
 
 class BatchApproveOrdersWithoutReservationRequest(proto.Message):
@@ -601,7 +530,6 @@ class ListOrdersRequest(proto.Message):
             - ``externalOrderId``
             - ``impressionsDelivered``
             - ``name``
-            - ``orderId``
             - ``poNumber``
             - ``programmatic``
             - ``salesperson``

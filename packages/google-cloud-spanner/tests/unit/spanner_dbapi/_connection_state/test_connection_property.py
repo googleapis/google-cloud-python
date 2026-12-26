@@ -291,6 +291,16 @@ class TestConnectionProperty:
             (
                 {
                     "name": "prop",
+                    "description": "Invalid initial value converter.",
+                    "default_value": "x",
+                    "initial_value_converter": "not_callable",
+                },
+                TypeError,
+                "property initial_value_converter must be callable",
+            ),
+            (
+                {
+                    "name": "prop",
                     "description": "Invalid validator.",
                     "default_value": "x",
                     "validator": "not_callable",
@@ -679,6 +689,86 @@ class TestConnectionProperty:
             ProgrammingError, match="does not support string conversion"
         ):
             no_converter_property.convert("1")
+        with pytest.raises(
+            ProgrammingError, match="does not support string conversion"
+        ):
+            no_converter_property.convert_initial_value("1")
+
+    def test_convert_initial_value_defaults_to_converter_and_supports_override(
+        self,
+    ) -> None:
+        default_converter_property = ConnectionProperty(
+            name="retries",
+            description="Retry count.",
+            default_value=3,
+            converter=_convert_non_negative_int,
+            validator=lambda candidate: candidate <= 10,
+        )
+        assert default_converter_property.convert_initial_value("5") == 5
+        with pytest.raises(
+            ProgrammingError,
+            match='Invalid value 20 for connection property "retries"',
+        ):
+            default_converter_property.convert_initial_value("20")
+
+        def parse_prefixed_int(raw_value: str) -> int:
+            if not raw_value.startswith("v="):
+                raise ValueError(f"missing prefix: {raw_value}")
+            return _convert_non_negative_int(raw_value[2:])
+
+        overridden_property = ConnectionProperty(
+            name="custom_count",
+            description="Count with distinct startup parser.",
+            default_value=0,
+            converter=_convert_non_negative_int,
+            initial_value_converter=parse_prefixed_int,
+            validator=lambda candidate: candidate <= 10,
+        )
+        assert overridden_property.convert("7") == 7
+        assert overridden_property.convert_initial_value("v=7") == 7
+        with pytest.raises(
+            ProgrammingError,
+            match='Invalid value for connection property "custom_count": missing prefix: 7',
+        ) as conversion_error:
+            overridden_property.convert_initial_value("7")
+        assert isinstance(conversion_error.value.__cause__, ValueError)
+        with pytest.raises(
+            ProgrammingError,
+            match='Invalid value 12 for connection property "custom_count"',
+        ):
+            overridden_property.convert_initial_value("v=12")
+        with pytest.raises(TypeError, match="String value expected"):
+            overridden_property.convert_initial_value(7)  # type: ignore[arg-type]
+
+        initial_only_property = ConnectionProperty(
+            name="startup_only_parse",
+            description="Supports only startup string parsing.",
+            default_value=0,
+            initial_value_converter=parse_prefixed_int,
+        )
+        assert initial_only_property.convert_initial_value("v=4") == 4
+        with pytest.raises(
+            ProgrammingError, match="does not support string conversion"
+        ):
+            initial_only_property.convert("v=4")
+
+        sensitive_initial_property = ConnectionProperty(
+            name="secret_startup",
+            description="Sensitive startup property.",
+            default_value="",
+            sensitive=True,
+            initial_value_converter=lambda raw_value: (_ for _ in ()).throw(
+                ValueError(f"bad secret {raw_value}")
+            ),
+        )
+        with pytest.raises(
+            ProgrammingError,
+            match=r'^Invalid value for connection property "secret_startup"\.$',
+        ) as sensitive_error:
+            sensitive_initial_property.convert_initial_value("top_secret_value")
+        assert "top_secret_value" not in str(sensitive_error.value)
+        assert sensitive_error.value.__cause__ is None
+        assert sensitive_error.value.__context__ is None
 
     @pytest.mark.parametrize(
         ("property_kwargs", "raw_input", "secret_fragment"),
@@ -838,6 +928,8 @@ class TestConnectionProperty:
         assert internal_property.default_value is None
         assert internal_property.has_default_value is True
         assert internal_property.context is PropertyContext.USER
+        assert internal_property.converter is None
+        assert internal_property.initial_value_converter is None
 
         with pytest.raises(ValueError, match=r"cannot contain '\.'"):
             ConnectionProperty.create_internal("spanner.internal_tag", None)

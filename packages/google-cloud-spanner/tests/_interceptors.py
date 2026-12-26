@@ -37,8 +37,8 @@ from google.cloud.spanner_v1.services.spanner.transports.grpc import (
 )
 
 # All four gRPC client interceptor base classes (unary-unary, unary-stream,
-# stream-unary, stream-stream). Python 3.10+ supports `|` union types in
-# runtime isinstance() checks (PEP 604), so each alias serves for both static
+# stream-unary, stream-stream). PEP 604 `|` union types are supported in
+# runtime isinstance() checks, so each alias serves for both static
 # type hints and upfront validation.
 SyncClientInterceptor = (
     grpc.UnaryUnaryClientInterceptor

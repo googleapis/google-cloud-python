@@ -63,7 +63,7 @@ setuptools.setup(
         "google-cloud-bigquery>=3.14.0, <4.0.0",
         "google-cloud-documentai>=3.2.1, <4.0.0",
         "google-cloud-storage>=2.8.0, <4.0.0",
-        "google-cloud-vision>=3.10.1, <4.0.0",
+        "google-cloud-vision>=3.10.1, <4.0.0",  # version-scanner: ignore-rule=explicit_version_string:3.10
         "numpy>=1.23.5, <3.0.0",
         "intervaltree>=3.0.0",
         "pikepdf>=8.0.0, <11.0.0",

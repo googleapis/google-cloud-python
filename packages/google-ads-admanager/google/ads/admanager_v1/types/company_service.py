@@ -95,7 +95,6 @@ class ListCompaniesRequest(proto.Message):
 
             - ``address``
             - ``comment``
-            - ``companyId``
             - ``creditStatus``
             - ``displayName``
             - ``email``

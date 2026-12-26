@@ -26,6 +26,7 @@ from urllib.parse import urlencode
 
 import mock
 import pytest
+import urllib3.util
 from google.cloud.exceptions import NotFound
 
 from google.cloud.storage import _helpers, constants
@@ -6953,12 +6954,19 @@ class Test__raise_from_invalid_response(unittest.TestCase):
 
         return _raise_from_invalid_response(error)
 
-    def _helper(self, message, code=http.client.BAD_REQUEST, reason=None, args=()):
+    def _helper(
+        self,
+        message,
+        code=http.client.BAD_REQUEST,
+        reason=None,
+        args=(),
+        url="http://example.com",
+    ):
         import requests
         from google.api_core import exceptions
 
         response = requests.Response()
-        response.request = requests.Request("GET", "http://example.com").prepare()
+        response.request = requests.Request("GET", url).prepare()
         response._content = reason
         response.status_code = code
         error = InvalidResponse(response, message, *args)
@@ -6987,6 +6995,84 @@ class Test__raise_from_invalid_response(unittest.TestCase):
         )
         self.assertEqual(exc_info.exception.message, expected)
         self.assertEqual(exc_info.exception.errors, [])
+
+    def test_invalid_request_url(self):
+        import requests
+        from google.api_core import exceptions
+
+        response = requests.Response()
+        response.request = requests.Request("GET", "http://example.com").prepare()
+        response.request.url = "http://[::1/b/o"
+        response.status_code = http.client.BAD_REQUEST
+        error = InvalidResponse(response, "Failure")
+
+        with self.assertRaises(exceptions.BadRequest) as exc_info:
+            self._call_fut(error)
+
+        self.assertEqual(exc_info.exception.message, "GET <invalid URL>: Failure")
+
+    def test_formats_request_url(self):
+        cases = [
+            (
+                "https://example.com/storage/v1/b/bucket/o"
+                "?param=example-value&other=123#section",
+                "https://example.com/storage/v1/b/bucket/o",
+            ),
+            (
+                "https://user:p@ss@example.com:8443/b/bucket/o",
+                "https://example.com:8443/b/bucket/o",
+            ),
+            (
+                "http://user:pass@[::1]:8080/b/bucket/o?param=example-value",
+                "http://[::1]:8080/b/bucket/o",
+            ),
+        ]
+        for url, expected_url in cases:
+            with self.subTest(url=url):
+                exc_info = self._helper("Failure", url=url)
+                self.assertEqual(
+                    exc_info.exception.message, f"GET {expected_url}: Failure"
+                )
+
+
+class Test__format_request_url:
+    @staticmethod
+    def _call_fut(url):
+        from google.cloud.storage.blob import _format_request_url
+
+        return _format_request_url(url)
+
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            pytest.param(None, None, id="none"),
+            pytest.param(
+                "https://user:pass@example.com/b/bucket/o?param=value#section",
+                "https://example.com/b/bucket/o",
+                id="str",
+            ),
+            pytest.param(
+                b"https://user:pass@example.com/b/bucket/o?param=value",
+                "https://example.com/b/bucket/o",
+                id="bytes",
+            ),
+            pytest.param(
+                b"https://example.com/b/bucket/o\xff?param=value",
+                "https://example.com/b/bucket/o\ufffd",
+                id="non_utf8_bytes",
+            ),
+            pytest.param(
+                urllib3.util.parse_url(
+                    "https://user:pass@example.com:8443/b/bucket/o?param=value"
+                ),
+                "https://example.com:8443/b/bucket/o",
+                id="urllib3_url",
+            ),
+            pytest.param("http://[::1/b/o", "<invalid URL>", id="invalid"),
+        ],
+    )
+    def test_formats_url_types(self, url, expected):
+        assert self._call_fut(url) == expected
 
 
 class Test__add_query_parameters(unittest.TestCase):

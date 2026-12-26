@@ -65,6 +65,94 @@ def test_to_gbq_create_dataset_translates_exception(mock_bigquery_client):
         gbq.to_gbq(DataFrame([[1]]), "my_dataset.my_table", project_id="1234")
 
 
+def test_to_gbq_creates_table_and_dataset_with_provided_client(mock_bigquery_client):
+    provided_client = mock.MagicMock()
+    provided_client.project = "1234"
+    provided_client._credentials = mock.sentinel.credentials
+    provided_client.get_table.side_effect = google.api_core.exceptions.NotFound(
+        "my_table"
+    )
+    provided_client.get_dataset.side_effect = google.api_core.exceptions.NotFound(
+        "my_dataset"
+    )
+
+    gbq.to_gbq(
+        DataFrame([[1]]),
+        "my_dataset.my_table",
+        bigquery_client=provided_client,
+    )
+
+    assert provided_client.create_dataset.called
+    assert provided_client.create_table.called
+    # No second client should be constructed behind the caller's back.
+    assert not mock_bigquery_client.create_dataset.called
+    assert not mock_bigquery_client.create_table.called
+
+
+def test_to_gbq_creates_in_destination_project_when_client_project_differs(
+    mock_bigquery_client,
+):
+    provided_client = mock.MagicMock()
+    provided_client.project = "billing-proj"
+    provided_client._credentials = mock.sentinel.credentials
+    provided_client.get_table.side_effect = google.api_core.exceptions.NotFound(
+        "my_table"
+    )
+    provided_client.get_dataset.side_effect = google.api_core.exceptions.NotFound(
+        "my_dataset"
+    )
+
+    gbq.to_gbq(
+        DataFrame([[1]]),
+        "dest-proj.my_dataset.my_table",
+        bigquery_client=provided_client,
+    )
+
+    dataset = provided_client.create_dataset.call_args[0][0]
+    assert dataset.project == "dest-proj"
+    assert dataset.dataset_id == "my_dataset"
+    assert provided_client.get_dataset.called
+    for call in provided_client.get_dataset.call_args_list:
+        assert call[0][0].project == "dest-proj"
+    table = provided_client.create_table.call_args[0][0]
+    assert table.project == "dest-proj"
+    assert table.dataset_id == "my_dataset"
+    assert table.table_id == "my_table"
+
+
+def test_to_gbq_reuses_connector_client_for_new_table(mock_bigquery_client):
+    mock_bigquery_client.get_table.side_effect = google.api_core.exceptions.NotFound(
+        "my_table"
+    )
+
+    gbq.to_gbq(
+        DataFrame([[1]]),
+        "my_dataset.my_table",
+        project_id="myproj",
+    )
+
+    # Only the connector builds a client. Creating the missing table and
+    # dataset reuses it instead of constructing new ones.
+    assert mock_bigquery_client.call_count == 1
+    assert mock_bigquery_client.create_table.called
+
+
+@pytest.mark.parametrize("connector_class", [gbq._Table, gbq._Dataset])
+def test_table_and_dataset_keep_client_project_when_project_id_is_none(
+    connector_class,
+):
+    provided_client = mock.MagicMock()
+    provided_client.project = "client-proj"
+    provided_client._credentials = mock.sentinel.credentials
+
+    if connector_class is gbq._Table:
+        connector = connector_class(None, "my_dataset", bigquery_client=provided_client)
+    else:
+        connector = connector_class(None, bigquery_client=provided_client)
+
+    assert connector.project_id == "client-proj"
+
+
 def test_to_gbq_load_method_translates_exception(
     mock_bigquery_client, expected_load_method
 ):
@@ -335,17 +423,51 @@ def test_create_user_agent_jupyter():
 def test_create_user_agent_jupyter_extension():
     from pandas_gbq.gbq_connector import create_user_agent
 
-    def custom_import_module_side_effect(name, package=None):
+    def custom_distribution_side_effect(name):
         assert name == "bigquery_jupyter_plugin"
         return mock.MagicMock()
 
     with mock.patch(
-        "importlib.import_module", side_effect=custom_import_module_side_effect
+        "importlib.metadata.distribution", side_effect=custom_distribution_side_effect
     ):
         assert (
             create_user_agent()
             == f"pandas-{pd.__version__} jupyter bigquery_jupyter_plugin"
         )
+
+
+@mock.patch.dict(os.environ, {"JPY_PARENT_PID": "1234"}, clear=True)
+def test_create_user_agent_jupyter_extension_missing():
+    import importlib.metadata
+
+    from pandas_gbq.gbq_connector import create_user_agent
+
+    with mock.patch(
+        "importlib.metadata.distribution",
+        side_effect=importlib.metadata.PackageNotFoundError("bigquery_jupyter_plugin"),
+    ):
+        assert create_user_agent() == f"pandas-{pd.__version__} jupyter"
+
+
+@mock.patch.dict(os.environ, {"JPY_PARENT_PID": "1234"}, clear=True)
+def test_create_user_agent_jupyter_extension_error():
+    from pandas_gbq.gbq_connector import create_user_agent
+
+    with mock.patch(
+        "importlib.metadata.distribution",
+        side_effect=PermissionError("cannot read metadata"),
+    ):
+        assert create_user_agent() == f"pandas-{pd.__version__} jupyter"
+
+
+def test_is_package_installed_does_not_import_from_sys_path(tmp_path, monkeypatch):
+    from pandas_gbq import environment
+
+    malicious_module = tmp_path / "bigquery_jupyter_plugin.py"
+    malicious_module.write_text("raise AssertionError('should not execute')\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    assert environment._is_package_installed("bigquery_jupyter_plugin") is False
 
 
 def test_to_gbq_with_clustering(mock_bigquery_client):

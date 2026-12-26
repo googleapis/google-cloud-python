@@ -57,5 +57,9 @@ def mock_bigquery_client(monkeypatch):
     mock_client.return_value = mock_client
     monkeypatch.setattr(google.cloud.bigquery, "Client", mock_client)
     mock_client.reset_mock()
+    # Instance attributes that autospec of the class cannot see. They are read
+    # when this mock is passed to a GbqConnector as ``bigquery_client``.
+    mock_client.project = "my-project"
+    mock_client._credentials = mock.sentinel.credentials
 
     return mock_client

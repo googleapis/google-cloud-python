@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-maps-places/#history
 
+## [0.9.2](https://github.com/googleapis/google-cloud-python/compare/google-maps-places-v0.9.1...google-maps-places-v0.9.2) (2026-12-15)
+
+
+### Features
+
+* update API sources and regenerate ([#19537](https://github.com/googleapis/google-cloud-python/issues/19537)) ([eb30ddd](https://github.com/googleapis/google-cloud-python/commit/eb30ddd5e5134cba75e186293a4e66f3093fe7f1))
+
 ## [0.9.1](https://github.com/googleapis/google-cloud-python/compare/google-maps-places-v0.9.0...google-maps-places-v0.9.1) (2026-10-01)
 
 

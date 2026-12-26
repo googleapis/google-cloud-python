@@ -12,6 +12,7 @@ class Context(object):
 
     def __init__(self):
         self._credentials = None
+        self._credentials_from_argument = False
         self._project = None
         # dialect defaults to None so that read_gbq can stop warning if set.
         self._dialect = None
@@ -51,7 +52,11 @@ class Context(object):
 
     @credentials.setter
     def credentials(self, value):
+        self._set_credentials(value, from_argument=False)
+
+    def _set_credentials(self, value, *, from_argument: bool):
         self._credentials = value
+        self._credentials_from_argument = from_argument
 
     @property
     def project(self):

@@ -68,7 +68,84 @@ class Site(proto.Message):
             Output only. Provides reasons for
             disapproving the Site. It is null when the Site
             is not disapproved.
+        deactivation_details (google.ads.admanager_v1.types.Site.DeactivationDetails):
+            Output only. Information about the pending or completed
+            deactivation of the Site. Only set when a condition that
+            leads to deactivation has been detected. While deactivation
+            is pending,
+            [approvalStatus][google.ads.admanager.v1.Site.approval_status]
+            remains
+            [APPROVED][google.ads.admanager.v1.SiteApprovalStatusEnum.SiteApprovalStatus.APPROVED]
+            and
+            [status][google.ads.admanager.v1.Site.DeactivationDetails.status]
+            is
+            [WARNED][google.ads.admanager.v1.SiteDeactivationStatusEnum.SiteDeactivationStatus.WARNED];
+            once deactivated,
+            [approvalStatus][google.ads.admanager.v1.Site.approval_status]
+            becomes
+            [REQUIRES_REVIEW][google.ads.admanager.v1.SiteApprovalStatusEnum.SiteApprovalStatus.REQUIRES_REVIEW],
+            [status][google.ads.admanager.v1.Site.DeactivationDetails.status]
+            becomes
+            [DEACTIVATED][google.ads.admanager.v1.SiteDeactivationStatusEnum.SiteDeactivationStatus.DEACTIVATED],
+            and the Site must be resubmitted for approval.
     """
+
+    class DeactivationDetails(proto.Message):
+        r"""Details of a Site's scheduled or completed deactivation.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            status (google.ads.admanager_v1.types.SiteDeactivationStatusEnum.SiteDeactivationStatus):
+                Output only. The deactivation status of the
+                Site.
+
+                This field is a member of `oneof`_ ``_status``.
+            reason (google.ads.admanager_v1.types.SiteDeactivationReasonEnum.SiteDeactivationReason):
+                Output only. The reason the Site is scheduled
+                for deactivation or has been deactivated.
+
+                This field is a member of `oneof`_ ``_reason``.
+            detection_time (google.protobuf.timestamp_pb2.Timestamp):
+                Output only. The time at which the condition described by
+                [reason][google.ads.admanager.v1.Site.DeactivationDetails.reason]
+                was detected.
+            expected_deactivation_time (google.protobuf.timestamp_pb2.Timestamp):
+                Output only. The time at which the Site is expected to be
+                deactivated if the condition described by
+                [reason][google.ads.admanager.v1.Site.DeactivationDetails.reason]
+                is not resolved. Only set when
+                [status][google.ads.admanager.v1.Site.DeactivationDetails.status]
+                is
+                [WARNED][google.ads.admanager.v1.SiteDeactivationStatusEnum.SiteDeactivationStatus.WARNED].
+        """
+
+        status: site_enums.SiteDeactivationStatusEnum.SiteDeactivationStatus = (
+            proto.Field(
+                proto.ENUM,
+                number=4,
+                optional=True,
+                enum=site_enums.SiteDeactivationStatusEnum.SiteDeactivationStatus,
+            )
+        )
+        reason: site_enums.SiteDeactivationReasonEnum.SiteDeactivationReason = (
+            proto.Field(
+                proto.ENUM,
+                number=1,
+                optional=True,
+                enum=site_enums.SiteDeactivationReasonEnum.SiteDeactivationReason,
+            )
+        )
+        detection_time: timestamp_pb2.Timestamp = proto.Field(
+            proto.MESSAGE,
+            number=2,
+            message=timestamp_pb2.Timestamp,
+        )
+        expected_deactivation_time: timestamp_pb2.Timestamp = proto.Field(
+            proto.MESSAGE,
+            number=3,
+            message=timestamp_pb2.Timestamp,
+        )
 
     name: str = proto.Field(
         proto.STRING,
@@ -100,6 +177,11 @@ class Site(proto.Message):
         proto.MESSAGE,
         number=7,
         message="DisapprovalReason",
+    )
+    deactivation_details: DeactivationDetails = proto.Field(
+        proto.MESSAGE,
+        number=9,
+        message=DeactivationDetails,
     )
 
 

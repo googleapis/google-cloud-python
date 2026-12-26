@@ -648,6 +648,21 @@ def test_regex_negative_cases():
     assert sys_sub_pattern.search("sys.version_info[1 ] == 7")
     assert sys_sub_pattern.search("sys.version_info[ 1] == 7")
 
+    # 5. Verify explicit_version_string skips Sphinx versionadded/changed/deprecated directives
+    explicit_ver_group = next(r for r in rules_list if r["name"] == "explicit_version_string")
+    explicit_ver_pattern = re.compile(explicit_ver_group["rules"][0].strip().format(**vars), re.IGNORECASE)
+    assert explicit_ver_pattern.search("Python 3.7")
+    assert not explicit_ver_pattern.search(".. versionadded:: 3.7.0")
+    assert not explicit_ver_pattern.search(".. versionchanged:: 3.7.0")
+    assert not explicit_ver_pattern.search(".. deprecated:: 3.7.0")
+
+    # 6. Verify dependency_introspection requires a word boundary before {name}.__version__
+    dep_intro_group = next(r for r in rules_list if r["name"] == "dependency_introspection")
+    python_vars = {**vars, "name": "python"}
+    intro_pattern = re.compile(dep_intro_group["rules"][0].strip().format(**python_vars), re.IGNORECASE)
+    assert intro_pattern.search("python.__version__")
+    assert not intro_pattern.search("IPython.__version__")
+
 
 def test_main_exit_code_1():
     """Test that main() calls sys.exit(1) when matches are found."""

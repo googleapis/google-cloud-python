@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-auth/#history
 
+## [2.63.7](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.6...google-auth-v2.63.7) (2026-12-15)
+
+
+### Bug Fixes
+
+* **auth:** rebuild endpoints and reset RAB state on universe_domain cloning and wrapping ([#19308](https://github.com/googleapis/google-cloud-python/issues/19308)) ([c7e388a](https://github.com/googleapis/google-cloud-python/commit/c7e388a0e046b7906819ccdd121e185c68d4d788))
+
 ## [2.63.6](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.5...google-auth-v2.63.6) (2026-12-14)
 
 

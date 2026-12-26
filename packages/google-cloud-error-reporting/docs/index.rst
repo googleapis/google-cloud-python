@@ -10,7 +10,7 @@ Usage Documentation
   :maxdepth: 2
 
   usage
-  
+
 
 API Reference
 -------------

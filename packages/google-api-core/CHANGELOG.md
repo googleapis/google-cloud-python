@@ -4,6 +4,19 @@
 
 [1]: https://pypi.org/project/google-api-core/#history
 
+## [2.46.2](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.46.1...google-api-core-v2.46.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **api_core:** reject encoded, backslash, and unmatched dot segments in path_template ([#19333](https://github.com/googleapis/google-cloud-python/issues/19333)) ([66a5b9d](https://github.com/googleapis/google-cloud-python/commit/66a5b9d5f1a0a2fc94a0ee4f39aae58a11759f01))
+* **api_core:** resolve universe_domain in operations_v1 REST clients ([#19348](https://github.com/googleapis/google-cloud-python/issues/19348)) ([5aaad55](https://github.com/googleapis/google-cloud-python/commit/5aaad55a8adcffa26539f4a7b1f9d5af68a7dad1))
+
+
+### Documentation
+
+* point handwritten READMEs to setup.py/pyproject.toml for supported Python versions ([#19499](https://github.com/googleapis/google-cloud-python/issues/19499)) ([140d836](https://github.com/googleapis/google-cloud-python/commit/140d836e2bf0224a0ed5f73f5bf0b06220d364ab))
+
 ## [2.46.1](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.46.0...google-api-core-v2.46.1) (2026-12-10)
 
 
