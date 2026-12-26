@@ -848,6 +848,70 @@ def test_read_gbq_bypasses_query_with_table_id_and_max_results(
     assert sent_max_results == 11
 
 
+@pytest.mark.parametrize(
+    ("properties", "dialect", "expected_query", "expected_use_legacy_sql"),
+    [
+        (
+            {"type": "VIEW", "view": {"useLegacySql": False}},
+            "standard",
+            "SELECT * FROM `my-project.my_dataset.read_gbq_view`",
+            False,
+        ),
+        # The view's own dialect wins over the dialect argument.
+        (
+            {"type": "VIEW", "view": {"useLegacySql": False}},
+            "legacy",
+            "SELECT * FROM `my-project.my_dataset.read_gbq_view`",
+            False,
+        ),
+        (
+            {"type": "VIEW", "view": {"useLegacySql": True}},
+            "standard",
+            "SELECT * FROM [my-project:my_dataset.read_gbq_view]",
+            True,
+        ),
+        (
+            {"type": "MATERIALIZED_VIEW"},
+            "standard",
+            "SELECT * FROM `my-project.my_dataset.read_gbq_view`",
+            False,
+        ),
+        (
+            {"type": "EXTERNAL"},
+            "standard",
+            "SELECT * FROM `my-project.my_dataset.read_gbq_view`",
+            False,
+        ),
+    ],
+)
+def test_read_gbq_with_view_id_queries_the_view(
+    mock_bigquery_client,
+    mock_service_account_credentials,
+    properties,
+    dialect,
+    expected_query,
+    expected_use_legacy_sql,
+):
+    def get_table(table_ref_or_id, **kwargs):
+        table = google.cloud.bigquery.Table(table_ref_or_id)
+        table._properties.update(properties)
+        return table
+
+    mock_bigquery_client.get_table.side_effect = get_table
+
+    df = gbq.read_gbq(
+        "my-project.my_dataset.read_gbq_view",
+        credentials=mock_service_account_credentials,
+        dialect=dialect,
+    )
+    assert df is not None
+
+    mock_bigquery_client.list_rows.assert_not_called()
+    call = mock_bigquery_client.query_and_wait.call_args
+    assert call[0][0] == expected_query
+    assert call[1]["job_config"].use_legacy_sql is expected_use_legacy_sql
+
+
 def test_read_gbq_with_list_rows_error_translates_exception(
     mock_bigquery_client, mock_service_account_credentials
 ):
