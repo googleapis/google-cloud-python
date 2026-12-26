@@ -507,10 +507,23 @@ class Credentials(
             if isinstance(scopes, str):
                 scopes = scopes.split(" ")
 
+        universe_domain = info.get("universe_domain") or None
+        effective_universe = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
+        info_token_uri = info.get("token_uri")
+        if _helpers.is_valid_https_url_for_universe(info_token_uri, effective_universe):
+            token_uri = info_token_uri
+        elif (
+            isinstance(effective_universe, str)
+            and effective_universe.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN
+        ):
+            token_uri = _GOOGLE_OAUTH2_TOKEN_ENDPOINT
+        else:
+            token_uri = None
+
         return cls(
             token=info.get("token"),
             refresh_token=info.get("refresh_token"),
-            token_uri=_GOOGLE_OAUTH2_TOKEN_ENDPOINT,  # always overrides
+            token_uri=token_uri,
             scopes=scopes,
             client_id=info.get("client_id"),
             client_secret=info.get("client_secret"),
@@ -518,7 +531,7 @@ class Credentials(
             expiry=expiry,
             rapt_token=info.get("rapt_token"),  # may not exist
             trust_boundary=info.get("trust_boundary"),  # may not exist
-            universe_domain=info.get("universe_domain"),  # may not exist
+            universe_domain=universe_domain,  # may not exist
             account=info.get("account", ""),  # may not exist
         )
 
