@@ -179,22 +179,28 @@ class _Throttle(object):
         )  # least recent first
         self._entry_lock = threading.Lock()
 
+    @staticmethod
+    def _now():
+        # The monotonic clock, because the system clock can be set back, and local
+        # time repeats an hour when daylight saving time ends.
+        return datetime.timedelta(seconds=time.monotonic())
+
     def __enter__(self):
         with self._entry_lock:
-            cutoff_time = datetime.datetime.now() - self._time_window
+            cutoff_time = self._now() - self._time_window
 
             # drop the entries that are too old, as they are no longer relevant
             while self._past_entries and self._past_entries[0] < cutoff_time:
                 self._past_entries.popleft()
 
             if len(self._past_entries) < self._access_limit:
-                self._past_entries.append(datetime.datetime.now())
+                self._past_entries.append(self._now())
                 return 0.0  # no waiting was needed
 
             to_wait = (self._past_entries[0] - cutoff_time).total_seconds()
             time.sleep(to_wait)
 
-            self._past_entries.append(datetime.datetime.now())
+            self._past_entries.append(self._now())
             return to_wait
 
     def __exit__(self, *_):

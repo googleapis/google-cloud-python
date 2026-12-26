@@ -132,7 +132,7 @@ _THROTTLE_START = datetime.datetime(2026, 1, 1, 12, 0, 0)
 class _ControlledClock(object):
     """Deterministic fake clock for testing sliding-window throttling.
 
-    Replaces wall-clock ``datetime.now()`` and ``time.sleep()`` so time only
+    Replaces ``datetime.now()``, ``time.monotonic()`` and ``time.sleep()`` so time only
     advances when a test moves it explicitly or when ``_Throttle`` calls
     ``time.sleep()``.
     """
@@ -157,6 +157,10 @@ class _ControlledClock(object):
             return aware.astimezone(tz)
         return self.current
 
+    def monotonic(self):
+        """Returns the simulated monotonic clock, in seconds."""
+        return self.elapsed
+
     def set_offset(self, seconds):
         """Sets the simulated clock to ``_start + seconds``."""
         self.current = self._start + datetime.timedelta(seconds=seconds)
@@ -175,7 +179,7 @@ def bidi_clock():
     """Patches ``bidi.datetime`` and ``bidi.time`` with a deterministic clock.
 
     Yields a ``(clock, mock_sleep)`` tuple where ``bidi.datetime.datetime.now``
-    reads ``clock.now`` and ``bidi.time.sleep`` advances ``clock`` instantly.
+    reads ``clock.now``, ``bidi.time.monotonic`` reads ``clock.monotonic`` and ``bidi.time.sleep`` advances ``clock`` instantly.
     """
     clock = _ControlledClock()
     with (
@@ -187,6 +191,7 @@ def bidi_clock():
         mock_dt.timedelta = datetime.timedelta
         mock_dt.timezone = datetime.timezone
         mock_dt.datetime.now.side_effect = clock.now
+        mock_time.monotonic.side_effect = clock.monotonic
         mock_time.sleep.side_effect = clock.advance
         yield clock, mock_time.sleep
 
@@ -402,6 +407,31 @@ class Test_Throttle(object):
             mock.call(0.1),
             mock.call(0.8),
         ]
+
+    def test_does_not_wait_for_system_clock_set_back(self, bidi_clock):
+        """Verifies a system clock set back does not lengthen the wait.
+
+        Fills a 3-per-second throttle, then sets the local time back one hour, as
+        at the end of daylight saving time, while 2 seconds really pass. Passes
+        when the next entry does not wait.
+        """
+        clock, mock_sleep = bidi_clock
+        throttle = bidi._Throttle(
+            access_limit=3, time_window=datetime.timedelta(seconds=1)
+        )
+        for _ in range(3):
+            with throttle:
+                pass
+
+        clock.advance(2)
+        bidi.datetime.datetime.now.side_effect = lambda: (
+            clock.now() - datetime.timedelta(hours=1)
+        )
+        with throttle as time_waited:
+            pass
+
+        assert time_waited == 0.0
+        mock_sleep.assert_not_called()
 
     def test_propagates_exception_from_with_block_and_retains_entry(self, bidi_clock):
         """Verifies exceptions inside ``with throttle:`` propagate and keep the slot.
