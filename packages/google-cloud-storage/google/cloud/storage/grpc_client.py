@@ -14,19 +14,29 @@
 
 """A client for interacting with Google Cloud Storage using the gRPC API."""
 
+import inspect
 import os
 import warnings
 
+from google.api_core import client_info as api_core_client_info
 from google.api_core import universe
+from google.api_core.gapic_v1 import client_info as gapic_client_info
 from google.auth import credentials as auth_credentials
 from google.cloud.client import ClientWithProject
 
 from google.cloud import _storage_v2 as storage_v2
 from google.cloud._storage_v2._compat import get_universe_domain
+from google.cloud._storage_v2.services.storage.transports.base import (
+    DEFAULT_CLIENT_INFO,
+)
 from google.cloud.storage import _opentelemetry_metrics
 
 _marker = object()
 _DEFAULT_UNIVERSE_DOMAIN = universe.DEFAULT_UNIVERSE
+_MTLS_ENDPOINT_SUFFIXES = (
+    ".mtls.googleapis.com",
+    ".mtls.sandbox.googleapis.com",
+)
 _DEFAULT_HOST = "storage.googleapis.com"
 _DEFAULT_HOST_DIRECT_PATH = "storage-direct.googleapis.com"
 _DIRECT_PATH_INTERCONNECT_ENV = "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT"
@@ -102,6 +112,75 @@ def _rewrite_host_for_interconnect(
             if not rest or rest[0] in (":", "/", "?", "#"):
                 return f"{prefix}{new_host}{rest}"
     return host
+
+
+def _is_mtls_endpoint(host: str) -> bool:
+    """Returns True when ``host`` targets a Google mTLS endpoint."""
+    target = host.strip().lower()
+    for prefix in ("google-c2p:///", "dns:///", "https://", "http://"):
+        if target.startswith(prefix):
+            target = target.removeprefix(prefix)
+            break
+    target_host = (
+        target.partition("/")[0]
+        .partition("?")[0]
+        .partition("#")[0]
+        .partition(":")[0]
+        .removesuffix(".")
+    )
+    if target_host.startswith("."):
+        return False
+    return any(
+        target_host.endswith(suffix)
+        and len(target_host) > len(suffix)
+        and not target_host.removesuffix(suffix).endswith(".")
+        for suffix in _MTLS_ENDPOINT_SUFFIXES
+    )
+
+
+def _client_caller_stacklevel() -> int:
+    """Returns the ``warnings.warn`` stacklevel for the ``GrpcClient`` caller."""
+    frame = inspect.currentframe()
+    try:
+        level = 0
+        while frame is not None:
+            if frame.f_code is GrpcClient.__init__.__code__:
+                return level + 1
+            frame = frame.f_back
+            level += 1
+        return 2
+    finally:
+        del frame
+
+
+def _normalize_grpc_client_info(client_info):
+    """Normalizes ``ClientInfo`` for GAPIC gRPC transports with default version tokens."""
+    if not isinstance(client_info, api_core_client_info.ClientInfo):
+        return client_info
+    if (
+        hasattr(client_info, "to_grpc_metadata")
+        and client_info.gapic_version is not None
+        and client_info.protobuf_runtime_version is not None
+    ):
+        return client_info
+    return gapic_client_info.ClientInfo(
+        python_version=client_info.python_version,
+        grpc_version=client_info.grpc_version,
+        api_core_version=client_info.api_core_version,
+        gapic_version=(
+            client_info.gapic_version
+            if client_info.gapic_version is not None
+            else DEFAULT_CLIENT_INFO.gapic_version
+        ),
+        client_library_version=client_info.client_library_version,
+        user_agent=client_info.user_agent,
+        rest_version=client_info.rest_version,
+        protobuf_runtime_version=(
+            client_info.protobuf_runtime_version
+            if client_info.protobuf_runtime_version is not None
+            else DEFAULT_CLIENT_INFO.protobuf_runtime_version
+        ),
+    )
 
 
 def _get_option(client_options, name):
@@ -233,7 +312,11 @@ class GrpcClient(ClientWithProject):
         and higher throughput, and is highly recommended when running on Google
         Cloud infrastructure. Defaults to ``True``. When DirectPath over
         Interconnect is enabled, by its argument or by the environment
-        variable, ``attempt_direct_path`` is treated as ``True``.
+        variable, ``attempt_direct_path`` is treated as ``True``. When the
+        channel uses mutual TLS (a client certificate or an mTLS endpoint),
+        a request for DirectPath over Interconnect is ignored with a
+        ``UserWarning``, DirectPath is not attempted, and the endpoint is not
+        rewritten.
 
     :type attempt_direct_path_xds_over_interconnect: bool or None
     :param attempt_direct_path_xds_over_interconnect:
@@ -249,8 +332,11 @@ class GrpcClient(ClientWithProject):
         variable raises ``ValueError``. An argument that is not a ``bool`` or
         ``None`` raises ``TypeError``. Outside the
         default universe domain a request for DirectPath over Interconnect is
-        ignored with a ``UserWarning``. Defaults to ``None``, which is off
-        unless the variable turns it on.
+        ignored with a ``UserWarning``. When the channel uses mutual TLS (a
+        client certificate or an mTLS endpoint), a request for DirectPath over
+        Interconnect is ignored with a ``UserWarning``, DirectPath is not
+        attempted, and the endpoint is not rewritten.
+        Defaults to ``None``, which is off unless the variable turns it on.
 
     :type enable_metrics: bool or None
     :param enable_metrics:
@@ -279,7 +365,29 @@ class GrpcClient(ClientWithProject):
         enable_metrics=None,
         enable_debug_metrics=None,
     ):
-        super(GrpcClient, self).__init__(project=project, credentials=credentials)
+        if isinstance(client_options, dict):
+            if api_key:
+                client_options["api_key"] = api_key
+        elif client_options is None:
+            client_options = {} if not api_key else {"api_key": api_key}
+        elif api_key:
+            client_options.api_key = api_key
+
+        uses_option_credentials = bool(
+            _get_option(client_options, "api_key")
+            or _get_option(client_options, "credentials_file")
+        )
+        super_kwargs = {"project": project, "credentials": credentials}
+        if credentials is None:
+            super_client_options = {
+                key: val
+                for key in ("api_key", "credentials_file", "scopes")
+                if (val := _get_option(client_options, key))
+            }
+            if super_client_options:
+                super_kwargs["client_options"] = super_client_options
+
+        super(GrpcClient, self).__init__(**super_kwargs)
 
         self._enable_metrics = enable_metrics
         self._enable_debug_metrics = enable_debug_metrics
@@ -290,22 +398,27 @@ class GrpcClient(ClientWithProject):
             enable_debug_metrics
         )
 
-        if isinstance(client_options, dict):
-            if api_key:
-                client_options["api_key"] = api_key
-        elif client_options is None:
-            client_options = {} if not api_key else {"api_key": api_key}
-        elif api_key:
-            client_options.api_key = api_key
-
-        effective_credentials = (
+        self._universe_domain = _resolve_universe_domain(client_options)
+        resolved_credentials = (
             credentials
             if credentials is not None
             else getattr(self, "_credentials", None)
         )
-        self._universe_domain = _resolve_universe_domain(client_options)
+        _validate_universe_domain(self._universe_domain, resolved_credentials)
+
+        # The GAPIC client and transport reject credentials combined with
+        # client_options.api_key or client_options.credentials_file. When
+        # credentials is None and client_options.credentials_file is set,
+        # ClientWithProject loads the file for self._credentials and StorageClient
+        # loads it again for the GAPIC transport, so self._credentials and the
+        # channel credentials are separate objects.
+        gapic_credentials = (
+            None
+            if credentials is None and uses_option_credentials
+            else resolved_credentials
+        )
         self._grpc_client = self._create_gapic_client(
-            credentials=effective_credentials,
+            credentials=gapic_credentials,
             client_info=client_info,
             client_options=client_options,
             attempt_direct_path=attempt_direct_path,
@@ -336,40 +449,61 @@ class GrpcClient(ClientWithProject):
         attempt_direct_path_xds_over_interconnect=None,
     ):
         """Creates and configures the low-level GAPIC `storage_v2` client."""
-        (
-            universe_domain,
-            host,
-            quota_project_id,
-            attempt_direct_path,
-            use_dp_interconnect,
-        ) = _resolve_grpc_config(
+        # Host and quota project are resolved by the generated client; only the
+        # DirectPath flags are used here.
+        _, _, _, direct_path, dp_interconnect_kwarg = _resolve_grpc_config(
             client_options,
             attempt_direct_path,
             attempt_direct_path_xds_over_interconnect,
         )
-        _validate_universe_domain(universe_domain, credentials)
-
         transport_cls = storage_v2.StorageClient.get_transport_class("grpc")
-        channel_kwargs = {
-            "host": host,
-            "credentials": credentials,
-            "attempt_direct_path": attempt_direct_path,
-        }
-        if use_dp_interconnect is not None:
-            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
-                use_dp_interconnect
+
+        def channel_factory(host: str, **channel_kwargs):
+            _validate_universe_domain(
+                self._universe_domain, channel_kwargs.get("credentials")
             )
-        if quota_project_id is not None:
-            channel_kwargs["quota_project_id"] = quota_project_id
+            is_mtls_active = channel_kwargs.get(
+                "ssl_credentials"
+            ) is not None or _is_mtls_endpoint(host)
+            if is_mtls_active:
+                if dp_interconnect_kwarg:
+                    interconnect_source = (
+                        _INTERCONNECT_SOURCE_ARGUMENT
+                        if attempt_direct_path_xds_over_interconnect is not None
+                        else _INTERCONNECT_SOURCE_ENV
+                    )
+                    warnings.warn(
+                        f"{interconnect_source} is ignored when mutual TLS is used. "
+                        "DirectPath over Interconnect is not available with mutual TLS.",
+                        UserWarning,
+                        stacklevel=_client_caller_stacklevel(),
+                    )
+                channel_kwargs["attempt_direct_path"] = False
+                if dp_interconnect_kwarg is not None:
+                    channel_kwargs["attempt_direct_path_xds_over_interconnect"] = False
+            else:
+                channel_kwargs["attempt_direct_path"] = direct_path
+                if dp_interconnect_kwarg is not None:
+                    channel_kwargs["attempt_direct_path_xds_over_interconnect"] = (
+                        dp_interconnect_kwarg
+                    )
+                if dp_interconnect_kwarg:
+                    host = _rewrite_host_for_interconnect(host)
+            return transport_cls.create_channel(host, **channel_kwargs)
 
-        channel = transport_cls.create_channel(**channel_kwargs)
-        transport = transport_cls(host=host, channel=channel)
+        def transport_factory(**transport_kwargs):
+            return transport_cls(channel=channel_factory, **transport_kwargs)
 
-        return storage_v2.StorageClient(
-            transport=transport,
-            client_info=client_info,
-            client_options=client_options,
-        )
+        client_info = _normalize_grpc_client_info(client_info)
+        client_kwargs = {
+            "credentials": credentials,
+            "transport": transport_factory,
+            "client_options": client_options,
+        }
+        if client_info is not None:
+            client_kwargs["client_info"] = client_info
+
+        return storage_v2.StorageClient(**client_kwargs)
 
     @property
     def grpc_client(self):
