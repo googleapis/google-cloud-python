@@ -170,3 +170,12 @@ def test_routing_parameter_multi_segment_raises():
     )
     with pytest.raises(ValueError):
         param.key
+
+
+def test_routing_parameter_sample_request_shorthand():
+    param = wrappers.RoutingParameter("parent", "projects/{parent}")
+
+    sample = json.loads(param.sample_request)
+
+    assert sample == {"parent": "projects/sample1"}
+    assert param.to_regex().match(sample["parent"])
