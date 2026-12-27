@@ -232,6 +232,33 @@ class Test_DateTimeWithNanos(object):
             )
 
     @staticmethod
+    @pytest.mark.parametrize(
+        "offset, fraction, expected",
+        [
+            (
+                datetime.timedelta(hours=5, minutes=30),
+                {"nanosecond": 123456789},
+                "2024-12-31T18:45:00.123456789Z",
+            ),
+            (
+                datetime.timedelta(hours=-1),
+                {"microsecond": 123456},
+                "2025-01-01T01:15:00.123456Z",
+            ),
+            (
+                datetime.timedelta(microseconds=1),
+                {"nanosecond": 1000},
+                "2025-01-01T00:15:00.0Z",
+            ),
+        ],
+    )
+    def test_rfc3339_with_non_utc_offset(offset, fraction, expected):
+        stamp = datetime_helpers.DatetimeWithNanoseconds(
+            2025, 1, 1, 0, 15, tzinfo=datetime.timezone(offset), **fraction
+        )
+        assert stamp.rfc3339() == expected
+
+    @staticmethod
     def test_rfc3339_wo_nanos():
         stamp = datetime_helpers.DatetimeWithNanoseconds(
             2016, 12, 20, 21, 13, 47, 123456
