@@ -210,8 +210,9 @@ class DatetimeWithNanoseconds(datetime.datetime):
         Returns:
             (str): Timestamp string according to RFC3339 spec.
         """
-        offset = self.utcoffset()
-        value = self - offset if offset else self
+        value = self
+        if self.utcoffset() is not None:
+            value = self.astimezone(datetime.timezone.utc)
         if self._nanosecond == 0:
             return to_rfc3339(value)
         # Datetime arithmetic only preserves microseconds. Keep the last three digits.
