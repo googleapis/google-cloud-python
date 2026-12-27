@@ -12,7 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from google.cloud.spanner_dbapi import Connection
+from types import SimpleNamespace
+from unittest import mock
+
+from google.api_core.exceptions import DeadlineExceeded
+
+from google.cloud.spanner_dbapi import Connection, transaction_helper
 from google.cloud.spanner_dbapi.exceptions import ProgrammingError
 from google.cloud.spanner_v1 import (
     BeginTransactionRequest,
@@ -24,10 +29,12 @@ from google.cloud.spanner_v1 import (
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
+    aborted_status,
     add_error,
     add_select1_result,
     add_single_result,
     add_update_count,
+    deadline_exceeded_status,
     invalid_argument_status,
 )
 from tests.mockserver_tests.mock_spanner import SpannerServicer
@@ -185,3 +192,125 @@ class TestDbapiReadOnly(MockServerTestBase):
             [BeginTransactionRequest, ExecuteSqlRequest],
             TransactionType.READ_ONLY,
         )
+
+    def test_read_only_transaction_does_not_record_statements_in_retry_helper(self):
+        for autocommit in (False, True):
+            with self.subTest(autocommit=autocommit):
+                self.spanner_service.clear_requests()
+                connection = Connection(self.instance, self.database)
+                connection.autocommit = autocommit
+                connection.read_only = True
+                try:
+                    if autocommit:
+                        connection.begin()
+                    with connection.cursor() as cursor:
+                        cursor.execute("select 1")
+                        self.assertEqual([(1,)], cursor.fetchall())
+                        cursor.executemany(HINTED_SELECT, [(1,), (2,)])
+                        self.assertEqual(
+                            [("Some Singer",), ("Some Singer",)], cursor.fetchall()
+                        )
+                        self.assertEqual(
+                            [],
+                            connection._transaction_helper._statement_result_details_list,
+                        )
+                    connection.commit()
+                    self.assert_requests_sequence(
+                        self.spanner_service.requests,
+                        [
+                            BeginTransactionRequest,
+                            ExecuteSqlRequest,
+                            ExecuteSqlRequest,
+                            ExecuteSqlRequest,
+                        ],
+                        TransactionType.READ_ONLY,
+                    )
+                finally:
+                    connection.close()
+
+    def test_switch_to_read_write_after_failed_read_only_begin_retries_cleanly(self):
+        insert_sql = "insert into singers (id, name) values (1, 'Some Singer')"
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        connection.read_only = True
+        try:
+            add_error(
+                SpannerServicer.BeginTransaction.__name__, deadline_exceeded_status()
+            )
+            with connection.cursor() as cursor:
+                with self.assertRaisesRegex(DeadlineExceeded, "Deadline exceeded."):
+                    cursor.execute("select 1")
+
+                self.assertFalse(connection._spanner_transaction_started)
+                self.assertEqual(
+                    [],
+                    connection._transaction_helper._statement_result_details_list,
+                )
+
+                # Switch to read-write mode without calling rollback(), run a
+                # write, and force an Aborted error on commit().
+                connection.read_only = False
+                cursor.execute(insert_sql)
+
+            add_error(SpannerServicer.Commit.__name__, aborted_status())
+            sleep_mock = mock.Mock()
+            with mock.patch.object(
+                transaction_helper,
+                "time",
+                SimpleNamespace(sleep=sleep_mock),
+            ):
+                connection.commit()
+
+            sleep_mock.assert_called_once()
+            begin_requests = self._requests(BeginTransactionRequest)
+            self.assertEqual(1, len(begin_requests))
+            self.assertTrue(begin_requests[0].options.read_only)
+            execute_sql_requests = self._requests(ExecuteSqlRequest)
+            self.assertEqual(
+                [request.sql for request in execute_sql_requests],
+                [insert_sql, insert_sql],
+            )
+            self.assertEqual(2, len(self._requests(CommitRequest)))
+        finally:
+            connection.close()
+
+    def test_switch_to_read_write_after_rejected_read_only_executemany_retries_cleanly(
+        self,
+    ):
+        insert_sql = "insert into singers (id, name) values (1, 'Some Singer')"
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        connection.read_only = True
+        try:
+            with connection.cursor() as cursor:
+                with self.assertRaisesRegex(ProgrammingError, "read-only mode"):
+                    cursor.executemany(
+                        "insert into singers (id, name) values (%s, %s)", [(1, "a")]
+                    )
+                self.assertEqual(
+                    [],
+                    connection._transaction_helper._statement_result_details_list,
+                )
+
+                connection.read_only = False
+                cursor.execute(insert_sql)
+
+            add_error(SpannerServicer.Commit.__name__, aborted_status())
+            sleep_mock = mock.Mock()
+            with mock.patch.object(
+                transaction_helper,
+                "time",
+                SimpleNamespace(sleep=sleep_mock),
+            ):
+                connection.commit()
+
+            sleep_mock.assert_called_once()
+            self.assertEqual([], self._requests(BeginTransactionRequest))
+            self.assertEqual([], self._requests(ExecuteBatchDmlRequest))
+            self.assertEqual(
+                [request.sql for request in self._requests(ExecuteSqlRequest)],
+                [insert_sql, insert_sql],
+            )
+            self.assertEqual(2, len(self._requests(CommitRequest)))
+        finally:
+            connection.close()
