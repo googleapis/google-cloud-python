@@ -357,6 +357,90 @@ class TestTransaction(OpenTelemetryBase):
         self.assertIn(("x-goog-spanner-request-id", req_id_1), metadata_calls[0])
         self.assertIn(("x-goog-spanner-request-id", req_id_2), metadata_calls[1])
 
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory._get_cloud_region",
+        return_value="global",
+    )
+    def test_rollback_retry_disabled_and_explicit_timeout(
+        self, _mock_metrics_region, _mock_tracing_region
+    ):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        database = _Database()
+        error = ServiceUnavailable("unavailable")
+        database.spanner_api = self._make_spanner_api()
+        database.spanner_api.rollback.side_effect = error
+        session = _Session(database)
+        transaction = self._make_one(session)
+        transaction._transaction_id = TRANSACTION_ID
+
+        with self.assertRaisesRegex(ServiceUnavailable, "unavailable"):
+            transaction.rollback(retry=None, timeout=10.0)
+
+        self.assertFalse(transaction.rolled_back)
+        self.assertEqual(database.spanner_api.rollback.call_count, 1)
+        rollback_kwargs = database.spanner_api.rollback.call_args.kwargs
+        self.assertIsNotNone(rollback_kwargs["timeout"])
+        self.assertAlmostEqual(rollback_kwargs["timeout"], 10.0, delta=1.0)
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    @mock.patch(
+        "google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory._get_cloud_region",
+        return_value="global",
+    )
+    def test_rollback_custom_retry_and_timeout(
+        self, _mock_metrics_region, _mock_tracing_region
+    ):
+        from google.api_core.exceptions import InvalidArgument
+        from google.api_core.retry import if_exception_type
+        from google.protobuf.empty_pb2 import Empty
+
+        database = _Database()
+        database.spanner_api = self._make_spanner_api()
+        database.spanner_api.rollback.side_effect = [
+            InvalidArgument("retryable"),
+            Empty(),
+        ]
+        session = _Session(database)
+        transaction = self._make_one(session)
+        transaction._transaction_id = TRANSACTION_ID
+
+        custom_retry = Retry(
+            predicate=if_exception_type(InvalidArgument),
+            initial=0.01,
+            maximum=0.01,
+        )
+        sleep_mock = mock.Mock()
+        with mock.patch.object(
+            retry_unary,
+            "time",
+            _ScopedModuleProxy(time, sleep=sleep_mock),
+        ):
+            transaction.rollback(retry=custom_retry, timeout=5.0)
+
+        self.assertTrue(transaction.rolled_back)
+        self.assertEqual(database.spanner_api.rollback.call_count, 2)
+        sleep_mock.assert_called_once()
+        first_kwargs = database.spanner_api.rollback.call_args_list[0].kwargs
+        second_kwargs = database.spanner_api.rollback.call_args_list[1].kwargs
+        self.assertAlmostEqual(first_kwargs["timeout"], 5.0, delta=1.0)
+        self.assertAlmostEqual(second_kwargs["timeout"], 5.0, delta=1.0)
+        expected_req_id_1 = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+        expected_req_id_2 = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.2"
+        self.assertIn(
+            ("x-goog-spanner-request-id", expected_req_id_1), first_kwargs["metadata"]
+        )
+        self.assertIn(
+            ("x-goog-spanner-request-id", expected_req_id_2), second_kwargs["metadata"]
+        )
+
     def test_commit_not_begun(self):
         database = _Database()
         database.spanner_api = self._make_spanner_api()

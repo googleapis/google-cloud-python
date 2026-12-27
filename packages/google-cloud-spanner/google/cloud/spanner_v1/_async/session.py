@@ -15,6 +15,7 @@
 """Wrapper for Cloud Spanner Session objects."""
 
 __CROSS_SYNC_OUTPUT__ = "google.cloud.spanner_v1.session"
+import logging
 import time
 from datetime import datetime, timezone
 from functools import total_ordering
@@ -55,8 +56,17 @@ from google.cloud.spanner_v1.types.spanner import (
     GetSessionRequest,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 DEFAULT_RETRY_TIMEOUT_SECS = 30
 """Default timeout used by :meth:`Session.run_in_transaction`."""
+
+_CLEANUP_ROLLBACK_TIMEOUT_SECS = 10.0
+"""Per-attempt timeout in seconds for best-effort rollback during run_in_transaction cleanup.
+
+Spanner automatically aborts an idle read-write transaction and releases its
+locks after ~10 seconds, so waiting longer provides no benefit.
+"""
 
 
 @total_ordering
@@ -645,6 +655,50 @@ class Session(object):
         )
 
     @CrossSync.convert
+    async def _rollback_best_effort(
+        self,
+        transaction: Transaction,
+        span: Any,
+        attempts: int,
+    ) -> None:
+        """Attempt a best-effort rollback after a callback failure.
+
+        Swallows rollback failures so cleanup never masks the original
+        exception raised by the transaction callback.
+        """
+        # Application code should not call commit() or rollback() manually
+        # inside a run_in_transaction callback, but if it did before raising,
+        # skip cleanup rollback so we do not trigger a spurious ValueError.
+        if transaction.committed is not None or transaction.rolled_back:
+            add_span_event(
+                span,
+                "User operation failed, not retrying",
+                {"attempt": attempts},
+            )
+            return
+
+        add_span_event(
+            span,
+            "User operation failed. Invoking Transaction.rollback(), not retrying",
+            {"attempt": attempts},
+        )
+        try:
+            await transaction.rollback(timeout=_CLEANUP_ROLLBACK_TIMEOUT_SECS)
+        except Exception as rollback_error:
+            _LOGGER.debug(
+                "Best-effort rollback failed during run_in_transaction cleanup: %s",
+                rollback_error,
+            )
+            add_span_event(
+                span,
+                "Transaction.rollback() failed during cleanup",
+                {
+                    "attempt": attempts,
+                    "cause": str(rollback_error),
+                },
+            )
+
+    @CrossSync.convert
     async def run_in_transaction(self, func, *args, **kw):
         """Perform a unit of work in a transaction, retrying on abort.
 
@@ -743,26 +797,8 @@ class Session(object):
                 )
                 continue
 
-            except (GoogleAPICallError, RetryError) as exc:
-                error_label = (
-                    "RetryError"
-                    if isinstance(exc, RetryError)
-                    else "GoogleAPICallError"
-                )
-                add_span_event(
-                    span,
-                    f"User operation failed due to {error_label}, not retrying",
-                    {"attempt": attempts},
-                )
-                raise
-
             except Exception:
-                add_span_event(
-                    span,
-                    "User operation failed. Invoking Transaction.rollback(), not retrying",
-                    {"attempt": attempts},
-                )
-                await transaction.rollback()
+                await self._rollback_best_effort(transaction, span, attempts)
                 raise
 
             try:

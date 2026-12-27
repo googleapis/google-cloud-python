@@ -16,6 +16,7 @@ from typing import Any
 
 from google.api_core.exceptions import (
     InternalServerError,
+    InvalidArgument,
     RetryError,
     ServiceUnavailable,
 )
@@ -52,9 +53,12 @@ from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
     _make_status,
+    aborted_status,
     add_error,
     add_select1_result,
+    add_update_count,
     internal_server_error_status,
+    invalid_argument_status,
     resource_exhausted_status,
     unavailable_status,
 )
@@ -372,26 +376,44 @@ class TestSessionAndPoolUnaryRetry(_UnaryRetryAssertionsMixin, MockServerTestBas
             self._timeouts_for_method("/BatchCreateSessions"), [60.0, 55.0]
         )
 
-    def test_run_in_transaction_callback_retry_exhaustion_skips_rollback(self) -> None:
+    def test_run_in_transaction_callback_retry_exhaustion_rolls_back_best_effort(
+        self,
+    ) -> None:
         database = self.database
         add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
         add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        add_error(SpannerServicer.Rollback.__name__, unavailable_status())
+        add_error(SpannerServicer.Rollback.__name__, unavailable_status())
+
+        begun_transaction_ids: list[bytes] = []
 
         def unit_of_work(transaction: Any) -> None:
-            transaction.begin()
+            begun_transaction_ids.append(transaction.begin())
             transaction.execute_update(UPDATE_SQL)
 
         with (
-            _patch_sync_retry_sleep(monotonic_step_seconds=31.0) as sleep_mock,
+            _patch_sync_retry_sleep(
+                clock_step_seconds=5.0, monotonic_step_seconds=31.0
+            ) as sleep_mock,
             self.assertRaisesRegex(
                 RetryError, r"(?:Deadline|Timeout) of 30\.0s exceeded"
             ) as raised_context,
         ):
             database.run_in_transaction(unit_of_work)
 
-        self.assertEqual(sleep_mock.call_count, 1)
-        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
-        self.assertEqual(self._requests_of_type(RollbackRequest), [])
+        self.assertEqual(sleep_mock.call_count, 2)
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        self.assertEqual(len(begin_requests), 1)
+        self.assertEqual(len(begun_transaction_ids), 1)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 2)
+        for rollback_request in rollback_requests:
+            self.assertEqual(rollback_request.session, begin_requests[0].session)
+            self.assertEqual(rollback_request.transaction_id, begun_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=2
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0, 5.0])
         self.assertEqual(self._requests_of_type(CommitRequest), [])
         segments = self._assert_same_request_incrementing_attempts(
             database, "/ExecuteSql", expected_attempts=2
@@ -401,6 +423,204 @@ class TestSessionAndPoolUnaryRetry(_UnaryRetryAssertionsMixin, MockServerTestBas
             raised_context.exception.cause.request_id,
             self._format_segment(segments[1]),
         )
+
+    def test_run_in_transaction_callback_rpc_error_rolls_back_best_effort(
+        self,
+    ) -> None:
+        database = self.database
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+        add_error(SpannerServicer.Rollback.__name__, unavailable_status())
+
+        begun_transaction_ids: list[bytes] = []
+
+        def unit_of_work(transaction: Any) -> None:
+            begun_transaction_ids.append(transaction.begin())
+            transaction.execute_update(UPDATE_SQL)
+
+        with (
+            _patch_sync_retry_sleep(clock_step_seconds=5.0) as sleep_mock,
+            self.assertRaisesRegex(
+                InvalidArgument, "Invalid argument"
+            ) as raised_context,
+        ):
+            database.run_in_transaction(unit_of_work)
+
+        self.assertEqual(sleep_mock.call_count, 1)
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        self.assertEqual(len(begin_requests), 1)
+        self.assertEqual(len(begun_transaction_ids), 1)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 2)
+        for rollback_request in rollback_requests:
+            self.assertEqual(rollback_request.session, begin_requests[0].session)
+            self.assertEqual(rollback_request.transaction_id, begun_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=2
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0, 5.0])
+        execute_segments = self._assert_same_request_incrementing_attempts(
+            database, "/ExecuteSql", expected_attempts=1
+        )
+        self.assertEqual(
+            raised_context.exception.request_id,
+            self._format_segment(execute_segments[0]),
+        )
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+    def test_run_in_transaction_callback_error_swallows_rollback_failure_and_recovers(
+        self,
+    ) -> None:
+        database = self.database
+        add_error(
+            SpannerServicer.Rollback.__name__,
+            internal_server_error_status("permanent rollback failure"),
+        )
+
+        begun_transaction_ids: list[bytes] = []
+
+        def unit_of_work(transaction: Any) -> None:
+            begun_transaction_ids.append(transaction.begin())
+            raise ValueError("application failure")
+
+        with (
+            _patch_sync_retry_sleep() as sleep_mock,
+            self.assertRaisesRegex(ValueError, "application failure"),
+        ):
+            database.run_in_transaction(unit_of_work)
+
+        sleep_mock.assert_not_called()
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        self.assertEqual(len(begin_requests), 1)
+        self.assertEqual(len(begun_transaction_ids), 1)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 1)
+        self.assertEqual(rollback_requests[0].session, begin_requests[0].session)
+        self.assertEqual(rollback_requests[0].transaction_id, begun_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=1
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+        # Confirm the database recovers cleanly for a subsequent transaction.
+        add_update_count(UPDATE_SQL, 1)
+        row_count = database.run_in_transaction(
+            lambda transaction: transaction.execute_update(UPDATE_SQL)
+        )
+        self.assertEqual(row_count, 1)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+
+    def test_run_in_transaction_callback_inline_begin_error_skips_rollback_rpc(
+        self,
+    ) -> None:
+        database = self.database
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+
+        def unit_of_work(transaction: Any) -> None:
+            transaction.execute_update(UPDATE_SQL)
+
+        with (
+            _patch_sync_retry_sleep() as sleep_mock,
+            self.assertRaisesRegex(
+                InvalidArgument, "Invalid argument"
+            ) as raised_context,
+        ):
+            database.run_in_transaction(unit_of_work)
+
+        sleep_mock.assert_not_called()
+        self.assertEqual(self._requests_of_type(BeginTransactionRequest), [])
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        self.assertEqual(len(execute_requests), 1)
+        self.assertTrue(
+            type(execute_requests[0].transaction)
+            .pb(execute_requests[0].transaction)
+            .HasField("begin")
+        )
+        execute_segments = self._assert_same_request_incrementing_attempts(
+            database, "/ExecuteSql", expected_attempts=1
+        )
+        self.assertEqual(
+            raised_context.exception.request_id,
+            self._format_segment(execute_segments[0]),
+        )
+        self.assertEqual(self._requests_of_type(RollbackRequest), [])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+    def test_run_in_transaction_callback_inline_begin_then_second_statement_error_rolls_back(
+        self,
+    ) -> None:
+        database = self.database
+        add_select1_result()
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+
+        inline_transaction_ids: list[bytes] = []
+
+        def unit_of_work(transaction: Any) -> None:
+            rows = list(transaction.execute_sql("SELECT 1"))
+            self.assertEqual(rows, [[1]])
+            inline_transaction_ids.append(transaction._transaction_id)
+            transaction.execute_update(UPDATE_SQL)
+
+        with (
+            _patch_sync_retry_sleep() as sleep_mock,
+            self.assertRaisesRegex(InvalidArgument, "Invalid argument"),
+        ):
+            database.run_in_transaction(unit_of_work)
+
+        sleep_mock.assert_not_called()
+        self.assertEqual(self._requests_of_type(BeginTransactionRequest), [])
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        self.assertEqual(len(execute_requests), 2)
+        self.assertTrue(
+            type(execute_requests[0].transaction)
+            .pb(execute_requests[0].transaction)
+            .HasField("begin")
+        )
+        self.assertEqual(len(inline_transaction_ids), 1)
+        self.assertEqual(execute_requests[1].transaction.id, inline_transaction_ids[0])
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 1)
+        self.assertEqual(rollback_requests[0].session, execute_requests[0].session)
+        self.assertEqual(rollback_requests[0].transaction_id, inline_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=1
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+    def test_run_in_transaction_callback_failure_after_aborted_retry_rolls_back_latest_transaction(
+        self,
+    ) -> None:
+        database = self.database
+        add_select1_result()
+        add_error(SpannerServicer.ExecuteSql.__name__, aborted_status())
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+
+        seen_transaction_ids: list[bytes] = []
+
+        def unit_of_work(transaction: Any) -> None:
+            rows = list(transaction.execute_sql("SELECT 1"))
+            self.assertEqual(rows, [[1]])
+            seen_transaction_ids.append(transaction._transaction_id)
+            transaction.execute_update(UPDATE_SQL)
+
+        with self.assertRaisesRegex(InvalidArgument, "Invalid argument"):
+            database.run_in_transaction(unit_of_work)
+
+        self.assertEqual(len(seen_transaction_ids), 2)
+        self.assertNotEqual(seen_transaction_ids[0], seen_transaction_ids[1])
+        self.assertEqual(self._requests_of_type(BeginTransactionRequest), [])
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        self.assertEqual(len(execute_requests), 4)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 1)
+        self.assertEqual(rollback_requests[0].session, execute_requests[-1].session)
+        self.assertEqual(rollback_requests[0].transaction_id, seen_transaction_ids[1])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=1
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
 
     def test_run_in_transaction_commit_retry_exhaustion_raises_retry_error(
         self,
@@ -765,28 +985,44 @@ class TestSessionAndPoolUnaryRetryAsync(
             self._timeouts_for_method("/BatchCreateSessions"), [60.0, 55.0]
         )
 
-    async def test_run_in_transaction_callback_retry_exhaustion_skips_rollback(
+    async def test_run_in_transaction_callback_retry_exhaustion_rolls_back_best_effort(
         self,
     ) -> None:
         database = await self.get_database()
         add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
         add_error(SpannerServicer.ExecuteSql.__name__, unavailable_status())
+        add_error(SpannerServicer.Rollback.__name__, unavailable_status())
+        add_error(SpannerServicer.Rollback.__name__, unavailable_status())
+
+        begun_transaction_ids: list[bytes] = []
 
         async def unit_of_work(transaction: Any) -> None:
-            await transaction.begin()
+            begun_transaction_ids.append(await transaction.begin())
             await transaction.execute_update(UPDATE_SQL)
 
         with (
-            _patch_async_retry_sleep(monotonic_step_seconds=31.0) as sleep_mock,
+            _patch_async_retry_sleep(
+                clock_step_seconds=5.0, monotonic_step_seconds=31.0
+            ) as sleep_mock,
             self.assertRaisesRegex(
                 RetryError, r"(?:Deadline|Timeout) of 30\.0s exceeded"
             ) as raised_context,
         ):
             await database.run_in_transaction(unit_of_work)
 
-        self.assertEqual(sleep_mock.call_count, 1)
-        self.assertEqual(len(self._requests_of_type(BeginTransactionRequest)), 1)
-        self.assertEqual(self._requests_of_type(RollbackRequest), [])
+        self.assertEqual(sleep_mock.call_count, 2)
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        self.assertEqual(len(begin_requests), 1)
+        self.assertEqual(len(begun_transaction_ids), 1)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 2)
+        for rollback_request in rollback_requests:
+            self.assertEqual(rollback_request.session, begin_requests[0].session)
+            self.assertEqual(rollback_request.transaction_id, begun_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=2
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0, 5.0])
         self.assertEqual(self._requests_of_type(CommitRequest), [])
         segments = self._assert_same_request_incrementing_attempts(
             database, "/ExecuteSql", expected_attempts=2
@@ -796,6 +1032,208 @@ class TestSessionAndPoolUnaryRetryAsync(
             raised_context.exception.cause.request_id,
             self._format_segment(segments[1]),
         )
+
+    async def test_run_in_transaction_callback_rpc_error_rolls_back_best_effort(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+        add_error(SpannerServicer.Rollback.__name__, unavailable_status())
+
+        begun_transaction_ids: list[bytes] = []
+
+        async def unit_of_work(transaction: Any) -> None:
+            begun_transaction_ids.append(await transaction.begin())
+            await transaction.execute_update(UPDATE_SQL)
+
+        with (
+            _patch_async_retry_sleep(clock_step_seconds=5.0) as sleep_mock,
+            self.assertRaisesRegex(
+                InvalidArgument, "Invalid argument"
+            ) as raised_context,
+        ):
+            await database.run_in_transaction(unit_of_work)
+
+        self.assertEqual(sleep_mock.call_count, 1)
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        self.assertEqual(len(begin_requests), 1)
+        self.assertEqual(len(begun_transaction_ids), 1)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 2)
+        for rollback_request in rollback_requests:
+            self.assertEqual(rollback_request.session, begin_requests[0].session)
+            self.assertEqual(rollback_request.transaction_id, begun_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=2
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0, 5.0])
+        execute_segments = self._assert_same_request_incrementing_attempts(
+            database, "/ExecuteSql", expected_attempts=1
+        )
+        self.assertEqual(
+            raised_context.exception.request_id,
+            self._format_segment(execute_segments[0]),
+        )
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+    async def test_run_in_transaction_callback_error_swallows_rollback_failure_and_recovers(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_error(
+            SpannerServicer.Rollback.__name__,
+            internal_server_error_status("permanent rollback failure"),
+        )
+
+        begun_transaction_ids: list[bytes] = []
+
+        async def unit_of_work(transaction: Any) -> None:
+            begun_transaction_ids.append(await transaction.begin())
+            raise ValueError("application failure")
+
+        with (
+            _patch_async_retry_sleep() as sleep_mock,
+            self.assertRaisesRegex(ValueError, "application failure"),
+        ):
+            await database.run_in_transaction(unit_of_work)
+
+        sleep_mock.assert_not_called()
+        begin_requests = self._requests_of_type(BeginTransactionRequest)
+        self.assertEqual(len(begin_requests), 1)
+        self.assertEqual(len(begun_transaction_ids), 1)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 1)
+        self.assertEqual(rollback_requests[0].session, begin_requests[0].session)
+        self.assertEqual(rollback_requests[0].transaction_id, begun_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=1
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+        # Confirm the database recovers cleanly for a subsequent transaction.
+        add_update_count(UPDATE_SQL, 1)
+
+        async def followup_unit_of_work(transaction: Any) -> int:
+            return await transaction.execute_update(UPDATE_SQL)
+
+        row_count = await database.run_in_transaction(followup_unit_of_work)
+        self.assertEqual(row_count, 1)
+        self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+
+    async def test_run_in_transaction_callback_inline_begin_error_skips_rollback_rpc(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+
+        async def unit_of_work(transaction: Any) -> None:
+            await transaction.execute_update(UPDATE_SQL)
+
+        with (
+            _patch_async_retry_sleep() as sleep_mock,
+            self.assertRaisesRegex(
+                InvalidArgument, "Invalid argument"
+            ) as raised_context,
+        ):
+            await database.run_in_transaction(unit_of_work)
+
+        sleep_mock.assert_not_called()
+        self.assertEqual(self._requests_of_type(BeginTransactionRequest), [])
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        self.assertEqual(len(execute_requests), 1)
+        self.assertTrue(
+            type(execute_requests[0].transaction)
+            .pb(execute_requests[0].transaction)
+            .HasField("begin")
+        )
+        execute_segments = self._assert_same_request_incrementing_attempts(
+            database, "/ExecuteSql", expected_attempts=1
+        )
+        self.assertEqual(
+            raised_context.exception.request_id,
+            self._format_segment(execute_segments[0]),
+        )
+        self.assertEqual(self._requests_of_type(RollbackRequest), [])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+    async def test_run_in_transaction_callback_inline_begin_then_second_statement_error_rolls_back(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_select1_result()
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+
+        inline_transaction_ids: list[bytes] = []
+
+        async def unit_of_work(transaction: Any) -> None:
+            results = await transaction.execute_sql("SELECT 1")
+            rows = [row async for row in results]
+            self.assertEqual(rows, [[1]])
+            inline_transaction_ids.append(transaction._transaction_id)
+            await transaction.execute_update(UPDATE_SQL)
+
+        with (
+            _patch_async_retry_sleep() as sleep_mock,
+            self.assertRaisesRegex(InvalidArgument, "Invalid argument"),
+        ):
+            await database.run_in_transaction(unit_of_work)
+
+        sleep_mock.assert_not_called()
+        self.assertEqual(self._requests_of_type(BeginTransactionRequest), [])
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        self.assertEqual(len(execute_requests), 2)
+        self.assertTrue(
+            type(execute_requests[0].transaction)
+            .pb(execute_requests[0].transaction)
+            .HasField("begin")
+        )
+        self.assertEqual(len(inline_transaction_ids), 1)
+        self.assertEqual(execute_requests[1].transaction.id, inline_transaction_ids[0])
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 1)
+        self.assertEqual(rollback_requests[0].session, execute_requests[0].session)
+        self.assertEqual(rollback_requests[0].transaction_id, inline_transaction_ids[0])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=1
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
+
+    async def test_run_in_transaction_callback_failure_after_aborted_retry_rolls_back_latest_transaction(
+        self,
+    ) -> None:
+        database = await self.get_database()
+        add_select1_result()
+        add_error(SpannerServicer.ExecuteSql.__name__, aborted_status())
+        add_error(SpannerServicer.ExecuteSql.__name__, invalid_argument_status())
+
+        seen_transaction_ids: list[bytes] = []
+
+        async def unit_of_work(transaction: Any) -> None:
+            results = await transaction.execute_sql("SELECT 1")
+            rows = [row async for row in results]
+            self.assertEqual(rows, [[1]])
+            seen_transaction_ids.append(transaction._transaction_id)
+            await transaction.execute_update(UPDATE_SQL)
+
+        with self.assertRaisesRegex(InvalidArgument, "Invalid argument"):
+            await database.run_in_transaction(unit_of_work)
+
+        self.assertEqual(len(seen_transaction_ids), 2)
+        self.assertNotEqual(seen_transaction_ids[0], seen_transaction_ids[1])
+        self.assertEqual(self._requests_of_type(BeginTransactionRequest), [])
+        execute_requests = self._requests_of_type(ExecuteSqlRequest)
+        self.assertEqual(len(execute_requests), 4)
+        rollback_requests = self._requests_of_type(RollbackRequest)
+        self.assertEqual(len(rollback_requests), 1)
+        self.assertEqual(rollback_requests[0].session, execute_requests[-1].session)
+        self.assertEqual(rollback_requests[0].transaction_id, seen_transaction_ids[1])
+        self._assert_same_request_incrementing_attempts(
+            database, "/Rollback", expected_attempts=1
+        )
+        self.assertEqual(self._timeouts_for_method("/Rollback"), [10.0])
+        self.assertEqual(self._requests_of_type(CommitRequest), [])
 
     async def test_run_in_transaction_commit_retry_exhaustion_raises_retry_error(
         self,
