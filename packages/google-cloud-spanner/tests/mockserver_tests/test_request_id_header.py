@@ -197,16 +197,22 @@ class _RequestIDAssertionsMixin:
         nth_client = database._nth_client_id
         channel_id = database._channel_id
         got_stream_segments, got_unary_segments = self._get_request_id_segments()
-        expected_batch_create_segment = (
-            "/google.spanner.v1.Spanner/BatchCreateSessions",
-            (1, REQ_RAND_PROCESS_ID, nth_client, channel_id, 1, 1),
-        )
+        expected_batch_create_segments = [
+            (
+                "/google.spanner.v1.Spanner/BatchCreateSessions",
+                (1, REQ_RAND_PROCESS_ID, nth_client, channel_id, 1, 1),
+            ),
+            (
+                "/google.spanner.v1.Spanner/BatchCreateSessions",
+                (1, REQ_RAND_PROCESS_ID, nth_client, channel_id, 1, 2),
+            ),
+        ]
         batch_create_segments = [
             segment
             for segment in got_unary_segments
             if segment[0].endswith("/BatchCreateSessions")
         ]
-        self.assertEqual([expected_batch_create_segment] * 2, batch_create_segments)
+        self.assertEqual(expected_batch_create_segments, batch_create_segments)
         has_create_session = any(
             segment[0].endswith("/CreateSession") for segment in got_unary_segments
         )

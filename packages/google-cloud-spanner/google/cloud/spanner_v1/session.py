@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from functools import total_ordering
 from typing import Any, MutableMapping, Optional
 
-from google.api_core.exceptions import Aborted, GoogleAPICallError, NotFound
+from google.api_core.exceptions import Aborted, GoogleAPICallError, NotFound, RetryError
 from google.api_core.gapic_v1 import method
 
 from google.cloud.aio._cross_sync import CrossSync
@@ -40,13 +40,16 @@ from google.cloud.spanner_v1._opentelemetry_tracing import (
     get_current_span,
     trace_call,
 )
+from google.cloud.spanner_v1._retry import execute_unary_rpc
 from google.cloud.spanner_v1.batch import Batch
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
 from google.cloud.spanner_v1.snapshot import Snapshot
 from google.cloud.spanner_v1.transaction import Transaction
 from google.cloud.spanner_v1.types.spanner import (
     CreateSessionRequest,
+    DeleteSessionRequest,
     ExecuteSqlRequest,
+    GetSessionRequest,
 )
 
 DEFAULT_RETRY_TIMEOUT_SECS = 30
@@ -182,7 +185,6 @@ class Session(object):
             if self._is_multiplexed
             else "CloudSpanner.CreateSession"
         )
-        nth_request = database._next_nth_request
         with (
             trace_call(
                 span_name,
@@ -193,13 +195,14 @@ class Session(object):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            call_metadata, error_augmenter = database.with_error_augmentation(
-                nth_request, 1, metadata, span
+            session_pb = execute_unary_rpc(
+                database,
+                api,
+                "create_session",
+                create_session_request,
+                metadata=metadata,
+                span=span,
             )
-            with error_augmenter:
-                session_pb = api.create_session(
-                    request=create_session_request, metadata=call_metadata
-                )
         self._session_id = session_pb.name.split("/")[-1]
 
     def exists(self):
@@ -230,7 +233,7 @@ class Session(object):
                 )
             )
         observability_options = getattr(self._database, "observability_options", None)
-        nth_request = database._next_nth_request
+        get_session_request = GetSessionRequest(name=self.name)
         with (
             trace_call(
                 "CloudSpanner.GetSession",
@@ -240,16 +243,19 @@ class Session(object):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            call_metadata, error_augmenter = database.with_error_augmentation(
-                nth_request, 1, metadata, span
-            )
-            with error_augmenter:
-                try:
-                    api.get_session(name=self.name, metadata=call_metadata)
-                    span.set_attribute("session_found", True)
-                except NotFound:
-                    span.set_attribute("session_found", False)
-                    return False
+            try:
+                execute_unary_rpc(
+                    database,
+                    api,
+                    "get_session",
+                    get_session_request,
+                    metadata=metadata,
+                    span=span,
+                )
+                span.set_attribute("session_found", True)
+            except NotFound:
+                span.set_attribute("session_found", False)
+                return False
         return True
 
     def delete(self):
@@ -280,7 +286,7 @@ class Session(object):
         api = database.spanner_api
         metadata = _metadata_with_prefix(database.name)
         observability_options = getattr(self._database, "observability_options", None)
-        nth_request = database._next_nth_request
+        delete_session_request = DeleteSessionRequest(name=self.name)
         with (
             trace_call(
                 "CloudSpanner.DeleteSession",
@@ -294,11 +300,14 @@ class Session(object):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            call_metadata, error_augmenter = database.with_error_augmentation(
-                nth_request, 1, metadata, span
+            execute_unary_rpc(
+                database,
+                api,
+                "delete_session",
+                delete_session_request,
+                metadata=metadata,
+                span=span,
             )
-            with error_augmenter:
-                api.delete_session(name=self.name, metadata=call_metadata)
 
     def ping(self):
         """Ping the session to keep it alive by executing "SELECT 1".
@@ -309,17 +318,14 @@ class Session(object):
         database = self._database
         api = database.spanner_api
         metadata = _metadata_with_prefix(database.name)
-        nth_request = database._next_nth_request
+        request = ExecuteSqlRequest(session=self.name, sql="SELECT 1")
         with (
             trace_call("CloudSpanner.Session.ping", self) as span,
             MetricsCapture(self._resource_info),
         ):
-            call_metadata, error_augmenter = database.with_error_augmentation(
-                nth_request, 1, metadata, span
+            execute_unary_rpc(
+                database, api, "execute_sql", request, metadata=metadata, span=span
             )
-            with error_augmenter:
-                request = ExecuteSqlRequest(session=self.name, sql="SELECT 1")
-                api.execute_sql(request=request, metadata=call_metadata)
 
     def snapshot(self, **kw):
         """Create a snapshot to perform a set of reads with shared staleness.
@@ -662,10 +668,15 @@ class Session(object):
                     include_cause=True,
                 )
                 continue
-            except GoogleAPICallError:
+            except (GoogleAPICallError, RetryError) as exc:
+                error_label = (
+                    "RetryError"
+                    if isinstance(exc, RetryError)
+                    else "GoogleAPICallError"
+                )
                 add_span_event(
                     span,
-                    "User operation failed due to GoogleAPICallError, not retrying",
+                    f"User operation failed due to {error_label}, not retrying",
                     {"attempt": attempts},
                 )
                 raise
@@ -695,10 +706,15 @@ class Session(object):
                     default_retry_delay,
                 )
                 continue
-            except GoogleAPICallError:
+            except (GoogleAPICallError, RetryError) as exc:
+                error_label = (
+                    "RetryError"
+                    if isinstance(exc, RetryError)
+                    else "GoogleAPICallError"
+                )
                 add_span_event(
                     span,
-                    "Transaction.commit failed due to GoogleAPICallError, not retrying",
+                    f"Transaction.commit failed due to {error_label}, not retrying",
                     {"attempt": attempts},
                 )
                 raise
