@@ -26,6 +26,8 @@ from unittest import mock
 from google.api_core import datetime_helpers
 from google.api_core.retry import retry_base, retry_unary, retry_unary_async
 
+from google.cloud.spanner_v1 import _retry as sync_retry_module
+from google.cloud.spanner_v1._async import _retry as async_retry_module
 from google.cloud.spanner_v1.request_id_header import REQ_RAND_PROCESS_ID
 from tests._interceptors import (
     XGoogRequestIDHeaderAsyncInterceptor,
@@ -34,108 +36,85 @@ from tests._interceptors import (
 )
 
 
-class _ScopedModuleProxy:
-    """Module proxy overriding selected attributes without mutating the module."""
+class _FrozenDatetime(datetime.datetime):
+    """Frozen datetime class so GAPIC's inner timeout wrapper never reads wall time."""
 
-    def __init__(self, module: Any, **overrides: Any) -> None:
-        self._module = module
-        self._overrides = overrides
-
-    def __getattr__(self, name: str) -> Any:
-        if name in self._overrides:
-            return self._overrides[name]
-        return getattr(self._module, name)
+    @classmethod
+    def now(cls, tz: datetime.tzinfo | None = None) -> datetime.datetime:
+        timestamp = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+        return timestamp if tz is None else timestamp.replace(tzinfo=tz)
 
 
-def _make_fake_datetime_module(
-    utc_now: list[datetime.datetime],
-) -> SimpleNamespace:
-    class _FakeDatetime(datetime.datetime):
-        @classmethod
-        def now(cls, tz: datetime.tzinfo | None = None) -> datetime.datetime:
-            timestamp = utc_now[0]
-            return timestamp if tz is None else timestamp.replace(tzinfo=tz)
-
-    return SimpleNamespace(
-        datetime=_FakeDatetime,
-        timezone=datetime.timezone,
-        timedelta=datetime.timedelta,
-    )
+_FROZEN_DATETIME_MODULE = SimpleNamespace(
+    date=datetime.date,
+    datetime=_FrozenDatetime,
+    time=datetime.time,
+    timedelta=datetime.timedelta,
+    timezone=datetime.timezone,
+)
 
 
 @contextlib.contextmanager
 def _patch_sync_retry_sleep(
-    *, clock_step_seconds: float = 0.0, monotonic_step_seconds: float = 0.0
+    *,
+    clock_step_seconds: float = 0.0,
 ) -> Iterator[mock.Mock]:
-    """Patch time.sleep locally on retry_unary and optionally advance retry clocks."""
-    utc_now = [datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)]
-    monotonic_now = [100.0]
+    """Patch sync retry sleep, monotonic clocks, and GAPIC's datetime clock."""
+    clock = [100.0]
 
     def fake_monotonic() -> float:
-        return monotonic_now[0]
+        return clock[0]
 
     def fake_sleep(_seconds: float) -> None:
         if clock_step_seconds:
-            utc_now[0] += datetime.timedelta(seconds=clock_step_seconds)
-        if monotonic_step_seconds:
-            monotonic_now[0] += monotonic_step_seconds
+            clock[0] += clock_step_seconds
 
     sleep_mock = mock.Mock(side_effect=fake_sleep)
-    time_overrides: dict[str, Any] = {"sleep": sleep_mock}
-    if monotonic_step_seconds:
-        time_overrides["monotonic"] = fake_monotonic
-    fake_time = _ScopedModuleProxy(time, **time_overrides)
+    fake_time = mock.Mock(wraps=time, sleep=sleep_mock, monotonic=fake_monotonic)
     with contextlib.ExitStack() as exit_stack:
         exit_stack.enter_context(mock.patch.object(retry_unary, "time", fake_time))
-        if monotonic_step_seconds:
-            exit_stack.enter_context(mock.patch.object(retry_base, "time", fake_time))
-        if clock_step_seconds:
-            exit_stack.enter_context(
-                mock.patch.object(
-                    datetime_helpers, "datetime", _make_fake_datetime_module(utc_now)
-                )
-            )
+        exit_stack.enter_context(mock.patch.object(retry_base, "time", fake_time))
+        exit_stack.enter_context(
+            mock.patch.object(sync_retry_module, "time", fake_time)
+        )
+        exit_stack.enter_context(
+            mock.patch.object(datetime_helpers, "datetime", _FROZEN_DATETIME_MODULE)
+        )
         yield sleep_mock
 
 
 @contextlib.contextmanager
 def _patch_async_retry_sleep(
-    *, clock_step_seconds: float = 0.0, monotonic_step_seconds: float = 0.0
+    *,
+    clock_step_seconds: float = 0.0,
 ) -> Iterator[mock.AsyncMock]:
-    """Patch asyncio.sleep locally on retry_unary_async and optionally advance clocks."""
-    utc_now = [datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)]
-    monotonic_now = [100.0]
+    """Patch async retry sleep, monotonic clocks, and GAPIC's datetime clock."""
+    clock = [100.0]
 
     def fake_monotonic() -> float:
-        return monotonic_now[0]
+        return clock[0]
 
     async def fake_sleep(_seconds: float) -> None:
         if clock_step_seconds:
-            utc_now[0] += datetime.timedelta(seconds=clock_step_seconds)
-        if monotonic_step_seconds:
-            monotonic_now[0] += monotonic_step_seconds
+            clock[0] += clock_step_seconds
 
     sleep_mock = mock.AsyncMock(side_effect=fake_sleep)
+    fake_asyncio = mock.Mock(wraps=asyncio, sleep=sleep_mock)
+    fake_time = mock.Mock(wraps=time, monotonic=fake_monotonic)
     with contextlib.ExitStack() as exit_stack:
         exit_stack.enter_context(
-            mock.patch.object(
-                retry_unary_async,
-                "asyncio",
-                _ScopedModuleProxy(asyncio, sleep=sleep_mock),
-            )
+            mock.patch.object(retry_unary_async, "asyncio", fake_asyncio)
         )
-        if monotonic_step_seconds:
-            fake_time = _ScopedModuleProxy(time, monotonic=fake_monotonic)
-            exit_stack.enter_context(
-                mock.patch.object(retry_unary_async, "time", fake_time)
-            )
-            exit_stack.enter_context(mock.patch.object(retry_base, "time", fake_time))
-        if clock_step_seconds:
-            exit_stack.enter_context(
-                mock.patch.object(
-                    datetime_helpers, "datetime", _make_fake_datetime_module(utc_now)
-                )
-            )
+        exit_stack.enter_context(
+            mock.patch.object(retry_unary_async, "time", fake_time)
+        )
+        exit_stack.enter_context(mock.patch.object(retry_base, "time", fake_time))
+        exit_stack.enter_context(
+            mock.patch.object(async_retry_module, "time", fake_time)
+        )
+        exit_stack.enter_context(
+            mock.patch.object(datetime_helpers, "datetime", _FROZEN_DATETIME_MODULE)
+        )
         yield sleep_mock
 
 
@@ -145,6 +124,7 @@ class _TimeoutRecordingMixin:
     def __init__(self) -> None:
         super().__init__()
         self._unary_timeouts: list[tuple[str, float | None]] = []
+        self._min_forwarded_timeout: float | None = None
 
     def _record_call(self, client_call_details: Any, *, streaming: bool) -> None:
         super()._record_call(client_call_details, streaming=streaming)
@@ -152,6 +132,17 @@ class _TimeoutRecordingMixin:
             method = _normalize_method_name(client_call_details.method)
             with self._lock:
                 self._unary_timeouts.append((method, client_call_details.timeout))
+
+    def _forward_call_details(self, client_call_details: Any) -> Any:
+        with self._lock:
+            min_timeout = self._min_forwarded_timeout
+        if (
+            min_timeout is not None
+            and client_call_details.timeout is not None
+            and client_call_details.timeout < min_timeout
+        ):
+            return client_call_details._replace(timeout=min_timeout)
+        return client_call_details
 
     @property
     def unary_timeouts(self) -> list[tuple[str, float | None]]:
@@ -164,11 +155,25 @@ class _TimeoutRecordingRequestIDInterceptor(
 ):
     """Sync interceptor recording both request IDs and gRPC call timeouts."""
 
+    def intercept_unary_unary(
+        self, continuation: Any, client_call_details: Any, request: Any
+    ) -> Any:
+        self._record_call(client_call_details, streaming=False)
+        return continuation(self._forward_call_details(client_call_details), request)
+
 
 class _TimeoutRecordingRequestIDAsyncInterceptor(
     _TimeoutRecordingMixin, XGoogRequestIDHeaderAsyncInterceptor
 ):
     """Async interceptor recording both request IDs and gRPC call timeouts."""
+
+    async def intercept_unary_unary(
+        self, continuation: Any, client_call_details: Any, request: Any
+    ) -> Any:
+        self._record_call(client_call_details, streaming=False)
+        return await continuation(
+            self._forward_call_details(client_call_details), request
+        )
 
 
 class _UnaryRetryAssertionsMixin:
@@ -198,6 +203,19 @@ class _UnaryRetryAssertionsMixin:
             for method, timeout in self._x_goog_request_id_interceptor.unary_timeouts
             if method.endswith(method_suffix)
         ]
+
+    @contextlib.contextmanager
+    def _floor_forwarded_timeout(self, min_timeout_seconds: float) -> Iterator[None]:
+        """Forward short gRPC deadlines as ``min_timeout_seconds`` after recording."""
+        interceptor = self._x_goog_request_id_interceptor
+        with interceptor._lock:
+            previous = interceptor._min_forwarded_timeout
+            interceptor._min_forwarded_timeout = min_timeout_seconds
+        try:
+            yield
+        finally:
+            with interceptor._lock:
+                interceptor._min_forwarded_timeout = previous
 
     @staticmethod
     def _format_segment(segment: tuple[int, int, int, int, int, int]) -> str:
