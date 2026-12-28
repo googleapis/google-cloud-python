@@ -518,20 +518,14 @@ class ScalarQueryParamParser(CellDataParser):
             # g.co/cloud/bigquery/docs/reference/standard-sql/data-types#timestamp-type
             # The separator between the date and time can be 'T' or ' '.
             value = value.replace(" ", "T", 1)
-            # The UTC timezone may be formatted as Z or +00:00.
-            value = value.replace("Z", "")
-            value = value.replace("+00:00", "")
+            time_part = value.partition("T")[2]
+            if "+" in time_part or "-" in time_part:
+                return datetime.datetime.fromisoformat(value).astimezone(UTC)
 
-            if "." in value:
-                # YYYY-MM-DDTHH:MM:SS.ffffff
-                return datetime.datetime.strptime(
-                    value, _RFC3339_MICROS_NO_ZULU
-                ).replace(tzinfo=UTC)
-            else:
-                # YYYY-MM-DDTHH:MM:SS
-                return datetime.datetime.strptime(value, _RFC3339_NO_FRACTION).replace(
-                    tzinfo=UTC
-                )
+            # A timestamp without an explicit offset is also interpreted as UTC.
+            value = value.removesuffix("Z")
+            fmt = _RFC3339_MICROS_NO_ZULU if "." in value else _RFC3339_NO_FRACTION
+            return datetime.datetime.strptime(value, fmt).replace(tzinfo=UTC)
         else:
             return None
 
