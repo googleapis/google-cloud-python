@@ -382,7 +382,7 @@ class CellDataParser:
         if _not_null(value, field):
             if len(value) == 8:  # HH:MM:SS
                 fmt = _TIMEONLY_WO_MICROS
-            elif len(value) == 15:  # HH:MM:SS.micros
+            elif 10 <= len(value) <= 15 and value[8] == ".":  # 1-6 fractional digits
                 fmt = _TIMEONLY_W_MICROS
             else:
                 raise ValueError(
