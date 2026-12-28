@@ -34,6 +34,7 @@ from typing import (
 
 import grpc  # type: ignore
 from google.api_core import bidi, exceptions
+from google.protobuf.message import DecodeError
 from google.rpc import (
     code_pb2,  # type: ignore
     status_pb2,
@@ -188,34 +189,45 @@ def _wrap_callback_errors(
 
 def _get_status(
     exc: exceptions.GoogleAPICallError,
-) -> Optional["status_pb2.Status"]:
-    if not exc.response:
+) -> "status_pb2.Status":
+    if exc.response:
+        try:
+            status = rpc_status.from_call(exc.response)
+            if status is not None:
+                return status
+        # Possible if exc.response is not a valid grpc.Call, trailers are
+        # corrupt, or the gRPC call's code/details disagree with Status.
+        except (ValueError, AttributeError, NotImplementedError, DecodeError):
+            _LOGGER.debug("Error when parsing Status from RPC call.", exc_info=True)
+    else:
         _LOGGER.debug("No response obj in errored RPC call.")
-        return None
-    try:
-        return rpc_status.from_call(exc.response)
-    # Possible "If the gRPC call’s code or details are inconsistent
-    # with the status code and message inside of the
-    # google.rpc.status.Status"
-    except ValueError:
-        _LOGGER.debug("ValueError when parsing ErrorInfo.", exc_info=True)
-        return None
+
+    grpc_code = exc.grpc_status_code
+    if isinstance(grpc_code, grpc.StatusCode):
+        code = grpc_code.value[0]
+    elif isinstance(grpc_code, int) and not isinstance(grpc_code, bool):
+        code = grpc_code if -(1 << 31) <= grpc_code < (1 << 31) else code_pb2.UNKNOWN
+    else:
+        code = code_pb2.UNKNOWN
+    return status_pb2.Status(code=code, message=str(exc))
 
 
 def _get_ack_errors(
     exc: exceptions.GoogleAPICallError,
+    status: Optional["status_pb2.Status"] = None,
 ) -> Optional[Dict[str, str]]:
-    status = _get_status(exc)
-    if not status:
-        _LOGGER.debug("Unable to get status of errored RPC.")
-        return None
+    if status is None:
+        status = _get_status(exc)
+    ack_errors: Dict[str, str] = {}
     for detail in status.details:
+        if not detail.Is(ErrorInfo.DESCRIPTOR):
+            continue
         info = ErrorInfo()
-        if not (detail.Is(ErrorInfo.DESCRIPTOR) and detail.Unpack(info)):
+        if not detail.Unpack(info):
             _LOGGER.debug("Unable to unpack ErrorInfo.")
-            return None
-        return info.metadata
-    return None
+            continue
+        ack_errors.update(info.metadata)
+    return ack_errors or None
 
 
 def _process_requests(
@@ -235,6 +247,10 @@ def _process_requests(
     """
     requests_completed = []
     requests_to_retry = []
+    has_per_ack_errors = bool(errors_dict) and any(
+        ack_id in errors_dict for ack_id in ack_reqs_dict
+    )
+    rpc_error_status = None if has_per_ack_errors else error_status
     for ack_id, ack_request in ack_reqs_dict.items():
         # Debug logging: slow acks
         if (
@@ -265,18 +281,18 @@ def _process_requests(
                 requests_completed.append(ack_request)
         # Temporary GRPC errors are retried
         elif (
-            error_status
-            and error_status.code in _EXACTLY_ONCE_DELIVERY_TEMPORARY_RETRY_ERRORS
+            rpc_error_status
+            and rpc_error_status.code in _EXACTLY_ONCE_DELIVERY_TEMPORARY_RETRY_ERRORS
         ):
             requests_to_retry.append(ack_request)
         # Other GRPC errors are NOT retried
-        elif error_status:
-            if error_status.code == code_pb2.PERMISSION_DENIED:
+        elif rpc_error_status:
+            if rpc_error_status.code == code_pb2.PERMISSION_DENIED:
                 exc = AcknowledgeError(AcknowledgeStatus.PERMISSION_DENIED, info=None)
-            elif error_status.code == code_pb2.FAILED_PRECONDITION:
+            elif rpc_error_status.code == code_pb2.FAILED_PRECONDITION:
                 exc = AcknowledgeError(AcknowledgeStatus.FAILED_PRECONDITION, info=None)
             else:
-                exc = AcknowledgeError(AcknowledgeStatus.OTHER, str(error_status))
+                exc = AcknowledgeError(AcknowledgeStatus.OTHER, str(rpc_error_status))
             future = ack_request.future
             if future is not None:
                 future.set_exception(exc)
@@ -721,7 +737,7 @@ class StreamingPullManager(object):
                 exc_info=True,
             )
             error_status = _get_status(exc)
-            ack_errors_dict = _get_ack_errors(exc)
+            ack_errors_dict = _get_ack_errors(exc, status=error_status)
         except exceptions.RetryError as exc:
             exactly_once_delivery_enabled = self._exactly_once_delivery_enabled()
             # Makes sure to complete futures so they don't block forever.
@@ -783,85 +799,96 @@ class StreamingPullManager(object):
         # Either we have a generator or a single deadline.
         assert modify_deadline_seconds is None or default_deadline is None
 
-        error_status = None
-        modack_errors_dict = None
-        try:
-            if default_deadline is None:
-                # Send ack_ids with the same deadline seconds together.
-                deadline_to_ack_ids = collections.defaultdict(list)
+        if default_deadline is None:
+            # Send ack_ids with the same deadline seconds together.
+            deadline_to_ack_ids = collections.defaultdict(list)
 
-                for n, ack_id in enumerate(modify_deadline_ack_ids):
-                    deadline = modify_deadline_seconds[n]
-                    deadline_to_ack_ids[deadline].append(ack_id)
+            for n, ack_id in enumerate(modify_deadline_ack_ids):
+                deadline = modify_deadline_seconds[n]
+                deadline_to_ack_ids[deadline].append(ack_id)
 
-                for deadline, ack_ids in deadline_to_ack_ids.items():
-                    self._client.modify_ack_deadline(
-                        subscription=self._subscription,
-                        ack_ids=ack_ids,
-                        ack_deadline_seconds=deadline,
-                    )
-            else:
-                # We can send all requests with the default deadline.
+            modack_groups = [
+                (
+                    deadline,
+                    ack_ids,
+                    {
+                        ack_id: ack_reqs_dict[ack_id]
+                        for ack_id in ack_ids
+                        if ack_id in ack_reqs_dict
+                    },
+                )
+                for deadline, ack_ids in deadline_to_ack_ids.items()
+            ]
+        else:
+            # We can send all requests with the default deadline.
+            modack_groups = [(default_deadline, modify_deadline_ack_ids, ack_reqs_dict)]
+
+        requests_completed: List[requests.ModAckRequest] = []
+        requests_to_retry: List[requests.ModAckRequest] = []
+        for deadline, ack_ids, group_reqs_dict in modack_groups:
+            error_status = None
+            modack_errors_dict = None
+            try:
                 self._client.modify_ack_deadline(
                     subscription=self._subscription,
-                    ack_ids=modify_deadline_ack_ids,
-                    ack_deadline_seconds=default_deadline,
+                    ack_ids=ack_ids,
+                    ack_deadline_seconds=deadline,
                 )
-        except exceptions.GoogleAPICallError as exc:
-            _LOGGER.debug(
-                "Exception while sending unary RPC. This is typically "
-                "non-fatal as stream requests are best-effort.",
-                exc_info=True,
-            )
-            error_status = _get_status(exc)
-            modack_errors_dict = _get_ack_errors(exc)
-        except exceptions.RetryError as exc:
-            exactly_once_delivery_enabled = self._exactly_once_delivery_enabled()
-            # Makes sure to complete futures so they don't block forever.
-            for req in ack_reqs_dict.values():
-                # Futures may be present even with exactly-once delivery
-                # disabled, in transition periods after the setting is changed on
-                # the subscription.
-                if req.future:
-                    if exactly_once_delivery_enabled:
-                        e = AcknowledgeError(
-                            AcknowledgeStatus.OTHER,
-                            "RetryError while sending modack RPC.",
-                        )
-                        req.future.set_exception(e)
-                    else:
+            except exceptions.GoogleAPICallError as exc:
+                _LOGGER.debug(
+                    "Exception while sending unary RPC. This is typically "
+                    "non-fatal as stream requests are best-effort.",
+                    exc_info=True,
+                )
+                error_status = _get_status(exc)
+                modack_errors_dict = _get_ack_errors(exc, status=error_status)
+            except exceptions.RetryError as exc:
+                exactly_once_delivery_enabled = self._exactly_once_delivery_enabled()
+                # Makes sure to complete futures so they don't block forever.
+                for req in ack_reqs_dict.values():
+                    # Futures may be present even with exactly-once delivery
+                    # disabled, in transition periods after the setting is changed on
+                    # the subscription.
+                    if req.future and not req.future.done():
+                        if exactly_once_delivery_enabled:
+                            e = AcknowledgeError(
+                                AcknowledgeStatus.OTHER,
+                                "RetryError while sending modack RPC.",
+                            )
+                            req.future.set_exception(e)
+                        else:
+                            req.future.set_result(AcknowledgeStatus.SUCCESS)
+
+                _LOGGER.debug(
+                    "RetryError while sending modack RPC. Waiting on a transient "
+                    "error resolution for too long, will now trigger shutdown.",
+                    exc_info=False,
+                )
+                # The underlying channel has been suffering from a retryable error
+                # for too long, time to give up and shut the streaming pull down.
+                self._on_rpc_done(exc)
+                raise
+
+            if self._exactly_once_delivery_enabled():
+                group_completed, group_to_retry = _process_requests(
+                    error_status,
+                    group_reqs_dict,
+                    modack_errors_dict,
+                    self.ack_histogram,
+                    "modack",
+                )
+                requests_completed.extend(group_completed)
+                requests_to_retry.extend(group_to_retry)
+            else:
+                # When exactly-once delivery is NOT enabled, acks/modacks are considered
+                # best-effort. So, they always succeed even if the RPC fails.
+                for req in group_reqs_dict.values():
+                    # Futures may be present even with exactly-once delivery
+                    # disabled, in transition periods after the setting is changed on
+                    # the subscription.
+                    if req.future:
                         req.future.set_result(AcknowledgeStatus.SUCCESS)
-
-            _LOGGER.debug(
-                "RetryError while sending modack RPC. Waiting on a transient "
-                "error resolution for too long, will now trigger shutdown.",
-                exc_info=False,
-            )
-            # The underlying channel has been suffering from a retryable error
-            # for too long, time to give up and shut the streaming pull down.
-            self._on_rpc_done(exc)
-            raise
-
-        if self._exactly_once_delivery_enabled():
-            requests_completed, requests_to_retry = _process_requests(
-                error_status,
-                ack_reqs_dict,
-                modack_errors_dict,
-                self.ack_histogram,
-                "modack",
-            )
-        else:
-            requests_completed = []
-            requests_to_retry = []
-            # When exactly-once delivery is NOT enabled, acks/modacks are considered
-            # best-effort. So, they always succeed even if the RPC fails.
-            for req in ack_reqs_dict.values():
-                # Futures may be present even with exactly-once delivery
-                # disabled, in transition periods after the setting is changed on
-                # the subscription.
-                if req.future:
-                    req.future.set_result(AcknowledgeStatus.SUCCESS)
-                requests_completed.append(req)
+                    requests_completed.append(req)
 
         return requests_completed, requests_to_retry
 
