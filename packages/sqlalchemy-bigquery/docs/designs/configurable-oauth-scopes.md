@@ -6,7 +6,7 @@
 * **Audience:** `sqlalchemy-bigquery` maintainers and contributors implementing or reviewing the Rollout Phases 0–1 changes preparing for `2.0.0`.
 * **Tracking:** Internal issue `b/581920240`; prerequisite helper cleanup in [`googleapis/google-cloud-python#19297`](https://github.com/googleapis/google-cloud-python/issues/19297).
 * **Baseline:** `sqlalchemy-bigquery==1.19.0`, `sqlalchemy>=1.4.41,<3.0.0`, `google-api-core>=2.25.0,<3.0.0`, `google-cloud-bigquery>=3.20.1,<4.0.0`, `python_requires=">=3.11"`. *(Sibling-package notes reflect `googleapis/google-cloud-python` monorepo `HEAD` unless stated otherwise.)*
-* **Companion references:** [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`parsed-url-refactor.md`](./parsed-url-refactor.md), [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md), [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)
+* **Companion references:** [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`parsed-url-refactor.md`](./parsed-url-refactor.md), [`documentation-and-doctests.md`](./documentation-and-doctests.md), [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)
 
 ---
 
@@ -18,7 +18,7 @@ This design delivers two pull requests ahead of **Rollout Phase 2 (`2.0.0`, inte
 
 1. **Rollout Phase 0 (independent `1.19.x` PR):** Raise `google-api-core` to `>=2.46.2,<3.0.0` (adopting the hardened release with `normalize_client_options()` from `2.46.0`, `is_googleapis_host` guards from `2.46.1`, and `path_template` hardening from `2.46.2`, pinning its transitive lower bounds in `testing/constraints-3.11.txt`) and replace the local `_helpers._normalize_client_options()` helper with `google.api_core.client_options.normalize_client_options()`.
 2. **External Prerequisites (land before Rollout Phase 1):**
-   * **Documentation Modernization ([`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md), `1.19.x`):** Establishes `docs/connection.rst` as the single canonical connection guide, removes global `"members": True` from `docs/conf.py`, and adds `tests/unit/test_doctests.py`.
+   * **Documentation Cleanup and Doctests ([`documentation-and-doctests.md`](./documentation-and-doctests.md), `1.19.x`):** Establishes `docs/connection.rst` as the canonical connection guide, removes global `"members": True` from `docs/conf.py`, and adds `tests/unit/test_doctests.py`.
    * **Lifecycle Stage 1 ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), `1.20.0` Stage 1a / `1.20.x` Stage 1b, building on [`parsed-url-refactor.md`](./parsed-url-refactor.md) and `google-cloud-bigquery>=3.48.0`):** Makes `create_engine()` zero-I/O and lazy, introduces flat `?client_options_scopes=...` URL parsing and `connect_args={"client_options_scopes": (...)}`, enforces RFC 6749 §3.3 scope validation uniformly in `parse_url.py` and upstream `google.cloud.bigquery.dbapi.connect()`, establishes `sqlalchemy_bigquery.exceptions` and `_helpers._find_caller_stacklevel()`, and adds the temporary silent `1.x` 3-scope fallback in `BigQueryDialect.connect()`.
 3. **Rollout Phase 1 (`1.21.0` PR, after Lifecycle Stage 1):**
    * Add `DefaultScopesFutureWarning` (a `FutureWarning` subclass) to `sqlalchemy_bigquery.exceptions` and verify it renders in [`docs/reference.rst`](../reference.rst).
@@ -122,7 +122,7 @@ flowchart TD
 ### Public Warning Contract & `stacklevel`
 
 * **Public class & module:** `DefaultScopesFutureWarning(FutureWarning)` is exported in `sqlalchemy_bigquery.exceptions.__all__` (following sibling package [`pandas_gbq/exceptions.py`](../../../pandas-gbq/pandas_gbq/exceptions.py) rather than SQLAlchemy's `exc`/`SAWarning` convention, and subclassing `FutureWarning` so it is visible by default). Lifecycle Stage 1a exposes `exceptions` in [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) `__all__`, so both `from sqlalchemy_bigquery.exceptions import DefaultScopesFutureWarning` and `sqlalchemy_bigquery.exceptions.DefaultScopesFutureWarning` resolve to the same class.
-* **Sphinx rendering under opt-in `autodoc`:** Prerequisite [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md) removes `"members": True` from `autodoc_default_options` in `docs/conf.py`. [`docs/reference.rst`](../reference.rst) must include explicit `:members:` on `.. automodule:: sqlalchemy_bigquery.exceptions` (or explicit `.. autoexception:: DefaultScopesFutureWarning`) so the class renders in `reference.html` and `docfx_yaml/toc.yml`.
+* **Sphinx rendering under opt-in `autodoc`:** Prerequisite [`documentation-and-doctests.md`](./documentation-and-doctests.md) removes `"members": True` from `autodoc_default_options` in `docs/conf.py`. [`docs/reference.rst`](../reference.rst) must include explicit `:members:` on `.. automodule:: sqlalchemy_bigquery.exceptions` (or explicit `.. autoexception:: DefaultScopesFutureWarning`) so the class renders in `reference.html` and `docfx_yaml/toc.yml`.
 * **Post-connect emission and connection-leak safety:** Emitting `DefaultScopesFutureWarning` *after* `super().connect(*cargs, **cparams)` returns ensures real authentication, network, credential, or `client_options` configuration errors (`DuplicateCredentialArgs`, `UniverseMismatchError`, missing key file, missing ADC) always surface first under `-W error`. If emitting the warning raises (for example, under `-W error`), `BigQueryDialect.connect()` closes the newly opened DB-API connection (suppressing any secondary close `Exception`) before re-raising so sessions and sockets are not leaked.
 * **Skipped paths (no default-scope injection and no warning):**
   * Caller supplies `client` via `connect_args={"client": ...}`, positional `cargs[0]`, or `DialectEvents.do_connect`.
@@ -304,7 +304,7 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
 * [`google-api-core` `CHANGELOG.md`](../../../google-api-core/CHANGELOG.md) (`2.46.0`–`2.46.2` release notes) and [`google-api-core` `pyproject.toml`](../../../google-api-core/pyproject.toml).
 * [RFC 6749 §3.3 — Access Token Scope](https://datatracker.ietf.org/doc/html/rfc6749#section-3.3) (`scope-token` grammar).
 * [SQLAlchemy Engine Configuration](https://docs.sqlalchemy.org/en/21/core/engines.html) and [Working with Engines and Connections](https://docs.sqlalchemy.org/en/21/core/connections.html).
-* Companion designs: [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`parsed-url-refactor.md`](./parsed-url-refactor.md), [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md), and [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md).
+* Companion designs: [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`parsed-url-refactor.md`](./parsed-url-refactor.md), [`documentation-and-doctests.md`](./documentation-and-doctests.md), and [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md).
 
 ## Future Improvements
 
@@ -318,7 +318,7 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
 
 *(Path coordination: if [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) merges before Phase 0 or Phase 1, apply edits to `sqlalchemy_bigquery/_helpers.py` and `sqlalchemy_bigquery/base.py` under `sqlalchemy_bigquery/_core/{helpers,base}.py` and adjust unit-test imports accordingly.)*
 
-Canonical merge sequence: **Rollout Phase 0** (independent, `1.19.x`) + **`ParsedURL` Refactor** ([`parsed-url-refactor.md`](./parsed-url-refactor.md)) + **Docs Modernization** ([`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md)) → **Upstream `google-cloud-bigquery 3.48.0` & Lifecycle Stage 1** ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), `1.20.0` / `1.20.x`) → **Rollout Phase 1 (`1.21.0`)** → **`2.0.0`** (Lifecycle Stage 2 + Rollout Phase 2). Relative file links resolve from `docs/designs/configurable-oauth-scopes.md`.
+Canonical merge sequence: **Rollout Phase 0** (independent, `1.19.x`) + **`ParsedURL` Refactor** ([`parsed-url-refactor.md`](./parsed-url-refactor.md)) + **Docs Cleanup** ([`documentation-and-doctests.md`](./documentation-and-doctests.md)) → **Upstream `google-cloud-bigquery 3.48.0` & Lifecycle Stage 1** ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), `1.20.0` / `1.20.x`) → **Rollout Phase 1 (`1.21.0`)** → **`2.0.0`** (Lifecycle Stage 2 + Rollout Phase 2). Relative file links resolve from `docs/designs/configurable-oauth-scopes.md`.
 
 #### Rollout Phase 0 PR (`1.19.x`, independent) — Upgrade `google-api-core` to `>=2.46.2` & Adopt `normalize_client_options()`
 
@@ -351,7 +351,7 @@ Canonical merge sequence: **Rollout Phase 0** (independent, `1.19.x`) + **`Parse
 
 #### Rollout Phase 1 PR (`1.21.0`) — `DefaultScopesFutureWarning` & OAuth Scopes Documentation
 
-*(Merges after Rollout Phase 0, [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md), and Lifecycle Stage 1 in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).)*
+*(Merges after Rollout Phase 0, [`documentation-and-doctests.md`](./documentation-and-doctests.md), and Lifecycle Stage 1 in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md).)*
 
 ##### 5. `sqlalchemy_bigquery/exceptions.py` (Modify)
 
@@ -398,12 +398,12 @@ Canonical merge sequence: **Rollout Phase 0** (independent, `1.19.x`) + **`Parse
 
 ##### 7. [`docs/reference.rst`](../reference.rst) (Modify)
 
-* **Type / Scope:** Sphinx API reference under opt-in `autodoc` (`docs/conf.py` removes `"members": True` in [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md)).
+* **Type / Scope:** Sphinx API reference under opt-in `autodoc` (`docs/conf.py` removes `"members": True` in [`documentation-and-doctests.md`](./documentation-and-doctests.md)).
 * **Proposed Changes:** Confirm the **Exceptions** subsection includes explicit `:members:` on `.. automodule:: sqlalchemy_bigquery.exceptions` (or add `.. autoexception:: DefaultScopesFutureWarning`) so `DefaultScopesFutureWarning` renders in `reference.html` and `docfx_yaml/toc.yml`.
 
 ##### 8. `docs/connection.rst` (Modify)
 
-* **Type / Scope:** Single canonical connection user guide (created by [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md) and updated for flat parameters by Lifecycle Stage 1a).
+* **Type / Scope:** Canonical connection user guide (created by [`documentation-and-doctests.md`](./documentation-and-doctests.md) and updated for flat parameters by Lifecycle Stage 1a).
 * **Proposed Changes:** Add an **OAuth Scopes** section spelling out service account, Compute Engine, and Application Default Credentials on first use, covering:
   * Replacement semantics and examples from [Usage Examples (Documentation Contract)](#usage-examples-documentation-contract) (`connect_args={"client_options_scopes": (...)}`, `?client_options_scopes=...` including triple-slash `bigquery:///?client_options_scopes=...`, `URL.create(...)`, `engine_from_config()`, and `alembic.ini` with the `%%` `configparser` note).
   * The `2.0.0` narrowing notice, `DefaultScopesFutureWarning` suppression snippets (`warnings.filterwarnings`, `-W`, `PYTHONWARNINGS`, `pyproject.toml`), and note that `module="sqlalchemy_bigquery"` does not suppress the warning because it targets the caller's frame.
@@ -443,7 +443,7 @@ Canonical merge sequence: **Rollout Phase 0** (independent, `1.19.x`) + **`Parse
 * [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) — Lifecycle Stage 1a already exports `exceptions` in `__all__`.
 * [`sqlalchemy_bigquery/parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) — Lifecycle Stage 1a already parses and validates `?client_options_scopes=...`.
 * [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) *(Phase 1)* — Phase 0 removes `_normalize_client_options()`; Lifecycle Stage 1a owns `_find_caller_stacklevel()`; `create_bigquery_client()` is private and scheduled for deletion in `2.0.0`.
-* [`README.rst`](../../README.rst) & [`docs/README.rst`](../README.rst) — [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md) makes `docs/connection.rst` the single canonical connection guide (keep `README.rst` concise; if a one-line link is added, mirror it in `docs/README.rst`, verified by `test_doctests.py`).
+* [`README.rst`](../../README.rst) & [`docs/README.rst`](../README.rst) — [`documentation-and-doctests.md`](./documentation-and-doctests.md) makes `docs/connection.rst` the canonical connection guide and symlinks `docs/README.rst` to `../README.rst` (keep `README.rst` concise).
 * [`docs/index.rst`](../index.rst) — already includes `connection` and `reference` in its `toctree`.
 * [`MANIFEST.in`](../../MANIFEST.in), [`.coveragerc`](../../.coveragerc), and `synthtool`-generated files — `setuptools.find_namespace_packages()` already includes `sqlalchemy_bigquery/exceptions.py`; coverage thresholds (`branch = True`, `fail_under = 100`) and repo template files need no edits.
 * [`noxfile.py`](../../noxfile.py) — already defines `unit`, `cover`, `lint`, `lint_setup_py`, `docs`, `docfx`, `prerelease_deps`, `system`, and `compliance`.
@@ -460,7 +460,7 @@ Run all commands from `packages/sqlalchemy-bigquery/` with `nox` installed for R
   nox -s "unit-3.11(protobuf_implementation='upb')" "unit-3.15(protobuf_implementation='upb')"
   nox -s cover
   ```
-  `unit-3.11` validates lower-bound dependency resolution (`testing/constraints-3.11.txt`, including `sqlalchemy==1.4.41`, `google-api-core==2.46.2`, `opentelemetry-api==1.44.0`, `googleapis-common-protos==1.69.2`, `proto-plus==1.26.1`, `grpcio-status==1.59.0`, and `google-cloud-bigquery==3.48.0` after Lifecycle Stage 1a); `unit-3.15` (`DEFAULT_PYTHON_VERSION`) tests the latest stable SQLAlchemy `2.x` release (`upb` selects the default protobuf backend; run `3.12`–`3.14` in CI). After [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md), `unit` automatically executes `tests/unit/test_doctests.py` (doctests and `README.rst`/`docs/README.rst` parity). `cover` aggregates coverage and fails below 100% branch coverage.
+  `unit-3.11` validates lower-bound dependency resolution (`testing/constraints-3.11.txt`, including `sqlalchemy==1.4.41`, `google-api-core==2.46.2`, `opentelemetry-api==1.44.0`, `googleapis-common-protos==1.69.2`, `proto-plus==1.26.1`, `grpcio-status==1.59.0`, and `google-cloud-bigquery==3.48.0` after Lifecycle Stage 1a); `unit-3.15` (`DEFAULT_PYTHON_VERSION`) tests the latest stable SQLAlchemy `2.x` release (`upb` selects the default protobuf backend; run `3.12`–`3.14` in CI). After [`documentation-and-doctests.md`](./documentation-and-doctests.md), `unit` automatically executes `tests/unit/test_doctests.py` (docstring doctests and `docs/README.rst` symlink check). `cover` aggregates coverage and fails below 100% branch coverage.
 * **Static Analysis, Formatting & Packaging:**
   ```bash
   nox -s lint lint_setup_py
