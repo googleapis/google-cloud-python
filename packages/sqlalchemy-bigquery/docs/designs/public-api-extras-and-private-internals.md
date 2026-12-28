@@ -5,7 +5,7 @@
 * **Date:** 2026-12-28
 * **Audience:** End users adopting `sqlalchemy-bigquery` through SQLAlchemy and Alembic, plus contributors and maintainers defining which APIs are stable, optional, or private.
 * **Baseline:** `sqlalchemy-bigquery` `1.19.0`, declared `sqlalchemy>=1.4.41,<3.0.0`, `google-cloud-bigquery>=3.20.1,<4.0.0`.
-* **Companion designs:** [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
+* **Companion designs:** [`parsed-url-refactor.md`](./parsed-url-refactor.md), [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
 
 --------------------------------------------------------------------------------
 
@@ -40,7 +40,7 @@ Users and maintainers face six defects in the current package and documentation:
   * Keep `sqlalchemy_bigquery/version.py` at the package root (marked internal-only and omitted from public docs, while documenting `sqlalchemy_bigquery.__version__` as Tier 1) so `setup.py` and monorepo `librarian.yaml` release automation continue working unchanged.
   * Relocate SQLAlchemy compliance test helpers (`provision.py`, `requirements.py`) into `sqlalchemy_bigquery/_core/testing/` without runtime imports, maintaining 100% branch coverage in `nox -s cover`.
   * Classify `sqlalchemy_bigquery_vendored` as Tier 3 private, exclude `"tests"` from `extras["all"]` in `setup.py` (retaining `extras["tests"]` through `1.x` for `noxfile.py` and `1.x` SemVer compatibility), fix `setup.py` metadata typos, and remove deprecated `tests_require`.
-  * Reconcile companion draft designs ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), and [`README.md`](./README.md)): update all tracked `_core/` file paths, drop contradictory `1.x` external-compatibility retention claims for `_helpers.create_bigquery_client()` and `_helpers.SCOPES`, redirect Lifecycle Stage `1c`'s connection documentation rewrite from `README.rst` to `docs/connection.rst`, remove stale deferred-policy notes, and avoid duplicating `README.rst` parity checks across designs.
+  * Reconcile companion draft designs ([`parsed-url-refactor.md`](./parsed-url-refactor.md), [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), and [`README.md`](./README.md)): update all tracked `_core/` file paths, drop contradictory `1.x` external-compatibility retention claims for `_helpers.create_bigquery_client()` and `_helpers.SCOPES`, redirect Lifecycle Stage `1c`'s connection documentation rewrite from `README.rst` to `docs/connection.rst`, remove stale deferred-policy notes, and avoid duplicating `README.rst` parity checks across designs.
 * **Phase 1b (Documentation Architecture, Sphinx Configuration, & Standard Doctests — in `1.x`):**
   * Trim `README.rst` and byte-identical `docs/README.rst` into a concise PyPI landing page with a SQLAlchemy 1.4/2.x quickstart, `Column(..., comment=...)` guidance, quoted Optional Extras summary (including `[all]`), a generic public-vs-private note, and canonical `https://googleapis.dev/python/sqlalchemy-bigquery/latest/` links to the Sphinx guides.
   * Establish single-source Sphinx guides (`docs/connection.rst` for `1.19.x` connection configuration, `docs/types_and_sql.rst` for tables/types/SQL/limitations, `docs/geography.rst`, `docs/alembic.rst`, `docs/bqstorage.rst`) and an explicitly maintained `docs/reference.rst` backed by clean `docs/conf.py` defaults and deletion of `docs/_templates/layout.html`.
@@ -242,13 +242,14 @@ nox -s compliance     ──► Verifies _core.testing.{requirements,provision} 
 
 | Design Document | Primary Ownership |
 | :--- | :--- |
+| [`parsed-url-refactor.md`](./parsed-url-refactor.md) | Independent `1.19.x` internal refactor replacing `parse_url()`'s 9-tuple with the initial frozen `ParsedURL` dataclass, marking `parse_url.py` non-public (`__all__ = []`), popping legacy `QueryJobConfig` keys, tracking `user_supplied_client_present` and `unknown_query_keys`, and rejecting repeated `user_supplied_client` tuples (order-independent with Phase 1a). |
 | **This design** ([`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md)) | Three-tier visibility contract, Phase 1 `_core/` and `_core/testing/` relocation, `__module__` normalization, `setup.py` `extras["all"]` cleanup, single-source Sphinx guides (`connection.rst`, `types_and_sql.rst`, `geography.rst`, `alembic.rst`, `bqstorage.rst`), trimmed `README.rst`, `docs/reference.rst`, `docs/conf.py` / `layout.html` cleanup, `test_doctests.py`, `test_public_api.py`, and companion design path/policy alignment. |
-| [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) | Upstream `google-cloud-bigquery` flat `dbapi.connect()`, Stage `1a` live-client reflection, Stage `1b` user-agent telemetry, Stage `1c` zero-I/O `ParsedURL` / flat `cparams` / `_LegacyInitConfig` / `sqlalchemy_bigquery.exceptions` (`2.x` inert retention, `3.0.0` removal) / `fauxdbi` refactor / `docs/connection.rst` update, Stage `1d` unknown query parameter warnings, and `2.0.0` cleanup. |
+| [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) | Upstream `google-cloud-bigquery` flat `dbapi.connect()`, Stage `1a` live-client reflection, Stage `1b` user-agent telemetry, Stage `1c` flat `ParsedURL` evolution (building on `parsed-url-refactor.md`) / flat `cparams` / `_LegacyInitConfig` / `sqlalchemy_bigquery.exceptions` (`2.x` inert retention, `3.0.0` removal) / `fauxdbi` refactor / `docs/connection.rst` update, Stage `1d` unknown query parameter warnings, and `2.0.0` cleanup. |
 | [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) | OAuth scope narrowing (`bigquery.Client.SCOPE`), RFC 6749 §3.3 validation, `?client_options_scopes=` / `connect_args={"client_options_scopes": ...}`, `DefaultScopesFutureWarning`, and Phase 0a `normalize_client_options()`. |
 
 #### Staged Rollout
 
-* **Phase 1a (PR 1 — `_core/` Reorganization, Packaging, & Companion Design Alignment):** Execute Items 1–20 (`_core/` and `_core/testing/` moves, `__module__` normalization, `setup.py`/`setup.cfg`/`.coveragerc`, test import updates, companion design reconciliation, and release-notes migration table). Leaves the repository buildable and passing 100% branch coverage independently.
+* **Phase 1a (PR 1 — `_core/` Reorganization, Packaging, & Companion Design Alignment):** Execute Items 1–20 (`_core/` and `_core/testing/` moves, `__module__` normalization, `setup.py`/`setup.cfg`/`.coveragerc`, test import updates, companion design reconciliation, and release-notes migration table). Order-independent with [`parsed-url-refactor.md`](./parsed-url-refactor.md) (if `parsed-url-refactor.md` merges first, Phase 1a simply moves the refactored `parse_url.py` into `_core/parse_url.py`; if Phase 1a merges first, `parsed-url-refactor.md` applies under `_core/`). Leaves the repository buildable and passing 100% branch coverage independently.
 * **Phase 1b (PR 2 — Docs Architecture, Sphinx Config, & Standard Doctests):** Execute Items 21–29 (`README.rst` trim, Sphinx guides, `docs/reference.rst`, `docs/conf.py`, `layout.html` deletion, `test_doctests.py`, and `test_public_api.py`). Leaves all unit, doctest, Sphinx `-W`, `docfx`, and `lint_setup_py` gates passing.
 * **Phase 2 (Follow-Up PR — Post-Lifecycle Stage `1c`):** Execute Items 30–32 (`docs/connection.rst` flat `connect_args`/URL update if not merged inside Stage `1c`, `sqlalchemy_bigquery.exceptions` verification in `docs/reference.rst`, and Tier A doctest upgrade to zero-I/O `create_engine("bigquery://...")`).
 
@@ -334,6 +335,7 @@ nox -s compliance     ──► Verifies _core.testing.{requirements,provision} 
 
 ## Additional Resources
 
+* Companion `ParsedURL` refactor design: [`parsed-url-refactor.md`](./parsed-url-refactor.md)
 * Companion lifecycle design: [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)
 * Companion OAuth scopes design: [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)
 * Contributor design doc index: [`docs/designs/README.md`](./README.md)
@@ -376,7 +378,7 @@ nox -s compliance     ──► Verifies _core.testing.{requirements,provision} 
 ##### 3. [`sqlalchemy_bigquery/_core/parse_url.py`](../../sqlalchemy_bigquery/_core/parse_url.py) (Move from `sqlalchemy_bigquery/parse_url.py` & Modify)
 
 * **Type / Scope:** Private URL parser.
-* **Proposed Changes:** Relocate into `_core/`, add an internal-only module docstring, and define `__all__ = []`. Keep runtime parsing logic unchanged (URL contract changes are owned by `engine-and-connection-lifecycle.md` Stage `1c`).
+* **Proposed Changes:** Relocate into `_core/`, preserving or adding the internal-only module docstring and `__all__ = []` (already added if [`parsed-url-refactor.md`](./parsed-url-refactor.md) merged first). Keep runtime parsing logic unchanged (the initial 9-tuple-to-`ParsedURL` refactor is owned by [`parsed-url-refactor.md`](./parsed-url-refactor.md), order-independent with Phase 1a; subsequent flat-`cparams` URL expansion is owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1c`).
 
 ##### 4. [`sqlalchemy_bigquery/_core/helpers.py`](../../sqlalchemy_bigquery/_core/helpers.py) (Move from `sqlalchemy_bigquery/_helpers.py` & Modify)
 
@@ -482,16 +484,18 @@ nox -s compliance     ──► Verifies _core.testing.{requirements,provision} 
   * [`tests/system/test_helpers.py`](../../tests/system/test_helpers.py): update import to `sqlalchemy_bigquery._core.helpers`.
   * [`tests/sqlalchemy_dialect_compliance/conftest.py`](../../tests/sqlalchemy_dialect_compliance/conftest.py): update imports and references from `sqlalchemy_bigquery.base` and `sqlalchemy_bigquery.provision` to `sqlalchemy_bigquery._core.base` and `sqlalchemy_bigquery._core.testing.provision`.
 
-##### 19. Companion Design Reconciliation: [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), & [`docs/designs/README.md`](./README.md) (Modify)
+##### 19. Companion Design Reconciliation: [`parsed-url-refactor.md`](./parsed-url-refactor.md), [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md), & [`docs/designs/README.md`](./README.md) (Modify)
 
 * **Type / Scope:** Contributor design documentation alignment (reconciling private module moves and doc ownership in `1.x`).
 * **Proposed Changes:**
+  * In [`parsed-url-refactor.md`](./parsed-url-refactor.md) *(only if it has not yet merged before Phase 1a)*:
+    * Update tracked file paths from `sqlalchemy_bigquery/{parse_url,base}.py` to `sqlalchemy_bigquery/_core/{parse_url,base}.py` and test import paths to `sqlalchemy_bigquery._core.parse_url`.
   * In [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md):
     * Update all tracked file paths from `sqlalchemy_bigquery/{base,parse_url,_helpers,_struct,_types,provision,requirements}.py` to `sqlalchemy_bigquery/_core/{base,parse_url,helpers,struct,types,testing/provision,testing/requirements}.py`.
-    * Update Items 14–15 (and Stage 2 deletion notes) to drop the `1.x` external backward-compatibility retention rationale for `_helpers.create_bigquery_client()` and `_helpers.SCOPES` (noting `_core/helpers.py` is private Tier 3; Stage `1c` retains internal helpers only if needed by `BigQueryDialect.connect()` or unit tests).
-    * Update Stage `1b` Item 9 so it does not duplicate `README.rst` parity already enforced in `tests/unit/test_public_api.py` (or cross-reference the single parity check).
-    * Update Stage `1c` Item 16 so Stage `1c` updates `docs/connection.rst` as the canonical connection guide (plus a brief `README.rst` quickstart/link update) instead of duplicating a full connection manual into `README.rst`.
-    * Update stale deferred-policy notes in `Non-Goals`, `Alternatives #16`, `Future Improvements`, and `Explicitly Untouched Files` to cross-reference `public-api-extras-and-private-internals.md`.
+    * Update Stage `1c` (`_helpers.py`) and Stage `2` deletion notes to drop the `1.x` external backward-compatibility retention rationale for `_helpers.create_bigquery_client()` and `_helpers.SCOPES` (noting `_core/helpers.py` is private Tier 3; Stage `1c` retains internal helpers only if needed by `BigQueryDialect.connect()` or unit tests).
+    * Update Stage `1b` (`check_readme_parity.py`) so it does not duplicate `README.rst` parity already enforced in `tests/unit/test_public_api.py` (or cross-reference the single parity check).
+    * Update Stage `1c` (`README.rst`) so Stage `1c` updates `docs/connection.rst` as the canonical connection guide (plus a brief `README.rst` quickstart/link update) instead of duplicating a full connection manual into `README.rst`.
+    * Update stale deferred-policy notes in `Future Improvements` and `Explicitly Untouched Files` to cross-reference `public-api-extras-and-private-internals.md`.
   * In [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md):
     * Update tracked file paths to `sqlalchemy_bigquery/_core/{base,parse_url,helpers,testing/provision,testing/requirements}.py` and drop stale `1.x` external-caller compatibility claims for `_helpers.create_bigquery_client()`. (Note: `2.x` inert retention / `3.0.0` removal for retired warning classes is already present in `HEAD`; full Stage `1a`–`1d` reconciliation remains owned by `engine-and-connection-lifecycle.md`.)
   * In [`docs/designs/README.md`](./README.md):
