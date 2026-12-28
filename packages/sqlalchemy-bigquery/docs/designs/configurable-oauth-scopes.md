@@ -17,8 +17,8 @@
 This design delivers two independent pull requests ahead of **Rollout Phase 2 (`2.0.0`, internal issue `b/581920240`)**, when the default narrows to `https://www.googleapis.com/auth/cloud-platform` (matching `google.cloud.bigquery.Client.SCOPE`). Rollout Phase 1 assumes both the standalone **`ParsedURL` Refactor** ([`parsed-url-refactor.md`](./parsed-url-refactor.md)) and **Engine & Connection Lifecycle Stage 1** ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md)) land **before** Rollout Phase 1:
 
 1. **External Prerequisite — `ParsedURL` Refactor ([`parsed-url-refactor.md`](./parsed-url-refactor.md), `1.19.x`):** Self-contained internal refactor that marks `parse_url.py` non-public (`__all__ = []`), converts `parse_url()` from a positional 9-tuple to a frozen `ParsedURL` dataclass, pops recognized `QueryJobConfig` keys, and tracks `user_supplied_client_present`, `url_job_config_keys`, and `unknown_query_keys`. *(Zero upstream dependency changes; independent of Phase 0a.)*
-2. **Rollout Phase 0a (prerequisite PR):** Raise `google-api-core` to `>=2.46.0,<3.0.0` (consistent with this package's recent dependency lower bounds) and replace the local `_normalize_client_options()` helper with upstream `google.api_core.client_options.normalize_client_options()`. *(Independent of `ParsedURL` and Lifecycle Stage 1; note that [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Order `0c` schedules reconciling this document to drop Phase 0a and adopt `?client_options_scopes=` / `connect_args`.)*
-3. **External Prerequisite — Engine & Connection Lifecycle Stage 1 ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), `1.x`):** Fixes reflection checkouts and `engine_config_types` (Stage 1a), adds `sqlalchemy-bigquery/<version>` user-agent telemetry (Stage 1b), builds on `ParsedURL` to raise `google-cloud-bigquery>=3.48.0,<4.0.0`, make `create_engine()` zero-I/O and lazy, deprecate `?user_supplied_client=...`, and establish `sqlalchemy_bigquery.exceptions` and `_helpers._find_caller_stacklevel()` (Stage 1c), and adds unknown-query-key `FutureWarning`s consuming `parsed.unknown_query_keys` (Stage 1d).
+2. **Rollout Phase 0a (prerequisite PR):** Raise `google-api-core` to `>=2.46.0,<3.0.0` (consistent with this package's recent dependency lower bounds) and replace the local `_normalize_client_options()` helper with upstream `google.api_core.client_options.normalize_client_options()`. *(Independent of `ParsedURL` and Lifecycle Stage 1; note that [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Order `2` schedules reconciling this document to drop Phase 0a and adopt `?client_options_scopes=` / `connect_args`.)*
+3. **External Prerequisite — Engine & Connection Lifecycle Stage 1 ([`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md), `1.x`, building on [`live-client-reflection-and-config-coercion.md`](./live-client-reflection-and-config-coercion.md), [`documentation-telemetry-and-doctests.md`](./documentation-telemetry-and-doctests.md), and [`dbapi-teardown-and-lazy-bqstorage.md`](./dbapi-teardown-and-lazy-bqstorage.md)):** Builds on `ParsedURL` to raise `google-cloud-bigquery>=3.48.0,<4.0.0`, make `create_engine()` zero-I/O and lazy, deprecate `?user_supplied_client=...`, and establish `sqlalchemy_bigquery.exceptions` and `_helpers._find_caller_stacklevel()` (Stage 1a), and adds unknown-query-key `FutureWarning`s consuming `parsed.unknown_query_keys` (Stage 1b).
 4. **Rollout Phase 1 (feature PR):**
    * Honor `client_options.scopes` passed to `create_engine()` (as a `ClientOptions` instance or a `Mapping` with a `"scopes"` key).
    * Add a comma-separated `?scopes=...` URL query parameter for URL-only configurations.
@@ -104,7 +104,7 @@ Relative to standard SQLAlchemy engine and connection behavior, three `sqlalchem
 | Rollout Phase | Component | Module | Role |
 | :--- | :--- | :--- | :--- |
 | 0a | Dependency floor | [`setup.py`](../../setup.py), [`testing/constraints-3.11.txt`](../../testing/constraints-3.11.txt) | Raise `google-api-core` to `>=2.46.0,<3.0.0` (and `==2.46.0` in constraints). |
-| 0a | `normalize_client_options()` | [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) *(and [`base.py`](../../sqlalchemy_bigquery/base.py) if after Stage 1d)* | Delete local `_normalize_client_options()` and call upstream `google.api_core.client_options.normalize_client_options()`. |
+| 0a | `normalize_client_options()` | [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) *(and [`base.py`](../../sqlalchemy_bigquery/base.py) if after Lifecycle Stage 1a)* | Delete local `_normalize_client_options()` and call upstream `google.api_core.client_options.normalize_client_options()`. |
 | *(Prereq)* | `ParsedURL` | [`sqlalchemy_bigquery/parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) | Owned by [`parsed-url-refactor.md`](./parsed-url-refactor.md): mark non-public (`__all__ = []`), replace 9-tuple with frozen `ParsedURL` dataclass, pop recognized keys, and track `user_supplied_client_present` / `unknown_query_keys`. |
 | *(Prereq)* | Lazy `connect()` & `exceptions` | [`sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py), `sqlalchemy_bigquery/exceptions.py`, [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) | Owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage 1: raise `google-cloud-bigquery>=3.48.0,<4.0.0`, move client construction to lazy checkout, deprecate `?user_supplied_client=...`, and establish `sqlalchemy_bigquery.exceptions` and `_find_caller_stacklevel()`. |
 | 1 | `DefaultScopesFutureWarning` | `sqlalchemy_bigquery/exceptions.py`, [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) | Public `FutureWarning` subclass exported in `exceptions.__all__` and exposed via `sqlalchemy_bigquery.exceptions` (in root `__all__`), documented in [`docs/reference.rst`](../reference.rst). |
@@ -178,7 +178,7 @@ flowchart TD
 * **`sqlalchemy_bigquery.exceptions`:** Public module exporting `DefaultScopesFutureWarning(FutureWarning)` in `exceptions.__all__` (introduced by Lazy Lifecycle Stage 1 if shipped first, or created in Rollout Phase 1 if not yet present). Root [`sqlalchemy_bigquery/__init__.py`](../../sqlalchemy_bigquery/__init__.py) exposes `exceptions` in `__all__` so callers can import either `from sqlalchemy_bigquery.exceptions import DefaultScopesFutureWarning` or `sqlalchemy_bigquery.exceptions.DefaultScopesFutureWarning`.
   * *Convention note:* SQLAlchemy-ecosystem packages commonly use an `exc` module and `SAWarning(RuntimeWarning)` / `SADeprecationWarning(DeprecationWarning)`. This design places the warning in `exceptions` to follow Google Cloud Python convention—matching sibling package [`pandas_gbq/exceptions.py`](../../../pandas-gbq/pandas_gbq/exceptions.py), which hosts `LargeResultsWarning` and `PerformanceWarning`—and subclasses `FutureWarning` so the warning is visible by default (unlike `DeprecationWarning`) and signals an upcoming breaking default change (unlike `RuntimeWarning`).
   * Ensure [`docs/reference.rst`](../reference.rst) has an `Exceptions` subsection documenting `sqlalchemy_bigquery.exceptions` (already included in [`docs/index.rst`](../index.rst)'s `toctree` and indexed in `docfx` `toc.yml`, the YAML table of contents used for Google Cloud reference docs).
-* **`parse_url()` and `ParsedURL` (External Prerequisite — [`parsed-url-refactor.md`](./parsed-url-refactor.md)):** [`parsed-url-refactor.md`](./parsed-url-refactor.md) marks `sqlalchemy_bigquery/parse_url.py` non-public (`__all__ = []`) and converts `parse_url()` to return a frozen `ParsedURL` dataclass. Rollout Phase 1 builds on `ParsedURL` (either extending `ParsedURL` directly with `scopes: tuple[str, ...] | None = None` or consuming Stage `1c`'s flat `client_options_params["client_options_scopes"]` after [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Order `0c` reconciliation), ensuring a URL containing only scope query parameters does not allocate an empty `QueryJobConfig()`.
+* **`parse_url()` and `ParsedURL` (External Prerequisite — [`parsed-url-refactor.md`](./parsed-url-refactor.md)):** [`parsed-url-refactor.md`](./parsed-url-refactor.md) marks `sqlalchemy_bigquery/parse_url.py` non-public (`__all__ = []`) and converts `parse_url()` to return a frozen `ParsedURL` dataclass. Rollout Phase 1 builds on `ParsedURL` (either extending `ParsedURL` directly with `scopes: tuple[str, ...] | None = None` or consuming Stage `1a`'s flat `client_options_params["client_options_scopes"]` after [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Order `2` reconciliation), ensuring a URL containing only scope query parameters does not allocate an empty `QueryJobConfig()`.
 
 ### Validation, Conflict & Check Ordering Rules
 
@@ -216,8 +216,8 @@ flowchart TD
 
 6. Check whether the caller supplied a `client` (via `connect_args={"client": ...}`, positional `cargs[0]`, or `DialectEvents.do_connect`):
    * If a caller-supplied `client` is present and `has_explicit_scopes` is `True`, raise `ValueError` immediately (before any legacy-option `FutureWarning` or `super().connect()`, with no `url` or raw scope strings in error text), directing callers to set scopes on their supplied `bigquery.Client`.
-   * If a caller-supplied `client` is present and `has_explicit_scopes` is `False`, run Lazy Lifecycle Stage 1f's legacy-option warning check and call `super().connect(*cargs, **cparams)` with no `DefaultScopesFutureWarning` and no dialect-created client.
-7. If deprecated `user_supplied_client` is `True` (with no caller-supplied client), preserve the existing `ValueError` guard from Lazy Lifecycle Stage 1d (without calling `create_bigquery_client()` or `super().connect()`).
+   * If a caller-supplied `client` is present and `has_explicit_scopes` is `False`, run Lifecycle Stage 1a's legacy-option warning check and call `super().connect(*cargs, **cparams)` with no `DefaultScopesFutureWarning` and no dialect-created client.
+7. If deprecated `user_supplied_client` is `True` (with no caller-supplied client), preserve the existing `ValueError` guard from Lifecycle Stage 1a (without calling `create_bigquery_client()` or `super().connect()`).
 8. Otherwise, call `_helpers.create_bigquery_client(..., client_options=cfg.client_options)`, attach `client.default_query_job_config = self.create_job_config(cfg.job_config, client_project=client.project)`, and delegate to `super().connect(...)` with `close_client=True` (guaranteed on `google-cloud-bigquery >= 3.48.0`; guarded for custom `module=`), closing `client` inside `contextlib.suppress(Exception)` on `except BaseException:`.
 
 Because `self.*` is committed only after step 4 succeeds, any validation failure leaves `self` unchanged. `create_connect_args()` never overwrites or mutates `self.client_options` or caller `dict`, `MappingProxyType`, `ClientOptions`, or `list` objects.
@@ -262,7 +262,7 @@ Because `self.*` is committed only after step 4 succeeds, any validation failure
 | Workload Identity Federation (WIF) / external account | **Yes** | When `GOOGLE_CLOUD_PROJECT` and `GCLOUD_PROJECT` are unset (even when the URL includes a project ID), `google.auth.default()` may call `get_project_id()` eagerly using the requested scopes; verify project discovery succeeds if narrowing to `bigquery`. |
 
 * **Downstream `BigQueryReadClient`:** When `google.cloud.bigquery.dbapi.Connection` creates a `BigQueryReadClient` (BigQuery Storage Read API client from `google-cloud-bigquery-storage`), it calls `client._ensure_bqstorage_client()`. That helper does not forward `client_options.scopes`; custom scopes apply because `self._credentials` is already scoped. `BigQueryReadTransport.AUTH_SCOPES` accepts `bigquery` and `cloud-platform`. A caller-supplied `connect_args={"bqstorage_client": ...}` keeps its own credentials and scopes.
-* **Other `ClientOptions` subfields:** `create_bigquery_client()` only modifies credential-related fields (`scopes`, plus `credentials_file` and `api_key` raising `google.api_core.exceptions.DuplicateCredentialArgs`). On `google-cloud-bigquery >= 3.48.0` (raised by Lazy Lifecycle Stage 1d), `universe_domain`, `api_endpoint`, `quota_project_id`, and `client_cert_source` are honored by `bigquery.Client` and `google-cloud-core` (shared client infrastructure package); `client_encrypted_cert_source`, `api_audience`, and `tracer_provider` are unused by `google-cloud-bigquery`.
+* **Other `ClientOptions` subfields:** `create_bigquery_client()` only modifies credential-related fields (`scopes`, plus `credentials_file` and `api_key` raising `google.api_core.exceptions.DuplicateCredentialArgs`). On `google-cloud-bigquery >= 3.48.0` (raised by Lifecycle Stage 1a), `universe_domain`, `api_endpoint`, `quota_project_id`, and `client_cert_source` are honored by `bigquery.Client` and `google-cloud-core` (shared client infrastructure package); `client_encrypted_cert_source`, `api_audience`, and `tracer_provider` are unused by `google-cloud-bigquery`.
 * **External data sources & scope delimiters:** `cloud-platform` covers BigQuery and other GCP services (bounded by IAM). Callers choosing `bigquery` alone should verify whether queries need extra scopes (for example, `drive` / `drive.readonly` for Drive external tables, or `devstorage.read_only` / `devstorage.read_write` for access scopes for Cloud Storage external tables on Compute Engine). `google-auth` escapes HTTP, query, and JSON framing (`jwt.encode`, `json.dumps`, and `urllib.parse.urlencode` via `compute_engine._metadata` / `google.auth._helpers.update_query`), but joins scope lists without escaping (`" ".join` in `service_account` / `sts.Client.exchange_token`; `",".join` in `_metadata.get_service_account_token`).
 * **Unrecognized scope URIs & self-signed JWTs:** Syntactically valid typos fail with `400 RefreshError: invalid_scope` on first token refresh (or eagerly during WIF `get_project_id()`), except under self-signed JWTs (`BigQueryReadClient` and non-default universe domains enable `always_use_jwt_access=True`), where invalid scopes fail on the RPC (`PERMISSION_DENIED` / `UNAUTHENTICATED`).
 
@@ -461,7 +461,7 @@ In `.ini` files parsed by `configparser`, prefer unencoded scope URIs; a `%` in 
 | Unknown query key `?scope=` (singular) | Emits Lazy Lifecycle Stage 1's unknown-query-key `FutureWarning` in `1.x` (becoming `ValueError` in `2.0.0`); in `1.x`, the caller still falls back to `_helpers.SCOPES` and sees `DefaultScopesFutureWarning` on `engine.connect()`. | Document the plural `?scopes=` spelling; unknown-key warnings (`1.x`) and rejection (`2.0.0`) are owned by the Lazy Lifecycle migration. |
 | Undocumented external callers unpacking `parse_url()` as a 9-tuple | Raises `TypeError` after [`parsed-url-refactor.md`](./parsed-url-refactor.md) merges. | `parse_url` is internal (not in `__all__`, undocumented, zero callers outside this package). Documented as non-public in [`parsed-url-refactor.md`](./parsed-url-refactor.md)'s module docstring and release notes. |
 | Unscoped `google.auth.default()` when `client.project == ""` | Occurs only when `client.project` is an empty string, not `None` (`google-cloud-core`'s `_ClientProjectMixin` rejects `None`). Under WIF, `google.auth.default()` skips `get_project_id()` and returns `None`, yielding `default_dataset="None.<dataset_id>"` if `dataset_id` is set. | Document as a known limit. |
-| Monorepo `HEAD` vs. lower-bound `google-cloud-bigquery` | Lazy Lifecycle Stage 1d raises `google-cloud-bigquery` to `>=3.48.0,<4.0.0` ahead of Rollout Phase 1, aligning lower-bound behavior with `HEAD`. | Verify against `testing/constraints-3.11.txt` during `unit-3.11` and limit `bigquery.Client` interaction to standard `credentials` and `client_options`. |
+| Monorepo `HEAD` vs. lower-bound `google-cloud-bigquery` | Lifecycle Stage 1a raises `google-cloud-bigquery` to `>=3.48.0,<4.0.0` ahead of Rollout Phase 1, aligning lower-bound behavior with `HEAD`. | Verify against `testing/constraints-3.11.txt` during `unit-3.11` and limit `bigquery.Client` interaction to standard `credentials` and `client_options`. |
 
 ## Additional Resources
 
@@ -505,8 +505,8 @@ Canonical merge sequence: **`ParsedURL` Refactor ([`parsed-url-refactor.md`](./p
 
 ##### 3. [`sqlalchemy_bigquery/_helpers.py`](../../sqlalchemy_bigquery/_helpers.py) & [`sqlalchemy_bigquery/base.py`](../../sqlalchemy_bigquery/base.py) (Modify)
 
-* **Type / Scope:** Internal client-construction helper (and `base.py` if Lazy Lifecycle Stage 1d has already merged).
-* **Proposed Changes:** Delete `_normalize_client_options()` and its `TODO` referencing issue `#19297` in `_helpers.py`, remove the unused `copy` import, and replace the call in `create_bigquery_client()` with `client_options_lib.normalize_client_options(client_options)`. If Lazy Lifecycle Stage 1d has already merged before Phase 0a, also replace `_helpers._normalize_client_options(...)` in `BigQueryDialect.create_connect_args()` (`base.py`) with `client_options_lib.normalize_client_options(...)`. *(Zero test files import `_normalize_client_options` directly.)*
+* **Type / Scope:** Internal client-construction helper (and `base.py` if Lifecycle Stage 1a has already merged).
+* **Proposed Changes:** Delete `_normalize_client_options()` and its `TODO` referencing issue `#19297` in `_helpers.py`, remove the unused `copy` import, and replace the call in `create_bigquery_client()` with `client_options_lib.normalize_client_options(client_options)`. If Lifecycle Stage 1a has already merged before Phase 0a, also replace `_helpers._normalize_client_options(...)` in `BigQueryDialect.create_connect_args()` (`base.py`) with `client_options_lib.normalize_client_options(...)`. *(Zero test files import `_normalize_client_options` directly.)*
 
 ##### 4. [`docs/designs/engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Modify)
 
@@ -519,7 +519,7 @@ Canonical merge sequence: **`ParsedURL` Refactor ([`parsed-url-refactor.md`](./p
 
 ##### 5. `sqlalchemy_bigquery/exceptions.py` (Modify)
 
-* **Type / Scope:** Public Python module (created by Lazy Lifecycle Stage 1d).
+* **Type / Scope:** Public Python module (created by Lifecycle Stage 1a).
 * **Proposed Changes:** Add `"DefaultScopesFutureWarning"` to `__all__` and define:
   ```python
   class DefaultScopesFutureWarning(FutureWarning):
@@ -574,7 +574,7 @@ Canonical merge sequence: **`ParsedURL` Refactor ([`parsed-url-refactor.md`](./p
     * Raise `ValueError` if `len(scopes) == 0`.
     * Do not strip whitespace. Raise `ValueError` if any element fails `_SCOPE_TOKEN_RE.match()` (rejecting `""`, whitespace, `,`, `"`, `\`, control characters, `DEL`, and non-ASCII characters).
     * Return `tuple(dict.fromkeys(scopes))`.
-  * Reuse `_find_caller_stacklevel() -> int` (introduced by Lazy Lifecycle Stage 1d in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md); Python 3.11-compatible frame walker skipping `sqlalchemy_bigquery`, `sqlalchemy` except `sqlalchemy.testing`, and `alembic`).
+  * Reuse `_find_caller_stacklevel() -> int` (introduced by Lifecycle Stage 1a in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md); Python 3.11-compatible frame walker skipping `sqlalchemy_bigquery`, `sqlalchemy` except `sqlalchemy.testing`, and `alembic`).
   * Update `create_bigquery_client()` (keep its signature unchanged; do not add a `scopes=` parameter):
     1. `normalized = client_options_lib.normalize_client_options(client_options)`
     2. `explicit_scopes = _validate_scopes(normalized.scopes if normalized is not None else None)`
@@ -591,8 +591,8 @@ Canonical merge sequence: **`ParsedURL` Refactor ([`parsed-url-refactor.md`](./p
 * **Type / Scope:** SQLAlchemy dialect class, connection-argument validation, and lazy connection setup.
 * **Proposed Changes:**
   * Import `from google.api_core import client_options as client_options_lib` (if not already updated by Phase 0a).
-  * Add `has_explicit_scopes: bool = False` to frozen `_ConnectConfig` (introduced in Lazy Lifecycle Stage 1d), initialized in `BigQueryDialect.__init__` when constructor `client_options` sets non-`None` `scopes`.
-  * Update `_incompatible_client_options()` (introduced in Lazy Lifecycle Stage 1f) to exclude `"scopes"` when checking non-`None` `ClientOptions` / `Mapping` fields, because explicit `scopes` is checked first with `ValueError` inside `BigQueryDialect.connect()`.
+  * Add `has_explicit_scopes: bool = False` to frozen `_ConnectConfig` (or Stage 1a's connect configuration; reconciled in Order `2`), initialized in `BigQueryDialect.__init__` when constructor `client_options` sets non-`None` `scopes`.
+  * Update legacy conflict checks (introduced in Lifecycle Stage 1a) to exclude `"scopes"` when checking non-`None` `ClientOptions` / `Mapping` fields, because explicit `scopes` is checked first with `ValueError` inside `BigQueryDialect.connect()`.
   * Update `BigQueryDialect.create_connect_args(url)` (eager, zero I/O; returns `([], {})`, leaving `self` unchanged if validation raises, and never including `url` or raw scope strings in error messages):
     ```text
     1. parsed = parse_url(url)
@@ -629,8 +629,8 @@ Canonical merge sequence: **`ParsedURL` Refactor ([`parsed-url-refactor.md`](./p
     1. Detect caller-supplied client (positional cargs[0] or cparams.get("client") is not None):
        - If caller-supplied client is present:
              if self._connect_config.has_explicit_scopes:
-                 raise ValueError(...)  # before Stage 1f ClientOptionConflictFutureWarning or super().connect()
-             # Otherwise run Stage 1f legacy conflict warning check (if any) and delegate:
+                 raise ValueError(...)  # before Stage 1a ClientOptionConflictFutureWarning or super().connect()
+             # Otherwise run Stage 1a legacy conflict warning check (if any) and delegate:
              return super().connect(*cargs, **cparams)  # no DefaultScopesFutureWarning, no dialect client
     2. If self._connect_config.user_supplied_client:
            raise ValueError(
@@ -685,7 +685,7 @@ Canonical merge sequence: **`ParsedURL` Refactor ([`parsed-url-refactor.md`](./p
 
 ##### 13. `tests/unit/test_exceptions.py` (Modify)
 
-* **Type / Scope:** Unit tests (created in Lazy Lifecycle Stage 1d).
+* **Type / Scope:** Unit tests (created in Lifecycle Stage 1a).
 * **Proposed Changes:** Verify `"DefaultScopesFutureWarning"` is in `sqlalchemy_bigquery.exceptions.__all__`, `issubclass(DefaultScopesFutureWarning, FutureWarning)`, and both import paths resolve to the same class object.
 
 ##### 14. [`tests/unit/test_parse_url.py`](../../tests/unit/test_parse_url.py) (Modify)
@@ -756,7 +756,7 @@ Run all commands from `packages/sqlalchemy-bigquery/` with `nox` installed. Run 
   nox -s "unit-3.11(protobuf_implementation='upb')" "unit-3.15(protobuf_implementation='upb')"
   nox -s cover
   ```
-  `unit-3.11` tests lower-bound constraints (`testing/constraints-3.11.txt`, including `sqlalchemy==1.4.41`, `google-api-core==2.46.0`, and `google-cloud-bigquery==3.48.0` after Lazy Lifecycle Stage 1d); `unit-3.15` (`DEFAULT_PYTHON_VERSION`) tests the latest stable SQLAlchemy `2.x` release (`upb` selects the default fast protobuf backend; run remaining Python versions `3.12`, `3.13`, `3.14` in CI). `cover` aggregates coverage across runs, fails below 100% branch coverage, and erases `.coverage`.
+  `unit-3.11` tests lower-bound constraints (`testing/constraints-3.11.txt`, including `sqlalchemy==1.4.41`, `google-api-core==2.46.0`, and `google-cloud-bigquery==3.48.0` after Lifecycle Stage 1a); `unit-3.15` (`DEFAULT_PYTHON_VERSION`) tests the latest stable SQLAlchemy `2.x` release (`upb` selects the default fast protobuf backend; run remaining Python versions `3.12`, `3.13`, `3.14` in CI). `cover` aggregates coverage across runs, fails below 100% branch coverage, and erases `.coverage`.
 * **Static Analysis, Formatting & Packaging:**
   ```bash
   nox -s lint lint_setup_py

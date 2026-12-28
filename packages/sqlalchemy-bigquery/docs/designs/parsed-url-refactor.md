@@ -24,7 +24,7 @@ This design specifies a single, self-contained, low-risk internal refactor PR in
 
 Splitting this refactor out of [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) lets it review and merge immediately as an uncontroversial foundation before downstream designs add new URL parameters, warnings, or flat `cparams` lowering.
 
-> **Path coordination with [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md):** This design is order-independent with Public API Phase 1a (which relocates `parse_url.py` and `base.py` under `sqlalchemy_bigquery/_core/`). If this PR merges first (recommended), Phase 1a simply moves the refactored `parse_url.py` into `sqlalchemy_bigquery/_core/parse_url.py`. If Phase 1a merges first, apply the same edits under `sqlalchemy_bigquery/_core/parse_url.py` and `sqlalchemy_bigquery/_core/base.py`.
+> **Path coordination with [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md):** This design is order-independent with `_core/` relocation. If this PR merges first (recommended), `_core/` relocation simply moves the refactored `parse_url.py` into `sqlalchemy_bigquery/_core/parse_url.py`. If `_core/` relocation merges first, apply the same edits under `sqlalchemy_bigquery/_core/parse_url.py` and `sqlalchemy_bigquery/_core/base.py`.
 
 ---
 
@@ -53,10 +53,10 @@ Today's `parse_url()` implementation creates five unnecessary points of friction
 
 ## Non-Goals
 
-* Adding new URL query parameters (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, `?client_options_*=`, `?default_query_job_config_*=`, `?scopes=`) or replacing `job_config` with flat `cparams` dictionaries — owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1c` (and [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)).
-* Emitting deprecation or unknown-key warnings (`UserSuppliedClientFutureWarning`, `LegacyQueryParameterFutureWarning`, `UnknownQueryParameterFutureWarning`) or rejecting unrecognized URL query keys — owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stages `1c`–`1d` and Stage `2`.
+* Adding new URL query parameters (`?billing_project_id=`, `?default_job_creation_mode=`, `?prefer_bqstorage_client=`, `?client_options_*=`, `?default_query_job_config_*=`, `?scopes=`) or replacing `job_config` with flat `cparams` dictionaries — owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1a` (and [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md)).
+* Emitting deprecation or unknown-key warnings (`UserSuppliedClientFutureWarning`, `LegacyQueryParameterFutureWarning`, `UnknownQueryParameterFutureWarning`) or rejecting unrecognized URL query keys — owned by [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stages `1a`–`1b` and Stage `2`.
 * Rejecting repeated query keys (`tuple` values) for legacy parameters other than `user_supplied_client`, or validating/rejecting `url.username`, `url.password`, or `url.port`.
-* Relocating `parse_url.py` into `sqlalchemy_bigquery/_core/parse_url.py` — owned by [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) Phase 1a (order-independent with this design).
+* Relocating `parse_url.py` into `sqlalchemy_bigquery/_core/parse_url.py` — owned by [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) (order-independent with this design).
 * Changing `BigQueryDialect.create_connect_args()` eagerness, `create_job_config()`, `BigQueryDialect.connect()`, `dbapi.connect()`, or dependency lower bounds (`google-cloud-bigquery`, `google-api-core`).
 
 ---
@@ -71,7 +71,7 @@ Today's `parse_url()` implementation creates five unnecessary points of friction
 
 ### CUJ 2: Contributors Extend URL Parsing Without Tuple Churn
 
-* **Given:** A contributor implements downstream changes in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Stages `1c`–`1d`, Stage `2`) or [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
+* **Given:** A contributor implements downstream changes in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) (Stages `1a`–`1b`, Stage `2`) or [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md).
 * **When:** The contributor adds fields to `ParsedURL` or reads `parsed.user_supplied_client_present` / `parsed.unknown_query_keys` in `BigQueryDialect.create_connect_args()`.
 * **Then:** Existing callers and unit tests access fields by name without shifting positional indices, `parse_url()` stays pure (zero I/O, zero warnings), and unknown query keys and `user_supplied_client` presence are already surfaced cleanly.
 
@@ -107,7 +107,7 @@ class ParsedURL:
 ```
 
 * **Visibility & purity:** Add an internal-only module docstring and `__all__ = []`. Keep `parse_url.py` free of filesystem/network I/O, `warnings.warn()` calls, and circular imports.
-* **Immutability:** `frozen=True` prevents accidental field reassignment after parsing (`FrozenInstanceError`) and guarantees named attribute access (attempting positional unpacking raises `TypeError`). Tuple fields (`url_job_config_keys`, `unknown_query_keys`) are immutable and canonically sorted for deterministic tests and downstream warning messages. *(Note: `job_config` remains a `QueryJobConfig | None` instance on `1.19.x`; downstream `engine-and-connection-lifecycle.md` Stage `1c` later replaces `job_config` / `url_job_config_keys` with flat parameter mappings.)*
+* **Immutability:** `frozen=True` prevents accidental field reassignment after parsing (`FrozenInstanceError`) and guarantees named attribute access (attempting positional unpacking raises `TypeError`). Tuple fields (`url_job_config_keys`, `unknown_query_keys`) are immutable and canonically sorted for deterministic tests and downstream warning messages. *(Note: `job_config` remains a `QueryJobConfig | None` instance on `1.19.x`; downstream `engine-and-connection-lifecycle.md` Stage `1a` later replaces `job_config` / `url_job_config_keys` with flat parameter mappings.)*
 
 ### 2. Query-Key Popping, `job_config` Allocation, and `user_supplied_client` Validation
 
@@ -143,12 +143,12 @@ class ParsedURL:
 
 * **`BigQueryDialect.create_connect_args()` (`base.py`):** Replace 9-tuple unpacking with `parsed = parse_url(url)` and read `parsed.project_id`, `parsed.location`, `parsed.dataset_id`, `parsed.arraysize`, `parsed.credentials_path`, `parsed.credentials_base64`, `parsed.job_config`, `parsed.list_tables_page_size`, and `parsed.user_supplied_client`.
 * **How downstream designs build on `ParsedURL`:**
-  * [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) (Phase 1a, order-independent): relocates `parse_url.py` into `sqlalchemy_bigquery/_core/parse_url.py` (inheriting its internal-only docstring and `__all__ = []` if this PR merges first).
+  * [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) (order-independent): relocates `parse_url.py` into `sqlalchemy_bigquery/_core/parse_url.py` (inheriting its internal-only docstring and `__all__ = []` if this PR merges first).
   * [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md):
-    * Stage `1c` (`1.20.0`) evolves `ParsedURL` from `job_config` / `url_job_config_keys` to flat `client_options_params`, `job_config_params`, `legacy_unprefixed_keys`, and new top-level scalar fields (`billing_project_id`, `default_job_creation_mode`, `prefer_bqstorage_client`), and consumes `parsed.user_supplied_client_present` to emit `UserSuppliedClientFutureWarning` even on `?user_supplied_client=false`.
-    * Stage `1d` (`1.20.x`) consumes `parsed.unknown_query_keys` directly to emit `UnknownQueryParameterFutureWarning`.
+    * Stage `1a` (`1.20.0`) evolves `ParsedURL` from `job_config` / `url_job_config_keys` to flat `client_options_params`, `job_config_params`, `legacy_unprefixed_keys`, and new top-level scalar fields (`billing_project_id`, `default_job_creation_mode`, `prefer_bqstorage_client`), and consumes `parsed.user_supplied_client_present` to emit `UserSuppliedClientFutureWarning` even on `?user_supplied_client=false`.
+    * Stage `1b` (`1.20.x`) consumes `parsed.unknown_query_keys` directly to emit `UnknownQueryParameterFutureWarning`.
     * Stage `2` (`2.0.0`) removes the `1.x` transition fields (`user_supplied_client`, `user_supplied_client_present`, `legacy_unprefixed_keys`, `unknown_query_keys`) and rejects unknown keys with `ValueError`.
-  * [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md): builds on `ParsedURL` (via Lifecycle Stage `1c`'s `client_options_params` after companion doc reconciliation, or by extending `ParsedURL` directly if sequenced ahead of flat `cparams`).
+  * [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md): builds on `ParsedURL` (via Lifecycle Stage `1a`'s `client_options_params` after companion doc reconciliation, or by extending `ParsedURL` directly if sequenced ahead of flat `cparams`).
 
 ---
 
@@ -163,19 +163,19 @@ class ParsedURL:
 ### Alternative 2: Use `typing.NamedTuple` So 9-Tuple Unpacking Continues Working
 
 * **Pros:** Allows both named attribute access (`parsed.project_id`) and positional unpacking for any hypothetical undocumented external caller (if new fields were appended at the end).
-* **Cons:** Locks field ordering and arity across Lifecycle Stage `1c` (which replaces `job_config` / `url_job_config_keys` with flat dicts) and Stage `2` (which removes `1.x` transition fields), and encourages continued positional indexing. `parse_url` is not in `__all__`, is undocumented, already broke positional compatibility when growing from 8 to 9 elements in `1.5.0` (`#474`), and has zero callers outside `packages/sqlalchemy-bigquery`.
-* **Reason for Rejection:** `@dataclass(frozen=True)` makes named access explicit and keeps downstream Stage `1c` and Stage `2` field evolution clean.
+* **Cons:** Locks field ordering and arity across Lifecycle Stage `1a` (which replaces `job_config` / `url_job_config_keys` with flat dicts) and Stage `2` (which removes `1.x` transition fields), and encourages continued positional indexing. `parse_url` is not in `__all__`, is undocumented, already broke positional compatibility when growing from 8 to 9 elements in `1.5.0` (`#474`), and has zero callers outside `packages/sqlalchemy-bigquery`.
+* **Reason for Rejection:** `@dataclass(frozen=True)` makes named access explicit and keeps downstream Stage `1a` and Stage `2` field evolution clean.
 
-### Alternative 3: Fold `ParsedURL` Into `engine-and-connection-lifecycle.md` Stage `1c`
+### Alternative 3: Fold `ParsedURL` Into `engine-and-connection-lifecycle.md` Stage `1a`
 
-* **Pros:** One fewer PR; avoids introducing `job_config` and `url_job_config_keys` fields that Stage `1c` later replaces with flat `job_config_params` and `legacy_unprefixed_keys`.
+* **Pros:** One fewer PR; avoids introducing `job_config` and `url_job_config_keys` fields that Stage `1a` later replaces with flat `job_config_params` and `legacy_unprefixed_keys`.
 * **Cons:** Bundles an uncontroversial, zero-dependency internal refactor into a large breaking/deprecation cutover (`google-cloud-bigquery>=3.48.0`, 49-parameter `dbapi.connect()`, deprecating 11 legacy URL keys and 6 `__init__` kwargs), delaying review and creating a much larger diff in `parse_url.py` and `test_parse_url.py`.
 * **Reason for Rejection:** Splitting `ParsedURL` into its own small, self-contained PR lowers review risk and establishes the clean internal interface upfront.
 
 ### Alternative 4: Reject Repeated Query Keys (`tuple`) Across All Existing URL Parameters Now
 
 * **Pros:** Replaces accidental `AttributeError` / `TypeError` on repeated query keys uniformly across `location`, `arraysize`, `credentials_path`, etc.
-* **Cons:** Expands behavior changes beyond what is needed to introduce `ParsedURL` cleanly; broader repeated-key validation for new keys is already scoped in Lifecycle Stage `1c`, and legacy-key repeated-key hardening is tracked in Lifecycle Future Improvements.
+* **Cons:** Expands behavior changes beyond what is needed to introduce `ParsedURL` cleanly; broader repeated-key validation for new keys is already scoped in Lifecycle Stage `1a`, and legacy-key repeated-key hardening is tracked in Lifecycle Future Improvements.
 * **Reason for Rejection:** Scoping repeated-key validation strictly to `user_supplied_client` (whose presence tracking touches that branch anyway) keeps this PR minimal and uncontroversial.
 
 ---
@@ -194,15 +194,15 @@ class ParsedURL:
 | Risk or Limit | Impact | Mitigation / Residual Limit |
 | :--- | :--- | :--- |
 | Undocumented external callers unpacking `parse_url()` as a 9-tuple | Raises `TypeError` after this PR merges. | `parse_url` is internal (absent from `__all__`, undocumented, zero callers outside `packages/sqlalchemy-bigquery`, and already expanded from 8 to 9 elements in `1.5.0`). Explicitly documented as internal via module docstring, `__all__ = []`, and release notes. |
-| Repeated keys on legacy parameters other than `user_supplied_client` | Still raise existing `AttributeError` / `TypeError` (or forward raw `tuple` for string params) until addressed in downstream designs. | Intentionally out of scope to keep this PR minimal; new prefixed keys validate repeated keys in Lifecycle Stage `1c` and remaining legacy keys are tracked in Lifecycle Future Improvements. |
-| `job_config` and `url_job_config_keys` are superseded in Lifecycle Stage `1c` | Stage `1c` replaces these two fields on `ParsedURL` with flat `job_config_params` and `legacy_unprefixed_keys`. | Because `ParsedURL` is an internal dataclass with one internal call site (`base.py`), evolving its fields in Stage `1c` is clean and mechanical. |
-| Path shift if Public API Phase 1a merges first | File paths move from `sqlalchemy_bigquery/{parse_url,base}.py` to `sqlalchemy_bigquery/_core/{parse_url,base}.py`. | Mechanical path adjustment; zero logic impact. |
+| Repeated keys on legacy parameters other than `user_supplied_client` | Still raise existing `AttributeError` / `TypeError` (or forward raw `tuple` for string params) until addressed in downstream designs. | Intentionally out of scope to keep this PR minimal; new prefixed keys validate repeated keys in Lifecycle Stage `1a` and remaining legacy keys are tracked in Lifecycle Future Improvements. |
+| `job_config` and `url_job_config_keys` are superseded in Lifecycle Stage `1a` | Stage `1a` replaces these two fields on `ParsedURL` with flat `job_config_params` and `legacy_unprefixed_keys`. | Because `ParsedURL` is an internal dataclass with one internal call site (`base.py`), evolving its fields in Stage `1a` is clean and mechanical. |
+| Path shift if Public API `_core/` relocation merges first | File paths move from `sqlalchemy_bigquery/{parse_url,base}.py` to `sqlalchemy_bigquery/_core/{parse_url,base}.py`. | Mechanical path adjustment; zero logic impact. |
 
 ---
 
 ## Additional Resources
 
-* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — downstream lifecycle roadmap (Stage `1c` evolves `ParsedURL` to flat `cparams`; Stage `1d` consumes `unknown_query_keys`).
+* [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) — downstream lifecycle roadmap (Stage `1a` evolves `ParsedURL` to flat `cparams`; Stage `1b` consumes `unknown_query_keys`).
 * [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) — package visibility separation relocating private modules under `sqlalchemy_bigquery/_core/` (order-independent).
 * [`configurable-oauth-scopes.md`](./configurable-oauth-scopes.md) — downstream OAuth scope rollout building on `ParsedURL` and Lifecycle Stage `1`.
 * [`googleapis/python-bigquery-sqlalchemy#474`](https://github.com/googleapis/python-bigquery-sqlalchemy/issues/474) — prior `parse_url()` tuple expansion from 8 to 9 elements in `1.5.0`.
@@ -212,8 +212,8 @@ class ParsedURL:
 
 ## Future Improvements
 
-* **Flat `cparams` URL expansion & deprecation tracking:** Handled in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1c` (adds `billing_project_id`, `default_job_creation_mode`, `prefer_bqstorage_client`, `client_options_params`, `job_config_params`, `legacy_unprefixed_keys`, and RFC 6749 §3.3 validation for `?client_options_scopes=`).
-* **Unknown query key warnings & `2.0.0` rejection:** Handled in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1d` (`UnknownQueryParameterFutureWarning` consuming `unknown_query_keys`) and Stage `2` (`ValueError`).
+* **Flat `cparams` URL expansion & deprecation tracking:** Handled in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1a` (adds `billing_project_id`, `default_job_creation_mode`, `prefer_bqstorage_client`, `client_options_params`, `job_config_params`, `legacy_unprefixed_keys`, and RFC 6749 §3.3 validation for `?client_options_scopes=`).
+* **Unknown query key warnings & `2.0.0` rejection:** Handled in [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Stage `1b` (`UnknownQueryParameterFutureWarning` consuming `unknown_query_keys`) and Stage `2` (`ValueError`).
 * **Uniform repeated-key rejection across remaining legacy keys & unsupported URL slots (`username`, `password`, `port`):** Tracked under [`engine-and-connection-lifecycle.md`](./engine-and-connection-lifecycle.md) Future Improvements.
 
 ---
@@ -222,7 +222,7 @@ class ParsedURL:
 
 ### Target Files to Create/Modify
 
-*(If [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) Phase 1a merges before this PR, apply items 1–2 under `sqlalchemy_bigquery/_core/{parse_url,base}.py` and import from `sqlalchemy_bigquery._core.parse_url` in item 3.)*
+*(If [`public-api-extras-and-private-internals.md`](./public-api-extras-and-private-internals.md) merges before this PR, apply items 1–2 under `sqlalchemy_bigquery/_core/{parse_url,base}.py` and import from `sqlalchemy_bigquery._core.parse_url` in item 3.)*
 
 #### 1. [`sqlalchemy_bigquery/parse_url.py`](../../sqlalchemy_bigquery/parse_url.py) (Modify)
 
